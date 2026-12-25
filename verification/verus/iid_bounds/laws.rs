@@ -4,7 +4,7 @@ use crate::iid_bounds::{a_branch_encloses, a_path_encloses, alike, all_paths, be
 use crate::partition_step::{digit, iid_digit};
 use crate::lex;
 use crate::page_ids::{admits, joined, selected_on, within_both};
-use crate::page_walk::{listed, reaches, walk, Nodes, Reached, Selects, Walker};
+use crate::page_walk::{IndexOps, Kind, Reached, TreeShape, index_ops, listed, reaches, selects, walk};
 use vstd::prelude::*;
 
 verus! {
@@ -126,15 +126,24 @@ fn a_file_holds_no_id_outside_its_range(part: &[u8], range: IidPrefixRange, rows
 
 /// LAW IID-BOUNDS-6. What a read finds out about the pages of one id holds for each id between the ends of its branch, as deep
 /// as the walk went: no such id has a leaf that the walk did not reach. So a row that is not on these pages is not in the file.
-fn the_pages_of_an_id_are_those_of_its_branch<N: Nodes, R: Walker<E>, E>(
-    index: &N, root: usize, read: &R, id: &[u8; 16], other: Ghost<Seq<u8>>,
+fn the_pages_of_an_id_are_those_of_its_branch<
+    K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: Fn(usize, usize) -> Option<usize>,
+    W: Fn(&Iid, &Iid) -> bool, Ch: Fn() -> Result<(), E>, Np: Fn() -> E, E,
+>(
+    index: IndexOps<K, F, C>, shape: Ghost<TreeShape>, root: usize,
+    may_want: W, wants: Ghost<spec_fn(Seq<u8>) -> bool>, check: Ch, no_path: Np,
+    id: &[u8; 16], other: Ghost<Seq<u8>>,
 ) -> (out: Result<(Reached, ([u8; 16], [u8; 16])), E>)
-    requires read.wants(id@), other@.len() == 16,
+    requires
+        index_ops(index, shape@), selects(may_want, wants@), check.requires(()), no_path.requires(()),
+        wants@(id@), other@.len() == 16,
     ensures out matches Ok((reached, ends)) ==> between(ends.0@, id@, ends.1@)
-        && (between(ends.0@, other@, ends.1@) ==> forall|leaf: usize| #[trigger] reaches(*index, root, other@, leaf)
+        && (between(ends.0@, other@, ends.1@) ==> forall|leaf: usize| #[trigger] reaches(shape@, root, other@, leaf)
             ==> listed(reached.leaves@, leaf)),
 {
-    match walk(index, root, read) {
+    #[verus_spec]
+    let walked = walk(index, root, may_want, check, no_path);
+    match walked {
         Err(error) => Err(error),
         Ok(reached) => {
             let ends = branch_ends(id, reached.depth);

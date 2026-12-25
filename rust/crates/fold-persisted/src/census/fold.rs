@@ -9,7 +9,7 @@ use rtdb_history::row_deadline::removal::ShownRow;
 use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{Aggregate, Contribution, CountedChange, CountedPut, RowSize, RowTimeline, held::{self, Timed}, register_mismatch};
+use super::{Aggregate, Contribution, CountedChange, CountedPut, RowSize, RowTimeline, held, register_mismatch};
 
 pub(crate) type RowId = (Iid, Iid);
 
@@ -31,11 +31,8 @@ impl Row {
     fn make_mut(&mut self) -> &mut RowInner {
         Arc::make_mut(&mut self.0)
     }
-}
 
-impl Timed for Row {
     fn next_change(&self) -> Option<Timestamp> { self.timeline.next_change() }
-    fn counts(&self) -> bool { self.timeline.contribution().is_some() }
 }
 
 impl Deref for Row {
@@ -103,7 +100,7 @@ impl CensusFold {
             }
             totals.replace_in(row.bucket, &row.counter_slots, None, row.timeline.contribution(), Timestamp(0))?;
             if row.next_change().is_some_and(|time| time <= self.time) { return Err(register_mismatch()); }
-            held::schedule(&mut due, id, row);
+            held::schedule(&mut due, id, row.next_change());
         }
         if !totals.same_values(&self.aggregate) { return Err(register_mismatch()); }
         self.rows = rows;
@@ -215,7 +212,7 @@ impl CensusFold {
     pub fn erase(&mut self, id: RowId) -> Result<()> {
         let Some(row) = self.rows.get(&id) else { return Ok(()); };
         self.aggregate.replace_in(row.bucket, &row.counter_slots, row.timeline.contribution(), None, self.moment_time)?;
-        held::forget(&mut self.rows, &mut self.due, id);
+        held::forget(&mut self.rows, &mut self.due, id, Row::next_change);
         Ok(())
     }
 
@@ -364,8 +361,9 @@ impl CensusFold {
 
     fn replace(&mut self, id: RowId, before: Option<&Row>, after: Row, at: Timestamp) -> Result<()> {
         let counted = before.and_then(|row| row.timeline.contribution());
+        let counts = after.timeline.contribution().is_some();
         self.aggregate.replace_in(after.bucket, &after.counter_slots, counted, after.timeline.contribution(), at)?;
-        held::hold(&mut self.rows, &mut self.due, id, after);
+        held::hold(&mut self.rows, &mut self.due, id, after, counts, Row::next_change);
         Ok(())
     }
 }

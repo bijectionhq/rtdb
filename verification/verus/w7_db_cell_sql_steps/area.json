@@ -1,0 +1,1484 @@
+{
+  "summary": "Pure Verus-verified decision steps and state machines carved out of database (serving, adapter_changes), adapter-api (typed), cell (agent/residency), and sql-syntax (parser).",
+  "caller_sources": [
+    "rust/crates/database/src/serving.rs",
+    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-api/src/typed.rs",
+    "rust/crates/cell/src/agent/residency.rs",
+    "rust/crates/sql-syntax/src/parser.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::serving_step::strict_scan_shape_admitted": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::strict_scan_cut_valid": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::needs_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::judge_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::speculative_read_admitted": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::should_recheck_family_on_read_err": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::place_census_resume_at": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::witness_activity_gate": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::witness_cause_time_source": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::adapter_changes_step::keyed_scan_limit": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::other_lane_erase_requires_check": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::unsigned_erase_requires_check": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::keyed_receipt_within_window": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::owner_cursor_past_complete": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::nomination_signed_eligible": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::nomination_wanted_limit": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::window_range_nonempty": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::batch_time_source": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::owner_time_fallback": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::typed_step::prepare_index_admitted": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::stage_owner_len_valid": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::index_options_consistent": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::union_selector_kind": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::membership_group_conflicts_ordered": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::queries_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::staged_budget_within_limits": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::staged_overlay_kind": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::describe_query_shape_valid": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::fuse_query_shape_valid": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::fuse_probe_shape_valid": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::wkb_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::section_cursor_allowed": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::ranked_cursor_bounds_valid": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::guard_recipe_consistent": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::residency_step::node_may_hold": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::active_writer_scope_matches": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::active_writer_holding_matches": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::held_seat_serves": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::departed_move_verdict": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::wake_activation_kind": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::prove_keys_admitted": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::pressure_evict_should_stop": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::pressure_evict_needs_plan": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::should_tighten_idle_deadlines": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::should_spawn_cover_rolled": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::expire_stage_outcome": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::expire_retire_action": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::unserved_seat_action": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::serve_woken_action": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::visit_runs_maintenance": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::plan_jobs_candidate_eligible": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::plan_jobs_epoch_still_active": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::clamp_nonnegative_i64": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::parser_step::script_has_single_statement": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::script_statement_separated": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::advance_array_dimension": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::setting_prefix_allowed": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::create_or_alter_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::set_unscoped_control_allowed": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::set_role_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::transaction_modes_nonempty_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::transaction_read_with_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::resolve_is_test": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::resolve_period_predicate": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::between_lhs_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::quantified_comparison_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::position_scan_step": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::position_candidate_matched": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::call_using_clause_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::call_null_treatment_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::tokens_contiguous": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::binary_string_spans_valid": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::interval_trailing_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::window_base_ident_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::reserved_expr_ident_rejected": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::laws::serving_strict_scan_is_singleton_nonzero": "verification/verus/w7_db_cell_sql_steps/laws.rs",
+    "proof::laws::adapter_changes_scan_bounds_positive": "verification/verus/w7_db_cell_sql_steps/laws.rs",
+    "proof::laws::typed_read_bounds_fail_closed": "verification/verus/w7_db_cell_sql_steps/laws.rs",
+    "proof::laws::cell_residency_drain_blocks_serving": "verification/verus/w7_db_cell_sql_steps/laws.rs",
+    "proof::laws::sql_parser_position_scan_depth_sound": "verification/verus/w7_db_cell_sql_steps/laws.rs"
+  },
+  "controls": {
+    "serving_strict_scan_shape_allows_globals": {
+      "defect": "Strict scan admission ignores non-empty globals.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    !strict_scan || (query_count == 1 && globals_empty)\n}",
+          "replace": "    !strict_scan || query_count == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "strict_scan_shape_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_strict_scan_cut_allows_genesis": {
+      "defect": "Strict scan cut check permits genesis position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    position > 0 && query_count == 1\n}",
+          "replace": "    query_count == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "strict_scan_cut_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_needs_cut_opening_ignores_strict_scan": {
+      "defect": "Cut opening fetch omits strict scans at position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    strict_scan || (has_evidence && position > 0)\n}",
+          "replace": "    has_evidence && position > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "needs_cut_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_judge_cut_opening_admits_placed_strict": {
+      "defect": "Placed stream strict scan is attached instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "        if strict_scan && is_placed_stream {\n            CutOpeningAction::RefusePlacedStream\n        } else {\n            CutOpeningAction::AttachExact\n        }",
+          "replace": "        CutOpeningAction::AttachExact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "judge_cut_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_speculative_read_ignores_named_db": {
+      "defect": "Speculative read ignores pinned named database.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    if has_named_database {\n        SpeculativeReadGate::RefuseUnboundDatabase\n    } else if !allow_speculative {",
+          "replace": "    if !allow_speculative {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "speculative_read_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_recheck_family_ignores_enabled": {
+      "defect": "Family recheck fires even when report is disabled.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    read_failed && report_enabled\n}",
+          "replace": "    read_failed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "should_recheck_family_on_read_err",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_place_census_resume_ignores_hold": {
+      "defect": "Resumed place census pins cursor even when hold is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    if has_hold {\n        None\n    } else {\n        Some(cursor_position)\n    }",
+          "replace": "    Some(cursor_position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "place_census_resume_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_witness_activity_ignores_placed": {
+      "defect": "Placed history skips forced judgment when through <= after.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    if is_placed {\n        WitnessActivityAction::RequireJudgment\n    } else if through <= after {",
+          "replace": "    if through <= after {\n        WitnessActivityAction::Empty\n    } else if is_placed {\n        WitnessActivityAction::RequireJudgment\n    } else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "witness_activity_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_applied_router_scan_ignores_watch": {
+      "defect": "Router scan runs even when watch does not watch router.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    through > after && watches_router && router_rows_changed\n}",
+          "replace": "    through > after && router_rows_changed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "applied_router_scan_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_floor_raise_wakes_on_equal": {
+      "defect": "Floor raise wakes waiter when raised equals observed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    raised > observed\n}",
+          "replace": "    raised >= observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "floor_raise_wakes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_witness_cause_zero_uses_storage": {
+      "defect": "Genesis version 0 falls through to batch storage lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    if at == 0 {\n        WitnessTimeSource::GenesisMin\n    } else if at == observed_version {",
+          "replace": "    if at == observed_version {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "witness_cause_time_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_keyed_scan_ignores_maximum": {
+      "defect": "Keyed scan limit returns requested value above maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    match requested {\n        Some(n) if n <= maximum => n,\n        _ => maximum,\n    }",
+          "replace": "    match requested {\n        Some(n) => n,\n        None => maximum,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "keyed_scan_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_other_lane_checks_same_lane": {
+      "defect": "Other-lane erase check fails to skip erases in the same lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    erase_at > receipt_at && has_signed_route && !in_same_lane\n}",
+          "replace": "    erase_at > receipt_at && has_signed_route\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "other_lane_erase_requires_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_unsigned_erase_checks_named": {
+      "defect": "Unsigned erase check fails to skip erases already named by a route.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    erase_at > after && erase_at <= through && !already_checked && !named_by_route\n}",
+          "replace": "    erase_at > after && erase_at <= through && !already_checked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "unsigned_erase_requires_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_keyed_receipt_ignores_frontier": {
+      "defect": "Keyed receipt filter ignores frontier bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    pos_at <= through && !past_frontier && retains_event\n}",
+          "replace": "    pos_at <= through && retains_event\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "keyed_receipt_within_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_owner_cursor_refuses_equal": {
+      "defect": "Owner cursor check rejects cursor equal to complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    after > complete\n}",
+          "replace": "    after >= complete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "owner_cursor_past_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_nomination_admits_placed": {
+      "defect": "Signed nomination admits placed history.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    same_basis && !placed && is_typed_table && !is_instant_series && !activity_uncertain\n}",
+          "replace": "    same_basis && is_typed_table && !is_instant_series && !activity_uncertain\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "nomination_signed_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_nomination_wanted_under_three": {
+      "defect": "Signed nomination lookahead drops the +2 sentinel buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    if base <= usize::MAX - 2 {\n        base + 2\n    } else {\n        usize::MAX\n    }",
+          "replace": "    base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "nomination_wanted_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_window_range_strict": {
+      "defect": "Window range check rejects single-point [x, x] range.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    first <= through\n}",
+          "replace": "    first < through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "window_range_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_batch_time_ignores_current": {
+      "defect": "Batch time lookup misses CurrentCut shortcut.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    } else if position == current_pos {\n        BatchTimeSource::CurrentCut\n    } else if position > head_pos && position <= ordering_pos {",
+          "replace": "    } else if position > head_pos && position <= ordering_pos {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "batch_time_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_owner_time_missing_uses_min": {
+      "defect": "Missing unretained version degrades to fallback timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    } else if version == head_pos {\n        OwnerTimeOutcome::UseFallbackMin\n    } else {\n        OwnerTimeOutcome::MissingUnretained\n    }",
+          "replace": "    } else {\n        OwnerTimeOutcome::UseFallbackMin\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "owner_time_fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_changes_erased_label_ignores_reader_kind": {
+      "defect": "Non-label reader incorrectly reports label may_have_read.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "find": "    is_label_reader && (reads || may_read)\n}",
+          "replace": "    reads || may_read\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "function": "erased_label_reader_may_have_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_prepare_index_ignores_owner_len": {
+      "defect": "PrepareIndex admits owner longer than max_owner_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    } else if owner_len > max_owner_bytes {\n        PrepareIndexGate::OwnerTooLong\n    } else {\n        PrepareIndexGate::Admit\n    }",
+          "replace": "    } else {\n        PrepareIndexGate::Admit\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "prepare_index_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_stage_owner_len_strict": {
+      "defect": "Stage owner length rejects exact maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    owner_len <= max_owner_bytes\n}",
+          "replace": "    owner_len < max_owner_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "stage_owner_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_stage_failure_row_without_code_waits": {
+      "defect": "Failed row without stall code is misclassified as Waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "        (false, true) => StageFailureShape::InvalidRowWithoutCode,",
+          "replace": "        (false, true) => StageFailureShape::Waits,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "stage_failure_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_decoded_entries_unique_accepts_duplicates": {
+      "defect": "Uniqueness check accepts fewer unique entries than raw.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    unique_len == raw_len\n}",
+          "replace": "    unique_len <= raw_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "decoded_entries_unique",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_index_options_allows_vector_on_non_vector": {
+      "defect": "Vector options are accepted on non-vector index kinds.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    } else if !is_vector && !vector_opts_empty {\n        IndexOptionsVerdict::RequiresVector\n    } else if !is_spatial && !spatial_opts_empty {",
+          "replace": "    } else if !is_spatial && !spatial_opts_empty {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "index_options_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_union_selector_indexed_ignores_residual": {
+      "defect": "Indexed union selector ignores non-none residual.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    } else if !has_exact && has_membership && !has_interval_set && !family_empty && residual_none {\n        UnionSelectorKind::Indexed",
+          "replace": "    } else if !has_exact && has_membership && !has_interval_set && !family_empty {\n        UnionSelectorKind::Indexed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "union_selector_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_membership_group_ignores_empty": {
+      "defect": "Membership conflict fires even when group is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    has_ordered_selector && !group_empty\n}",
+          "replace": "    has_ordered_selector\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "membership_group_conflicts_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_queries_within_limit_strict": {
+      "defect": "Query count check rejects exact max_queries.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    count <= max_queries\n}",
+          "replace": "    count < max_queries\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "queries_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_staged_budget_ignores_bytes": {
+      "defect": "Staged budget check ignores byte cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    edits <= max_edits && bytes <= max_bytes\n}",
+          "replace": "    edits <= max_edits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "staged_budget_within_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_staged_overlay_ignores_arrow_conflict": {
+      "defect": "Arrow IPC with proto rows is admitted instead of ConflictArrow.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "        if has_proto_rows {\n            StagedOverlayKind::ConflictArrow\n        } else {\n            StagedOverlayKind::ArrowIpc\n        }",
+          "replace": "        StagedOverlayKind::ArrowIpc"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "staged_overlay_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_describe_query_allows_staged": {
+      "defect": "Describe query permits staged overlay.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    !has_predicate && !has_staged && !has_section_after\n}",
+          "replace": "    !has_predicate && !has_section_after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "describe_query_shape_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_fuse_query_allows_single_component": {
+      "defect": "Fuse query allows 1 component instead of >= 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    !has_predicate && !has_staged && !has_section_after && component_count >= 2 && component_count <= max_components\n}",
+          "replace": "    !has_predicate && !has_staged && !has_section_after && component_count >= 1 && component_count <= max_components\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "fuse_query_shape_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_fuse_probe_ignores_limit": {
+      "defect": "Fusion probe ignores non-zero limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    after_none && project_none && limit == 0\n}",
+          "replace": "    after_none && project_none\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "fuse_probe_shape_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_wkb_within_limit_strict": {
+      "defect": "WKB length check rejects exact max_wkb_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    len <= max_wkb_bytes\n}",
+          "replace": "    len < max_wkb_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "wkb_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_section_cursor_always_allowed": {
+      "defect": "Section cursor check admits unsupported shapes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    !has_section_after || supported\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "section_cursor_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_ranked_cursor_allows_negative_score": {
+      "defect": "Ranked cursor check ignores non-negative score bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    score_finite\n        && score_non_negative\n        && id_len >= 1",
+          "replace": "    score_finite\n        && id_len >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "ranked_cursor_bounds_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_change_projection_admits_unsorted_columns": {
+      "defect": "Change projection admits unsorted/invalid columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "        (false, true) if columns_sorted_and_valid => ChangeProjectionKind::Columns,",
+          "replace": "        (false, true) => ChangeProjectionKind::Columns,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "change_projection_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_guard_recipe_requires_empty_always": {
+      "defect": "Guard recipe refuses non-empty recipe even on Answer guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    recipe_empty || is_answer_guard\n}",
+          "replace": "    recipe_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "guard_recipe_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_node_may_hold_ignores_draining": {
+      "defect": "Draining node is still treated as eligible to hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    !is_draining && standing_may_hold\n}",
+          "replace": "    standing_may_hold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "node_may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_active_scope_ignores_cell": {
+      "defect": "Active writer scope check omits cell equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    db_matches && pool_matches && cell_matches && may_hold && serving_active\n}",
+          "replace": "    db_matches && pool_matches && may_hold && serving_active\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "active_writer_scope_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_active_holding_allows_zero_count": {
+      "defect": "Active writer holding admits zero serving count.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    same_seat && epoch_matches && !is_erase_only && serving_count > 0\n}",
+          "replace": "    same_seat && epoch_matches && !is_erase_only\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "active_writer_holding_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_held_seat_serves_ignores_occupancy": {
+      "defect": "Held seat check omits occupancy check.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    seats_serves && occupancy_holds && same_seat && epoch_matches\n}",
+          "replace": "    seats_serves && same_seat && epoch_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "held_seat_serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_departed_move_ignores_generation": {
+      "defect": "Departed move accepts mismatched route generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if pool_matches && generation_matches {\n        DepartedMoveVerdict::Moved",
+          "replace": "    if pool_matches {\n        DepartedMoveVerdict::Moved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "departed_move_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_wake_activation_always_wake": {
+      "defect": "Settled absence degrades to ordinary Wake activation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if has_settled_absence {\n        WakeActivation::Failover\n    } else {\n        WakeActivation::Wake\n    }",
+          "replace": "    WakeActivation::Wake"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "wake_activation_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_prove_keys_ignores_successor": {
+      "defect": "Key probe ignores successor identity match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    may_hold && successor_is_me\n}",
+          "replace": "    may_hold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "prove_keys_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_pressure_evict_stops_at_zero": {
+      "defect": "Pressure eviction stops before evicting any victim.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    evicted > 0 && !is_pressured && !force_early\n}",
+          "replace": "    !is_pressured && !force_early\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "pressure_evict_should_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_pressure_evict_plans_transient": {
+      "defect": "Transient erase victim triggers job planning.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    !transient_erase\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "pressure_evict_needs_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_tighten_deadlines_on_equal": {
+      "defect": "Idle deadlines tighten even when effective equals base.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    attached && effective_nanos < base_nanos\n}",
+          "replace": "    attached && effective_nanos <= base_nanos\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "should_tighten_idle_deadlines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_cover_rolled_spawns_on_erase_only": {
+      "defect": "Cover-rolled flush spawns on transient erase-only seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    rolled && !transient_erase\n}",
+          "replace": "    rolled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "should_spawn_cover_rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_expire_stage_early_refused": {
+      "defect": "Early window refusal degrades to hard Refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    } else if early_window {\n        ExpireStageOutcome::RetrySoon\n    } else {\n        ExpireStageOutcome::Refused\n    }",
+          "replace": "    } else {\n        ExpireStageOutcome::Refused\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "expire_stage_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_expire_retire_ignores_cancellation": {
+      "defect": "Cancelled retirement returns Done instead of NotHeld.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if cancelled {\n        ExpireRetireAction::NotHeld\n    } else if still_owed {",
+          "replace": "    if still_owed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "expire_retire_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_unserved_seat_serves_while_draining": {
+      "defect": "Unserved seat is served even when node may not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    } else if !may_hold {\n        UnservedSeatAction::Release\n    } else {\n        UnservedSeatAction::Serve\n    }",
+          "replace": "    } else {\n        UnservedSeatAction::Serve\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "unserved_seat_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_serve_woken_always_serves": {
+      "defect": "Due-woken writer is served even when node may not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if may_hold {\n        ServeWokenAction::Serve\n    } else {\n        ServeWokenAction::Park\n    }",
+          "replace": "    ServeWokenAction::Serve"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "serve_woken_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_visit_runs_while_parking": {
+      "defect": "Visit runs maintenance while seat is parking.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    !transient_erase && !is_parking\n}",
+          "replace": "    !transient_erase\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "visit_runs_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_plan_jobs_admits_erase_only": {
+      "defect": "Job planning admits transient erase-only seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    expected_matches && !is_erase_only && wants_root\n}",
+          "replace": "    expected_matches && wants_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "plan_jobs_candidate_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_plan_jobs_epoch_ignores_writer": {
+      "defect": "Job planning ignores writer epoch mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "        Some(epoch) => same_seat && seated_epoch == current_epoch && epoch == seated_epoch,",
+          "replace": "        Some(_epoch) => same_seat && seated_epoch == current_epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "plan_jobs_epoch_still_active",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "residency_clamp_i64_returns_zero_on_overflow": {
+      "defect": "Clamping above i64::MAX returns 0 instead of i64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "    if value <= i64::MAX as u128 {\n        value as i64\n    } else {\n        i64::MAX\n    }",
+          "replace": "    if value <= i64::MAX as u128 {\n        value as i64\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "clamp_nonnegative_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_single_stmt_accepts_zero": {
+      "defect": "Single-statement check accepts empty script.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    statement_count == 1\n}",
+          "replace": "    statement_count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "script_has_single_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_script_sep_requires_both": {
+      "defect": "Statement separation requires both semicolon and EOF.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    saw_semicolon || at_eof\n}",
+          "replace": "    saw_semicolon && at_eof\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "script_statement_separated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_array_dim_allows_max_plus_one": {
+      "defect": "Array dimension step admits dims == max_dims.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    if dims < max_dims {\n        Some(dims + 1)\n    } else {\n        None\n    }",
+          "replace": "    if dims <= max_dims {\n        Some(dims + 1)\n    } else {\n        None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "advance_array_dimension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_setting_prefix_allows_nested": {
+      "defect": "SETTING prefix is allowed on nested queries.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !is_nested\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "setting_prefix_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_create_or_alter_allows_index": {
+      "defect": "CREATE OR ALTER admits non-TABLE DDL.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !or_alter || is_table\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "create_or_alter_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_set_unscoped_allows_session": {
+      "defect": "Unscoped SET control permits SESSION scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    matches!(scope, SetScopeKind::Plain)\n}",
+          "replace": "    !matches!(scope, SetScopeKind::Local)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "set_unscoped_control_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_set_role_ignores_separator": {
+      "defect": "SET ROLE admits key=value separator.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !matches!(scope, SetScopeKind::Local) && is_role_kw && !has_separator\n}",
+          "replace": "    !matches!(scope, SetScopeKind::Local) && is_role_kw\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "set_role_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_tx_modes_allows_empty_always": {
+      "defect": "Empty transaction modes are accepted for SET TRANSACTION.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !at_end || allow_empty\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "transaction_modes_nonempty_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_tx_read_with_ignores_allow_empty": {
+      "defect": "READ WITH options are admitted on SET TRANSACTION.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    allow_empty && saw_with\n}",
+          "replace": "    saw_with\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "transaction_read_with_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_resolve_is_test_drops_negation": {
+      "defect": "IS NOT NULL collapses to IS NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "        (IsTestBase::Null, true) => IsTestChoice::NotNull,",
+          "replace": "        (IsTestBase::Null, true) => IsTestChoice::Null,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "resolve_is_test",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_period_strictly_equals_admitted": {
+      "defect": "STRICTLY EQUALS is accepted instead of rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "            PeriodBase::Equals => None,",
+          "replace": "            PeriodBase::Equals => Some(PeriodOp::Equals),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "resolve_period_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_between_lhs_allows_predicate": {
+      "defect": "Bare predicate before BETWEEN is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !lhs_is_predicate\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "between_lhs_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_quantified_ignores_comparison_op": {
+      "defect": "Non-comparison operator enters quantified comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    is_comparison_op && has_quantifier\n}",
+          "replace": "    has_quantifier\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "quantified_comparison_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_position_scan_records_nested_in": {
+      "defect": "POSITION scan records IN inside nested CASE block.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "        PositionScanToken::In if paren_depth == 0 && case_depth == 0 => PositionScanAction::RecordIn,",
+          "replace": "        PositionScanToken::In if paren_depth == 0 => PositionScanAction::RecordIn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "position_scan_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_position_candidate_ignores_eof": {
+      "defect": "POSITION candidate accepts unconsumed needle tokens.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    needle_exhausted && reader_place == close_place\n}",
+          "replace": "    reader_place == close_place\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "position_candidate_matched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_call_using_allows_distinct": {
+      "defect": "USING clause on CHAR_LENGTH admits DISTINCT.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    name_parts == 1 && !quoted && is_char_length && !has_distinct && single_expr_arg\n}",
+          "replace": "    name_parts == 1 && !quoted && is_char_length && single_expr_arg\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "call_using_clause_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_call_null_treatment_allows_units": {
+      "defect": "Null treatment is allowed alongside USING units.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !has_units\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "call_null_treatment_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_tokens_contiguous_allows_gap": {
+      "defect": "Contiguous token check accepts non-zero gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    first_end == second_start\n}",
+          "replace": "    first_end <= second_start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "tokens_contiguous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_binary_string_ignores_hex_check": {
+      "defect": "Contiguous X('...') literal skips hex digit validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    x_end == lparen_start && lparen_end == str_start && str_end == rparen_start && all_hex\n}",
+          "replace": "    x_end == lparen_start && lparen_end == str_start && str_end == rparen_start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "binary_string_spans_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_interval_trailing_without_leading": {
+      "defect": "INTERVAL trailing TO field is admitted without a leading field.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    has_leading && saw_to\n}",
+          "replace": "    saw_to\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "interval_trailing_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_window_base_allows_clause_kw": {
+      "defect": "Window base identifier admits clause keyword.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !at_rparen && !starts_clause\n}",
+          "replace": "    !at_rparen\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "window_base_ident_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_reserved_ident_rejects_select": {
+      "defect": "Reserved ident check rejects SELECT even though it is exempted.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    is_reserved && !is_select && !followed_by_lparen\n}",
+          "replace": "    is_reserved && !followed_by_lparen\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "reserved_expr_ident_rejected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

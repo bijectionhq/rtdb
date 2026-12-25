@@ -9,26 +9,27 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_typed::{changes::ChangeAction, model::TableName};
 use rtdb_value::coord::{DatabaseId, Version};
 
-use super::{Entry, EventList, EventOperation, MemoryDatabase, MemoryReceipt, RetainedReceipt, State, Table, purge::Family};
+use super::{Entry, EventList, EventOperation, MemoryDatabase, MemoryReceipt, RetainedReceipt, State, Table, purge::Family, retention_step};
 
 pub(super) type Cuts = imbl::OrdMap<u64, Arc<Entry>>;
 
 /// The first version whose changes are still told. The commit at the floor is told to nobody once its feed is empty.
 pub(super) fn first_told(cuts: &Cuts) -> u64 {
     let (floor, entry) = cuts.get_min().expect("a database retains a cut");
-    if entry.feed.is_empty() && entry.erased.by_table.is_empty() { floor.saturating_add(1) } else { *floor }
+    retention_step::first_told_version(*floor, entry.feed.is_empty(), entry.erased.by_table.is_empty())
 }
 
 impl EventList {
     /// Whether the history shows no image and has no change from `told` on. A history of deletes alone stays while one of
     /// them carries units, because an erase finds it by them.
     fn ended(&self, told: u64) -> bool {
-        self.iter().all(|event| event.row().is_none() && event.at < told)
-            && self.iter().any(|event| match &event.operation {
-                EventOperation::Erased => true,
-                EventOperation::Delete(units) => units.is_empty(),
-                EventOperation::Put(_) => false,
-            })
+        let all_before = self.iter().all(|event| event.row().is_none() && event.at < told);
+        let has_terminal = self.iter().any(|event| match &event.operation {
+            EventOperation::Erased => true,
+            EventOperation::Delete(units) => units.is_empty(),
+            EventOperation::Put(_) => false,
+        });
+        retention_step::event_list_ended(all_before, has_terminal)
     }
 }
 
@@ -98,53 +99,78 @@ impl EndedRows {
         told
     }
 
-    /// Takes the rows that ended out of every cut, and returns the cuts that it changed. A row that a retained commit still
-    /// names as erased stays until that commit is told to nobody. A row with a standing image, or with a change that is still
-    /// told, stays too: another write names its key.
-    pub(super) fn drop_from(mut self, cuts: &mut Cuts) -> Vec<u64> {
-        let told = first_told(cuts);
+    fn remove_still_named(&mut self, cuts: &Cuts) {
         for entry in cuts.values() {
             for (table, addresses) in &entry.erased.by_table {
-                let Some(keys) = self.0.get_mut(table) else { continue };
-                for (key, _) in addresses { keys.remove(key); }
+                if let Some(keys) = self.0.get_mut(table) {
+                    for (key, _) in addresses { keys.remove(key); }
+                }
             }
         }
+    }
+
+    fn prune_active_candidates(&mut self, cuts: &Cuts, told: u64) {
+        self.remove_still_named(cuts);
         let floor = Arc::clone(cuts.get_min().map(|(_, entry)| &entry.state).expect("a database retains a cut"));
         for (name, keys) in &mut self.0 {
             let table = floor.tables.get(name);
             keys.retain(|key| table.and_then(|table| table.rows.get(key)).is_some_and(|events| events.ended(told)));
         }
         self.0.retain(|_, keys| !keys.is_empty());
-        if self.0.is_empty() { return Vec::new(); }
+    }
 
+    fn rewrite_cut_table(
+        name: &TableName, keys: &BTreeSet<Vec<u8>>, held: &Arc<Table>, told: u64,
+        shared: &mut BTreeMap<TableName, (Arc<Table>, Arc<Table>)>,
+    ) -> Option<Arc<Table>> {
+        if let Some((before, after)) = shared.get(name) && Arc::ptr_eq(before, held) {
+            return Some(Arc::clone(after));
+        }
+        let ended: Vec<_> = keys.iter().filter(|key| held.rows.get(key).is_some_and(|events| events.ended(told))).collect();
+        if ended.is_empty() { return None; }
+        let mut table = held.as_ref().clone();
+        for key in ended { table.forget(key); }
+        let table = Arc::new(table);
+        shared.insert(name.clone(), (Arc::clone(held), Arc::clone(&table)));
+        Some(table)
+    }
+
+    fn drop_from_cut(
+        &self, entry: &mut Arc<Entry>, told: u64, shared: &mut BTreeMap<TableName, (Arc<Table>, Arc<Table>)>,
+    ) -> bool {
+        let mut tables = Vec::new();
+        for (name, keys) in &self.0 {
+            if let Some(held) = entry.state.tables.get(name)
+                && let Some(updated) = Self::rewrite_cut_table(name, keys, held, told, shared)
+            {
+                tables.push((name.clone(), updated));
+            }
+        }
+        if tables.is_empty() { return false; }
+        let state = Arc::make_mut(&mut Arc::make_mut(entry).state);
+        for (name, table) in tables {
+            let gone: BTreeSet<_> = self.0[&name].iter().filter(|key| table.rows.get(key).is_none()).cloned().collect();
+            state.forget_expiries(&name, &gone);
+            state.tables.insert(name, table);
+        }
+        true
+    }
+
+    /// Takes the rows that ended out of every cut, and returns the cuts that it changed. A row that a retained commit still
+    /// names as erased stays until that commit is told to nobody. A row with a standing image, or with a change that is still
+    /// told, stays too: another write names its key.
+    pub(super) fn drop_from(mut self, cuts: &mut Cuts) -> Vec<u64> {
+        let told = first_told(cuts);
+        self.prune_active_candidates(cuts, told);
+        if self.0.is_empty() { return Vec::new(); }
         // Neighbouring cuts share a table that no commit between them changed, and they go on sharing it.
         let mut shared = BTreeMap::<TableName, (Arc<Table>, Arc<Table>)>::new();
         let mut changed = Vec::new();
         for at in cuts.keys().copied().collect::<Vec<_>>() {
             let entry = cuts.get_mut(&at).expect("a retained cut exists");
-            let mut tables = Vec::new();
-            for (name, keys) in &self.0 {
-                let Some(held) = entry.state.tables.get(name) else { continue };
-                if let Some((before, after)) = shared.get(name) && Arc::ptr_eq(before, held) {
-                    tables.push((name.clone(), Arc::clone(after)));
-                    continue;
-                }
-                let ended: Vec<_> = keys.iter().filter(|key| held.rows.get(key).is_some_and(|events| events.ended(told))).collect();
-                if ended.is_empty() { continue; }
-                let mut table = held.as_ref().clone();
-                for key in ended { table.forget(key); }
-                let table = Arc::new(table);
-                shared.insert(name.clone(), (Arc::clone(held), Arc::clone(&table)));
-                tables.push((name.clone(), table));
+            if self.drop_from_cut(entry, told, &mut shared) {
+                changed.push(at);
             }
-            if tables.is_empty() { continue; }
-            let state = Arc::make_mut(&mut Arc::make_mut(entry).state);
-            for (name, table) in tables {
-                let gone: BTreeSet<_> = self.0[&name].iter().filter(|key| table.rows.get(key).is_none()).cloned().collect();
-                state.forget_expiries(&name, &gone);
-                state.tables.insert(name, table);
-            }
-            changed.push(at);
         }
         changed
     }
@@ -156,7 +182,11 @@ impl MemoryDatabase {
     pub(super) fn drop_erased_keys(&mut self, family: &mut Family, mut ended: EndedRows) {
         let own = DatabaseId(self.id);
         let floor = self.retention.floor;
-        if family.names_keys_at(own, Version(floor)) && self.retention.tells_no_more(floor, self.state.reaction_frontier()) {
+        let should_end = retention_step::should_end_floor_commit(
+            family.names_keys_at(own, Version(floor)),
+            self.retention.tells_no_more(floor, self.state.reaction_frontier()),
+        );
+        if should_end {
             let told = ended.end_floor_commit(&mut self.history);
             self.keyed_history.forget(floor, &told.feed, &self.row_iids);
             // The member's view of the cut goes with the old entry.

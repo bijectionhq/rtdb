@@ -16,14 +16,13 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use std::borrow::Cow;
-use std::fmt::{
-    self,
-    Write as _,
-};
+use std::fmt;
 
 /// Deterministic maths for spatial owners outside this crate.
 pub use libm;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
 mod affine;
 #[allow(clippy::indexing_slicing, reason = "A vertex index is taken modulo the length of a ring of at least three, and other indexes come from the list they read.")]
 pub mod arcs;
@@ -152,7 +151,11 @@ impl GeometryDeclaration {
 
     /// Whether every value admitted under `self` is admitted under `other`.
     pub fn within(&self, other: &GeometryDeclaration) -> bool {
-        self.space == other.space && self.size <= other.size
+        admission_step::declaration_within(
+            self.space == other.space,
+            self.size == Size::Large,
+            other.size == Size::Large,
+        )
     }
 }
 
@@ -184,26 +187,33 @@ impl TierBound {
             TierBound::Components => "geometry_components",
             TierBound::Depth => "geometry_depth",
             TierBound::WkbBytes => "geometry_wkb_bytes",
+            other => other.resource_name(),
+        }
+    }
+
+    fn resource_name(self) -> &'static str {
+        match self {
             TierBound::Positions => "geometry_positions",
             TierBound::Rings => "geometry_rings",
             TierBound::Bytes => "geometry_bytes",
             TierBound::WorkSteps => "geometry_work_steps",
             TierBound::AllocatedBytes => "geometry_allocated_bytes",
+            _ => "geometry_array",
         }
     }
 
     /// The limit the large tier enforces, in the bound's own unit.
     pub fn limit(self) -> u64 {
-        (match self {
-            TierBound::Array | TierBound::Components => LARGE.ring_coordinates,
-            TierBound::Depth => 16,
-            TierBound::WkbBytes => LARGE.wkb_max_bytes(true),
-            TierBound::Positions => LARGE.coordinates,
-            TierBound::Rings => LARGE.rings,
-            TierBound::Bytes => LARGE.bytes,
-            TierBound::WorkSteps => bounds::GEOMETRY_WORK_STEPS,
-            TierBound::AllocatedBytes => bounds::GEOMETRY_WORK_ALLOCATED_BYTES,
-        }) as u64
+        admission_step::tier_bound_limit(
+            self as u8,
+            LARGE.ring_coordinates,
+            LARGE.coordinates,
+            LARGE.rings,
+            LARGE.bytes,
+            bounds::GEOMETRY_WORK_STEPS,
+            bounds::GEOMETRY_WORK_ALLOCATED_BYTES,
+            LARGE.wkb_max_bytes(true),
+        ) as u64
     }
 }
 
@@ -307,31 +317,27 @@ impl Limits {
     /// The refusal of a value over the tier: past the large tier it names
     /// the tier bound that refused.
     fn over(&self, reason: String, bound: TierBound) -> GeometryRefusal {
+        let limit = admission_step::tier_bound_limit(
+            bound as u8,
+            self.ring_coordinates,
+            self.coordinates,
+            self.rings,
+            self.bytes,
+            bounds::GEOMETRY_WORK_STEPS,
+            bounds::GEOMETRY_WORK_ALLOCATED_BYTES,
+            self.wkb_max_bytes(true),
+        ) as u64;
         GeometryRefusal {
             code: GeometryRefusalCode::SpatialWorkLimit,
             message: format!("Invalid geometry: {reason}"),
-            bound: Some(GeometryBound {
-                kind: bound,
-                limit: (match bound {
-                    TierBound::Array | TierBound::Components => self.ring_coordinates,
-                    TierBound::Depth => 16,
-                    TierBound::WkbBytes => self.wkb_max_bytes(true),
-                    TierBound::Positions => self.coordinates,
-                    TierBound::Rings => self.rings,
-                    TierBound::Bytes => self.bytes,
-                    TierBound::WorkSteps => bounds::GEOMETRY_WORK_STEPS,
-                    TierBound::AllocatedBytes => bounds::GEOMETRY_WORK_ALLOCATED_BYTES,
-                }) as u64,
-            }),
+            bound: Some(GeometryBound { kind: bound, limit }),
         }
     }
 
     /// Largest WKB of one value of the tier: 16 bytes per position (24 with
     /// heights), a count per ring, a header per member.
     pub fn wkb_max_bytes(&self, z: bool) -> usize {
-        self.coordinates * (if z { 24 } else { 16 })
-            + self.rings * 4
-            + (self.ring_coordinates + 1) * (9 + if z { 24 } else { 16 })
+        admission_step::wkb_max_bytes(self.coordinates, self.rings, self.ring_coordinates, z)
     }
 }
 
@@ -359,16 +365,23 @@ impl Gv {
     }
 }
 
+fn gv_number(value: &serde_json::Number) -> Gv {
+    if let Some(int_val) = value.as_i64() {
+        Gv::Int64(int_val)
+    } else if let Some(float_val) = value.as_f64() {
+        Gv::Float(float_val)
+    } else {
+        Gv::Other
+    }
+}
+
 impl From<&serde_json::Value> for Gv {
     fn from(value: &serde_json::Value) -> Self {
         use serde_json::Value;
         match value {
             Value::Null => Self::Null,
             Value::Bool(value) => Self::Bool(*value),
-            Value::Number(value) => match value.as_i64() {
-                Some(value) => Self::Int64(value),
-                None => value.as_f64().map(Self::Float).unwrap_or(Self::Other),
-            },
+            Value::Number(value) => gv_number(value),
             Value::String(value) => Self::String(value.clone()),
             Value::Array(values) => Self::Array(values.iter().map(Self::from).collect()),
             Value::Object(values) => Self::Object(
@@ -614,13 +627,7 @@ impl Kind {
     }
 
     pub fn depth(self) -> usize {
-        match self {
-            Kind::Point => 1,
-            Kind::MultiPoint | Kind::LineString => 2,
-            Kind::MultiLineString | Kind::Polygon => 3,
-            Kind::MultiPolygon => 4,
-            Kind::GeometryCollection => 0,
-        }
+        admission_step::kind_depth(self.wkb_code())
     }
 
     pub fn wkb_code(self) -> i64 {
@@ -650,12 +657,7 @@ impl Kind {
 
     /// The member type of a multipart type (`kind[5:]`).
     pub fn member(self) -> Option<Self> {
-        match self {
-            Kind::MultiPoint => Some(Kind::Point),
-            Kind::MultiLineString => Some(Kind::LineString),
-            Kind::MultiPolygon => Some(Kind::Polygon),
-            _ => None,
-        }
+        admission_step::kind_member_code(self.wkb_code()).and_then(Self::from_wkb_code)
     }
 }
 
@@ -784,33 +786,12 @@ impl Geometry {
         let contents = match &self.coords {
             Coords::Empty => array(vec![]),
             Coords::Point(p) => pos(p),
-            Coords::MultiPoint(ps) => array(
-                ps.iter()
-                    .map(|p| p.as_ref().map_or_else(|| array(vec![]), &mut pos))
-                    .collect(),
-            ),
+            Coords::MultiPoint(ps) => map_multipoint_coords(ps, &mut pos, array),
             Coords::Points(ps) => array(ps.iter().map(&mut pos).collect()),
-            Coords::Lines(ls) => array(
-                ls.iter()
-                    .map(|l| array(l.iter().map(&mut pos).collect()))
-                    .collect(),
-            ),
-            Coords::Polygons(ps) => array(
-                ps.iter()
-                    .map(|rs| {
-                        array(
-                            rs.iter()
-                                .map(|r| array(r.iter().map(&mut pos).collect()))
-                                .collect(),
-                        )
-                    })
-                    .collect(),
-            ),
+            Coords::Lines(ls) => map_lines_coords(ls, &mut pos, array),
+            Coords::Polygons(ps) => array(ps.iter().map(|rs| map_lines_coords(rs, &mut pos, array)).collect()),
             Coords::Collection(members) => array(
-                members
-                    .iter()
-                    .map(|member| member.map_value_with(position, array, object))
-                    .collect(),
+                members.iter().map(|m| m.map_value_with(position, array, object)).collect(),
             ),
         };
         object(self.kind, contents)
@@ -822,52 +803,24 @@ impl Geometry {
         work.charge(self.position_count().saturating_add(1))?;
         self.space.dimensions = Dimensions::Xy;
         self.heights = None;
-        self.coords = match self.coords {
-            Coords::Points(mut points) if self.kind == Kind::LineString => {
-                points.dedup();
-                if let &[point] = points.as_slice() {
-                    self.kind = Kind::Point;
-                    Coords::Point(point)
-                } else {
-                    Coords::Points(points)
-                }
+        let (kind, coords) = match self.coords {
+            Coords::Points(points) if self.kind == Kind::LineString => ground_line(points),
+            Coords::Lines(lines) if self.kind == Kind::MultiLineString => {
+                ground_multiline(lines, &self.space, work)?
             },
-            Coords::Lines(mut lines) if self.kind == Kind::MultiLineString => {
-                for line in &mut lines {
-                    line.dedup();
-                }
-                if lines.iter().any(|line| line.len() == 1) {
-                    work.allocate(lines.len().saturating_mul(
-                        std::mem::size_of::<Geometry>() + self.space.retained_bytes(),
-                    ))?;
-                    let members = lines
+            Coords::Collection(members) => (
+                self.kind,
+                Coords::Collection(
+                    members
                         .into_iter()
-                        .map(|line| {
-                            if let &[point] = line.as_slice() {
-                                Self::new(Kind::Point, Coords::Point(point), self.space.clone())
-                            } else {
-                                Self::new(
-                                    Kind::LineString,
-                                    Coords::Points(line),
-                                    self.space.clone(),
-                                )
-                            }
-                        })
-                        .collect();
-                    self.kind = Kind::GeometryCollection;
-                    Coords::Collection(members)
-                } else {
-                    Coords::Lines(lines)
-                }
-            },
-            Coords::Collection(members) => Coords::Collection(
-                members
-                    .into_iter()
-                    .map(|member| member.ground_projection(work))
-                    .collect::<Result<_, _>>()?,
+                        .map(|member| member.ground_projection(work))
+                        .collect::<Result<_, _>>()?,
+                ),
             ),
-            coordinates => coordinates,
+            coordinates => (self.kind, coordinates),
         };
+        self.kind = kind;
+        self.coords = coords;
         Ok(self)
     }
 
@@ -921,6 +874,55 @@ impl Geometry {
     }
 }
 
+fn map_multipoint_coords<T>(
+    ps: &[Option<Pos>],
+    pos: &mut dyn FnMut(&Pos) -> T,
+    array: &dyn Fn(Vec<T>) -> T,
+) -> T {
+    array(ps.iter().map(|p| match p { Some(p) => pos(p), None => array(vec![]) }).collect())
+}
+
+fn map_lines_coords<T>(
+    ls: &[Vec<Pos>],
+    pos: &mut dyn FnMut(&Pos) -> T,
+    array: &dyn Fn(Vec<T>) -> T,
+) -> T {
+    array(ls.iter().map(|l| array(l.iter().map(&mut *pos).collect())).collect())
+}
+
+fn ground_line(mut points: Vec<Pos>) -> (Kind, Coords) {
+    points.dedup();
+    if admission_step::ground_line_collapses(points.len())
+        && let Some(&point) = points.first()
+    {
+        (Kind::Point, Coords::Point(point))
+    } else {
+        (Kind::LineString, Coords::Points(points))
+    }
+}
+
+fn ground_multiline(
+    mut lines: Vec<Vec<Pos>>,
+    space: &GeometrySpace,
+    work: &mut GeometryWork,
+) -> Result<(Kind, Coords), GeometryRefusal> {
+    for line in &mut lines {
+        line.dedup();
+    }
+    if !lines.iter().any(|line| admission_step::ground_line_collapses(line.len())) {
+        return Ok((Kind::MultiLineString, Coords::Lines(lines)));
+    }
+    work.allocate(lines.len().saturating_mul(std::mem::size_of::<Geometry>() + space.retained_bytes()))?;
+    let members = lines
+        .into_iter()
+        .map(|line| {
+            let (kind, coords) = ground_line(line);
+            Geometry::new(kind, coords, space.clone())
+        })
+        .collect();
+    Ok((Kind::GeometryCollection, Coords::Collection(members)))
+}
+
 impl From<&Geometry> for Gv {
     fn from(value: &Geometry) -> Self {
         value.map_value(
@@ -938,44 +940,124 @@ pub fn geojson(kind: Kind, coordinates: Gv) -> Gv {
     ])
 }
 
-/// The canonical JSON text of a decoded value: bytes are not a geometry
-/// member.
-pub fn js_json(value: &Gv, out: &mut String) -> Result<(), GeometryRefusal> {
+fn js_json_array(items: &[Gv], out: &mut String) -> Result<(), GeometryRefusal> {
+    out.push('[');
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        js_json(item, out)?;
+    }
+    out.push(']');
+    Ok(())
+}
+
+fn js_json_object(fields: &[(String, Gv)], out: &mut String) -> Result<(), GeometryRefusal> {
+    out.push('{');
+    for (i, (k, v)) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        json::string(k, out);
+        out.push(':');
+        js_json(v, out)?;
+    }
+    out.push('}');
+    Ok(())
+}
+
+fn js_json_int(value: i64, out: &mut String) {
+    if value.unsigned_abs() >= 1 << 53 {
+        out.push_str(&json::number(value as f64));
+    } else {
+        out.push_str(&value.to_string());
+    }
+}
+
+fn js_json_scalar(value: &Gv, out: &mut String) -> bool {
     match value {
         Gv::Null => out.push_str("null"),
         Gv::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Gv::Int64(i) if i.unsigned_abs() >= 1 << 53 => out.push_str(&json::number(*i as f64)),
-        Gv::Int64(i) => {
-            let _ = write!(out, "{i}");
-        },
-        Gv::Float(f) if f.is_finite() => out.push_str(&json::number(*f)),
-        Gv::Float(_) => out.push_str("null"),
+        Gv::Int64(i) => js_json_int(*i, out),
+        Gv::Float(f) => out.push_str(if f.is_finite() { &json::number(*f) } else { "null" }),
         Gv::String(s) => json::string(s, out),
-        Gv::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                js_json(item, out)?;
-            }
-            out.push(']');
-        },
-        Gv::Object(fields) => {
-            out.push('{');
-            for (i, (k, v)) in fields.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                json::string(k, out);
-                out.push(':');
-                js_json(v, out)?;
-            }
-            out.push('}');
-        },
-        Gv::Other => return Err(invalid("expected geometry object")),
+        _ => return false,
     }
-    Ok(())
+    true
+}
+
+/// The canonical JSON text of a decoded value: bytes are not a geometry
+/// member.
+pub fn js_json(value: &Gv, out: &mut String) -> Result<(), GeometryRefusal> {
+    if js_json_scalar(value, out) {
+        return Ok(());
+    }
+    match value {
+        Gv::Array(items) => js_json_array(items, out),
+        Gv::Object(fields) => js_json_object(fields, out),
+        _ => Err(invalid("expected geometry object")),
+    }
+}
+
+fn quoted_json_length(value: &str, work: &mut GeometryWork) -> Result<usize, GeometryRefusal> {
+    work.charge(value.len())?;
+    let body: usize = value
+        .chars()
+        .map(|ch| admission_step::json_char_escaped_len(ch as u32, ch.len_utf8()))
+        .sum();
+    Ok(2 + body)
+}
+
+fn json_int_length(value: i64) -> usize {
+    if value.unsigned_abs() >= 1 << 53 {
+        json::number_len(value as f64)
+    } else {
+        decimal_digits(value.unsigned_abs()) + usize::from(value < 0)
+    }
+}
+
+fn json_array_length<'a, V: AdmissionValue<'a>>(
+    values: impl AdmissionArray<V>,
+    work: &mut GeometryWork,
+    depth: usize,
+) -> Result<usize, GeometryRefusal> {
+    let mut length = 2 + values.len().saturating_sub(1);
+    for value in values {
+        length += json_length(value, work, depth + 1)?;
+    }
+    Ok(length)
+}
+
+fn json_object_length<'a, V: AdmissionValue<'a>>(
+    values: impl Iterator<Item = (Cow<'a, str>, V)>,
+    work: &mut GeometryWork,
+    depth: usize,
+) -> Result<usize, GeometryRefusal> {
+    let mut length = 2;
+    for (index, (key, value)) in values.enumerate() {
+        length += usize::from(index != 0)
+            + quoted_json_length(&key, work)?
+            + 1
+            + json_length(value, work, depth + 1)?;
+    }
+    Ok(length)
+}
+
+fn json_view_length<'a, V: AdmissionValue<'a>>(
+    view: AdmissionView<'a, impl AdmissionArray<V>, impl Iterator<Item = (Cow<'a, str>, V)>>,
+    work: &mut GeometryWork,
+    depth: usize,
+) -> Result<usize, GeometryRefusal> {
+    match view {
+        AdmissionView::Null => Ok(4),
+        AdmissionView::Bool(value) => Ok(5 - usize::from(value)),
+        AdmissionView::Int64(value) => Ok(json_int_length(value)),
+        AdmissionView::Float(value) => Ok(json_float_length(value)),
+        AdmissionView::String(value) => quoted_json_length(&value, work),
+        AdmissionView::Array(values) => json_array_length(values, work, depth),
+        AdmissionView::Object(values) => json_object_length(values, work, depth),
+        AdmissionView::Other => Err(invalid("expected geometry object")),
+    }
 }
 
 /// Count canonical JSON bytes without constructing a second geometry-sized
@@ -985,48 +1067,15 @@ fn json_length<'a>(
     work: &mut GeometryWork,
     depth: usize,
 ) -> Result<usize, GeometryRefusal> {
-    if depth > 64 {
+    if !admission_step::admit_depth_ok(depth, 64) {
         return Err(invalid("Geometry value nesting exceeds 64"));
     }
     work.charge(1)?;
-    fn quoted(value: &str, work: &mut GeometryWork) -> Result<usize, GeometryRefusal> {
-        work.charge(value.len())?;
-        Ok(2 + value
-            .chars()
-            .map(|value| match value {
-                '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
-                value if (value as u32) < 0x20 => 6,
-                value => value.len_utf8(),
-            })
-            .sum::<usize>())
-    }
-    Ok(match value.view() {
-        AdmissionView::Null => 4,
-        AdmissionView::Bool(value) => if value { 4 } else { 5 },
-        AdmissionView::Int64(value) if value.unsigned_abs() >= 1 << 53 => {
-            json::number_len(value as f64)
-        },
-        AdmissionView::Int64(value) => decimal_digits(value.unsigned_abs()) + usize::from(value < 0),
-        AdmissionView::Float(value) if value.is_finite() => json::number_len(value),
-        AdmissionView::Float(_) => 4,
-        AdmissionView::String(value) => quoted(&value, work)?,
-        AdmissionView::Array(values) => {
-            let mut length = 2 + values.len().saturating_sub(1);
-            for value in values {
-                length += json_length(value, work, depth + 1)?;
-            }
-            length
-        },
-        AdmissionView::Object(values) => {
-            let mut length = 2;
-            for (index, (key, value)) in values.enumerate() {
-                length += usize::from(index != 0) + quoted(&key, work)? + 1
-                    + json_length(value, work, depth + 1)?;
-            }
-            length
-        },
-        AdmissionView::Other => return Err(invalid("expected geometry object")),
-    })
+    json_view_length(value.view(), work, depth)
+}
+
+fn json_float_length(value: f64) -> usize {
+    if value.is_finite() { json::number_len(value) } else { 4 }
 }
 
 fn decimal_digits(value: u64) -> usize {
@@ -1146,8 +1195,11 @@ impl GeometryWork {
             steps: 0,
             allocated_bytes: 0,
             peak_allocated_bytes: 0,
-            step_limit: steps.min(TierBound::WorkSteps.limit() as usize),
-            allocation_limit: allocated_bytes.min(TierBound::AllocatedBytes.limit() as usize),
+            step_limit: admission_step::work_clamp_limit(steps, TierBound::WorkSteps.limit() as usize),
+            allocation_limit: admission_step::work_clamp_limit(
+                allocated_bytes,
+                TierBound::AllocatedBytes.limit() as usize,
+            ),
         }
     }
 
@@ -1157,7 +1209,7 @@ impl GeometryWork {
 
     /// Capacity available to optional planning work before doing that work.
     pub fn remaining_steps(&self) -> usize {
-        self.step_limit.saturating_sub(self.steps)
+        admission_step::work_remaining(self.step_limit, self.steps)
     }
 
     pub fn usage(&self) -> GeometryWorkUsage {
@@ -1190,7 +1242,7 @@ impl GeometryWork {
         bound: TierBound,
         limit: usize,
     ) -> Result<(), GeometryRefusal> {
-        if amount > limit.saturating_sub(*used) {
+        let Some(next) = admission_step::work_take(*used, amount, limit) else {
             return Err(GeometryRefusal {
                 code: GeometryRefusalCode::SpatialWorkLimit,
                 message: format!("Geometry operation exceeds {} ({limit})", bound.name()),
@@ -1199,8 +1251,8 @@ impl GeometryWork {
                     limit: limit as u64,
                 }),
             });
-        }
-        *used += amount;
+        };
+        *used = next;
         Ok(())
     }
 
@@ -1238,7 +1290,8 @@ impl GeometryWork {
             return Err(error);
         }
         self.observed_bytes += bytes;
-        self.peak_allocated_bytes = self.peak_allocated_bytes.max(self.allocated_bytes);
+        self.peak_allocated_bytes =
+            admission_step::work_peak(self.peak_allocated_bytes, self.allocated_bytes);
         Ok(())
     }
 
@@ -1250,20 +1303,20 @@ impl GeometryWork {
             TierBound::AllocatedBytes,
             self.allocation_limit,
         )?;
-        self.peak_allocated_bytes = self.peak_allocated_bytes.max(self.allocated_bytes);
+        self.peak_allocated_bytes =
+            admission_step::work_peak(self.peak_allocated_bytes, self.allocated_bytes);
         Ok(())
     }
 
     pub fn release(&mut self, bytes: usize) {
-        assert!(
-            bytes <= self.allocated_bytes,
-            "Invalid geometry allocation release"
-        );
-        self.allocated_bytes -= bytes;
-        let observed = bytes.min(self.observed_bytes);
-        self.observed_bytes -= observed;
-        if let Some(observer) = &self.observer {
-            observer.release(observed);
+        let release = admission_step::work_release(self.allocated_bytes, self.observed_bytes, bytes);
+        assert!(release.is_some(), "Invalid geometry allocation release");
+        if let Some((new_alloc, rel_obs, new_obs)) = release {
+            self.allocated_bytes = new_alloc;
+            self.observed_bytes = new_obs;
+            if let Some(observer) = &self.observer {
+                observer.release(rel_obs);
+            }
         }
     }
 }
@@ -1277,7 +1330,59 @@ struct Admission<'l, 'w> {
     heights: Option<Vec<f64>>,
 }
 
+fn expected_coord_error(space: &GeometrySpace) -> GeometryRefusal {
+    let message = match (&space.frame, &space.dimensions) {
+        (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }, Dimensions::Xy) => {
+            "expected WGS84 longitude/latitude"
+        },
+        (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }, Dimensions::Xyz { .. }) => {
+            "expected WGS84 longitude/latitude and height"
+        },
+        (CoordinateFrame::Cartesian { .. }, Dimensions::Xy) => "expected finite XY coordinates",
+        (CoordinateFrame::Cartesian { .. }, Dimensions::Xyz { .. }) => {
+            "expected finite XYZ coordinates"
+        },
+    };
+    invalid(message)
+}
+
+fn height_unit_scale(dimensions: &Dimensions) -> f64 {
+    match dimensions {
+        Dimensions::Xyz { unit, .. } => unit.metres_per_unit.get(),
+        Dimensions::Xy => 1.0,
+    }
+}
+
+fn normalize_zero(value: f64) -> f64 {
+    if value == 0.0 { 0.0 } else { value }
+}
+
+fn check_coord_domain(x: f64, y: f64) -> Result<Pos, GeometryRefusal> {
+    let coordinate_limit = f64::MAX.sqrt().sqrt() / 16.0;
+    if x.abs() > coordinate_limit || y.abs() > coordinate_limit {
+        return Err(invalid("Pos exceeds the binary64 topology domain"));
+    }
+    Ok([normalize_zero(x), normalize_zero(y)])
+}
+
 impl Admission<'_, '_> {
+    fn admit_height(&mut self, height: Option<f64>) -> Result<(), GeometryRefusal> {
+        let Some(heights) = &mut self.heights else {
+            return Ok(());
+        };
+        self.work.allocate(16)?;
+        let Some(height) = height else {
+            return Err(expected_coord_error(self.space));
+        };
+        let over_wgs84 = self.space.frame == CoordinateFrame::Wgs84
+            && height.abs() * height_unit_scale(&self.space.dimensions) > HEIGHT_LIMIT_METRES;
+        if over_wgs84 || height.abs() > f64::MAX.sqrt().sqrt() / 16.0 {
+            return Err(invalid("height bound"));
+        }
+        heights.push(normalize_zero(height));
+        Ok(())
+    }
+
     /// One coordinate, -0 normalized to 0, and whether both ordinates are
     /// Python integers.
     fn point<'a>(
@@ -1287,81 +1392,64 @@ impl Admission<'_, '_> {
         self.work.charge(1)?;
         self.count += 1;
         if self.count > self.limits.coordinates {
-            let limits = self.limits;
-            return Err(limits.over(
-                format!(
-                    "coordinate bound{}",
-                    limits.detail(|| format!("more than {} positions", limits.coordinates))
-                ),
-                TierBound::Positions,
-            ));
+            let detail = self.limits.detail(|| format!("more than {} positions", self.limits.coordinates));
+            return Err(self.limits.over(format!("coordinate bound{detail}"), TierBound::Positions));
         }
-        let refused = || {
-            invalid(match (&self.space.frame, &self.space.dimensions) {
-                (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }, Dimensions::Xy) => {
-                    "expected WGS84 longitude/latitude"
-                },
-                (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }, Dimensions::Xyz { .. }) => {
-                    "expected WGS84 longitude/latitude and height"
-                },
-                (CoordinateFrame::Cartesian { .. }, Dimensions::Xy) => {
-                    "expected finite XY coordinates"
-                },
-                (CoordinateFrame::Cartesian { .. }, Dimensions::Xyz { .. }) => {
-                    "expected finite XYZ coordinates"
-                },
-            })
-        };
         let Some(AdmissionView::Array(items)) = value.map(AdmissionValue::view) else {
-            return Err(refused());
+            return Err(expected_coord_error(self.space));
         };
-        if items.len() != if self.heights.is_some() { 3 } else { 2 } {
-            return Err(refused());
+        if items.len() != admission_step::position_arity(self.heights.is_some()) {
+            return Err(expected_coord_error(self.space));
         }
         let mut items = items.into_iter();
-        let (x, y) = match (
+        let (Some(x), Some(y)) = (
             items.next().and_then(admission_number),
             items.next().and_then(admission_number),
-        ) {
-            (Some(x), Some(y)) => (x, y),
-            _ => return Err(refused()),
+        ) else {
+            return Err(expected_coord_error(self.space));
         };
         if self.space.frame.is_geographic() && !boxes::on_earth(x, y) {
-            return Err(refused());
+            return Err(expected_coord_error(self.space));
         }
-        if let Some(heights) = &mut self.heights {
-            self.work.allocate(16)?;
-            let height = items
-                .next()
-                .and_then(admission_number)
-                .ok_or_else(refused)?;
-            if (self.space.frame == CoordinateFrame::Wgs84
-                && height.abs()
-                    * match &self.space.dimensions {
-                        Dimensions::Xyz { unit, .. } => unit.metres_per_unit.get(),
-                        Dimensions::Xy => 1.0,
-                    }
-                    > HEIGHT_LIMIT_METRES)
-                || height.abs() > f64::MAX.sqrt().sqrt() / 16.0
-            {
-                return Err(invalid("height bound"));
-            }
-            heights.push(if height == 0.0 { 0.0 } else { height });
-        }
-        let coordinate_limit = f64::MAX.sqrt().sqrt() / 16.0;
-        if x.abs() > coordinate_limit || y.abs() > coordinate_limit {
-            return Err(invalid("Pos exceeds the binary64 topology domain"));
-        }
-        Ok([
-            if x == 0.0 { 0.0 } else { x },
-            if y == 0.0 { 0.0 } else { y },
-        ])
+        self.admit_height(items.next().and_then(admission_number))?;
+        check_coord_domain(x, y)
     }
 
-    #[allow(
-        clippy::indexing_slicing,
-        reason = "Each position pushed one height, and a ring that reaches its checks has at least four positions."
-    )]
+    #[allow(clippy::indexing_slicing, reason = "Each position pushed one height, and `i` is in `1..ps.len()`.")]
+    fn check_line_edges(
+        &mut self,
+        ps: &[Pos],
+        ring: bool,
+        height_start: usize,
+    ) -> Result<(), GeometryRefusal> {
+        for i in 1..ps.len() {
+            let same_z = ring
+                || self.heights.as_ref().is_none_or(|h| h[height_start + i - 1] == h[height_start + i]);
+            if ps[i - 1] == ps[i] && same_z {
+                return Err(invalid("two adjacent positions are equal as doubles"));
+            }
+            if topology::antipodal_edge(&self.space.frame, ps[i - 1], ps[i], self.work)? {
+                return Err(invalid("An edge joins antipodal vertices, which fix no unique arc"));
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "A ring reaching this check has at least four positions and matching heights.")]
+    fn check_ring_bounds(&mut self, ps: &[Pos], height_start: usize) -> Result<(), GeometryRefusal> {
+        self.rings += 1;
+        if self.rings > self.limits.rings {
+            let detail = self.limits.detail(|| format!("more than {} rings", self.limits.rings));
+            return Err(self.limits.over(format!("ring bound or unclosed ring{detail}"), TierBound::Rings));
+        }
+        let last = ps.len() - 1;
+        let z_mismatch = self.heights.as_ref().is_some_and(|h| h[height_start] != h[height_start + last]);
+        if ps[0] != ps[last] || z_mismatch {
+            return Err(invalid("ring bound or unclosed ring"));
+        }
+        Ok(())
+    }
+
     fn line<'a>(
         &mut self,
         value: Option<impl AdmissionValue<'a>>,
@@ -1377,44 +1465,12 @@ impl Admission<'_, '_> {
         if !ring && ps.is_empty() {
             return Ok(ps);
         }
-        if ps.len() < if ring { 4 } else { 2 } {
+        if ps.len() < admission_step::line_min_positions(ring) {
             return Err(invalid("short line/ring"));
         }
-        for i in 1..ps.len() {
-            if ps[i - 1] == ps[i]
-                && (ring
-                    || self.heights.as_ref().is_none_or(|heights| {
-                        heights[height_start + i - 1] == heights[height_start + i]
-                    }))
-            {
-                return Err(invalid("two adjacent positions are equal as doubles"));
-            }
-            if topology::antipodal_edge(&self.space.frame, ps[i - 1], ps[i], self.work)? {
-                return Err(invalid(
-                    "An edge joins antipodal vertices, which fix no unique arc",
-                ));
-            }
-        }
+        self.check_line_edges(&ps, ring, height_start)?;
         if ring {
-            self.rings += 1;
-            let over = self.rings > self.limits.rings;
-            if over {
-                let limits = self.limits;
-                return Err(limits.over(
-                    format!(
-                        "ring bound or unclosed ring{}",
-                        limits.detail(|| format!("more than {} rings", limits.rings))
-                    ),
-                    TierBound::Rings,
-                ));
-            }
-            if ps[0] != ps[ps.len() - 1]
-                || self.heights.as_ref().is_some_and(|heights| {
-                    heights[height_start] != heights[height_start + ps.len() - 1]
-                })
-            {
-                return Err(invalid("ring bound or unclosed ring"));
-            }
+            self.check_ring_bounds(&ps, height_start)?;
         }
         Ok(ps)
     }
@@ -1474,100 +1530,161 @@ fn admit_coordinates<'a>(
     admit_coordinates_nested(value, space, limits, work, 0)
 }
 
-fn admit_coordinates_nested<'a>(
-    value: impl AdmissionValue<'a>,
+struct ObjectMembers<V> {
+    kind: Kind,
+    coordinates: Option<V>,
+    geometries: Option<V>,
+}
+
+fn parse_object_kind<'a, V: AdmissionValue<'a>>(kind_value: Option<V>) -> Result<Kind, GeometryRefusal> {
+    let kind = match kind_value.map(AdmissionValue::view) {
+        Some(AdmissionView::String(name)) => Kind::parse(&name),
+        _ => None,
+    };
+    kind.ok_or_else(|| invalid("unsupported geometry type"))
+}
+
+fn scan_object_members<'a, V: AdmissionValue<'a>>(
+    value: V,
+) -> Result<ObjectMembers<V>, GeometryRefusal> {
+    let AdmissionView::Object(members) = value.view() else {
+        return Err(invalid("expected geometry object"));
+    };
+    let (mut kind_value, mut coordinates, mut geometries, mut unsupported) = (None, None, None, false);
+    for (key, member) in members {
+        match key.as_ref() {
+            "type" => { kind_value.get_or_insert(member); },
+            "coordinates" => { coordinates.get_or_insert(member); },
+            "geometries" => { geometries.get_or_insert(member); },
+            _ => unsupported = true,
+        }
+    }
+    let kind = parse_object_kind(kind_value)?;
+    if !admission_step::object_members_ok(
+        kind == Kind::GeometryCollection,
+        unsupported,
+        coordinates.is_some(),
+        geometries.is_some(),
+    ) {
+        return Err(invalid("unsupported member"));
+    }
+    Ok(ObjectMembers { kind, coordinates, geometries })
+}
+
+fn collection_bound_error(limits: &Limits, code: u8) -> GeometryRefusal {
+    match code {
+        0 => limits.over("collection component bound".into(), TierBound::Components),
+        1 => limits.over("position bound".into(), TierBound::Positions),
+        _ => limits.over("ring bound".into(), TierBound::Rings),
+    }
+}
+
+fn admit_collection<'a>(
+    geometries: Option<impl AdmissionValue<'a>>,
     space: &GeometrySpace,
     limits: &Limits,
     work: &mut GeometryWork,
     depth: usize,
 ) -> Result<Geometry, GeometryRefusal> {
-    if depth > 16 {
-        return Err(limits.over(
-            "geometry collection nesting exceeds 16".into(),
-            TierBound::Depth,
-        ));
+    let (count, members) = array(geometries, limits)?;
+    work.allocate(count.saturating_mul(std::mem::size_of::<Geometry>()))?;
+    let mut out = Vec::with_capacity(count);
+    let (mut components, mut positions, mut rings) = (1usize, 0usize, 0usize);
+    for member in members {
+        let geometry = work.scoped(|w| admit_coordinates_nested(member, space, limits, w, depth + 1))?;
+        let next = admission_step::collection_step(
+            components, positions, rings,
+            geometry.component_count(), geometry.position_count(), geometry.ring_count(),
+            limits.ring_coordinates, limits.coordinates, limits.rings,
+        )
+        .map_err(|code| collection_bound_error(limits, code))?;
+        (components, positions, rings) = next;
+        work.allocate(geometry.retained_bytes())?;
+        out.push(geometry);
     }
-    space.validate_kernel()?;
-    work.charge(1)?;
-    work.allocate(space.retained_bytes())?;
-    let AdmissionView::Object(members) = value.view() else {
-        return Err(invalid("expected geometry object"));
-    };
-    let mut kind_value = None;
-    let mut coordinates = None;
-    let mut geometries = None;
-    let mut unsupported_member = false;
-    for (key, member) in members {
-        match key.as_ref() {
-            "type" => {
-                kind_value.get_or_insert(member);
-            },
-            "coordinates" => {
-                coordinates.get_or_insert(member);
-            },
-            "geometries" => {
-                geometries.get_or_insert(member);
-            },
-            _ => unsupported_member = true,
-        }
+    Ok(Geometry {
+        space: space.clone(),
+        kind: Kind::GeometryCollection,
+        coords: Coords::Collection(out),
+        heights: (!space.is_ground()).then(Vec::new),
+    })
+}
+
+fn admit_multipoint<'a>(
+    admission: &mut Admission<'_, '_>,
+    coordinates: Option<impl AdmissionValue<'a>>,
+) -> Result<Coords, GeometryRefusal> {
+    let (count, items) = array(coordinates, admission.limits)?;
+    admission.work.allocate(count.saturating_mul(std::mem::size_of::<Option<Pos>>()))?;
+    let ps = items
+        .map(|x| {
+            admission.work.charge(1)?;
+            if is_empty_array(x) { Ok(None) } else { admission.point(Some(x)).map(Some) }
+        })
+        .collect::<Result<Vec<_>, GeometryRefusal>>()?;
+    Ok(Coords::MultiPoint(ps))
+}
+
+fn admit_multipolygon<'a>(
+    admission: &mut Admission<'_, '_>,
+    coordinates: Option<impl AdmissionValue<'a>>,
+) -> Result<Coords, GeometryRefusal> {
+    let (_, items) = array(coordinates, admission.limits)?;
+    let (ps, rings): (Vec<_>, Vec<_>) = items
+        .map(|x| admission.polygon(Some(x)))
+        .collect::<Result<Vec<_>, GeometryRefusal>>()?
+        .into_iter()
+        .unzip();
+    let geographic = admission.space.frame.is_geographic();
+    let parts: Vec<&[arcs::Ring]> = rings.iter().map(Vec::as_slice).collect();
+    if parts.len() > 1 && topology::parts_overlap(geographic, &parts, admission.work)? {
+        return Err(invalid("multipart polygons must be disjoint"));
     }
-    let kind = match kind_value.map(AdmissionValue::view) {
-        Some(AdmissionView::String(name)) => Kind::parse(&name),
-        _ => None,
+    Ok(Coords::Polygons(ps))
+}
+
+fn admit_point_coords<'a>(
+    admission: &mut Admission<'_, '_>,
+    coordinates: Option<impl AdmissionValue<'a>>,
+) -> Result<Coords, GeometryRefusal> {
+    if coordinates.is_some_and(is_empty_array) {
+        Ok(Coords::Empty)
+    } else {
+        Ok(Coords::Point(admission.point(coordinates)?))
     }
-    .ok_or_else(|| invalid("unsupported geometry type"))?;
-    let collection = kind == Kind::GeometryCollection;
-    if unsupported_member
-        || (collection && coordinates.is_some())
-        || (!collection && geometries.is_some())
-    {
-        return Err(invalid("unsupported member"));
+}
+
+fn admit_multilinestring<'a>(
+    admission: &mut Admission<'_, '_>,
+    coordinates: Option<impl AdmissionValue<'a>>,
+) -> Result<Coords, GeometryRefusal> {
+    let (_, items) = array(coordinates, admission.limits)?;
+    Ok(Coords::Lines(items.map(|x| admission.line(Some(x), false)).collect::<Result<Vec<_>, _>>()?))
+}
+
+fn admit_kind_coords<'a>(
+    kind: Kind,
+    admission: &mut Admission<'_, '_>,
+    coordinates: Option<impl AdmissionValue<'a>>,
+) -> Result<Coords, GeometryRefusal> {
+    match kind {
+        Kind::Point => admit_point_coords(admission, coordinates),
+        Kind::MultiPoint => admit_multipoint(admission, coordinates),
+        Kind::LineString => Ok(Coords::Points(admission.line(coordinates, false)?)),
+        Kind::MultiLineString => admit_multilinestring(admission, coordinates),
+        Kind::Polygon => Ok(Coords::Lines(admission.polygon(coordinates)?.0)),
+        Kind::MultiPolygon => admit_multipolygon(admission, coordinates),
+        Kind::GeometryCollection => Err(invalid("unsupported geometry type")),
     }
-    let size = work.scoped(|work| {
-        work.allocate(256)?;
-        json_length(value, work, 0)
-    })?;
-    if size > limits.bytes {
-        return Err(limits.over(
-            format!(
-                "byte bound{}",
-                limits.detail(|| format!("{size} bytes, at most {}", limits.bytes))
-            ),
-            TierBound::Bytes,
-        ));
-    }
-    if collection {
-        let (count, members) = array(geometries, limits)?;
-        work.allocate(count.saturating_mul(std::mem::size_of::<Geometry>()))?;
-        let mut geometries = Vec::with_capacity(count);
-        let mut components = 1usize;
-        let mut position_count = 0usize;
-        let mut rings = 0usize;
-        for member in members {
-            let geometry = work
-                .scoped(|work| admit_coordinates_nested(member, space, limits, work, depth + 1))?;
-            components = components.saturating_add(geometry.component_count());
-            if components > limits.ring_coordinates {
-                return Err(limits.over("collection component bound".into(), TierBound::Components));
-            }
-            position_count = position_count.saturating_add(geometry.position_count());
-            rings = rings.saturating_add(geometry.ring_count());
-            if position_count > limits.coordinates {
-                return Err(limits.over("position bound".into(), TierBound::Positions));
-            }
-            if rings > limits.rings {
-                return Err(limits.over("ring bound".into(), TierBound::Rings));
-            }
-            work.allocate(geometry.retained_bytes())?;
-            geometries.push(geometry);
-        }
-        return Ok(Geometry {
-            space: space.clone(),
-            kind,
-            coords: Coords::Collection(geometries),
-            heights: (!space.is_ground()).then(Vec::new),
-        });
-    }
+}
+
+fn admit_non_collection<'a>(
+    kind: Kind,
+    coordinates: Option<impl AdmissionValue<'a>>,
+    space: &GeometrySpace,
+    limits: &Limits,
+    work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
     let mut admission = Admission {
         limits,
         space,
@@ -1576,59 +1693,38 @@ fn admit_coordinates_nested<'a>(
         rings: 0,
         heights: (!space.is_ground()).then(Vec::new),
     };
-    let coords = match kind {
-        Kind::GeometryCollection => return Err(invalid("unsupported geometry type")),
-        Kind::Point if coordinates.is_some_and(is_empty_array) => {
-            Coords::Empty
-        },
-        Kind::Point => Coords::Point(admission.point(coordinates)?),
-        Kind::MultiPoint => {
-            let (count, items) = array(coordinates, limits)?;
-            admission.work.allocate(count.saturating_mul(std::mem::size_of::<Option<Pos>>()))?;
-            let ps = items
-                .map(|x| {
-                    admission.work.charge(1)?;
-                    if is_empty_array(x) {
-                        Ok(None)
-                    } else {
-                        admission.point(Some(x)).map(Some)
-                    }
-                })
-                .collect::<Result<Vec<_>, GeometryRefusal>>()?;
-            Coords::MultiPoint(ps)
-        },
-        Kind::LineString => {
-            Coords::Points(admission.line(coordinates, false)?)
-        },
-        Kind::MultiLineString => {
-            let (_, items) = array(coordinates, limits)?;
-            let ls = items
-                .map(|x| admission.line(Some(x), false))
-                .collect::<Result<Vec<_>, GeometryRefusal>>()?;
-            Coords::Lines(ls)
-        },
-        Kind::Polygon => Coords::Lines(admission.polygon(coordinates)?.0),
-        Kind::MultiPolygon => {
-            let (_, items) = array(coordinates, limits)?;
-            let (ps, rings): (Vec<_>, Vec<_>) = items
-                .map(|x| admission.polygon(Some(x)))
-                .collect::<Result<Vec<_>, GeometryRefusal>>()?
-                .into_iter()
-                .unzip();
-            let geographic = space.frame.is_geographic();
-            // Parts may touch at isolated points, never overlap or share an
-            // edge, except the two sides of a cut at the antimeridian (+180
-            // in one part, -180 in the other).
-            let parts: Vec<&[arcs::Ring]> = rings.iter().map(Vec::as_slice).collect();
-            if parts.len() > 1 && topology::parts_overlap(geographic, &parts, admission.work)? {
-                return Err(invalid("multipart polygons must be disjoint"));
-            }
-            Coords::Polygons(ps)
-        },
-    };
+    let coords = admit_kind_coords(kind, &mut admission, coordinates)?;
     let mut geometry = Geometry::new(kind, coords, space.clone());
     geometry.heights = admission.heights;
     Ok(geometry)
+}
+
+fn admit_coordinates_nested<'a>(
+    value: impl AdmissionValue<'a>,
+    space: &GeometrySpace,
+    limits: &Limits,
+    work: &mut GeometryWork,
+    depth: usize,
+) -> Result<Geometry, GeometryRefusal> {
+    if !admission_step::admit_depth_ok(depth, 16) {
+        return Err(limits.over("geometry collection nesting exceeds 16".into(), TierBound::Depth));
+    }
+    space.validate_kernel()?;
+    work.charge(1)?;
+    work.allocate(space.retained_bytes())?;
+    let members = scan_object_members(value)?;
+    let size = work.scoped(|work| {
+        work.allocate(256)?;
+        json_length(value, work, 0)
+    })?;
+    if size > limits.bytes {
+        let detail = limits.detail(|| format!("{size} bytes, at most {}", limits.bytes));
+        return Err(limits.over(format!("byte bound{detail}"), TierBound::Bytes));
+    }
+    if members.kind == Kind::GeometryCollection {
+        return admit_collection(members.geometries, space, limits, work, depth);
+    }
+    admit_non_collection(members.kind, members.coordinates, space, limits, work)
 }
 
 // ------------------------------------------------------------------ topology
@@ -1655,8 +1751,6 @@ pub(crate) fn square(x: f64) -> f64 {
 /// The canonical JSON encoding: compact separators, members in their stored
 /// order, UTF-8 text, and numbers in ECMAScript's shortest round-trip form.
 pub mod json {
-    use std::fmt::Write as _;
-
     use serde_json::Value;
 
     /// Shortest round-trip decimal digits of a positive finite number and
@@ -1690,14 +1784,31 @@ pub mod json {
         }
         let mut scratch = [0; 17];
         let (digits, point) = shortest(x.abs(), &mut scratch);
-        let count = digits.len();
-        let body = match point {
-            1..=21 => (point as usize).max(count + usize::from(count > point as usize)),
-            -5..=0 => 2 + (-point) as usize + count,
-            _ => count + usize::from(count > 1) + 2
-                + super::decimal_digits((point - 1).unsigned_abs() as u64),
-        };
+        let exp_digits = super::decimal_digits((point - 1).unsigned_abs() as u64);
+        let body = super::admission_step::json_number_body_len(digits.len(), point, exp_digits);
         usize::from(x < 0.0) + body
+    }
+
+    fn format_scientific(sign: &str, digits: &str, point: i32) -> String {
+        let e = point - 1;
+        let (first, rest) = digits.split_at(1);
+        let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
+        format!("{sign}{first}{fraction}e{}{}", if e >= 0 { '+' } else { '-' }, e.abs())
+    }
+
+    fn format_fixed(sign: &str, digits: &str, point: i32) -> Option<String> {
+        let k = digits.len() as i32;
+        if k <= point && point <= 21 {
+            return Some(format!("{sign}{digits}{}", "0".repeat((point - k) as usize)));
+        }
+        if 0 < point && point <= 21 {
+            let (whole, fraction) = digits.split_at(point as usize);
+            return Some(format!("{sign}{whole}.{fraction}"));
+        }
+        if -6 < point && point <= 0 {
+            return Some(format!("{sign}0.{}{digits}", "0".repeat((-point) as usize)));
+        }
+        None
     }
 
     /// ECMAScript `Number::toString` of a finite double; zero of either sign
@@ -1708,86 +1819,104 @@ pub mod json {
         }
         let mut scratch = [0; 17];
         let (digits, point) = shortest(x.abs(), &mut scratch);
-        let k = digits.len() as i32;
         let sign = if x < 0.0 { "-" } else { "" };
-        if k <= point && point <= 21 {
-            return format!("{sign}{digits}{}", "0".repeat((point - k) as usize));
+        match format_fixed(sign, digits, point) {
+            Some(text) => text,
+            None => format_scientific(sign, digits, point),
         }
-        if 0 < point && point <= 21 {
-            let (whole, fraction) = digits.split_at(point as usize);
-            return format!("{sign}{whole}.{fraction}");
+    }
+
+    fn hex_nibble(nibble: u32) -> char {
+        match nibble & 0xf {
+            0..=9 => char::from(b'0' + (nibble & 0xf) as u8),
+            n => char::from(b'a' + (n - 10) as u8),
         }
-        if -6 < point && point <= 0 {
-            return format!("{sign}0.{}{digits}", "0".repeat((-point) as usize));
+    }
+
+    fn push_control_escape(code: u32, out: &mut String) {
+        out.push_str("\\u00");
+        out.push(hex_nibble(code >> 4));
+        out.push(hex_nibble(code));
+    }
+
+    fn named_json_escape(c: char) -> Option<&'static str> {
+        Some(match c {
+            '"' => "\\\"",
+            '\\' => "\\\\",
+            '\n' => "\\n",
+            '\r' => "\\r",
+            '\t' => "\\t",
+            '\u{8}' => "\\b",
+            '\u{c}' => "\\f",
+            _ => return None,
+        })
+    }
+
+    fn push_escaped_char(c: char, out: &mut String) {
+        if let Some(escaped) = named_json_escape(c) {
+            out.push_str(escaped);
+        } else if (c as u32) < 0x20 {
+            push_control_escape(c as u32, out);
+        } else {
+            out.push(c);
         }
-        let e = point - 1;
-        let (first, rest) = digits.split_at(1);
-        let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
-        format!(
-            "{sign}{first}{fraction}e{}{}",
-            if e >= 0 { '+' } else { '-' },
-            e.abs()
-        )
     }
 
     /// A JSON string: `"`, `\` and controls escaped, other text as UTF-8.
     pub fn string(s: &str, out: &mut String) {
         out.push('"');
         for c in s.chars() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                '\u{8}' => out.push_str("\\b"),
-                '\u{c}' => out.push_str("\\f"),
-                c if (c as u32) < 0x20 => {
-                    let _ = write!(out, "\\u{:04x}", c as u32);
-                },
-                c => out.push(c),
-            }
+            push_escaped_char(c, out);
         }
         out.push('"');
     }
 
+    fn write_array(items: &[Value], out: &mut String) {
+        out.push('[');
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            write_value(item, out);
+        }
+        out.push(']');
+    }
+
+    fn write_object(members: &serde_json::Map<String, Value>, out: &mut String) {
+        out.push('{');
+        for (i, (k, v)) in members.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            string(k, out);
+            out.push(':');
+            write_value(v, out);
+        }
+        out.push('}');
+    }
+
+    fn write_number(n: &serde_json::Number, out: &mut String) {
+        match n.as_f64() {
+            Some(f) if n.is_f64() => out.push_str(&number(f)),
+            _ => out.push_str(&n.to_string()),
+        }
+    }
+
+    fn write_value(value: &Value, out: &mut String) {
+        match value {
+            Value::Null => out.push_str("null"),
+            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Value::Number(n) => write_number(n, out),
+            Value::String(s) => string(s, out),
+            Value::Array(items) => write_array(items, out),
+            Value::Object(members) => write_object(members, out),
+        }
+    }
+
     /// The canonical text of a JSON value.
     pub fn write(value: &Value) -> String {
-        fn write(value: &Value, out: &mut String) {
-            match value {
-                Value::Null => out.push_str("null"),
-                Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-                Value::Number(n) => match n.as_f64() {
-                    Some(f) if n.is_f64() => out.push_str(&number(f)),
-                    _ => out.push_str(&n.to_string()),
-                },
-                Value::String(s) => string(s, out),
-                Value::Array(items) => {
-                    out.push('[');
-                    for (i, item) in items.iter().enumerate() {
-                        if i > 0 {
-                            out.push(',');
-                        }
-                        write(item, out);
-                    }
-                    out.push(']');
-                },
-                Value::Object(members) => {
-                    out.push('{');
-                    for (i, (k, v)) in members.iter().enumerate() {
-                        if i > 0 {
-                            out.push(',');
-                        }
-                        string(k, out);
-                        out.push(':');
-                        write(v, out);
-                    }
-                    out.push('}');
-                },
-            }
-        }
         let mut out = String::new();
-        write(value, &mut out);
+        write_value(value, &mut out);
         out
     }
 }
@@ -1807,6 +1936,21 @@ pub fn admit_position_with_work(
     admit_position_input(value, declaration, work)
 }
 
+fn admit_position_accuracy<'a>(
+    value: Option<impl AdmissionValue<'a>>,
+) -> Result<Option<f64>, GeometryRefusal> {
+    if let Some(value) = value
+        && matches!(value.view(), AdmissionView::Null)
+    {
+        return Ok(None);
+    }
+    value
+        .and_then(admission_number)
+        .filter(|radius| *radius >= 0.0)
+        .map(Some)
+        .ok_or_else(|| invalid("Accuracy must be finite non-negative metres or explicit null"))
+}
+
 pub fn admit_position_input<'a>(
     value: impl AdmissionValue<'a>,
     declaration: &GeometryDeclaration,
@@ -1822,23 +1966,8 @@ pub fn admit_position_input<'a>(
         return Err(invalid("A position has point and accuracy_m"));
     };
     let fields = [first, second];
-    let field = |name: &str| {
-        fields
-            .iter()
-            .find(|(key, _)| key.as_ref() == name)
-            .map(|(_, value)| *value)
-    };
-    let accuracy_m = match field("accuracy_m") {
-        Some(value) if matches!(value.view(), AdmissionView::Null) => None,
-        value => Some(
-            value
-                .and_then(admission_number)
-                .filter(|radius| *radius >= 0.0)
-                .ok_or_else(|| {
-                    invalid("Accuracy must be finite non-negative metres or explicit null")
-                })?,
-        ),
-    };
+    let field = |name: &str| fields.iter().find(|(k, _)| k.as_ref() == name).map(|(_, v)| *v);
+    let accuracy_m = admit_position_accuracy(field("accuracy_m"))?;
     let point = field("point").ok_or_else(|| invalid("A position requires a point"))?;
     let geometry = admit_declared_input(point, &[Kind::Point], declaration, work)?;
     let Coords::Point(point) = geometry.coords else {

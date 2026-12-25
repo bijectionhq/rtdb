@@ -9,7 +9,7 @@
 
 use super::derived_step::{DerivedStep, PlanningRoot, derived_step};
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What the run asks for. `at` is the position that the record is to take.
@@ -85,7 +85,7 @@ pub struct DerivedRun<A> {
 type End<A, E> = Result<A, Refusal<E>>;
 type Step<A, E> = Next<Ask, DerivedRun<A>, End<A, E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the log, the store and the ledgers. They have no definition, so whatever is proved holds for every history.
@@ -204,14 +204,14 @@ pub proof fn the_ledgers_are_read_last<A>(run: DerivedRun<A>, at: u64)
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<A, E>, End<A, E>, DerivedRun<A>>(out, ()),
 ))]
 pub fn begin<A, E>() -> Step<A, E> {
     Next::Ask(Ask::Place, DerivedRun { stage: Stage::Placing })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<A, E> Plan<Ask, Told<A, E>, End<A, E>> for DerivedRun<A> {
     fn step(self, answer: Told<A, E>) -> Step<A, E> {
         match (self.stage, answer) {

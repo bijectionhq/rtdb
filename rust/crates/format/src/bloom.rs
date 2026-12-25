@@ -26,14 +26,18 @@ mod run_step;
 use container::Stored;
 use layout::{Body, Described, Layout, ones, take_body};
 use place_walk::PlaceWalk;
-use probe_step::{Marks, PLACES, all_marked, mark_all};
+use probe_step::{MarkStep, PLACES};
 pub use probe_step::hashes;
 
-/// Believed of `roaring`, which has no proof here: `insert` adds the one place that it is given and removes none, and `contains`
-/// answers for exactly the places that were added. `a_bitmap_marks_what_a_set_holds` compares it with a set.
-impl Marks for RoaringBitmap {
-    fn mark(&mut self, place: u32) { self.insert(place); }
-    fn is_marked(&self, place: u32) -> bool { self.contains(place) }
+fn mark_all<const K: usize>(bitmap: &mut RoaringBitmap, positions: &[u32; K]) {
+    let mut step = MarkStep::new();
+    while let Some(place) = step.next_place(positions) {
+        bitmap.insert(place);
+    }
+}
+
+fn all_marked<const K: usize>(bitmap: &RoaringBitmap, positions: &[u32; K]) -> bool {
+    probe_step::all_marked(|place| bitmap.contains(place), positions)
 }
 
 pub const BLOOM_BITS: u32 = PLACES.ilog2();
@@ -298,16 +302,16 @@ mod bulk_tests {
 
     #[test]
     fn a_bitmap_marks_what_a_set_holds() {
-        use super::{Marks, PLACES};
+        use super::PLACES;
 
         // Close places fill a list and then bits, and the far ones open other containers.
         let places = (0..9_000u32).map(|i| i * 7 % 10_007).chain((0..200).map(|i| i * 65_535 % PLACES)).chain([7, 7, PLACES - 1, u32::MAX]);
         let (mut bitmap, mut set) = (RoaringBitmap::new(), std::collections::BTreeSet::new());
         for (i, place) in places.enumerate() {
-            bitmap.mark(place);
+            bitmap.insert(place);
             set.insert(place);
             for near in [place, place.wrapping_add(1), place.wrapping_sub(1), place ^ 0x1_0000, i as u32] {
-                assert_eq!(bitmap.is_marked(near), set.contains(&near), "{near} after {place}");
+                assert_eq!(bitmap.contains(near), set.contains(&near), "{near} after {place}");
             }
         }
         assert!(bitmap.iter().eq(set));

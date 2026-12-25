@@ -48,7 +48,7 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "y < 0 || y == 0 && by.sign(&a.x) < 0",
+          "find": "y < 0 || y == 0 && (by.sign)(&a.x) < 0",
           "replace": "y < 0"
         }
       ],
@@ -65,8 +65,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "by.minus(&by.times(&a.x, &b.y), &by.times(&a.y, &b.x))",
-          "replace": "by.minus(&by.times(&a.y, &b.x), &by.times(&a.x, &b.y))"
+          "find": "(by.minus)(&(by.times)(&a.x, &b.y), &(by.times)(&a.y, &b.x))",
+          "replace": "(by.minus)(&(by.times)(&a.y, &b.x), &(by.times)(&a.x, &b.y))"
         }
       ],
       "expect": [
@@ -133,8 +133,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "&by.times(&a[2], &b[2]))",
-          "replace": "&by.times(&a[2], &by.minus(&b[2], &b[2])))"
+          "find": "&(by.times)(&a[2], &b[2]))",
+          "replace": "&(by.times)(&a[2], &(by.minus)(&b[2], &b[2])))"
         }
       ],
       "expect": [
@@ -150,8 +150,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "if by.sign(a) < 0 { by.opposite(a)",
-          "replace": "if by.sign(a) > 0 { by.opposite(a)"
+          "find": "if (by.sign)(a) < 0 { (by.opposite)(a)",
+          "replace": "if (by.sign)(a) > 0 { (by.opposite)(a)"
         }
       ],
       "expect": [
@@ -167,8 +167,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "(dot(&first, &first, by), dot(&quarter, &quarter, by))",
-          "replace": "(dot(&quarter, &quarter, by), dot(&first, &first, by))"
+          "find": "Basis { first, quarter, of_first, of_quarter }",
+          "replace": "Basis { first, quarter, of_first: of_quarter, of_quarter: of_first }"
         }
       ],
       "expect": [
@@ -184,8 +184,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "by.times(&dot(ray, &self.quarter, by), &self.of_first)",
-          "replace": "dot(ray, &self.quarter, by)"
+          "find": "(by.times)(&along_quarter, &self.of_first)",
+          "replace": "along_quarter"
         }
       ],
       "expect": [
@@ -201,8 +201,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "self.raised_part(parts, 1, by)",
-          "replace": "self.raised_part(parts, 0, by)"
+          "find": "let p1 = self.raised_part(parts, 1, by);",
+          "replace": "let p1 = self.raised_part(parts, 0, by);"
         }
       ],
       "expect": [
@@ -218,8 +218,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "&by.times(&parts.y, &self.quarter[i])",
-          "replace": "&by.times(&parts.y, &self.first[i])"
+          "find": "&(by.times)(&parts.y, &self.quarter[i])",
+          "replace": "&(by.times)(&parts.y, &self.first[i])"
         }
       ],
       "expect": [
@@ -252,8 +252,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n",
-          "replace": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n    return Ok(Vec::new());\n"
+          "find": "    rays: Vec<Flat<N>>, by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>, keeper: &mut K,\n) -> Result<Vec<Flat<N>>, E> {\n",
+          "replace": "    rays: Vec<Flat<N>>, by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>, keeper: &mut K,\n) -> Result<Vec<Flat<N>>, E> {\n    return Ok(Vec::new());\n"
         }
       ],
       "expect": [
@@ -269,8 +269,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
-          "find": "fn flattened<B: Exact<N>>(&self, ray: &[N; 3], by: &B) -> Flat<N> {\n",
-          "replace": "fn flattened<B: Exact<N>>(&self, ray: &[N; 3], by: &B) -> Flat<N> {\n    return Flat { x: by.minus(&ray[0], &ray[0]), y: by.minus(&ray[0], &ray[0]) };\n"
+          "find": "    >(&self, ray: &[N; 3], by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>) -> Flat<N> {\n",
+          "replace": "    >(&self, ray: &[N; 3], by: &ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign>) -> Flat<N> {\n    return Flat { x: (by.minus)(&ray[0], &ray[0]), y: (by.minus)(&ray[0], &ray[0]) };\n"
         }
       ],
       "expect": [

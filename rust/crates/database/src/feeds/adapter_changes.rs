@@ -30,6 +30,7 @@ use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_persisted::persisted::timeseries_store::Displaced;
 use rtdb_typed::instant::Op;
 use crate::read_files::{DatabaseFiles, ReadBudget};
+use super::adapter_changes_step as step;
 use super::window_events::oldest_first;
 use {
     rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -223,32 +224,46 @@ pub struct KeyedOwnerPage {
 ///
 /// The page holds what the signed addresses name. A record that signed none is not in it, and the caller looks for those
 /// ([`check_unsigned_erases`]).
+fn certified_owner_cursor(window: &KeyedOwnerWindow) -> WriterChangeCursor {
+    window.frontier.map_or_else(
+        || WriterChangeCursor::commit(window.through.basis.version()),
+        |position| WriterChangeCursor::event(position.at, position.key),
+    )
+}
+
+async fn trim_keyed_window_through<Fut: Future<Output = Result<Timestamp>> + Send>(
+    window: &mut KeyedOwnerWindow, through: WriterChangeCursor, time_at: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<()> {
+    if through.version() < window.through.basis.version() {
+        window.through = rtdb_value::coord::TimedCut {
+            basis: Basis::new(window.through.basis.database_id(), through.version().0),
+            system_time: time_at(through.version().0).await?,
+        };
+    }
+    Ok(())
+}
+
 pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     mut window: KeyedOwnerWindow, place: Iid, key: &KeySelector, lane: &Lane<WriterChangeCursor>,
     mut route: impl FnMut(Version, &KeyedRowAddress) -> Result<Option<Access>> + Send,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<KeyedOwnerPage> {
-    let certified = window.frontier.map_or_else(
-        || WriterChangeCursor::commit(window.through.basis.version()),
-        |position| WriterChangeCursor::event(position.at, position.key),
-    );
-    let index = head.fold().meta.index();
+    let certified = certified_owner_cursor(&window);
     let windows = lane.windows().map(|(range, after)| (range, request.scan_after(after)));
-    let candidates = index.keyed_lane_row_addresses(&request.table, place, key, windows, certified);
-    let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
-    let limit = rtdb_typed::changes::examined(request.scan_events.unwrap_or(maximum).min(maximum), request.after_event.is_some());
+    let candidates = head.fold().meta.index().keyed_lane_row_addresses(&request.table, place, key, windows, certified);
+    let limit = rtdb_typed::changes::examined(
+        step::keyed_scan_limit(request.scan_events, rtdb_typed::changes::ChangeLimits::default().event_limit()),
+        request.after_event.is_some(),
+    );
     let mut receipt_memory = budget.projection()?;
     let mut receipts: Vec<KeyedOwnerReceipt> = Vec::new();
     let mut through = certified;
     for (at, row) in candidates {
         if !request.retains_event(at.0, row.writer_receipt) { continue; }
-        // A retired source never returns on its lane's feed (L6).
         if lane.is_retired(WriterChangeCursor::event(at, row.writer_receipt)) { continue; }
         let Some(access) = route(at, row)? else { continue; };
-        if receipts.len() == limit
-            && let Some(last) = receipts.last()
-        {
+        if receipts.len() == limit && let Some(last) = receipts.last() {
             through = WriterChangeCursor::event(last.position.at, last.position.key);
             window.frontier = Some(last.position);
             break;
@@ -256,15 +271,29 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
         receipt_memory.charge((4 * size_of::<KeyedOwnerReceipt>()) as u64)?;
         receipts.push(KeyedOwnerReceipt { position: EventPosition { at, key: row.writer_receipt }, iid: row.iid, access });
     }
-    if through.version() < window.through.basis.version() {
-        window.through = rtdb_value::coord::TimedCut {
-            basis: Basis::new(window.through.basis.database_id(), through.version().0),
-            system_time: time_at(through.version().0).await?,
-        };
-    }
+    trim_keyed_window_through(&mut window, through, time_at).await?;
     check_erases_of_other_lanes(head, storage, request, key, lane, &receipts, budget.projection()?, time_at, order).await?;
     let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
     Ok(KeyedOwnerPage { through, touches, markers })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn check_other_lane_erase_boundary<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ReaderScope, key: &KeySelector,
+    lane: &Lane<WriterChangeCursor>, starts_empty: bool, scratch: &mut ReadBudget,
+    batches: &mut BTreeMap<u64, EraseBatch>, time_at: &(impl Fn(u64) -> Fut + Sync),
+    order: &rtdb_fold_persisted::history::DbHead, marker: [u8; 32], receipt_at: u64, (at, line): (u64, EraseLine),
+) -> Result<()> {
+    let signed = order.index().row_addresses(Version(at)..=Version(at)).find_map(|commit| commit.keyed_row(marker));
+    let in_lane = signed.is_some_and(|s| s.coordinate(key).is_some_and(|hash| lane.range().contains(hash)));
+    if !step::other_lane_erase_requires_check(at, receipt_at, signed.is_some(), in_lane) { return Ok(()); }
+    let time = erase_time(batches, scratch, time_at, at).await?;
+    let reads = reads_range(head, table, scope, &[], false, time, Some(at));
+    let may_read = reads || may_have_read(head, storage, table, scope, scratch, batches, None, time, (at, line)).await?;
+    if erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End {
+        return Err(cursor_expired());
+    }
+    Ok(())
 }
 
 /// Ends a lane of a declared column where a later erase of one of its rows is signed for another lane. A row that was
@@ -278,27 +307,39 @@ async fn check_erases_of_other_lanes<Fut: Future<Output = Result<Timestamp>> + S
 ) -> Result<()> {
     if !matches!(key, KeySelector::DeclaredColumn(_)) { return Ok(()); }
     let (table, scope) = (&request.table, &request.scope);
-    let stands = lane.retained_after().max(request.stands_at());
-    let starts_empty = stands == WriterChangeCursor::commit(Version(0));
+    let starts_empty = lane.retained_after().max(request.stands_at()) == WriterChangeCursor::commit(Version(0));
     let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let mut batches = BTreeMap::new();
     for KeyedOwnerReceipt { position, iid, .. } in receipts {
         let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
         for (at, _, line) in erasures.boundaries_of(*iid) {
-            if Version(at) <= position.at { continue; }
-            // An erase that signed no address is judged with the others of its kind ([`check_unsigned_erases`]).
-            let signed = order.index().row_addresses(Version(at)..=Version(at)).find_map(|commit| commit.keyed_row(marker));
-            let Some(signed) = signed else { continue };
-            if signed.coordinate(key).is_some_and(|hash| lane.range().contains(hash)) { continue; }
-            let time = erase_time(&mut batches, &mut scratch, time_at, at).await?;
-            let reads = reads_range(head, table, scope, &[], false, time, Some(at));
-            let may_read = reads
-                || may_have_read(head, storage, table, scope, &scratch, &mut batches, None, time, (at, line)).await?;
-            if erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End {
-                return Err(cursor_expired());
-            }
+            check_other_lane_erase_boundary(
+                head, storage, table, scope, key, lane, starts_empty, &mut scratch, &mut batches,
+                time_at, order, marker, position.at.0, (at, line),
+            ).await?;
         }
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn check_one_unsigned_erase<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ReaderScope, key: &KeySelector,
+    lo: &[u8], after: WriterChangeCursor, through: WriterChangeCursor, scratch: &mut ReadBudget,
+    batches: &mut BTreeMap<u64, EraseBatch>, time_at: &(impl Fn(u64) -> Fut + Sync),
+    index: &IndexHead, iid: Iid, (at, line): (u64, EraseLine),
+) -> Result<()> {
+    let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
+    let told = |commit: &RowAddresses| commit.keyed_row(marker).is_none_or(|route| route.coordinate(key).is_some());
+    let named = index.row_addresses(Version(at)..=Version(at)).any(told);
+    if !step::unsigned_erase_requires_check(at, after.version().0, through.version().0, batches.contains_key(&at), named) {
+        return Ok(());
+    }
+    let time = erase_time(batches, scratch, time_at, at).await?;
+    let reads = reads_range(head, table, scope, lo, true, time, Some(at));
+    let may_read = reads || may_have_read(head, storage, table, scope, scratch, batches, Some(lo), time, (at, line)).await?;
+    let erased = ErasedRow { reads, may_read, named: false, starts_empty: after == WriterChangeCursor::commit(Version(0)) };
+    if erase_notice(erased) == EraseNotice::End { return Err(cursor_expired()); }
     Ok(())
 }
 
@@ -318,24 +359,67 @@ async fn check_unsigned_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
     let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let mut batches = BTreeMap::new();
     for (iid, at, line) in erasures.boundaries(feed_iid_bounds(&row_iids, &lo, hi.as_deref())) {
-        let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
-        // A row without a route of its own is named by a later record, and that one is told as a closing.
-        let told = |commit: &RowAddresses| {
-            commit.keyed_row(marker).is_none_or(|route| route.coordinate(key).is_some())
-        };
-        if at <= after.version().0 || at > through.version().0 || batches.contains_key(&at)
-            || index.row_addresses(Version(at)..=Version(at)).any(told)
-        {
-            continue;
-        }
-        let time = erase_time(&mut batches, &mut scratch, time_at, at).await?;
-        let reads = reads_range(head, table, scope, &lo, true, time, Some(at));
-        let may_read = reads
-            || may_have_read(head, storage, table, scope, &scratch, &mut batches, Some(&lo), time, (at, line)).await?;
-        let erased = ErasedRow { reads, may_read, named: false, starts_empty: after == WriterChangeCursor::commit(Version(0)) };
-        if erase_notice(erased) == EraseNotice::End { return Err(cursor_expired()); }
+        check_one_unsigned_erase(
+            head, storage, table, scope, key, &lo, after, through, &mut scratch, &mut batches,
+            time_at, index, iid, (at, line),
+        ).await?;
     }
     Ok(())
+}
+
+fn group_keyed_receipts(
+    request: &AdapterChangesRequest,
+    window: &KeyedOwnerWindow,
+    through: u64,
+    receipts: impl IntoIterator<Item = KeyedOwnerReceipt>,
+    scratch: &mut ReadBudget,
+) -> Result<(BTreeMap<Iid, BTreeSet<EventPosition>>, BTreeMap<EventPosition, Access>)> {
+    let mut by_row = BTreeMap::<Iid, BTreeSet<EventPosition>>::new();
+    let mut addressed = BTreeMap::new();
+    for KeyedOwnerReceipt { position, iid, access } in receipts {
+        let past_frontier = window.frontier.is_some_and(|end| position > end);
+        if !step::keyed_receipt_within_window(position.at.0, through, past_frontier, request.retains_event(position.at.0, position.key)) {
+            continue;
+        }
+        scratch.charge((384 + size_of::<KeyedOwnerReceipt>() + size_of::<EventPosition>()) as u64)?;
+        if addressed.insert(position, access).is_some() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The certified owner window repeats a keyed receipt"));
+        }
+        by_row.entry(iid).or_default().insert(position);
+    }
+    Ok((by_row, addressed))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn check_unkeyed_row_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, erasures: &RangeErasures,
+    iid: Iid, selected: &BTreeSet<EventPosition>, through: u64, scratch: &mut ReadBudget,
+    erase_times: &mut BTreeMap<u64, EraseBatch>, time_at: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<()> {
+    for (at, _, line) in erasures.boundaries_of(iid) {
+        if at > through || !selected.iter().any(|position| position.at.0 == at) { continue; }
+        let time = erase_time(erase_times, scratch, time_at, at).await?;
+        if erase_ends_feed(head, storage, request, scratch, erase_times, None, time, (at, line), false).await? {
+            return Err(cursor_expired());
+        }
+    }
+    Ok(())
+}
+
+fn collect_keyed_owner_markers(
+    table: &TableRef, request: &AdapterChangesRequest, addressed: BTreeMap<EventPosition, Access>,
+    touches: &[AdapterTouch], budget: &mut ReadBudget,
+) -> Result<Vec<Marker>> {
+    let mut markers = Vec::new();
+    for (position, access) in addressed {
+        if !is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)
+            && touches.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_err()
+        {
+            budget.charge((4 * size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
+            markers.push(Marker { position, table: table.clone() });
+        }
+    }
+    Ok(markers)
 }
 
 /// Project the selected receipts held by one owner after historical routing has certified the window.
@@ -345,9 +429,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
     window: KeyedOwnerWindow, receipts: impl IntoIterator<Item = KeyedOwnerReceipt>,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<(Vec<AdapterTouch>, Vec<Marker>)> {
-    let table = &request.table;
-    let current = head.cut();
-    let through = window.through.basis.position();
+    let (table, current, through) = (&request.table, head.cut(), window.through.basis.position());
     let from = rtdb_value::coord::TimedCut {
         basis: Basis::new(current.basis.database_id(), request.after), system_time: window.after_time,
     };
@@ -355,20 +437,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
     let mut pending = PendingTouches::new(budget, &request.scope);
     let budget = &mut *pending.budget;
     let mut scratch = budget.projection()?;
-    let mut by_row = BTreeMap::<Iid, BTreeSet<EventPosition>>::new();
-    let mut addressed = BTreeMap::new();
-    for KeyedOwnerReceipt { position, iid, access } in receipts {
-        if position.at.0 > through || window.frontier.is_some_and(|end| position > end)
-            || !request.retains_event(position.at.0, position.key)
-        {
-            continue;
-        }
-        scratch.charge((384 + size_of::<KeyedOwnerReceipt>() + size_of::<EventPosition>()) as u64)?;
-        if addressed.insert(position, access).is_some() {
-            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The certified owner window repeats a keyed receipt"));
-        }
-        by_row.entry(iid).or_default().insert(position);
-    }
+    let (by_row, addressed) = group_keyed_receipts(request, &window, through, receipts, &mut scratch)?;
     if by_row.is_empty() {
         pending.complete = true;
         return Ok((Vec::new(), Vec::new()));
@@ -379,24 +448,14 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         head, table, by_row.keys().copied(), Some(told), request.columns.as_ref(), &request.scope, &mut scratch,
     ).await?;
     let erasures = RangeErasures::new(head, order, table, request.start().first())?;
-    let mut positions = BTreeMap::new();
-    let mut erase_times = BTreeMap::new();
-    let mut touches = Vec::new();
+    let (mut positions, mut erase_times, mut touches) = (BTreeMap::new(), BTreeMap::new(), Vec::new());
     for (iid, selected) in by_row {
         let events = histories.point(table, iid)?;
         let Some(key) = feed_put_key(events)? else {
-            // No version of the row still names it, so nothing below tells the reader that an erase took it.
-            for (at, _, line) in erasures.boundaries_of(iid) {
-                if at > through || !selected.iter().any(|position| position.at.0 == at) { continue; }
-                let time = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;
-                if erase_ends_feed(head, storage, request, &scratch, &mut erase_times, None, time, (at, line), false).await? {
-                    return Err(cursor_expired());
-                }
-            }
+            check_unkeyed_row_erases(head, storage, request, &erasures, iid, &selected, through, &mut scratch, &mut erase_times, time_at).await?;
             continue;
         };
-        let includes = |at| selected.range(EventPosition { at: Version(at), key: [0; 32] }..).next()
-            .is_some_and(|position| position.at.0 == at);
+        let includes = |at| keyed_selected_contains_version(&selected, at);
         let includes_time = |time: Timestamp| within_time(time.0, window.after_time.0, window.through.system_time.0, true);
         let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });
         project_row_touches(
@@ -405,17 +464,14 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         ).await?;
     }
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
-    let mut markers = Vec::new();
-    for (position, access) in addressed {
-        if !is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)
-            && touches.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_err()
-        {
-            budget.charge((4 * size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
-            markers.push(Marker { position, table: table.clone() });
-        }
-    }
+    let markers = collect_keyed_owner_markers(table, request, addressed, &touches, budget)?;
     pending.complete = true;
     Ok((touches, markers))
+}
+
+fn keyed_selected_contains_version(selected: &BTreeSet<EventPosition>, at: u64) -> bool {
+    selected.range(EventPosition { at: Version(at), key: [0; 32] }..).next()
+        .is_some_and(|position| position.at.0 == at)
 }
 
 /// A restore that the reader of an ended feed missed: back to the batch at `cap`, recorded at `at`. `cap_time` is the batch
@@ -515,6 +571,31 @@ pub async fn read_adapter_changes_from_floor(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn read_keyed_lane_with_closings<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest,
+    current: rtdb_value::coord::TimedCut, window: KeyedOwnerWindow, place: &[u8], digest: Iid,
+    key: &KeySelector, lane: &Lane<WriterChangeCursor>, stands: WriterChangeCursor,
+    budget: &mut ReadBudget, time: &(impl Fn(u64) -> Fut + Sync),
+    order: &rtdb_fold_persisted::history::DbHead,
+) -> Result<KeyedOwnerPage> {
+    let index = order.index();
+    let route = |at: Version, _: &KeyedRowAddress| {
+        let basis = Basis::new(current.basis.database_id(), at.0);
+        Ok(index.definition(&request.table, basis).filter(|definition| !definition.dropped)
+            .map(|definition| Access { governed: definition.visibility.is_some() }))
+    };
+    let mut page = read_keyed_lane_owner_page(head, storage, request, budget, window, digest, key, lane, route, time, order).await?;
+    if index.address_coverage(stands.first_version()) != AddressCoverage::Whole
+        || index.newest_unnamed_erase(&request.table, digest, key, stands.version(), page.through.version()).is_some()
+    {
+        check_unsigned_erases(head, storage, request, (place, key), stands, page.through, budget.projection()?, time, order).await?;
+    }
+    let owed = |event| event > stands && !lane.is_retired(event);
+    add_closing_touches(head, request, order, page.through, owed, stands == WriterChangeCursor::commit(Version(0)), budget, &mut page.touches)?;
+    Ok(page)
+}
+
 /// Read a keyed lane on a never-placed history under the ordinary feed's floor and restore bounds. A lane that stands
 /// before the signed line gets the changes that the line can name, and `named_by` says what is missing before them.
 pub(crate) async fn read_adapter_keyed_changes(
@@ -531,14 +612,10 @@ pub(crate) async fn read_adapter_keyed_changes(
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
     let current = applied_cut(head, storage).await?;
-    let seen = current.basis.position();
     let time = |position| batch_time_at(head, storage, current, position);
     let order = &head.fold().meta;
-    let index = order.index();
     let line = order.named_line();
-    let stands = lane.retained_after().max(request.stands_at());
-    // The reader rebuilds through what the line cannot name, so its state stands there.
-    let stands = line.lost(stands, Version(through)).map_or(stands, |lost| WriterChangeCursor::commit(lost.through));
+    let stands = keyed_stands_cursor(lane, request, &line, through);
     let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, place);
     let window = KeyedOwnerWindow {
         after_time,
@@ -546,36 +623,37 @@ pub(crate) async fn read_adapter_keyed_changes(
         frontier: None,
     };
     let mut budget = storage.read_budget()?;
-    let route = |at: Version, _: &KeyedRowAddress| {
-        let basis = Basis::new(current.basis.database_id(), at.0);
-        Ok(index.definition(&request.table, basis).filter(|definition| !definition.dropped)
-            .map(|definition| Access { governed: definition.visibility.is_some() }))
-    };
-    let page = async {
-        let mut page = read_keyed_lane_owner_page(head, storage, request, &mut budget, window, digest, key, lane, route, &time, order).await?;
-        if index.address_coverage(stands.first_version()) != AddressCoverage::Whole
-            || index.newest_unnamed_erase(&request.table, digest, key, stands.version(), page.through.version()).is_some()
-        {
-            check_unsigned_erases(head, storage, request, (place, key), stands, page.through, budget.projection()?, &time, order).await?;
-        }
-        // A row that no record names yet has no key, so every lane of the table is told.
-        let owed = |event| event > stands && !lane.is_retired(event);
-        let starts_empty = stands == WriterChangeCursor::commit(Version(0));
-        add_closing_touches(head, request, order, page.through, owed, starts_empty, &mut budget, &mut page.touches)?;
-        Ok::<_, Anomaly>(page)
-    }.await;
+    let page = read_keyed_lane_with_closings(head, storage, request, current, window, place, digest, key, lane, stands, &mut budget, &time, order).await;
+    finish_keyed_changes_page(head, storage, request, current, through, through_time, lane, stands, line, page, budget, &time).await
+}
+
+fn keyed_stands_cursor(
+    lane: &Lane<WriterChangeCursor>, request: &AdapterChangesRequest, line: &NamedLine, through: u64,
+) -> WriterChangeCursor {
+    let stands = lane.retained_after().max(request.stands_at());
+    line.lost(stands, Version(through)).map_or(stands, |lost| WriterChangeCursor::commit(lost.through))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finish_keyed_changes_page<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest,
+    current: rtdb_value::coord::TimedCut, through: u64, through_time: Timestamp,
+    lane: &Lane<WriterChangeCursor>, stands: WriterChangeCursor, line: NamedLine,
+    page: Result<KeyedOwnerPage>, mut budget: ReadBudget, time: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<AdapterChanges> {
     let mut page = match page {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return FeedEnding::of(head, Follows::Rows(request), request.start()).end(WhyEnded::Erased, &time).await,
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => {
+            return FeedEnding::of(head, Follows::Rows(request), request.start()).end(WhyEnded::Erased, time).await;
+        }
         page => page?,
     };
-    // A definition has no key, so every lane of the table is owed it.
     let owed = |event| event > stands && !lane.is_retired(event);
     add_schema_touches(head, storage, request, page.through, owed, &mut budget, &mut page.touches).await?;
     let at = page.through.version().0;
     let through_time = if at == through { through_time } else { time(at).await? };
-    let times = page_times(&page.touches, &page.markers, at, through_time, &time).await?;
+    let times = page_times(&page.touches, &page.markers, at, through_time, time).await?;
     Ok(AdapterChanges::Touches {
-        seen, through: at, touches: page.touches, markers: page.markers, times,
+        seen: current.basis.position(), through: at, touches: page.touches, markers: page.markers, times,
         owner_evidence: head.owner_read_evidence(),
         memory: Arc::new(budget), through_event: page.through.receipt(), named_by: Some(line),
     })
@@ -660,14 +738,16 @@ pub trait LineClock: Send + Sync {
 }
 
 async fn owner_time(head: &CapturedHead, storage: &DatabaseFiles, line: &dyn LineClock, version: u64) -> Result<Timestamp> {
-    if version == 0 { return Ok(Timestamp::MIN); }
-    if let Some(time) = line.time_at(version).await? {
-        return Ok(time);
+    if matches!(step::owner_time_fallback(version, head.cut().basis.position()), step::OwnerTimeOutcome::GenesisMin) {
+        return Ok(Timestamp::MIN);
     }
-    match storage.recorded_time(head, version).await? {
-        Some(time) => Ok(time),
-        None if version == head.cut().basis.position() => Ok(Timestamp::MIN),
-        None => Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "No retained batch gives the time of the requested version")),
+    if let Some(time) = line.time_at(version).await? { return Ok(time); }
+    if let Some(time) = storage.recorded_time(head, version).await? { return Ok(time); }
+    match step::owner_time_fallback(version, head.cut().basis.position()) {
+        step::OwnerTimeOutcome::GenesisMin | step::OwnerTimeOutcome::UseFallbackMin => Ok(Timestamp::MIN),
+        step::OwnerTimeOutcome::MissingUnretained => {
+            Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "No retained batch gives the time of the requested version"))
+        }
     }
 }
 
@@ -678,7 +758,7 @@ pub async fn read_adapter_owner_changes(
     request: &AdapterChangesRequest, complete: u64, min_floor: u64, line: &dyn LineClock,
 ) -> Result<AdapterChanges> {
     let after = request.after;
-    if after > complete {
+    if step::owner_cursor_past_complete(after, complete) {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the version every shard is complete through"));
     }
     let asked = |table: &TableRef| *table == request.table;
@@ -802,64 +882,69 @@ impl Nomination {
     ) -> Result<Option<Self>> {
         let table = &request.table;
         let Some(places) = places_of_ranges(&request.ranges) else { return Ok(None); };
-        let meta = &head.fold().meta;
-        let first = request.start().first();
-        if head.cut().basis != order.cut().basis || meta.placed()
-            || !rtdb_typed::model::typed_table(&table.schema, &table.table)
-            || meta.instant_series().is_instant_series_table(table)
-            || crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1))
-        {
-            return Ok(None);
-        }
-        let every_key = rtdb_domain::cell::KeyHashRange::new(0, rtdb_domain::cell::PLACE_CELLS)
-            .ok_or_else(|| crate::errors::broken_read("The key hash domain is empty"))?;
-        let start = Bound::Included((Version(first), request.after_event.unwrap_or_default()));
-        // One receipt past the frontier proves that the frontier leaves work behind.
-        let wanted = request.scan_events.map(|events| events.max(1).saturating_add(2));
+        let (meta, first) = (&head.fold().meta, request.start().first());
+        let eligible = step::nomination_signed_eligible(
+            head.cut().basis == order.cut().basis, meta.placed(),
+            rtdb_typed::model::typed_table(&table.schema, &table.table),
+            meta.instant_series().is_instant_series_table(table),
+            crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1)),
+        );
+        if !eligible { return Ok(None); }
+        let wanted = request.scan_events.map(step::nomination_wanted_limit);
         let mut scratch = budget.projection()?;
-        let mut receipts = BTreeMap::new();
-        let by_row = KeySelector::RowId;
-        let mut asked = BTreeSet::new();
+        let (mut receipts, mut asked) = (BTreeMap::new(), BTreeSet::new());
         let row_iids = head.fold().snapshot().row_iids(table)?;
+        let start = Bound::Included((Version(first), match request.after_event { Some(k) => k, None => [0; 32] }));
         for place in places {
-            let filtered = matches!(request.pinned_rows.get(&place), Some(PlaceRows::Selected(_)));
-            let pinned = match request.pinned_rows.get(&place) {
-                Some(PlaceRows::Named(ids)) => {
-                    scratch.charge(ids.len().saturating_mul(4 * size_of::<Iid>()) as u64)?;
-                    // A row whose key does not settle its IID leaves every route of the place in the page.
-                    ids.iter().map(|id| {
-                        let key = row_key(&place, id);
-                        let end = [key.as_slice(), &[0]].concat();
-                        let iids = feed_iid_bounds(&row_iids, &key, Some(&end));
-                        (iids.start() == iids.end()).then(|| *iids.start())
-                    }).collect::<Option<BTreeSet<_>>>()
-                }
-                Some(PlaceRows::Selected(_)) | None => None,
-            };
-            let place = head.fold().snapshot().lineage_keys().change_place(table, &place);
-            let routes = meta.index().keyed_row_addresses(table, place, every_key, &by_row, start, Version(through));
-            for (at, row) in routes.filter(|(_, row)| is_writer_change_key(&row.writer_receipt)
-                && pinned.as_ref().is_none_or(|pinned| pinned.contains(&row.iid)))
-            {
-                let position = EventPosition { at, key: row.writer_receipt };
-                let full = wanted.is_some_and(|wanted| receipts.len() == wanted);
-                match keep(full, receipts.last_key_value().is_some_and(|(last, _)| position > *last)) {
-                    Keep::Add => scratch.charge((4 * size_of::<(EventPosition, Iid)>() + 4 * size_of::<Iid>()) as u64)?,
-                    Keep::Replace => { receipts.pop_last(); }
-                    // Each place yields its receipts in order, so none after this one can enter the page either.
-                    Keep::Stop => break,
-                }
-                receipts.insert(position, row.iid);
-                if filtered { asked.insert(row.iid); }
-            }
+            Self::collect_place_receipts(head, request, &row_iids, &place, start, through, wanted, &mut scratch, &mut receipts, &mut asked)?;
         }
         let frontier = if wanted.is_some_and(|wanted| receipts.len() == wanted) {
             receipts.pop_last();
             receipts.last_key_value().map(|(position, _)| *position)
-        } else {
-            None
-        };
+        } else { None };
         Ok(Some(Self { frontier, asked, rows: Some(receipts.into_values().collect()), _scratch: Some(scratch) }))
+    }
+
+    fn pinned_iids_for_place(
+        request: &AdapterChangesRequest, row_iids: &rtdb_fold_persisted::persisted::RowIids,
+        place: &[u8], scratch: &mut ReadBudget,
+    ) -> Result<Option<BTreeSet<Iid>>> {
+        let Some(PlaceRows::Named(ids)) = request.pinned_rows.get(place) else { return Ok(None); };
+        scratch.charge(ids.len().saturating_mul(4 * size_of::<Iid>()) as u64)?;
+        Ok(ids.iter().map(|id| {
+            let key = row_key(place, id);
+            let end = [key.as_slice(), &[0]].concat();
+            let iids = feed_iid_bounds(row_iids, &key, Some(&end));
+            (iids.start() == iids.end()).then(|| *iids.start())
+        }).collect::<Option<BTreeSet<_>>>())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn collect_place_receipts(
+        head: &CapturedHead, request: &AdapterChangesRequest, row_iids: &rtdb_fold_persisted::persisted::RowIids,
+        place: &[u8], start: Bound<(Version, [u8; 32])>, through: u64, wanted: Option<usize>,
+        scratch: &mut ReadBudget, receipts: &mut BTreeMap<EventPosition, Iid>, asked: &mut BTreeSet<Iid>,
+    ) -> Result<()> {
+        let table = &request.table;
+        let every_key = rtdb_domain::cell::KeyHashRange::new(0, rtdb_domain::cell::PLACE_CELLS)
+            .ok_or_else(|| crate::errors::broken_read("The key hash domain is empty"))?;
+        let filtered = matches!(request.pinned_rows.get(place), Some(PlaceRows::Selected(_)));
+        let pinned = Self::pinned_iids_for_place(request, row_iids, place, scratch)?;
+        let place_iid = head.fold().snapshot().lineage_keys().change_place(table, place);
+        let routes = head.fold().meta.index().keyed_row_addresses(table, place_iid, every_key, &KeySelector::RowId, start, Version(through));
+        for (at, row) in routes {
+            if !is_writer_change_key(&row.writer_receipt) || pinned.as_ref().is_some_and(|p| !p.contains(&row.iid)) { continue; }
+            let position = EventPosition { at, key: row.writer_receipt };
+            let full = wanted.is_some_and(|wanted| receipts.len() == wanted);
+            match keep(full, receipts.last_key_value().is_some_and(|(last, _)| position > *last)) {
+                Keep::Add => scratch.charge((4 * size_of::<(EventPosition, Iid)>() + 4 * size_of::<Iid>()) as u64)?,
+                Keep::Replace => { receipts.pop_last(); }
+                Keep::Stop => break,
+            }
+            receipts.insert(position, row.iid);
+            if filtered { asked.insert(row.iid); }
+        }
+        Ok(())
     }
 }
 
@@ -869,21 +954,28 @@ fn series_change_key(table: &TableRef, ordinal: u64) -> [u8; 32] {
     change_event_key(table, ChangeEventOrder::Writer(ordinal), &[b"instant"])
 }
 
+fn series_slot_frontier(
+    manifest: &rtdb_fold_persisted::history::InstantSeriesManifest,
+    request: &AdapterChangesRequest, first: u64, through: u64, requested: usize,
+) -> Option<EventPosition> {
+    let positions = manifest.events.range(Version(first)..=Version(through))
+        .flat_map(|(&at, edits)| edits.iter().filter_map(move |(ordinal, edit)| {
+            if edit.table.table_ref() != request.table { return None; }
+            let key = series_change_key(&request.table, *ordinal);
+            request.retains_event(at.0, key).then_some(EventPosition { at, key })
+        }));
+    page_span::last_of_page(positions, requested)
+}
+
 /// The page end of a scan over the table's writer slots, which name no place.
 fn local_slot_frontier(
     index: &IndexHead, request: &AdapterChangesRequest, through: u64, requested: usize,
 ) -> Option<EventPosition> {
     let first = request.start().first();
-    if first > through { return None; }
+    if !step::window_range_nonempty(first, through) { return None; }
     let manifest = index.instant_series();
     if manifest.is_instant_series_table(&request.table) {
-        let positions = manifest.events.range(Version(first)..=Version(through))
-            .flat_map(|(&at, edits)| edits.iter().filter_map(move |(ordinal, edit)| {
-                if edit.table.table_ref() != request.table { return None; }
-                let key = series_change_key(&request.table, *ordinal);
-                request.retains_event(at.0, key).then_some(EventPosition { at, key })
-            }));
-        return page_span::last_of_page(positions, requested);
+        return series_slot_frontier(manifest, request, first, through, requested);
     }
     let positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
         let at = commit.version();
@@ -902,21 +994,25 @@ struct OwnerAddressPage {
     exhausted: bool,
 }
 
+fn row_matches_owner_scan(table: &TableRef, cells: Option<rtdb_domain::cell::CellRange>, row_table: &TableRef, cell: u16) -> bool {
+    row_table == table && cells.is_none_or(|cells| cells.contains(cell))
+}
+
 fn scan_owner_addresses(
     head: &IndexHead, request: &AdapterChangesRequest, through: Version, requested: usize,
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> OwnerAddressPage {
     let first = Version(request.start().first());
-    let mut events = BTreeMap::new();
-    if first > through {
+    if !step::window_range_nonempty(first.0, through.0) {
         return OwnerAddressPage { events: Vec::new(), through: None, exhausted: true };
     }
+    let mut events = BTreeMap::new();
     let examined = requested.saturating_add(1).max(2);
     let mut rows = head.row_addresses(first..=through).flat_map(|commit| {
         let at = commit.version();
         let after = request.after_event.filter(|_| at.0 == request.after);
         commit.positioned_writer_rows_from(after).into_iter().flatten()
-            .filter(move |(row, _)| row.table == request.table && cells.is_none_or(|cells| cells.contains(row.cell)))
+            .filter(move |(row, _)| row_matches_owner_scan(&request.table, cells, &row.table, row.cell))
             .map(move |(row, key)| (EventPosition { at, key }, row.table.clone(), Access { governed: row.governed }))
     });
     let mut last = None;
@@ -1864,7 +1960,7 @@ async fn may_have_read(
             Remains::Recorded(match batches.get(&at).and_then(|batch| batch.names) {
                 Some(names) => names,
                 None => {
-                    let names = storage.batch_names(head, scratch.memory(), labels, at).await?.unwrap_or(true);
+                    let names = match storage.batch_names(head, scratch.memory(), labels, at).await? { Some(v) => v, None => true };
                     if let Some(batch) = batches.get_mut(&at) { batch.names = Some(names); }
                     names
                 }
@@ -1873,7 +1969,7 @@ async fn may_have_read(
         _ => Remains::Unknown,
     };
     let (reads, may_read) = read_erased(reader, remains);
-    Ok(reader == Reader::Labels && (reads || may_read))
+    Ok(step::erased_label_reader_may_have_read(reader == Reader::Labels, reads, may_read))
 }
 
 /// The commit of the newest drop of the table at or below `at`, zero without one.
@@ -1951,13 +2047,13 @@ async fn floor_drops_a_version(
 async fn batch_time_at(
     head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_value::coord::TimedCut, position: u64,
 ) -> Result<Timestamp> {
-    match position {
-        0 => Ok(Timestamp::MIN),
-        position if position == current.basis.position() => Ok(current.system_time),
-        position if position > head.cut().basis.position() && position <= head.fold().ordering_position() => {
-            Ok(storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN))
+    match step::batch_time_source(position, current.basis.position(), head.cut().basis.position(), head.fold().ordering_position()) {
+        step::BatchTimeSource::GenesisMin => Ok(Timestamp::MIN),
+        step::BatchTimeSource::CurrentCut => Ok(current.system_time),
+        step::BatchTimeSource::RecordedOrMin => {
+            Ok(match storage.recorded_time(head, position).await? { Some(t) => t, None => Timestamp::MIN })
         }
-        position => storage.batch_time(head, position).await,
+        step::BatchTimeSource::BatchStorage => storage.batch_time(head, position).await,
     }
 }
 

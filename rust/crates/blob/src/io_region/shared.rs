@@ -4,8 +4,6 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use std::sync::Arc;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -56,53 +54,55 @@ pub proof fn one_more<T: Known>(list: Seq<T>, one: T)
     }
 }
 
+pub open spec fn compares<T: Known, Same: Fn(&T, &T) -> bool>(same: Same) -> bool {
+    &&& forall|a: &T, b: &T| #[trigger] same.requires((a, b))
+    &&& forall|a: &T, b: &T, out: bool| #[trigger] same.ensures((a, b), out) ==> out == (a.leads_to() == b.leads_to())
+}
+
+pub open spec fn shares<T: Known, Share: Fn(&T) -> T>(share: Share) -> bool {
+    &&& forall|a: &T| #[trigger] share.requires((a,))
+    &&& forall|a: &T, out: T| #[trigger] share.ensures((a,), out) ==> out.leads_to() == a.leads_to()
+}
+
 } // verus!
 
-/// A handle that others may hold as well.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub(crate) trait Shared: Known + Sized {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.leads_to() == other.leads_to())))]
-    fn same(&self, other: &Self) -> bool;
-
-    /// One more handle to the same thing.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.leads_to() == self.leads_to()))]
-    fn share(&self) -> Self;
-}
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<T: ?Sized> Shared for Arc<T> {
-    fn same(&self, other: &Self) -> bool { Arc::ptr_eq(self, other) }
-    fn share(&self) -> Self { Arc::clone(self) }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == holds(list@, one.leads_to())))]
-fn is_held<T: Shared>(list: &[T], one: &T) -> bool {
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires compares(*same),
+    ensures out == holds(list@, one.leads_to()),
+))]
+fn is_held<T: Known, Same: Fn(&T, &T) -> bool>(list: &[T], one: &T, same: &Same) -> bool {
     let mut read = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
+            compares(*same),
             read <= list@.len(),
             forall|i: int| 0 <= i < read ==> (#[trigger] list@[i]).leads_to() != one.leads_to(),
         decreases list@.len() - read,
     ))]
     while read < list.len() {
-        if list[read].same(one) { return true; }
+        if same(&list[read], one) { return true; }
         read += 1;
     }
     false
 }
 
 /// `kept` with everything of `more` that it does not hold yet, each once and in the order of `more`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    forall|thing: int| #[trigger] holds(out@, thing) == (holds(kept@, thing) || holds(more@, thing)),
-    once_each(kept@) ==> once_each(out@),
-    kept@.len() <= out@.len(),
-    forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires compares(same), shares(share),
+    ensures
+        forall|thing: int| #[trigger] holds(out@, thing) == (holds(kept@, thing) || holds(more@, thing)),
+        once_each(kept@) ==> once_each(out@),
+        kept@.len() <= out@.len(),
+        forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],
 ))]
-pub(crate) fn joined<T: Shared>(kept: Vec<T>, more: &[T]) -> Vec<T> {
+pub(crate) fn joined<T: Known, Same: Fn(&T, &T) -> bool, Share: Fn(&T) -> T>(
+    kept: Vec<T>, more: &[T], same: Same, share: Share,
+) -> Vec<T> {
     let mut out = kept;
     let mut read = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
+            compares(same), shares(share),
             read <= more@.len(),
             forall|thing: int| #[trigger] holds(out@, thing) == (holds(kept@, thing) || holds(more@.take(read as int), thing)),
             once_each(kept@) ==> once_each(out@),
@@ -116,8 +116,8 @@ pub(crate) fn joined<T: Shared>(kept: Vec<T>, more: &[T]) -> Vec<T> {
             assert(more@.take(read + 1) =~= more@.take(read as int).push(more@[read as int]));
             one_more(more@.take(read as int), more@[read as int]);
         }
-        if !is_held(&out, &more[read]) {
-            let one = more[read].share();
+        if !is_held(&out, &more[read], &same) {
+            let one = share(&more[read]);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { one_more(out@, one); }
             out.push(one);
@@ -131,12 +131,13 @@ pub(crate) fn joined<T: Shared>(kept: Vec<T>, more: &[T]) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use super::*;
 
     #[test]
     fn a_joined_list_holds_each_handle_once_and_the_first_list_first() {
         let (a, b, c) = (Arc::new(1), Arc::new(1), Arc::new(1));
-        let out = joined(vec![b.clone(), a.clone()], &[a.clone(), c.clone(), c.clone()]);
+        let out = joined(vec![b.clone(), a.clone()], &[a.clone(), c.clone(), c.clone()], Arc::ptr_eq, Arc::clone);
         assert_eq!(out.len(), 3);
         assert!([b, a, c].iter().zip(&out).all(|(one, held)| Arc::ptr_eq(one, held)));
     }

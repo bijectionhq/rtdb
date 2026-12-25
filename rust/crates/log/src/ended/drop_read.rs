@@ -6,11 +6,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndKind {
     Dropped,
     Unborn,
@@ -71,7 +72,7 @@ pub enum NotDropped {
     OtherDecision,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The head shows a drop without any record.
@@ -133,7 +134,7 @@ impl<T> Law<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> f
 }
 
 /// Judges `head` with the drop on record, when one is.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures told(head, record, out),
 ))]
 pub fn judged<T>(head: HeadShown, record: Option<Recorded<T>>) -> Result<Dropped<T>, NotDropped> {
@@ -161,7 +162,7 @@ pub struct DropRead {
 }
 
 /// Starts the check of `database`'s `head`. Only the head of a decision or of a split asks the register.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         leads::<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>, DropRead>(out, DropRead { database, head }),
         out is Ask <==> needs_record(head.shown),
@@ -174,7 +175,7 @@ pub fn begin<T>(database: u128, head: HeadShown) -> Next<TerminalDrop, DropRead,
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Plan<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> for DropRead {
     fn step(self, answer: Option<Recorded<T>>) -> Next<TerminalDrop, Self, Result<Dropped<T>, NotDropped>> {
         Next::Done(judged(self.head, answer))
@@ -183,7 +184,7 @@ impl<T> Plan<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> 
 
 /// Whether every database that an ended head names as its own is `db`: that of its last segment and that of the checkpoint
 /// it stands on.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == ((last matches Some(named) ==> named == db) && (checkpoint matches Some(named) ==> named == db)),
 ))]
 pub(super) fn names_only(db: u128, last: Option<u128>, checkpoint: Option<u128>) -> bool {
@@ -194,7 +195,7 @@ pub(super) fn names_only(db: u128, last: Option<u128>, checkpoint: Option<u128>)
 
 /// Whether a terminal record keeps a deadline exactly where its sealed decision asked for one. `retain_for` is the time that
 /// the decision keeps the database, if the record has a sealed one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (has_deadline <==> (retain_for matches Some(time) && time > 0)),
 ))]
 pub(crate) fn keeps_its_deadline(retain_for: Option<u64>, has_deadline: bool) -> bool {
@@ -203,7 +204,7 @@ pub(crate) fn keeps_its_deadline(retain_for: Option<u64>, has_deadline: bool) ->
 }
 
 /// What the head of a terminal seal says. Only a decision leaves a memo, and a plain drop leaves none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Shown::Terminal { cut: ended, .. } && ended == cut,
         plain(out) <==> memo == 0,

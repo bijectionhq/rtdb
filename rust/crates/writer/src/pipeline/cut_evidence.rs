@@ -19,28 +19,35 @@ use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 use std::sync::Arc;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod births_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod holder_step;
 mod home_archive;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod home_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keep_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod link_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod own_birth;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prefix_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pack_walk;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod puncture_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shown_run;
 pub use home_archive::{HOME_OWNER,
     CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,

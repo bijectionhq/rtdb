@@ -16,6 +16,8 @@
 //! A Cartesian frame embeds (x, y) as the direction (x, y, 1): every vertex
 //! lies in one open hemisphere, where the arc between two directions is the
 //! plane's straight segment, so the same predicates decide planar topology.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arc_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owners;
@@ -27,8 +29,6 @@ pub(crate) mod seam;
 pub(crate) mod signs;
 
 use std::borrow::Cow;
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::int;
 
 use num_traits::{
     Signed,
@@ -172,29 +172,45 @@ fn values<'a>(vectors: &[&'a Exact]) -> Vec<&'a Rational> {
     vectors.iter().flat_map(|v| v.iter()).collect()
 }
 
+fn dyadic_scale(v: Exact) -> Exact {
+    let shift = v.iter().map(|value| value.denom().bits() - 1).fold(0, u64::max);
+    let integers = v.map(|value| value.numer() << (shift - (value.denom().bits() - 1)));
+    let common = integers.iter().filter_map(|value| value.trailing_zeros()).fold(u64::MAX, u64::min);
+    let common = if common == u64::MAX { 0 } else { common };
+    integers.map(|value| Rational::from_integer(value >> common))
+}
+
 /// The same direction scaled to a primitive integer vector when its
 /// coordinates are dyadic, as every construction from binary64 vertices is:
 /// scaling never moves a direction, and integers keep sums from growing.
 fn primitive(v: Exact) -> Exact {
     let dyadic = v.iter().all(|value| {
-        let denominator = value.denom();
-        denominator.trailing_zeros() == Some(denominator.bits() - 1)
+        let denom = value.denom();
+        arc_step::is_dyadic_denom(denom.trailing_zeros(), denom.bits())
     });
     if !dyadic || v.iter().all(Zero::is_zero) {
         return v;
     }
-    let shift = v
-        .iter()
-        .map(|value| value.denom().bits() - 1)
-        .max()
-        .unwrap_or(0);
-    let integers = v.map(|value| value.numer() << (shift - (value.denom().bits() - 1)));
-    let common = integers
-        .iter()
-        .filter_map(|value| value.trailing_zeros())
-        .min()
-        .unwrap_or(0);
-    integers.map(|value| Rational::from_integer(value >> common))
+    dyadic_scale(v)
+}
+
+fn approx_of_exact(v: &Exact) -> Vector {
+    let largest = v.iter().map(Signed::abs).max();
+    let Some(largest) = largest.filter(|value| !value.is_zero()) else {
+        return [0.0, 0.0, 0.0];
+    };
+    [0, 1, 2].map(|i| match (&v[i] / &largest).to_f64() {
+        Some(value) => value,
+        None => f64::NAN,
+    })
+}
+
+fn is_well_filtered(approx: Vector, v: &Exact) -> bool {
+    (0..3).all(|i| {
+        approx[i].is_finite()
+            && (approx[i] == 0.0) == v[i].is_zero()
+            && (approx[i] == 0.0 || approx[i].abs() >= 1e-290)
+    })
 }
 
 /// A [`point::Point`] whose exact coordinates are rational numbers.
@@ -206,25 +222,8 @@ impl Point {
         work.allocate(v.iter().map(exact::bytes).sum())?;
         // Scaled by its largest coordinate, the approximation never leaves
         // binary64's range, whatever the integers' size.
-        let approx = exact::arithmetic(work, &values(&[&v]), || {
-            let largest = v
-                .iter()
-                .map(Signed::abs)
-                .max()
-                .unwrap_or_else(Rational::zero);
-            [0, 1, 2].map(|i| {
-                if largest.is_zero() {
-                    0.0
-                } else {
-                    (&v[i] / &largest).to_f64().unwrap_or(f64::NAN)
-                }
-            })
-        })?;
-        let filtered = (0..3).all(|i| {
-            approx[i].is_finite()
-                && (approx[i] == 0.0) == v[i].is_zero()
-                && (approx[i] == 0.0 || approx[i].abs() >= 1e-290)
-        });
+        let approx = exact::arithmetic(work, &values(&[&v]), || approx_of_exact(&v))?;
+        let filtered = is_well_filtered(approx, &v);
         Ok(Self {
             approx,
             exact: Some(Box::new(v)),
@@ -280,11 +279,9 @@ fn filter(a: &Point, b: &Point, c: &Point) -> i8 {
         return 0;
     }
     // A rounded construction moves each factor by an ulp: three more per term.
-    let ulps = if a.exact.is_none() && b.exact.is_none() && c.exact.is_none() {
-        8.0
-    } else {
-        24.0
-    };
+    let ulps = f64::from(arc_step::triage_ulps_code(
+        a.exact.is_none() && b.exact.is_none() && c.exact.is_none(),
+    ));
     triage(a.approx, b.approx, c.approx, ulps)
 }
 
@@ -299,6 +296,11 @@ fn same(a: &Point, b: &Point, work: &mut GeometryWork) -> Result<bool, GeometryR
     Ok(a.value(work)? == b.value(work)?)
 }
 
+fn coincide_approx_far(a: &Point, b: &Point) -> bool {
+    let (x, y) = (a.approx, b.approx);
+    a.filtered && b.filtered && (norm(cross(x, y)) > 1e-9 * norm(x) * norm(y) || dot(x, y) <= 0.0)
+}
+
 /// Whether two points name one direction, whatever their lengths.
 pub(crate) fn coincide(
     a: &Point,
@@ -308,14 +310,8 @@ pub(crate) fn coincide(
     if same(a, b, work)? {
         return Ok(true);
     }
-    if a.exact.is_none() && b.exact.is_none() {
+    if (a.exact.is_none() && b.exact.is_none()) || coincide_approx_far(a, b) {
         return Ok(false);
-    }
-    if a.filtered && b.filtered {
-        let (x, y) = (a.approx, b.approx);
-        if norm(cross(x, y)) > 1e-9 * norm(x) * norm(y) || dot(x, y) <= 0.0 {
-            return Ok(false);
-        }
     }
     let (x, y) = (a.value(work)?, b.value(work)?);
     exact::arithmetic(work, &values(&[&x, &y]), || {
@@ -457,6 +453,16 @@ fn perturbed(a: &Exact, b: &Exact, c: &Exact, bc: &Exact) -> i8 {
         .unwrap_or(1)
 }
 
+fn sort3_exact(points: &mut [Exact; 3]) -> i8 {
+    let lt01 = points[1] < points[0];
+    if lt01 { points.swap(0, 1); }
+    let lt12 = points[2] < points[1];
+    if lt12 { points.swap(1, 2); }
+    let lt01_after = points[1] < points[0];
+    if lt01_after { points.swap(0, 1); }
+    arc_step::sort3_parity(lt01, lt12, lt01_after)
+}
+
 /// The perturbed orientation of three points: 0 only when two are equal.
 pub(crate) fn orient(
     a: &Point,
@@ -477,13 +483,7 @@ pub(crate) fn orient(
         b.value(work)?.into_owned(),
         c.value(work)?.into_owned(),
     ];
-    let mut parity = 1;
-    for (i, j) in [(0, 1), (1, 2), (0, 1)] {
-        if points[j] < points[i] {
-            points.swap(i, j);
-            parity = -parity;
-        }
-    }
+    let parity = sort3_exact(&mut points);
     let [a, b, c] = points;
     let sign = exact::arithmetic(work, &values(&[&a, &b, &c]), || {
         let bc = exact_cross(&b, &c);
@@ -512,41 +512,29 @@ pub fn sign(
     )
 }
 
-impl signs::Orients<Point, GeometryRefusal> for GeometryWork {
-    fn same(&mut self, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { same(a, b, self) }
-
-    fn coincide(&mut self, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { coincide(a, b, self) }
-
-    fn opposite(&mut self, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { opposite(a, b, self) }
-
-    fn orient(&mut self, a: &Point, b: &Point, c: &Point) -> Result<i8, GeometryRefusal> { orient(a, b, c, self) }
-
-    fn coplanar_sign(&mut self, a: &Point, b: &Point, c: &Point) -> Result<i8, GeometryRefusal> { coplanar_sign(a, b, c, self) }
-
-    fn contains(&mut self, p: &Point, a: &Point, b: &Point) -> Result<bool, GeometryRefusal> { contains(p, a, b, self) }
-
-    fn fixed_direction(&self, p: &Point) -> Point { ortho(p) }
-
-    fn crossing_point(&mut self, a: &Point, b: &Point, c: &Point, d: &Point) -> Result<Point, GeometryRefusal> {
-        crossing_point(a, b, c, d, self)
+fn orient_ops<'w>() -> signs::OrientOps<
+    impl Fn(&'w mut GeometryWork, &Point, &Point) -> Result<(&'w mut GeometryWork, bool), GeometryRefusal>,
+    impl Fn(&'w mut GeometryWork, &Point, &Point) -> Result<(&'w mut GeometryWork, bool), GeometryRefusal>,
+    impl Fn(&'w mut GeometryWork, &Point, &Point) -> Result<(&'w mut GeometryWork, bool), GeometryRefusal>,
+    impl Fn(&'w mut GeometryWork, &Point, &Point, &Point) -> Result<(&'w mut GeometryWork, i8), GeometryRefusal>,
+    impl Fn(&'w mut GeometryWork, &Point, &Point, &Point) -> Result<(&'w mut GeometryWork, i8), GeometryRefusal>,
+    impl Fn(&'w mut GeometryWork, &Point, &Point, &Point) -> Result<(&'w mut GeometryWork, bool), GeometryRefusal>,
+    impl Fn(&Point) -> Point,
+    impl Fn(&'w mut GeometryWork, &Point, &Point, &Point, &Point) -> Result<(&'w mut GeometryWork, Point), GeometryRefusal>,
+> {
+    signs::OrientOps {
+        same: |w: &'w mut GeometryWork, a: &Point, b: &Point| { let r = same(a, b, w)?; Ok((w, r)) },
+        coincide: |w: &'w mut GeometryWork, a: &Point, b: &Point| { let r = coincide(a, b, w)?; Ok((w, r)) },
+        opposite: |w: &'w mut GeometryWork, a: &Point, b: &Point| { let r = opposite(a, b, w)?; Ok((w, r)) },
+        orient: |w: &'w mut GeometryWork, a: &Point, b: &Point, c: &Point| { let r = orient(a, b, c, w)?; Ok((w, r)) },
+        coplanar_sign: |w: &'w mut GeometryWork, a: &Point, b: &Point, c: &Point| { let r = coplanar_sign(a, b, c, w)?; Ok((w, r)) },
+        contains: |w: &'w mut GeometryWork, p: &Point, a: &Point, b: &Point| { let r = contains(p, a, b, w)?; Ok((w, r)) },
+        fixed_direction: |p: &Point| ortho(p),
+        crossing_point: |w: &'w mut GeometryWork, a: &Point, b: &Point, c: &Point, d: &Point| {
+            let r = crossing_point(a, b, c, d, w)?;
+            Ok((w, r))
+        },
     }
-}
-
-/// Verus reads neither this type nor the exact arithmetic behind [`signs::Orients`]. So this stands for what the points are.
-#[cfg(verus_keep_ghost)]
-impl signs::Names<Point> for GeometryWork {
-    fn place(_: Point) -> int { unimplemented!() }
-    fn ray(_: int) -> int { unimplemented!() }
-    fn turn(_: int, _: int, _: int) -> int { unimplemented!() }
-    fn flat(_: int, _: int, _: int) -> int { unimplemented!() }
-    fn holds(_: int, _: int, _: int) -> bool { unimplemented!() }
-    fn opposed(_: int, _: int) -> bool { unimplemented!() }
-    fn fixed(_: int) -> int { unimplemented!() }
-    fn turns(_: int, _: int, _: int) { unimplemented!() }
-    fn flats(_: int, _: int, _: int) { unimplemented!() }
-    fn arcs(_: int, _: int, _: int) { unimplemented!() }
-    fn holds_a_direction(_: int, _: int, _: int, _: int) { unimplemented!() }
-    fn one_is_opposed(_: int, _: int, _: int) { unimplemented!() }
 }
 
 /// Whether the arc ab crosses the arc cd at a point interior to both: +1 when
@@ -558,13 +546,16 @@ pub fn crossing_sign(
     d: Vector,
     work: &mut GeometryWork,
 ) -> Result<i8, GeometryRefusal> {
-    signs::crossing(
+    let ops = orient_ops();
+    let (_, sign) = signs::crossing(
         &Point::vertex(a),
         &Point::vertex(b),
         &Point::vertex(c),
         &Point::vertex(d),
         work,
-    )
+        &ops,
+    )?;
+    Ok(sign)
 }
 
 /// A direction orthogonal to `a`, fixed by `a` alone (S2's `Ortho`).
@@ -574,7 +565,7 @@ fn ortho(a: &Point) -> Point {
         .max_by(|i, j| a[*i].abs().total_cmp(&a[*j].abs()))
         .unwrap_or(2);
     let mut temp = [0.012, 0.0053, 0.00457];
-    temp[(largest + 2) % 3] = 1.0;
+    temp[arc_step::ortho_axis_slot(largest)] = 1.0;
     Point::vertex(cross(a, temp))
 }
 
@@ -656,7 +647,9 @@ pub(crate) fn meet(
     work: &mut GeometryWork,
 ) -> Result<Vec<Point>, GeometryRefusal> {
     work.charge(4)?;
-    Ok(signs::meet(a, b, c, d, work)?
+    let ops = orient_ops();
+    let (_, found) = signs::meet(a, b, c, d, work, &ops)?;
+    Ok(found
         .into_iter()
         .map(|entry| match entry {
             signs::MeetPoint::A => a.clone(),
@@ -747,7 +740,7 @@ pub(crate) fn between(
     b: &Point,
     work: &mut GeometryWork,
 ) -> Result<Point, GeometryRefusal> {
-    let shift = (exponent(a) - exponent(b)).clamp(-4000, 4000);
+    let shift = arc_step::shift_clamp(exponent(a) - exponent(b));
     let (x, y) = (a.value(work)?, b.value(work)?);
     let sum = exact::arithmetic(work, &values(&[&x, &y]), || {
         let factor = power_of_two(shift);
@@ -797,6 +790,12 @@ pub(crate) fn heading(
     })
 }
 
+fn exact_magnitude(v: &Exact) -> f64 {
+    v.iter()
+        .map(|value| match value.abs().to_f64() { Some(x) => x, None => f64::INFINITY })
+        .fold(0.0, f64::max)
+}
+
 /// The far end of a short probe from p along `heading`: about a
 /// sixty-fourth of a radian on the sphere, of a unit in a plane.
 pub(crate) fn probe_end(
@@ -806,19 +805,15 @@ pub(crate) fn probe_end(
     work: &mut GeometryWork,
 ) -> Result<Point, GeometryRefusal> {
     let p = p.value(work)?;
-    let magnitude = |v: &Exact| {
-        v.iter()
-            .map(|value| value.abs().to_f64().unwrap_or(f64::INFINITY))
-            .fold(0.0, f64::max)
-    };
     // p·2^k + heading moves by |heading| / (2^k |p|): pick k for 1/64.
-    let reach = if geographic {
-        magnitude(heading) / magnitude(&p)
+    let denom = if geographic {
+        exact_magnitude(&p)
     } else {
-        magnitude(heading) / p[2].abs().to_f64().unwrap_or(f64::INFINITY)
+        match p[2].abs().to_f64() { Some(x) => x, None => f64::INFINITY }
     };
+    let reach = exact_magnitude(heading) / denom;
     let shift = if reach.is_finite() && reach > 0.0 {
-        (libm::ilogb(reach) as i64 + 7).clamp(-4000, 4000)
+        arc_step::shift_clamp(libm::ilogb(reach) as i64 + 7)
     } else {
         0
     };
@@ -827,6 +822,48 @@ pub(crate) fn probe_end(
         [0, 1, 2].map(|i| &p[i] * &factor + &heading[i])
     })?;
     Point::exact(end, work)
+}
+
+fn snap_geographic(frame: &CoordinateFrame, approx: Vector) -> Result<(Pos, f64), GeometryRefusal> {
+    let rounded = position(approx);
+    let back = direction(rounded);
+    let (x, y) = (norm(approx), norm(back));
+    let chord = norm([0, 1, 2].map(|i| approx[i] / x - back[i] / y));
+    let error = (chord * (1.0 + 1e-12) + 16.0 * f64::EPSILON) * radian_metres(frame);
+    if !rounded.iter().all(|v| v.is_finite()) || !error.is_finite() {
+        return Err(crate::invalid("Arrangement exceeds the numerical domain"));
+    }
+    Ok((rounded, error))
+}
+
+fn rational_round_error(value: &Rational, rounded: f64) -> f64 {
+    match Rational::from_float(rounded) {
+        Some(raw) if raw == *value => 0.0,
+        Some(raw) => {
+            let delta = match (value - raw).abs().to_f64() { Some(x) => x, None => f64::INFINITY };
+            delta.max(f64::from_bits(1)) * 2.0
+        },
+        None => f64::INFINITY,
+    }
+}
+
+fn snap_cartesian(
+    p: &Point,
+    metres_per_unit: f64,
+    work: &mut GeometryWork,
+) -> Result<(Pos, f64), GeometryRefusal> {
+    let value = p.value(work)?;
+    let (rounded, error) = exact::arithmetic(work, &values(&[&value]), || {
+        let point = [&value[0] / &value[2], &value[1] / &value[2]];
+        let rounded = point.each_ref().map(|v| match v.to_f64() { Some(x) => x, None => f64::INFINITY });
+        let error: f64 = point.iter().zip(rounded).map(|(v, r)| rational_round_error(v, r)).sum();
+        (rounded, error)
+    })?;
+    let error = error * metres_per_unit;
+    if !rounded.iter().all(|v| v.is_finite()) || !error.is_finite() {
+        return Err(crate::invalid("Arrangement exceeds the numerical domain"));
+    }
+    Ok((rounded, error))
 }
 
 /// The rounded frame coordinates of a construction and their distance from
@@ -838,48 +875,10 @@ pub(crate) fn snap(
 ) -> Result<(Pos, f64), GeometryRefusal> {
     match frame {
         CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
-            let approx = p.approx;
-            let rounded = position(approx);
-            let back = direction(rounded);
-            let (x, y) = (norm(approx), norm(back));
-            let chord = norm([0, 1, 2].map(|i| approx[i] / x - back[i] / y));
-            // The approximation and normalization add a few ulps of angle.
-            let error = (chord * (1.0 + 1e-12) + 16.0 * f64::EPSILON) * radian_metres(frame);
-            if !rounded.iter().all(|v| v.is_finite()) || !error.is_finite() {
-                return Err(crate::invalid("Arrangement exceeds the numerical domain"));
-            }
-            Ok((rounded, error))
+            snap_geographic(frame, p.approx)
         },
         CoordinateFrame::Cartesian { unit, .. } => {
-            let value = p.value(work)?;
-            let (rounded, error) = exact::arithmetic(work, &values(&[&value]), || {
-                let point = [&value[0] / &value[2], &value[1] / &value[2]];
-                let rounded = point
-                    .each_ref()
-                    .map(|v| v.to_f64().unwrap_or(f64::INFINITY));
-                let error: f64 = point
-                    .iter()
-                    .zip(rounded)
-                    .map(|(value, rounded)| match Rational::from_float(rounded) {
-                        Some(raw) if raw == *value => 0.0,
-                        Some(raw) => {
-                            (value - raw)
-                                .abs()
-                                .to_f64()
-                                .unwrap_or(f64::INFINITY)
-                                .max(f64::from_bits(1))
-                                * 2.0
-                        },
-                        None => f64::INFINITY,
-                    })
-                    .sum();
-                (rounded, error)
-            })?;
-            let error = error * unit.metres_per_unit.get();
-            if !rounded.iter().all(|v| v.is_finite()) || !error.is_finite() {
-                return Err(crate::invalid("Arrangement exceeds the numerical domain"));
-            }
-            Ok((rounded, error))
+            snap_cartesian(p, unit.metres_per_unit.get(), work)
         },
     }
 }
@@ -966,7 +965,7 @@ pub(crate) fn arc_box(geographic: bool, a: Vector, b: Vector) -> [f64; 4] {
     let [west, south, east, north] = arc_bounds(p, q);
     let pad = TOLERANCE + plane_rounding(a, b);
     let (south, north) = (south - pad, north + pad);
-    if north >= 89.99 || south <= -89.99 || east - west >= 360.0 {
+    if arc_step::arc_box_spans_world(north >= 89.99, south <= -89.99, east - west >= 360.0) {
         return [-180.0 - TOLERANCE, south, 180.0 + TOLERANCE, north];
     }
     [west - TOLERANCE, south, east + TOLERANCE, north]
@@ -1004,7 +1003,7 @@ impl ArcIndex {
     ) -> Result<Self, GeometryRefusal> {
         work.allocate(boxes.len().saturating_mul(2 * (32 + 8)))?;
         let (packed, owners) = owners::images(geographic, boxes);
-        let aliased = owners.len() > boxes.len();
+        let aliased = arc_step::arc_index_is_aliased(owners.len(), boxes.len());
         Ok(Self {
             tree: PackedBoxes::new(&packed, work)?,
             owners,
@@ -1103,6 +1102,88 @@ pub struct Ring {
     left: [bool; 2],
 }
 
+fn valid_ring_position(geographic: bool, p: Pos) -> bool {
+    p[0].is_finite() && p[1].is_finite() && (!geographic || crate::boxes::on_earth(p[0], p[1]))
+}
+
+fn collect_ring_vertices(
+    frame: &CoordinateFrame,
+    geographic: bool,
+    open: &[Pos],
+) -> Result<(Vec<Vector>, Vec<Pos>), GeometryRefusal> {
+    let mut vertices: Vec<Vector> = Vec::with_capacity(open.len());
+    let mut kept: Vec<Pos> = Vec::with_capacity(open.len());
+    for p in open {
+        if !valid_ring_position(geographic, *p) {
+            return Err(crate::invalid("Ring positions are finite coordinates of their frame"));
+        }
+        let v = embed(frame, *p);
+        if vertices.last() != Some(&v) {
+            vertices.push(v);
+            kept.push(*p);
+        }
+    }
+    while vertices.len() > 1 && vertices.first() == vertices.last() {
+        vertices.pop();
+        kept.pop();
+    }
+    Ok((vertices, kept))
+}
+
+fn has_duplicate_vertex(vertices: &[Vector]) -> bool {
+    let mut sorted = vertices.to_vec();
+    sorted.sort_by(|a, b| {
+        a[0].total_cmp(&b[0])
+            .then_with(|| a[1].total_cmp(&b[1]))
+            .then_with(|| a[2].total_cmp(&b[2]))
+    });
+    sorted.windows(2).any(|pair| pair[0] == pair[1])
+}
+
+fn check_ring_antipodal(vertices: &[Vector], work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+    let n = vertices.len();
+    for i in 0..n {
+        let next = arc_step::ring_next_vertex(i, n);
+        if opposite(&Point::vertex(vertices[i]), &Point::vertex(vertices[next]), work)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn ring_edge_pair_intersects(
+    vertices: &[Vector],
+    i: usize,
+    j: usize,
+    work: &mut GeometryWork,
+) -> Result<bool, GeometryRefusal> {
+    let n = vertices.len();
+    let (a, b) = (Point::vertex(vertices[i]), Point::vertex(vertices[arc_step::ring_next_vertex(i, n)]));
+    let (c, d) = (Point::vertex(vertices[j]), Point::vertex(vertices[arc_step::ring_next_vertex(j, n)]));
+    if !arc_step::ring_edges_adjacent(i, j, n) && signs::crossing(&a, &b, &c, &d, work, &orient_ops())?.1 > 0 {
+        return Ok(true);
+    }
+    for (p, (e, f)) in [(&c, (&a, &b)), (&d, (&a, &b)), (&a, (&c, &d)), (&b, (&c, &d))] {
+        if !same(p, e, work)? && !same(p, f, work)? && contains(p, e, f, work)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn check_ring_simple(
+    geographic: bool,
+    vertices: &[Vector],
+    work: &mut GeometryWork,
+) -> Result<bool, GeometryRefusal> {
+    let n = vertices.len();
+    let boxes: Vec<_> = (0..n)
+        .map(|i| arc_box(geographic, vertices[i], vertices[arc_step::ring_next_vertex(i, n)]))
+        .collect();
+    let index = ArcIndex::new(geographic, &boxes, work)?;
+    Ok(!index.pairs(&mut |i, j, work| ring_edge_pair_intersects(vertices, i, j, work), work)?)
+}
+
 impl Ring {
     /// Admits a closed ring of WGS84 positions in degrees, its last position
     /// repeating its first.
@@ -1127,71 +1208,17 @@ impl Ring {
         let open = &positions[..positions.len() - 1];
         work.charge(open.len())?;
         work.allocate(open.len().saturating_mul(2 * std::mem::size_of::<Vector>()))?;
-        let mut vertices: Vec<Vector> = Vec::with_capacity(open.len());
-        let mut kept: Vec<Pos> = Vec::with_capacity(open.len());
-        for p in open {
-            if !(p[0].is_finite()
-                && p[1].is_finite()
-                && (!geographic || crate::boxes::on_earth(p[0], p[1])))
-            {
-                return Err(crate::invalid(
-                    "Ring positions are finite coordinates of their frame",
-                ));
-            }
-            let v = embed(frame, *p);
-            if vertices.last() != Some(&v) {
-                vertices.push(v);
-                kept.push(*p);
-            }
-        }
-        while vertices.len() > 1 && vertices.first() == vertices.last() {
-            vertices.pop();
-            kept.pop();
-        }
-        if vertices.len() < 3 {
+        let (vertices, kept) = collect_ring_vertices(frame, geographic, open)?;
+        if !arc_step::ring_has_area(vertices.len()) {
             return Ok(Err("zero area ring"));
         }
-        let mut sorted = vertices.clone();
-        sorted.sort_by(|a, b| {
-            a.iter()
-                .zip(b)
-                .map(|(x, y)| x.total_cmp(y))
-                .find(|order| order.is_ne())
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        if sorted.windows(2).any(|pair| pair[0] == pair[1]) {
+        if has_duplicate_vertex(&vertices) {
             return Ok(Err("self intersection"));
         }
-        let n = vertices.len();
-        let edge = |i: usize| (Point::vertex(vertices[i]), Point::vertex(vertices[(i + 1) % n]));
-        for i in 0..n {
-            let (a, b) = edge(i);
-            if opposite(&a, &b, work)? {
-                return Ok(Err("An edge joins antipodal vertices, which fix no unique arc"));
-            }
+        if check_ring_antipodal(&vertices, work)? {
+            return Ok(Err("An edge joins antipodal vertices, which fix no unique arc"));
         }
-        let boxes: Vec<_> = (0..n)
-            .map(|i| arc_box(geographic, vertices[i], vertices[(i + 1) % n]))
-            .collect();
-        let index = ArcIndex::new(geographic, &boxes, work)?;
-        let simple = !index.pairs(
-            &mut |i, j, work| {
-                let ((a, b), (c, d)) = (edge(i), edge(j));
-                // Adjacent edges share exactly their common vertex.
-                let adjacent = j == i + 1 || (i == 0 && j == n - 1);
-                if !adjacent && signs::crossing(&a, &b, &c, &d, work)? > 0 {
-                    return Ok(true);
-                }
-                for (p, (e, f)) in [(&c, (&a, &b)), (&d, (&a, &b)), (&a, (&c, &d)), (&b, (&c, &d))] {
-                    if !same(p, e, work)? && !same(p, f, work)? && contains(p, e, f, work)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            },
-            work,
-        )?;
-        if !simple {
+        if !check_ring_simple(geographic, &vertices, work)? {
             return Ok(Err("self intersection"));
         }
         let mut ring = Self::trusted(geographic, vertices, work)?;
@@ -1244,7 +1271,7 @@ impl Ring {
         if vertices.len() > 1 && vertices.first() == vertices.last() {
             vertices.pop();
         }
-        if vertices.len() < 3 {
+        if !arc_step::ring_has_area(vertices.len()) {
             return Ok(None);
         }
         work.allocate(vertices.len().saturating_mul(48))?;
@@ -1255,13 +1282,9 @@ impl Ring {
     /// left side contains it: the pole of p's hemisphere, which is never
     /// antipodal to p.
     pub(crate) fn reference(geographic: bool, p: &Point) -> (Point, usize) {
-        if !geographic {
-            (Point::vertex(EAST), 0)
-        } else if p.approx[2] >= 0.0 {
-            (Point::vertex(NORTH), 0)
-        } else {
-            (Point::vertex(SOUTH), 1)
-        }
+        let slot = arc_step::ring_reference_slot(geographic, p.approx[2] >= 0.0);
+        let dir = if !geographic { EAST } else if slot == 0 { NORTH } else { SOUTH };
+        (Point::vertex(dir), slot)
     }
 
     /// Where a point lies relative to the left side: on an edge or vertex,
@@ -1272,7 +1295,8 @@ impl Ring {
         work: &mut GeometryWork,
     ) -> Result<Rel, GeometryRefusal> {
         let (reference, k) = Self::reference(self.geographic, p);
-        Ok(match signs::located(p, &reference, self.left[k], self.vertices.as_slice(), work)? {
+        let (_, placed) = signs::located(p, &reference, self.left[k], self.vertices.as_slice(), work, &orient_ops())?;
+        Ok(match placed {
             None => Rel::Boundary,
             Some(true) => Rel::Inside,
             Some(false) => Rel::Outside,
@@ -1323,7 +1347,7 @@ impl Ring {
             f64::NEG_INFINITY,
         ];
         for i in 0..n {
-            let b = arc_box(self.geographic, self.vertices[i], self.vertices[(i + 1) % n]);
+            let b = arc_box(self.geographic, self.vertices[i], self.vertices[arc_step::ring_next_vertex(i, n)]);
             bounds = [
                 bounds[0].min(b[0]),
                 bounds[1].min(b[1]),
@@ -1331,13 +1355,12 @@ impl Ring {
                 bounds[3].max(b[3]),
             ];
         }
-        if self.geographic {
-            if self.left[0] == left {
-                bounds = [-180.0 - TOLERANCE, bounds[1], 180.0 + TOLERANCE, 90.0 + TOLERANCE];
-            }
-            if self.left[1] == left {
-                bounds = [-180.0 - TOLERANCE, -90.0 - TOLERANCE, 180.0 + TOLERANCE, bounds[3]];
-            }
+        let (north, south) = arc_step::ring_pole_covers(self.geographic, self.left[0], self.left[1], left);
+        if north {
+            bounds = [-180.0 - TOLERANCE, bounds[1], 180.0 + TOLERANCE, 90.0 + TOLERANCE];
+        }
+        if south {
+            bounds = [-180.0 - TOLERANCE, -90.0 - TOLERANCE, 180.0 + TOLERANCE, bounds[3]];
         }
         bounds
     }
@@ -1351,7 +1374,7 @@ pub(crate) fn left_contains(
     reference: Vector,
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
-    signs::has_on_its_left(&Point::vertex(reference), vertices, work)
+    Ok(signs::has_on_its_left(&Point::vertex(reference), vertices, work, &orient_ops())?.1)
 }
 
 /// Crossing parity of the arc from `reference` to p with arc ab, by S2's
@@ -1363,7 +1386,7 @@ pub(crate) fn parity(
     b: &Point,
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
-    signs::edge_or_vertex_crossing(reference, p, a, b, work)
+    Ok(signs::edge_or_vertex_crossing(reference, p, a, b, work, &orient_ops())?.1)
 }
 
 /// Whether a and b are antipodal, which fixes no arc.
@@ -1445,46 +1468,32 @@ pub fn nearest_on_arc(p: Vector, a: Vector, b: Vector) -> (f64, f64) {
     }
 }
 
-/// The longitude/latitude bounds, in degrees, of the great elliptic arc
-/// between two positions: [west, south, east, north], with east up to 360°
-/// past west so a box across the antimeridian stays one interval. An arc may
-/// reach beyond its ends' latitudes to its great ellipse's highest or lowest
-/// point; an arc over a pole spans every longitude.
-pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
-    let (a, b) = (direction(p), direction(q));
-    let mut south = p[1].min(q[1]);
-    let mut north = p[1].max(q[1]);
+fn arc_pole_extrema(a: Vector, b: Vector, mut south: f64, mut north: f64) -> (f64, f64) {
     let normal = cross(unit(a), unit(b));
-    if norm(normal) > 0.0 {
-        let normal = unit(normal);
-        // The highest point of the great circle is the pole projected onto
-        // its plane; the lowest is its opposite.
-        for pole in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]] {
-            let offset = dot(pole, normal);
-            let top = [
-                pole[0] - offset * normal[0],
-                pole[1] - offset * normal[1],
-                pole[2] - offset * normal[2],
-            ];
-            if norm(top) > 0.0
-                && dot(cross(unit(a), top), normal) >= 0.0
-                && dot(cross(top, unit(b)), normal) >= 0.0
-            {
-                let latitude = position(top)[1];
-                south = south.min(latitude);
-                north = north.max(latitude);
-            }
+    if norm(normal) <= 0.0 {
+        return (south, north);
+    }
+    let normal = unit(normal);
+    for pole in [NORTH, SOUTH] {
+        let offset = dot(pole, normal);
+        let top = [
+            pole[0] - offset * normal[0],
+            pole[1] - offset * normal[1],
+            pole[2] - offset * normal[2],
+        ];
+        if norm(top) > 0.0
+            && dot(cross(unit(a), top), normal) >= 0.0
+            && dot(cross(top, unit(b)), normal) >= 0.0
+        {
+            let latitude = position(top)[1];
+            south = south.min(latitude);
+            north = north.max(latitude);
         }
     }
-    if north >= 90.0 || south <= -90.0 {
-        return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
-    }
-    // A minor arc not over a pole turns less than 180° in longitude, the
-    // shorter way between its ends.
-    // The far end is taken as written, a turn on when it lies west of the
-    // near one, so a bound equals its vertex exactly.
-    // Adding a whole turn before reducing can round a tiny westward delta
-    // to zero, turning a narrow arc into a full-longitude box.
+    (south, north)
+}
+
+fn arc_lon_bounds(p: Pos, q: Pos) -> (f64, f64) {
     let delta = q[0] - p[0];
     let turn = if delta >= 180.0 {
         delta - 360.0
@@ -1495,7 +1504,93 @@ pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     };
     let (west, far) = if turn >= 0.0 { (p[0], q[0]) } else { (q[0], p[0]) };
     let east = if far >= west { far } else { far + 360.0 };
+    (west, east)
+}
+
+/// The longitude/latitude bounds, in degrees, of the great elliptic arc
+/// between two positions: [west, south, east, north], with east up to 360°
+/// past west so a box across the antimeridian stays one interval. An arc may
+/// reach beyond its ends' latitudes to its great ellipse's highest or lowest
+/// point; an arc over a pole spans every longitude.
+pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
+    let (a, b) = (direction(p), direction(q));
+    let (south, north) = arc_pole_extrema(a, b, p[1].min(q[1]), p[1].max(q[1]));
+    if north >= 90.0 || south <= -90.0 {
+        return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
+    }
+    let (west, east) = arc_lon_bounds(p, q);
     [west, south, east, north]
+}
+
+fn validate_bounds_space(
+    geometries: &[crate::Geometry],
+    first: &crate::Geometry,
+    work: &mut GeometryWork,
+) -> Result<usize, GeometryRefusal> {
+    first.space.validate_kernel()?;
+    let mut positions = 0usize;
+    for geometry in geometries {
+        if geometry.space != first.space {
+            return Err(crate::unsupported_space("Bounds require one coordinate space"));
+        }
+        work.charge(geometry.position_count().saturating_add(1))?;
+        positions = positions.saturating_add(geometry.position_count());
+    }
+    Ok(positions)
+}
+
+fn cartesian_bounds(geometries: &[crate::Geometry]) -> Option<[f64; 4]> {
+    let mut bounds: Option<[f64; 4]> = None;
+    for geometry in geometries {
+        geometry.for_each(|p| {
+            bounds = Some(match bounds {
+                None => [p[0], p[1], p[0], p[1]],
+                Some(b) => [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+            });
+        });
+    }
+    bounds
+}
+
+fn collect_ring_poles(
+    geometry: &crate::Geometry,
+    boxes: &mut Vec<[f64; 4]>,
+    work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    for polygon in geometry.polygons() {
+        let Some(shell) = polygon.first() else {
+            continue;
+        };
+        let Some(ring) = work.scoped(|work| Ring::of_positions(true, shell, work))? else {
+            continue;
+        };
+        for (k, pole) in [(0, 90.0), (1, -90.0)] {
+            if ring.left_contains(k) {
+                boxes.push([-180.0, pole, 180.0, pole]);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_geographic_boxes(
+    geometry: &crate::Geometry,
+    boxes: &mut Vec<[f64; 4]>,
+    work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    if let crate::Coords::Collection(members) = &geometry.coords {
+        for member in members {
+            collect_geographic_boxes(member, boxes, work)?;
+        }
+        return Ok(());
+    }
+    geometry.for_each(|p| boxes.push([p[0], p[1], p[0], p[1]]));
+    let rings = geometry.polygons().into_iter().flatten();
+    for path in geometry.lines().into_iter().chain(rings) {
+        work.charge(path.len())?;
+        boxes.extend(path.windows(2).map(|pair| arc_bounds(pair[0], pair[1])));
+    }
+    collect_ring_poles(geometry, boxes, work)
 }
 
 /// Aggregate native bounds before closing longitude gaps. Unioning each
@@ -1507,75 +1602,17 @@ pub fn geometries_bounds(
     let Some(first) = geometries.first() else {
         return Ok(None);
     };
-    first.space.validate_kernel()?;
-    let mut positions = 0usize;
-    for geometry in geometries {
-        if geometry.space != first.space {
-            return Err(crate::unsupported_space(
-                "Bounds require one coordinate space",
-            ));
-        }
-        work.charge(geometry.position_count().saturating_add(1))?;
-        positions = positions.saturating_add(geometry.position_count());
-    }
+    let positions = validate_bounds_space(geometries, first, work)?;
     if matches!(first.space.frame, CoordinateFrame::Cartesian { .. }) {
-        let mut bounds: Option<[f64; 4]> = None;
-        for geometry in geometries {
-            geometry.for_each(|p| {
-                bounds = Some(match bounds {
-                    None => [p[0], p[1], p[0], p[1]],
-                    Some(b) => [
-                        b[0].min(p[0]),
-                        b[1].min(p[1]),
-                        b[2].max(p[0]),
-                        b[3].max(p[1]),
-                    ],
-                });
-            });
-        }
-        return Ok(bounds);
+        return Ok(cartesian_bounds(geometries));
     }
-    let rings = geometries.iter().fold(0usize, |total, geometry| total.saturating_add(geometry.ring_count()));
-    // A vertex and an edge bound per position, plus up to two poles per ring.
-    // Longitude coverage splits each box into at most two spans and merges into at most as many runs.
-    let boxes = positions.saturating_add(rings).saturating_mul(2);
+    let rings = geometries.iter().fold(0usize, |total, g| total.saturating_add(g.ring_count()));
+    let capacity = arc_step::geometries_box_capacity(positions, rings);
     let width = std::mem::size_of::<[f64; 4]>() + 6 * std::mem::size_of::<(f64, f64)>();
-    work.allocate(boxes.saturating_mul(width))?;
-    fn collect(
-        geometry: &crate::Geometry,
-        boxes: &mut Vec<[f64; 4]>,
-        work: &mut GeometryWork,
-    ) -> Result<(), GeometryRefusal> {
-        if let crate::Coords::Collection(members) = &geometry.coords {
-            for member in members {
-                collect(member, boxes, work)?;
-            }
-            return Ok(());
-        }
-        geometry.for_each(|p| boxes.push([p[0], p[1], p[0], p[1]]));
-        let rings = geometry.polygons().into_iter().flatten();
-        for path in geometry.lines().into_iter().chain(rings) {
-            work.charge(path.len())?;
-            boxes.extend(path.windows(2).map(|pair| arc_bounds(pair[0], pair[1])));
-        }
-        for polygon in geometry.polygons() {
-            let Some(shell) = polygon.first() else {
-                continue;
-            };
-            let Some(ring) = work.scoped(|work| Ring::of_positions(true, shell, work))? else {
-                continue;
-            };
-            for (k, pole) in [(0, 90.0), (1, -90.0)] {
-                if ring.left_contains(k) {
-                    boxes.push([-180.0, pole, 180.0, pole]);
-                }
-            }
-        }
-        Ok(())
-    }
-    let mut boxes = Vec::with_capacity(boxes);
+    work.allocate(capacity.saturating_mul(width))?;
+    let mut boxes = Vec::with_capacity(capacity);
     for geometry in geometries {
-        collect(geometry, &mut boxes, work)?;
+        collect_geographic_boxes(geometry, &mut boxes, work)?;
     }
     if boxes.is_empty() {
         return Ok(None);
@@ -1586,18 +1623,13 @@ pub fn geometries_bounds(
     Ok(Some([west, south, east, north]))
 }
 
-/// The shortest longitude interval, as (west, east) with west in [-180, 180)
-/// and east up to a turn past it, covering intervals given as (west, east)
-/// with east at or past west: the complement of the widest uncovered gap.
-pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
-    // Each interval within [-180, 180], split where it passes the seam.
+fn split_seam_spans(intervals: impl Iterator<Item = (f64, f64)>) -> Option<Vec<(f64, f64)>> {
     let mut spans: Vec<(f64, f64)> = Vec::with_capacity(intervals.size_hint().0.saturating_mul(2));
     for (west, east) in intervals {
         let length = east - west;
         if length.is_nan() || length >= 360.0 {
-            return (-180.0, 180.0);
+            return None;
         }
-        // Whole turns shift both ends exactly.
         let shift = (west + 180.0).div_euclid(360.0) * 360.0;
         let (start, end) = (west - shift, east - shift);
         if end > 180.0 {
@@ -1606,9 +1638,10 @@ pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
             spans.push((start, end));
         }
     }
-    if spans.is_empty() {
-        return (f64::INFINITY, f64::NEG_INFINITY);
-    }
+    Some(spans)
+}
+
+fn merge_spans(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut runs: Vec<(f64, f64)> = Vec::with_capacity(spans.len());
     for (start, end) in spans {
@@ -1617,21 +1650,38 @@ pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
             _ => runs.push((start, end)),
         }
     }
-    // The gap after each run, the last one's wrapping round to the first;
-    // the covering runs from the gap's far side round to its near side.
+    runs
+}
+
+fn widest_gap(runs: &[(f64, f64)]) -> Option<(f64, f64)> {
     let n = runs.len();
     let mut widest: Option<(f64, f64, f64)> = None;
     for k in 0..n {
-        let (gap, west, east) = if k + 1 < n {
-            (runs[k + 1].0 - runs[k].1, runs[k + 1].0, runs[k].1 + 360.0)
+        let next = arc_step::covering_gap_next(k, n);
+        let (gap, west, east) = if next > k {
+            (runs[next].0 - runs[k].1, runs[next].0, runs[k].1 + 360.0)
         } else {
-            (runs[0].0 + 360.0 - runs[k].1, runs[0].0, runs[k].1)
+            (runs[next].0 + 360.0 - runs[k].1, runs[next].0, runs[k].1)
         };
-        if gap > 0.0 && widest.is_none_or(|(widest, ..)| gap > widest) {
+        if gap > 0.0 && widest.is_none_or(|(best, ..)| gap > best) {
             widest = Some((gap, west, east));
         }
     }
-    let Some((_, west, east)) = widest else {
+    widest.map(|(_, west, east)| (west, east))
+}
+
+/// The shortest longitude interval, as (west, east) with west in [-180, 180)
+/// and east up to a turn past it, covering intervals given as (west, east)
+/// with east at or past west: the complement of the widest uncovered gap.
+pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
+    let Some(spans) = split_seam_spans(intervals) else {
+        return (-180.0, 180.0);
+    };
+    if spans.is_empty() {
+        return (f64::INFINITY, f64::NEG_INFINITY);
+    }
+    let runs = merge_spans(spans);
+    let Some((west, east)) = widest_gap(&runs) else {
         return (-180.0, 180.0);
     };
     let shift = (west + 180.0).div_euclid(360.0) * 360.0;

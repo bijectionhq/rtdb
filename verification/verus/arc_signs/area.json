@@ -38,8 +38,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": " || by.orient(d, a, c)? != acb {",
-          "replace": " {"
+          "find": "    if dac != acb {\n        return Ok((state, -1));\n    }",
+          "replace": "    if false && dac != acb {\n        return Ok((state, -1));\n    }"
         }
       ],
       "expect": [
@@ -55,8 +55,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "        return Ok(0);\n    }\n    if by.same(a, b)?",
-          "replace": "        return Ok(1);\n    }\n    if by.same(a, b)?"
+          "find": "        return Ok((state, 0));\n    }\n    let (state, ab) = (by.same)(state, a, b)?;",
+          "replace": "        return Ok((state, 1));\n    }\n    let (state, ab) = (by.same)(state, a, b)?;"
         }
       ],
       "expect": [
@@ -72,8 +72,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "by.orient(a, o, c)? > 0",
-          "replace": "by.orient(a, o, c)? >= 0"
+          "find": "if aoc > 0 {",
+          "replace": "if aoc >= 0 {"
         }
       ],
       "expect": [
@@ -89,8 +89,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "        if by.same(b, d)? {\n            return Ok(true);",
-          "replace": "        if by.same(b, d)? {\n            return Ok(false);"
+          "find": "        if bd {\n            return Ok((state, true));",
+          "replace": "        if bd {\n            return Ok((state, false));"
         }
       ],
       "expect": [
@@ -106,8 +106,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "ordered_ccw(&fixed, d, a, b, by)",
-          "replace": "ordered_ccw(&fixed, a, d, b, by)"
+          "find": "ordered_ccw(&fixed, d, a, b, state, by)",
+          "replace": "ordered_ccw(&fixed, a, d, b, state, by)"
         }
       ],
       "expect": [
@@ -123,8 +123,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "    vertex_crossing(a, b, c, d, by)\n",
-          "replace": "    Ok(false)\n"
+          "find": "    let out = vertex_crossing(a, b, c, d, state, by);\n    out\n",
+          "replace": "    Ok((state, false))\n"
         }
       ],
       "expect": [
@@ -140,8 +140,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "        if by.coincide(p, existing)? {",
-          "replace": "        if !by.coincide(p, existing)? {"
+          "find": "        if same_ray {",
+          "replace": "        if !same_ray {"
         }
       ],
       "expect": [
@@ -157,7 +157,7 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "        if by.contains(d, a, b)? && by.contains(d, c, d)? {\n            add(MeetPoint::D, d, a, b, c, d, &mut found, by)?;\n        }\n",
+          "find": "        if d_ab && d_cd {\n            let next = add(MeetPoint::D, d, a, b, c, d, &mut found, state, by)?; state = next;\n        }\n",
           "replace": ""
         }
       ],
@@ -174,8 +174,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "if sa == 0 && by.contains(a, c, d)? {",
-          "replace": "if sa == 0 {"
+          "find": "        if sa == 0 {\n            let (next, has_a) = (by.contains)(state, a, c, d)?; state = next;\n            if has_a {",
+          "replace": "        if sa == 0 {\n            let (next, has_a) = (by.contains)(state, a, c, d)?; state = next;\n            if true || has_a {"
         }
       ],
       "expect": [
@@ -225,8 +225,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "            return Ok(None);",
-          "replace": "            return Ok(Some(true));"
+          "find": "            return Ok((state, None));",
+          "replace": "            return Ok((state, Some(true)));"
         }
       ],
       "expect": [
@@ -242,8 +242,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "    Ok(Some(left != crossed))",
-          "replace": "    Ok(Some(crossed))"
+          "find": "    Ok((state, Some(left != crossed)))",
+          "replace": "    Ok((state, Some(crossed)))"
         }
       ],
       "expect": [
@@ -276,8 +276,8 @@
       "mutate": [
         {
           "file": "verification/verus/arc_signs/laws.rs",
-          "find": "    Ok(found)\n",
-          "replace": "    { let _ = found; Ok(Vec::new()) }\n"
+          "find": "    Ok((state, found))\n",
+          "replace": "    { let _ = found; Ok((state, Vec::new())) }\n"
         }
       ],
       "expect": [
@@ -293,8 +293,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "fn point_of<'a, P, S: Names<P>>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,",
-          "replace": "fn point_of<'a, P, S: Names<P>>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => a,"
+          "find": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,",
+          "replace": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => a,"
         }
       ],
       "expect": [
@@ -310,8 +310,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "fn add<P, E, S: Orients<P, E>>(\n    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, by: &mut S,\n) -> Result<(), E> {\n",
-          "replace": "fn add<P, E, S: Orients<P, E>>(\n    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, by: &mut S,\n) -> Result<(), E> {\n    return Ok(());\n"
+          "find": "    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<T, E> {\n",
+          "replace": "    tag: MeetPoint<P>, p: &P, a: &P, b: &P, c: &P, d: &P, found: &mut Vec<MeetPoint<P>>, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<T, E> {\n    return Ok(state);\n"
         }
       ],
       "expect": [
@@ -327,8 +327,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
-          "find": "fn crosses_oddly<P, E, S: Orients<P, E>, C: Chains<P> + ?Sized>(from: &P, to: &P, chain: &C, by: &mut S) -> Result<bool, E> {\n",
-          "replace": "fn crosses_oddly<P, E, S: Orients<P, E>, C: Chains<P> + ?Sized>(from: &P, to: &P, chain: &C, by: &mut S) -> Result<bool, E> {\n    return Ok(false);\n"
+          "find": "    from: &P, to: &P, chain: &C, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<(T, bool), E> {\n",
+          "replace": "    from: &P, to: &P, chain: &C, mut state: T,\n    by: &OrientOps<Same, Coincide, Opposite, Orient, CoplanarSign, Contains, FixedDirection, CrossingPoint>,\n) -> Result<(T, bool), E> {\n    return Ok((state, false));\n"
         }
       ],
       "expect": [

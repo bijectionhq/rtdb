@@ -3,6 +3,7 @@ mod loss_holds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
 mod reads;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod suspension_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verb_step;

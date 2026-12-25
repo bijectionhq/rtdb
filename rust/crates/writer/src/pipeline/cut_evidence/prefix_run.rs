@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// Held segments are counted from the oldest, which is number 0.
@@ -46,7 +46,7 @@ pub struct PrefixRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, PrefixRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the segments. They have no definition, so whatever is proved holds for every history.
@@ -118,7 +118,7 @@ impl<E> Law<Ask, Told<E>, End<E>> for PrefixRun {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, PrefixRun>(out, count),
 ))]
 pub fn begin<E>(count: u64) -> Step<E> {
@@ -126,7 +126,7 @@ pub fn begin<E>(count: u64) -> Step<E> {
     Next::Ask(Ask::Missing { segment: 0 }, PrefixRun { count, segment: 0, stage: Stage::Missing })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for PrefixRun {
     #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sum in range.")]
     fn step(self, answer: Told<E>) -> Step<E> {
@@ -149,7 +149,7 @@ impl<E> Plan<Ask, Told<E>, End<E>> for PrefixRun {
 }
 
 /// The last record of a segment from `base` through `end` that a root through `opened` covers. `None` where it covers none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(last) ==> base <= last && last == if opened < end { opened } else { end },
         out is None ==> base > end || base > opened,

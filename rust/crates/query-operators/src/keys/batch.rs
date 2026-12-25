@@ -1,5 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "keys are looked up by hash or row and never walked; the rows of one hash stay in row order")]
 
+use crate::batch_keys_step;
 use crate::invalid;
 use crate::BatchShape;
 use std::{borrow::Cow, collections::{HashMap, hash_map::Entry}, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
@@ -40,21 +41,25 @@ impl<'a> KeyColumns<'a> {
         Self { batch, positions: Some(positions) }
     }
 
-    pub fn bind_typed(self, context: &dyn KeyWork) -> Result<Option<TypedKeys<'a>>> {
-        if self.positions.is_some_and(|positions| positions.iter().any(|&p| p >= self.batch.columns.len())) {
+    fn validate_positions(&self) -> Result<usize> {
+        if self.positions.is_some_and(|positions| positions.iter().any(|&p| !batch_keys_step::projection_position_valid(p, self.batch.columns.len()))) {
             return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Row position is outside its source batch"));
         }
-        let width = self.positions.map_or(self.batch.columns.len(), <[usize]>::len);
-        // Every position was checked above, so this skips none.
-        let columns = (0..width).filter_map(|index| {
-            self.batch.columns.get(self.positions.map_or(Some(index), |positions| positions.get(index).copied())?)
-        });
-        if !columns.clone().all(|column| TypedKeyColumn::bind(column).is_some()) {
-            return Ok(None);
-        }
+        Ok(batch_keys_step::projection_width(self.positions.map(<[usize]>::len), self.batch.columns.len()))
+    }
+
+    fn bind_readers(&self, width: usize) -> Option<Vec<TypedKeyColumn<'a>>> {
+        (0..width).map(|index| {
+            let col_idx = self.positions.map_or(Some(index), |positions| positions.get(index).copied())?;
+            TypedKeyColumn::bind(self.batch.columns.get(col_idx)?)
+        }).collect()
+    }
+
+    pub fn bind_typed(self, context: &dyn KeyWork) -> Result<Option<TypedKeys<'a>>> {
+        let width = self.validate_positions()?;
         let bytes = width.checked_mul(size_of::<TypedKeyColumn<'_>>()).ok_or_else(size_error)?;
+        let Some(readers) = self.bind_readers(width) else { return Ok(None); };
         let reservation = context.memory().reserve(bytes)?;
-        let Some(readers) = columns.map(TypedKeyColumn::bind).collect::<Option<Vec<_>>>() else { return Ok(None); };
         Ok(Some(TypedKeys { source: self, readers, _reservation: reservation }))
     }
 }
@@ -167,31 +172,34 @@ struct PlainListKey<'a> {
 }
 
 impl<'a> PlainListKey<'a> {
-    fn arrow(cell: ArrowCell<'a>, logical: &LogicalType) -> Option<Self> {
-        let ArrowCell { array, field, row } = cell;
-        if row >= array.len() || field.data_type() != array.data_type() || !plain_key_metadata(field) || array.is_null(row) {
-            return None;
-        }
-        let LogicalType::List { kind, element } = nonnull(logical) else { return None; };
-        let (children, rows) = match (kind, field.data_type()) {
+    fn bind_list_children(array: &'a dyn Array, field: &'a arrow_schema::Field, kind: &ListKind, element: &'a LogicalType, row: usize) -> Option<(ScalarColumn<'a>, Range<usize>)> {
+        match (kind, field.data_type()) {
             (ListKind::List, DataType::List(child)) => {
                 let list = array.as_any().downcast_ref::<ListArray>()?;
                 let Some(&[start, end, ..]) = list.value_offsets().get(row..) else { return None; };
                 let children = ScalarColumn::bind_plain(list.values().as_ref(), child, element)?;
-                (children, start as usize..end as usize)
+                Some((children, start as usize..end as usize))
             }
             (ListKind::FixedSizeList(width), DataType::FixedSizeList(child, physical)) if width == physical => {
                 let list = array.as_any().downcast_ref::<FixedSizeListArray>()?;
-                let start = list.value_offset(row) as usize;
+                let (lo, hi) = batch_keys_step::fixed_list_range(list.value_offset(row) as usize, *physical as usize)?;
                 let children = ScalarColumn::bind_plain(list.values().as_ref(), child, element)?;
-                (children, start..start + *physical as usize)
+                Some((children, lo..hi))
             }
-            _ => return None,
-        };
-        if matches!(children.reader(), KeyReader::Null | KeyReader::F32 | KeyReader::F64) {
-            return None;
+            _ => None,
         }
-        Some(Self { children, rows })
+    }
+
+    fn arrow(cell: ArrowCell<'a>, logical: &LogicalType) -> Option<Self> {
+        let ArrowCell { array, field, row } = cell;
+        let eligible = batch_keys_step::plain_list_cell_eligible(
+            row, array.len(), field.data_type() == array.data_type(), plain_key_metadata(field), array.is_null(row),
+        );
+        if !eligible { return None; }
+        let LogicalType::List { kind, element } = nonnull(logical) else { return None; };
+        let (children, rows) = Self::bind_list_children(array, field, kind, element, row)?;
+        let excluded = matches!(children.reader(), KeyReader::Null | KeyReader::F32 | KeyReader::F64);
+        batch_keys_step::plain_list_reader_allowed(excluded).then_some(Self { children, rows })
     }
 }
 
@@ -263,12 +271,18 @@ struct TimestampKey {
 }
 
 impl TimestampKey {
+    fn read_raw_cell(array: &dyn Array, row: usize) -> Option<Option<Raw<'_>>> {
+        let Ok(cells) = Cells::open(array) else { return None; };
+        let Ok(raw) = cells?.get(row) else { return None; };
+        Some(raw)
+    }
+
     fn arrow(cell: ArrowCell<'_>, logical: &LogicalType) -> Option<DirectKey<'static>> {
         let LogicalType::Scalar(scalar @ ScalarType::Timestamp { unit, timezone }) = nonnull(logical) else {
             return None;
         };
         if cell.field.data_type() != cell.array.data_type() || !cell.has_scalar_storage(scalar) { return None; }
-        Some(match Cells::open(cell.array).ok()??.get(cell.row).ok()? {
+        Some(match Self::read_raw_cell(cell.array, cell.row)? {
             Some(Raw::Count64(value)) => DirectKey::Timestamp(Self { value, unit: *unit, zoned: timezone.is_some() }),
             Some(_) => return None,
             None => DirectKey::Scalar(ScalarKey::Null),
@@ -286,45 +300,38 @@ impl TimestampKey {
 }
 
 impl<'a> DirectKey<'a> {
-    fn read_with_temporals(column: &'a Column, row: usize, index_temporals: bool) -> Option<Self> {
-        let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
-            return Some(Self::Scalar(ScalarKey::Null));
-        };
-        if row >= array.len() { return None; }
-        if let Some(scalar) = ScalarColumn::bind(array, field, logical) {
-            return Some(Self::Scalar(scalar.read(row)));
+    fn read_direct_hint(cell: ArrowCell<'a>, logical: Option<&LogicalType>, index_temporals: bool) -> Option<Self> {
+        let logical = logical?;
+        if index_temporals && let Some(key) = TimestampKey::arrow(cell, logical) { return Some(key); }
+        PlainListKey::arrow(cell, logical).map(Self::ScalarList)
+    }
+
+    fn read_resolved_temporal(cell: ArrowCell<'a>, logical: &LogicalType) -> Option<Self> {
+        if let Some(key) = TimestampKey::arrow(cell, logical) { return Some(key); }
+        let LogicalType::Scalar(scalar @ (ScalarType::DateDay | ScalarType::DateMilli)) = nonnull(logical) else { return None; };
+        if !cell.has_scalar_storage(scalar) { return None; }
+        match TimestampKey::read_raw_cell(cell.array, cell.row)? {
+            Some(Raw::Count32(days)) => Some(Self::Date(i64::from(days))),
+            Some(Raw::Count64(millis)) => Some(Self::Date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))),
+            _ => None,
         }
-        let cell = ArrowCell { array, field, row };
-        if let Some(logical) = logical {
-            if index_temporals && let Some(key) = TimestampKey::arrow(cell, logical) {
-                return Some(key);
-            }
-            if let Some(list) = PlainListKey::arrow(cell, logical) {
-                return Some(Self::ScalarList(list));
-            }
-        }
-        let (cell, logical) = cell.logical_position(logical).ok()?;
-        if logical == LogicalType::Null || cell.array.is_null(cell.row) {
-            return Some(Self::Scalar(ScalarKey::Null));
-        }
+    }
+
+    fn read_resolved(cell: ArrowCell<'a>, logical: Option<&LogicalType>, index_temporals: bool) -> Option<Self> {
+        let Ok((cell, logical)) = cell.logical_position(logical) else { return None; };
+        if logical == LogicalType::Null || cell.array.is_null(cell.row) { return Some(Self::Scalar(ScalarKey::Null)); }
         if let Some(key) = ScalarKey::read_resolved(cell, &logical) { return Some(Self::Scalar(key)); }
-        if index_temporals {
-            if let Some(key) = TimestampKey::arrow(cell, &logical) {
-                return Some(key);
-            }
-            if let LogicalType::Scalar(scalar @ (ScalarType::DateDay | ScalarType::DateMilli)) = nonnull(&logical)
-                && cell.has_scalar_storage(scalar) {
-                match Cells::open(cell.array).ok()??.get(cell.row).ok()? {
-                    Some(Raw::Count32(days)) => return Some(Self::Date(i64::from(days))),
-                    Some(Raw::Count64(millis)) => return Some(Self::Date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))),
-                    _ => {}
-                }
-            }
-        }
-        if let Some(list) = PlainListKey::arrow(cell, &logical) {
-            return Some(Self::ScalarList(list));
-        }
-        FloatVector::arrow(cell, &logical).map(Self::FloatList)
+        if index_temporals && let Some(key) = Self::read_resolved_temporal(cell, &logical) { return Some(key); }
+        PlainListKey::arrow(cell, &logical).map(Self::ScalarList).or_else(|| FloatVector::arrow(cell, &logical).map(Self::FloatList))
+    }
+
+    fn read_with_temporals(column: &'a Column, row: usize, index_temporals: bool) -> Option<Self> {
+        let Some((array, field, logical, row)) = column.arrow_cell(row)? else { return Some(Self::Scalar(ScalarKey::Null)); };
+        if row >= array.len() { return None; }
+        if let Some(scalar) = ScalarColumn::bind(array, field, logical) { return Some(Self::Scalar(scalar.read(row))); }
+        let cell = ArrowCell { array, field, row };
+        if let Some(key) = Self::read_direct_hint(cell, logical, index_temporals) { return Some(key); }
+        Self::read_resolved(cell, logical, index_temporals)
     }
 
     fn from_value(value: &'a Value) -> Option<Self> {
@@ -336,25 +343,37 @@ impl<'a> DirectKey<'a> {
         matches!(self, Self::Scalar(ScalarKey::Null))
     }
 
+    fn equal_non_temporal(left: Self, right: Self, nulls: NullEquality) -> Option<Option<bool>> {
+        match (left, right) {
+            (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
+            (Self::ScalarList(left), Self::ScalarList(right)) => Some(lists_equal(&ListNode::Keys(left), &ListNode::Keys(right), nulls)),
+            (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
+                Some(lists_equal(&ListNode::Keys(list), &ListNode::Floats(vector), nulls)),
+            (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
+            (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
+            (Self::Date(_), _) | (_, Self::Date(_)) | (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
+            _ => Some(Some(false)),
+        }
+    }
+
     fn equal(self, right: Self, nulls: NullEquality) -> Option<Option<bool>> {
         if let Some(equal) = rtdb_value::truth::absent_equality(nulls, self.is_null(), right.is_null()) {
             return Some(equal);
         }
         match (self, right) {
-            (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
-            (Self::ScalarList(left), Self::ScalarList(right)) => Some(lists_equal(&ListNode::Keys(left), &ListNode::Keys(right), nulls)),
-            (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
-                Some(lists_equal(&ListNode::Keys(list), &ListNode::Floats(vector), nulls)),
             (Self::FloatList(left), Self::FloatList(right)) => Some(lists_equal(&ListNode::Floats(left), &ListNode::Floats(right), nulls)),
-            (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
             (Self::Date(left), Self::Date(right)) => Some(Some(left == right)),
-            (Self::Date(_), _) | (_, Self::Date(_)) => None,
-            (Self::Timestamp(left), Self::Timestamp(right)) if left.unit == right.unit && left.zoned == right.zoned =>
+            (Self::Timestamp(left), Self::Timestamp(right)) => Self::equal_timestamps(left, right, nulls),
+            (left, right) => Self::equal_non_temporal(left, right, nulls),
+        }
+    }
+
+    fn equal_timestamps(left: TimestampKey, right: TimestampKey, nulls: NullEquality) -> Option<Option<bool>> {
+        match (left, right) {
+            (left, right) if left.unit == right.unit && left.zoned == right.zoned =>
                 Some(Some(left.value == right.value)),
-            (Self::Timestamp(left), Self::Timestamp(right)) if nulls == NullEquality::Grouped && left.zoned != right.zoned => Some(Some(false)),
-            (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
-            (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
-            _ => Some(Some(false)),
+            (left, right) if nulls == NullEquality::Grouped && left.zoned != right.zoned => Some(Some(false)),
+            _ => None,
         }
     }
 
@@ -403,15 +422,13 @@ pub fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Opti
 impl<'a> Key<'a> {
     fn read(source: ArrowKey<'a>, positions: Option<&'a [usize]>, index_temporals: bool, context: &dyn KeyWork) -> Result<Self> {
         let mut key = Self { source, positions, typed: None, values: Vec::new(), has_uri: false, index_temporals, _reservation: None };
-        let mut bound = 256usize;
+        let mut bound = batch_keys_step::KEY_READ_BASE_BOUND;
         for index in 0..key.len() {
             let column = key.held_column(index)?;
             if let Some(direct) = DirectKey::read_with_temporals(column, source.row, index_temporals) {
                 key.has_uri |= matches!(direct, DirectKey::Scalar(ScalarKey::Uri(_)));
             } else {
-                bound = bound.checked_add(column.bound(source.row)?)
-                    .and_then(|bound| bound.checked_add(4 * size_of::<(usize, Cow<'_, Value>)>()))
-                    .ok_or_else(size_error)?;
+                bound = batch_keys_step::key_read_bound_add(bound, column.bound(source.row)?, size_of::<(usize, Cow<'_, Value>)>()).ok_or_else(size_error)?;
                 match &mut key._reservation {
                     Some(reservation) => crate::sole(reservation)?.cover(bound)?,
                     None => key._reservation = Some(context.memory().reserve(bound)?),
@@ -430,7 +447,7 @@ impl<'a> Key<'a> {
     }
 
     fn len(&self) -> usize {
-        self.positions.map_or(self.source.columns.len(), <[usize]>::len)
+        batch_keys_step::projection_width(self.positions.map(<[usize]>::len), self.source.columns.len())
     }
 
     fn column(&self, index: usize) -> Option<&'a Column> {
@@ -508,33 +525,39 @@ impl<'a> Key<'a> {
         Ok(true)
     }
 
-    pub fn equal_at(&self, right: &Key<'_>, index: usize, nulls: NullEquality, context: &dyn KeyWork,
+    fn equal_at_values(&self, right: &Key<'_>, index: usize, nulls: NullEquality, context: &dyn KeyWork,
         scope: Option<&AllocationScope>) -> Result<Option<bool>> {
-        let direct = match (self.direct(index), right.direct(index)) {
-            (Some(a), Some(b)) => a.equal(b, nulls),
-            _ => None,
-        };
-        if let Some(equal) = direct { return Ok(equal); }
-        let l = self.cached(index);
-        let r = right.cached(index);
-        let left_bytes = if self.cached(index).is_some() { 0 } else { self.held_column(index)?.bound(self.source.row)? };
-        let right_bytes = if right.cached(index).is_some() { 0 } else { right.held_column(index)?.bound(right.source.row)? };
-        let _scratch = context.memory().reserve(left_bytes.checked_add(right_bytes).ok_or_else(size_error)?)?;
+        let (l, r) = (self.cached(index), right.cached(index));
+        let left_bytes = match l { Some(_) => 0, None => self.held_column(index)?.bound(self.source.row)? };
+        let right_bytes = match r { Some(_) => 0, None => right.held_column(index)?.bound(right.source.row)? };
+        let _scratch = context.memory().reserve(batch_keys_step::checked_key_bytes_add(left_bytes, right_bytes).ok_or_else(size_error)?)?;
         let l = match l { Some(value) => Cow::Borrowed(value), None => Cow::Owned(self.read_value(index)?) };
         let r = match r { Some(value) => Cow::Borrowed(value), None => Cow::Owned(right.read_value(index)?) };
-        let local;
-        let scope = match scope {
-            Some(scope) => scope,
-            None => { local = AllocationScope::new(context.memory())?; &local }
-        };
         let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
-        if let Some(equal) = rtdb_value::truth::absent_equality(nulls, absent(l.as_ref()), absent(r.as_ref())) {
+        if let Some(equal) = rtdb_value::truth::absent_equality(nulls, absent(l.as_ref()), absent(r.as_ref())) { return Ok(equal); }
+        compare_with_scope(&l, &r, nulls, context, scope)
+    }
+
+    pub fn equal_at(&self, right: &Key<'_>, index: usize, nulls: NullEquality, context: &dyn KeyWork,
+        scope: Option<&AllocationScope>) -> Result<Option<bool>> {
+        if let (Some(a), Some(b)) = (self.direct(index), right.direct(index)) && let Some(equal) = a.equal(b, nulls) {
             return Ok(equal);
         }
-        let equal = context.compare_key_values(&l, &r, nulls, scope)?;
-        scope.reset()?;
-        Ok(equal)
+        self.equal_at_values(right, index, nulls, context, scope)
     }
+}
+
+fn compare_with_scope(
+    l: &Value, r: &Value, nulls: NullEquality, context: &dyn KeyWork, scope: Option<&AllocationScope>,
+) -> Result<Option<bool>> {
+    let local;
+    let scope = match scope {
+        Some(scope) => scope,
+        None => { local = AllocationScope::new(context.memory())?; &local }
+    };
+    let equal = context.compare_key_values(l, r, nulls, scope)?;
+    scope.reset()?;
+    Ok(equal)
 }
 
 #[derive(Clone, Copy)]
@@ -555,8 +578,7 @@ impl Default for Positions {
 
 impl Positions {
     fn allocation_bound(rows: usize) -> Result<usize> {
-        rows.checked_mul(4 * (size_of::<Row<Held<Position>>>() + size_of::<u32>()) + 4 * (size_of::<(u64, usize)>() + 1))
-            .and_then(|bytes| bytes.checked_add(512))
+        batch_keys_step::positions_allocation_bound(rows, size_of::<Row<Held<Position>>>(), size_of::<(u64, usize)>())
             .ok_or_else(size_error)
     }
 
@@ -620,43 +642,66 @@ enum OwnedScalar {
 }
 
 impl OwnedScalar {
-    /// `None` for the keys that keep their place in the columns.
-    fn of(key: DirectKey<'_>) -> Option<Self> {
+    fn of_primitive(key: ScalarKey<'_>) -> Option<Self> {
         Some(match key {
-            DirectKey::Timestamp(key) => Self::Timestamp(key),
-            DirectKey::Date(days) => Self::Date(days),
-            DirectKey::Scalar(key) => match key {
-                ScalarKey::Null => Self::Null,
-                ScalarKey::Bool(value) => Self::Bool(value),
-                ScalarKey::Signed(value) => Self::Signed(value),
-                ScalarKey::Float(value) => Self::Float(value),
-                ScalarKey::Text(value) => Self::Text(value.into()),
-                ScalarKey::Keyword(value) => Self::Keyword(value.into()),
-                ScalarKey::Bytes(value) => Self::Bytes(value.into()),
-                ScalarKey::FixedBytes(value) => Self::FixedBytes(value.into()),
-                ScalarKey::Uuid(value) => Self::Uuid(*value),
-                ScalarKey::Reference(kind, value) => Self::Reference(kind, value),
-                ScalarKey::Uri(_) => return None,
-            },
-            DirectKey::ScalarList(_) | DirectKey::FloatList(_) => return None,
+            ScalarKey::Null => Self::Null,
+            ScalarKey::Bool(value) => Self::Bool(value),
+            ScalarKey::Signed(value) => Self::Signed(value),
+            ScalarKey::Float(value) => Self::Float(value),
+            ScalarKey::Uuid(value) => Self::Uuid(*value),
+            ScalarKey::Reference(kind, value) => Self::Reference(kind, value),
+            _ => return None,
         })
     }
 
-    fn key(&self) -> DirectKey<'_> {
-        DirectKey::Scalar(match self {
+    fn of_bytes(key: ScalarKey<'_>) -> Option<Self> {
+        Some(match key {
+            ScalarKey::Text(value) => Self::Text(value.into()),
+            ScalarKey::Keyword(value) => Self::Keyword(value.into()),
+            ScalarKey::Bytes(value) => Self::Bytes(value.into()),
+            ScalarKey::FixedBytes(value) => Self::FixedBytes(value.into()),
+            _ => return None,
+        })
+    }
+
+    /// `None` for the keys that keep their place in the columns.
+    fn of(key: DirectKey<'_>) -> Option<Self> {
+        match key {
+            DirectKey::Timestamp(key) => Some(Self::Timestamp(key)),
+            DirectKey::Date(days) => Some(Self::Date(days)),
+            DirectKey::Scalar(key) => Self::of_primitive(key).or_else(|| Self::of_bytes(key)),
+            DirectKey::ScalarList(_) | DirectKey::FloatList(_) => None,
+        }
+    }
+
+    fn primitive_key(&self) -> Option<ScalarKey<'_>> {
+        Some(match self {
             Self::Null => ScalarKey::Null,
             Self::Bool(value) => ScalarKey::Bool(*value),
             Self::Signed(value) => ScalarKey::Signed(*value),
             Self::Float(value) => ScalarKey::Float(*value),
+            Self::Uuid(value) => ScalarKey::Uuid(value),
+            Self::Reference(kind, value) => ScalarKey::Reference(*kind, *value),
+            _ => return None,
+        })
+    }
+
+    fn bytes_key(&self) -> Option<ScalarKey<'_>> {
+        Some(match self {
             Self::Text(value) => ScalarKey::Text(value),
             Self::Keyword(value) => ScalarKey::Keyword(value),
             Self::Bytes(value) => ScalarKey::Bytes(value),
             Self::FixedBytes(value) => ScalarKey::FixedBytes(value),
-            Self::Uuid(value) => ScalarKey::Uuid(value),
-            Self::Reference(kind, value) => ScalarKey::Reference(*kind, *value),
-            Self::Timestamp(value) => return DirectKey::Timestamp(*value),
-            Self::Date(days) => return DirectKey::Date(*days),
+            _ => return None,
         })
+    }
+
+    fn key(&self) -> DirectKey<'_> {
+        match self {
+            Self::Timestamp(value) => DirectKey::Timestamp(*value),
+            Self::Date(days) => DirectKey::Date(*days),
+            other => DirectKey::Scalar(other.primitive_key().or_else(|| other.bytes_key()).unwrap_or(ScalarKey::Null)),
+        }
     }
 
     fn payload_bytes(key: DirectKey<'_>) -> Option<usize> {
@@ -686,7 +731,7 @@ impl DecodedKeys {
                 };
                 payload = payload.checked_add(bytes).ok_or_else(size_error)?;
             }
-            let bytes = payload.checked_add(4 * (size_of::<(usize, Decoded)>() + 1)).ok_or_else(size_error)?;
+            let bytes = batch_keys_step::decoded_entry_bytes(payload, size_of::<(usize, Decoded)>()).ok_or_else(size_error)?;
             if !self.charge(bytes, memory)? { return Ok(None); }
             let scalars = if owned {
                 columns.map(|column| column.and_then(read).and_then(OwnedScalar::of)).collect::<Option<Box<[_]>>>()
@@ -894,7 +939,7 @@ impl BatchKeyIndex {
         let batches = &self.batches;
         let hashing = self.hashing;
         let decoded = &mut self.decoded;
-        let direct = key.typed.is_none() && key.decodable();
+        let direct = batch_keys_step::direct_decoded_eligible(key.typed.is_some(), key.has_uri, key.values.is_empty());
         self.positions.find(u64::from(hash), all, context, |index, position| {
             let (batch, shape) = batches.get(position.batch).ok_or_else(absent_page)?;
             if direct
@@ -905,6 +950,37 @@ impl BatchKeyIndex {
             }
             key.equals(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, hashing, context)
         })
+    }
+
+    fn distinct_arg_present(
+        &mut self, bucket: u64, key: &Key<'_>, equality: NullEquality, context: &dyn KeyWork,
+    ) -> Result<bool> {
+        let source = &self.batches;
+        self.positions.find(bucket, false, context, |_, position| {
+            let (batch, shape) = source.get(position.batch).ok_or_else(absent_page)?;
+            let other = Key::read(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, false, context)?;
+            Ok(key.equal_at(&other, 0, equality, context, None)? == Some(true))
+        }).map(|found| found.is_some())
+    }
+
+    fn distinct_arg_reserve_and_page(
+        &mut self, batch: &ColumnBatch, column: usize, shape: BatchShape,
+        retained_source: &mut Option<(usize, usize)>, context: &dyn KeyWork,
+    ) -> Result<usize> {
+        let rows = batch_keys_step::checked_key_bytes_add(self.positions.rows.len(), 1).ok_or_else(size_error)?;
+        let batches = batch_keys_step::checked_key_bytes_add(self.batches.len(), usize::from(retained_source.is_none())).ok_or_else(size_error)?;
+        let batch_bytes = batches.checked_mul(4 * size_of::<(ColumnBatch, BatchShape)>()).ok_or_else(size_error)?;
+        let bytes = batch_keys_step::checked_key_bytes_add(Positions::allocation_bound(rows)?, batch_bytes).ok_or_else(size_error)?;
+        crate::sole(&mut self.reservation)?.cover(bytes)?;
+        match *retained_source {
+            Some((page, _)) => Ok(page),
+            None => {
+                let source = project_columns(batch, &[column], SelectionCustody::Copy, context.memory())?;
+                let page = self.push_page(source, shape);
+                *retained_source = Some((page, self.positions.rows.len()));
+                Ok(page)
+            }
+        }
     }
 
     /// Whether the argument is the first of its group's equal values. A NULL equals no other.
@@ -918,57 +994,20 @@ impl BatchKeyIndex {
             None => Key::read(ArrowKey { columns, row, shape }, None, false, context)?,
         };
         let hash = key.hash(self.hashing)?;
-        let equality = self.hashing.equality();
-        let null = key.is_null(0);
-        let source = &self.batches;
         let bucket = crate::aggregate_rules::bucket(group, hash).ok_or_else(size_error)?;
-        if !null && self.positions.find(bucket, false, context, |_, position| {
-            let (batch, shape) = source.get(position.batch).ok_or_else(absent_page)?;
-            let other = Key::read(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, false, context)?;
-            Ok(key.equal_at(&other, 0, equality, context, None)? == Some(true))
-        })?.is_some() {
+        if !key.is_null(0) && self.distinct_arg_present(bucket, &key, self.hashing.equality(), context)? {
             return Ok(false);
         }
-        let rows = self.positions.rows.len().checked_add(1).ok_or_else(size_error)?;
-        let batches = self.batches.len().checked_add(usize::from(retained_source.is_none())).ok_or_else(size_error)?;
-        let bytes = batches.checked_mul(4 * size_of::<(ColumnBatch, BatchShape)>())
-            .and_then(|batches| Positions::allocation_bound(rows).ok()?.checked_add(batches))
-            .ok_or_else(size_error)?;
-        crate::sole(&mut self.reservation)?.cover(bytes)?;
-        let page = match *retained_source {
-            Some((page, _)) => page,
-            None => {
-                let source = project_columns(batch, &[column], SelectionCustody::Copy, context.memory())?;
-                let page = self.push_page(source, shape);
-                *retained_source = Some((page, self.positions.rows.len()));
-                page
-            }
-        };
+        let page = self.distinct_arg_reserve_and_page(batch, column, shape, retained_source, context)?;
         self.positions.push(bucket, page, row)?;
         Ok(true)
     }
 
-    pub fn finish_distinct_argument(&mut self, retained_source: Option<(usize, usize)>, context: &dyn KeyWork) -> Result<()> {
-        let Some((page, start)) = retained_source else { return Ok(()); };
-        let positions = &mut self.positions.rows;
-        let (Some((source, _)), Some(count)) = (self.batches.get_mut(page), positions.len().checked_sub(start)) else {
-            return Err(absent_page());
-        };
-        if count > source.len / 2 || source.columns.first().and_then(TypedKeyColumn::bind).is_none() {
-            return Ok(());
-        }
-        let bytes = count.checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
-        let _scratch = match context.memory().reserve(bytes) {
-            Ok(scratch) => scratch,
-            Err(error) if error.is_memory_exhausted() => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        let mut picks = Vec::with_capacity(count);
-        for index in 0..count {
-            context.check_cancelled_at(index)?;
-            picks.push((0, positions.rows().item(start + index).item.row));
-        }
-        match select_keys(source, &picks, context.memory()) {
+    fn apply_compacted_distinct(
+        source: &mut ColumnBatch, positions: &mut Runs<Held<Position>>, start: usize, count: usize,
+        picks: &[(usize, usize)], context: &dyn KeyWork,
+    ) -> Result<()> {
+        match select_keys(source, picks, context.memory()) {
             Ok(keys) => {
                 *source = keys;
                 for row in 0..count {
@@ -980,6 +1019,36 @@ impl BatchKeyIndex {
             Err(error) if error.is_memory_exhausted() => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    fn compact_distinct_page(
+        source: &mut ColumnBatch, positions: &mut Runs<Held<Position>>, start: usize, count: usize, context: &dyn KeyWork,
+    ) -> Result<()> {
+        let bytes = count.checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
+        let _scratch = match context.memory().reserve(bytes) {
+            Ok(scratch) => scratch,
+            Err(error) if error.is_memory_exhausted() => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let mut picks = Vec::with_capacity(count);
+        for index in 0..count {
+            context.check_cancelled_at(index)?;
+            picks.push((0, positions.rows().item(start + index).item.row));
+        }
+        Self::apply_compacted_distinct(source, positions, start, count, &picks, context)
+    }
+
+    pub fn finish_distinct_argument(&mut self, retained_source: Option<(usize, usize)>, context: &dyn KeyWork) -> Result<()> {
+        let Some((page, start)) = retained_source else { return Ok(()); };
+        let positions = &mut self.positions.rows;
+        let (Some((source, _)), Some(count)) = (self.batches.get_mut(page), positions.len().checked_sub(start)) else {
+            return Err(absent_page());
+        };
+        let typed_ok = source.columns.first().and_then(TypedKeyColumn::bind).is_some();
+        if !batch_keys_step::distinct_arg_should_compact(count, source.len, typed_ok) {
+            return Ok(());
+        }
+        Self::compact_distinct_page(source, positions, start, count, context)
     }
 
     pub fn distinct(
@@ -1018,6 +1087,67 @@ impl BatchKeyIndex {
         self.identify_keys(columns, shape, context, schema, |row, index, first, _, _| admit(row, index, first))
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn find_in_current(
+        current: &mut Positions, current_decoded: &mut DecodedKeys, typed: Option<&TypedKeys<'_>>,
+        batch: &ColumnBatch, positions: Option<&[usize]>, shape: BatchShape, row: usize,
+        hash: u32, key: &Key<'_>, hashing: KeyHash, context: &dyn KeyWork,
+    ) -> Result<Option<usize>> {
+        let direct = key.decodable();
+        current.find(u64::from(hash), false, context, |index, position| {
+            if let Some(typed) = typed { return Ok(typed.equal_rows(row, position.row)); }
+            if direct {
+                let columns = (0..key.len()).map(|index| key.column(index));
+                if let Some(Decoded::Scalars(stored)) = current_decoded.get(index, columns, position.row, true, context.memory())?
+                    && let Some(equal) = decoded_equal(key.direct_parts(), stored, hashing.equality())
+                {
+                    return Ok(equal);
+                }
+            }
+            key.equals(ArrowKey { columns: &batch.columns, row: position.row, shape }, positions, hashing, context)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn admit_current_row(
+        current: &mut Positions, hashes: &mut Vec<u32>, scratch: &mut Arc<MemoryReservation>,
+        admitted: &mut usize, base_bytes: usize, batch_len: usize, row: usize, hash: u32, is_typed: bool,
+    ) -> Result<()> {
+        let first_seen = current.rows.len();
+        if first_seen == *admitted {
+            let next = batch_keys_step::next_admitted_capacity(*admitted, batch_len);
+            let pick_bytes = next.checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
+            let with_base = batch_keys_step::checked_key_bytes_add(pick_bytes, base_bytes).ok_or_else(size_error)?;
+            let key_bytes = batch_keys_step::checked_key_bytes_add(with_base, Positions::allocation_bound(next)?).ok_or_else(size_error)?;
+            crate::sole(scratch)?.cover(key_bytes)?;
+            *admitted = next;
+        }
+        current.push(u64::from(hash), 0, row)?;
+        if is_typed { *hashes.get_mut(first_seen).ok_or_else(absent_hash)? = hash; } else { hashes.push(hash); }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_identified_page(
+        &mut self, batch: &ColumnBatch, positions: Option<&[usize]>, shape: BatchShape,
+        current: Positions, current_decoded: DecodedKeys, mut hashes: Vec<u32>,
+        mut scratch: Arc<MemoryReservation>, bytes: usize, context: &dyn KeyWork,
+    ) -> Result<()> {
+        if current.rows.len() == 0 { return Ok(()); }
+        let picks: Vec<_> = current.rows.finish().into_rows().iter().map(|position| (0, position.item.item.row)).collect();
+        drop((current.firsts, current_decoded));
+        let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
+            .and_then(|picks| batch_keys_step::checked_key_bytes_add(picks, bytes)).ok_or_else(size_error)?;
+        crate::sole(&mut scratch)?.settle_to(remaining)?;
+        let compact = if batch_keys_step::use_select_keys_compaction(positions.is_some(), self.compact) {
+            select_keys(batch, &picks, context.memory())?
+        } else {
+            compact_group_key_columns(batch, &picks, positions, context.memory())?
+        };
+        hashes.truncate(picks.len());
+        self.append(compact, shape, &hashes)
+    }
+
     fn identify_keys<'a>(
         &mut self,
         columns: impl Into<KeyColumns<'a>>,
@@ -1029,15 +1159,12 @@ impl BatchKeyIndex {
         let columns = columns.into();
         let KeyColumns { batch, positions } = columns;
         let typed = columns.bind_typed(context)?;
-        let width = positions.map_or(batch.columns.len(), <[usize]>::len);
-        let bytes = batch.len
-            .checked_mul(size_of::<u32>())
-            .and_then(|bytes| width.checked_mul(size_of::<usize>()).and_then(|columns| bytes.checked_add(columns)))
+        let width = batch_keys_step::projection_width(positions.map(<[usize]>::len), batch.columns.len());
+        let bytes = batch.len.checked_mul(size_of::<u32>())
+            .and_then(|bytes| width.checked_mul(size_of::<usize>()).and_then(|cols| batch_keys_step::checked_key_bytes_add(bytes, cols)))
             .ok_or_else(size_error)?;
         let mut scratch = context.memory().reserve(bytes)?;
-        let mut admitted = 0usize;
-        let mut current = Positions::default();
-        let mut current_decoded = DecodedKeys::default();
+        let (mut admitted, mut current, mut current_decoded) = (0usize, Positions::default(), DecodedKeys::default());
         let previous = self.positions.rows.len();
         let mut hashes = Vec::with_capacity(batch.len);
         if let Some(typed) = &typed && batch.len != 0 {
@@ -1048,70 +1175,51 @@ impl BatchKeyIndex {
         }
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
-            let (hash, key) = match &typed {
-                Some(typed) => (hashes.get(row).copied().ok_or_else(absent_hash)?, Key { index_temporals: true, ..typed.key(row, shape) }),
-                None => {
-                    let pair = Key::bind(columns, row, shape, context, self.hashing, true)?;
-                    if row == 0 { validate_distinct_types(schema)?; }
-                    pair
-                }
-            };
-            if let Some(index) = self.find(hash, &key, false, context)? {
-                visit(row, index, false, hash, &key)?;
-                continue;
-            }
-            let direct = key.decodable();
-            let known = current.find(u64::from(hash), false, context, |index, position| {
-                if let Some(typed) = &typed {
-                    return Ok(typed.equal_rows(row, position.row));
-                }
-                if direct {
-                    let columns = (0..key.len()).map(|index| key.column(index));
-                    if let Some(Decoded::Scalars(stored)) = current_decoded.get(index, columns, position.row, true, context.memory())?
-                        && let Some(equal) = decoded_equal(key.direct_parts(), stored, self.hashing.equality())
-                    {
-                        return Ok(equal);
-                    }
-                }
-                key.equals(ArrowKey { columns: &batch.columns, row: position.row, shape }, positions, self.hashing, context)
-            })?;
-            let index = previous
-                .checked_add(known.unwrap_or(current.rows.len()))
-                .ok_or_else(size_error)?;
-            if visit(row, index, known.is_none(), hash, &key)? && known.is_none() {
-                let first_seen = current.rows.len();
-                if first_seen == admitted {
-                    let next = admitted.saturating_mul(2).max(1).min(batch.len);
-                    let key_bytes = next.checked_mul(size_of::<(usize, usize)>())
-                        .and_then(|keys| keys.checked_add(bytes))
-                        .and_then(|base| base.checked_add(Positions::allocation_bound(next).ok()?))
-                        .ok_or_else(size_error)?;
-                    crate::sole(&mut scratch)?.cover(key_bytes)?;
-                    admitted = next;
-                }
-                current.push(u64::from(hash), 0, row)?;
-                if typed.is_some() {
-                    // Compact first-seen hashes into the already visited prefix.
-                    *hashes.get_mut(first_seen).ok_or_else(absent_hash)? = hash;
-                } else {
-                    hashes.push(hash);
-                }
-            }
+            self.identify_row(
+                columns, shape, context, schema, typed.as_ref(), &mut hashes, previous,
+                &mut current, &mut current_decoded, &mut scratch, &mut admitted, bytes, row, &mut visit,
+            )?;
         }
-        if current.rows.len() == 0 {
+        self.finish_identified_page(batch, positions, shape, current, current_decoded, hashes, scratch, bytes, context)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn identify_row<'a>(
+        &mut self,
+        columns: KeyColumns<'a>,
+        shape: BatchShape,
+        context: &dyn KeyWork,
+        schema: &rtdb_plan::Schema,
+        typed: Option<&TypedKeys<'a>>,
+        hashes: &mut Vec<u32>,
+        previous: usize,
+        current: &mut Positions,
+        current_decoded: &mut DecodedKeys,
+        scratch: &mut Arc<MemoryReservation>,
+        admitted: &mut usize,
+        bytes: usize,
+        row: usize,
+        visit: &mut impl FnMut(usize, usize, bool, u32, &Key<'_>) -> Result<bool>,
+    ) -> Result<()> {
+        let KeyColumns { batch, positions } = columns;
+        let (hash, key) = match typed {
+            Some(typed) => (hashes.get(row).copied().ok_or_else(absent_hash)?, Key { index_temporals: true, ..typed.key(row, shape) }),
+            None => {
+                let pair = Key::bind(columns, row, shape, context, self.hashing, true)?;
+                if row == 0 { validate_distinct_types(schema)?; }
+                pair
+            }
+        };
+        if let Some(index) = self.find(hash, &key, false, context)? {
+            visit(row, index, false, hash, &key)?;
             return Ok(());
         }
-        let picks: Vec<_> = current.rows.finish().into_rows().iter().map(|position| (0, position.item.item.row)).collect();
-        drop((current.firsts, current_decoded));
-        let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
-            .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
-        crate::sole(&mut scratch)?.settle_to(remaining)?;
-        let compact = match positions {
-            None if self.compact => select_keys(&batch, &picks, context.memory())?,
-            _ => compact_group_key_columns(&batch, &picks, positions, context.memory())?,
-        };
-        hashes.truncate(picks.len());
-        self.append(compact, shape, &hashes)
+        let known = Self::find_in_current(current, current_decoded, typed, batch, positions, shape, row, hash, &key, self.hashing, context)?;
+        let index = batch_keys_step::identify_row_index(previous, known, current.rows.len()).ok_or_else(size_error)?;
+        if visit(row, index, known.is_none(), hash, &key)? && known.is_none() {
+            Self::admit_current_row(current, hashes, scratch, admitted, bytes, batch.len, row, hash, typed.is_some())?;
+        }
+        Ok(())
     }
 }
 

@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {super::settlement::judge_spec, rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 use super::settlement::{Found, Judged, Seen, judge};
@@ -41,7 +41,7 @@ pub struct SettleClaims<'a, C> {
 
 type Step<'a, C> = Next<C, SettleClaims<'a, C>, Result<(), Disagrees>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The settlement of the claim gave `settled`. It has no definition, so whatever is proved holds for every log.
@@ -127,7 +127,7 @@ impl<'a, C: Copy> Law<C, Settled, Result<(), Disagrees>> for SettleClaims<'a, C>
 }
 
 /// Goes to the claim `turn`, or ends behind the last one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Next::Ask(_, next) ==> next.turn == turn && next.claims@ == claims@,
         agree_below(Goal { claims: claims@, seen }, turn as int)
@@ -139,16 +139,16 @@ fn from<'a, C: Copy>(claims: &'a [C], turn: usize, seen: Seen) -> Step<'a, C> {
 }
 
 /// Starts with the first of `claims`, whose settlements are all read as `seen` says.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<C, Settled, Result<(), Disagrees>, SettleClaims<'a, C>>(out, Goal { claims: claims@, seen }),
 ))]
 pub fn begin<'a, C: Copy>(claims: &'a [C], seen: Seen) -> Step<'a, C> { from(claims, 0, seen) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a, C: Copy> Plan<C, Settled, Result<(), Disagrees>> for SettleClaims<'a, C> {
     fn step(self, answer: Settled) -> Step<'a, C> {
         let judged = judge(answer.acknowledged, answer.last, self.seen, answer.found);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             use_type_invariant(&self);
             let goal = Goal { claims: self.claims@, seen: self.seen };

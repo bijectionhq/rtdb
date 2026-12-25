@@ -31,7 +31,7 @@ use rtdb_unit_store::{cache::{BufferPool, CacheLease}, damaged::StoredKind, unit
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use rtdb_catalog::CatalogTrie;
-use rtdb_format::{metadata::iid_path::path_too_long, page_walk::{self, Kind as NodeKind, Nodes, Selection, Walker}};
+use rtdb_format::{metadata::iid_path::path_too_long, page_walk::{self, IndexOps, Kind as NodeKind}};
 use rtdb_value::byte_sum::ByteSum;
 use crate::live::IndexBatch;
 
@@ -1455,10 +1455,7 @@ impl<'a> Topology<'a> {
             },
         })
     }
-}
-
-/// Both decoders refuse a child that does not come before its parent (`OneParent::adopt`).
-impl Nodes for Topology<'_> {
+    /// Both decoders refuse a child that does not come before its parent (`OneParent::adopt`).
     fn kind(&self, node: usize) -> NodeKind {
         match self.route(node) {
             PointRoute::Nil => NodeKind::Nil,
@@ -1484,20 +1481,6 @@ impl Nodes for Topology<'_> {
             PointRoute::RecencyBranch(children) => Some(children[slot].1),
         }
     }
-}
-
-struct RouteRead<C, A> {
-    check: C,
-    admits: A,
-}
-
-impl<C, A: Fn(Iid, Iid) -> bool> Selection for RouteRead<C, A> {
-    fn may_want(&self, lower: &Iid, upper: &Iid) -> bool { (self.admits)(*lower, *upper) }
-}
-
-impl<C: Fn() -> Result<()>, A: Fn(Iid, Iid) -> bool> Walker<Anomaly> for RouteRead<C, A> {
-    fn check(&self) -> Result<()> { (self.check)() }
-    fn no_path(&self) -> Anomaly { path_too_long() }
 }
 
 /// Only the routed leaf's sorted keys are opened. The topology and the block are
@@ -1792,7 +1775,14 @@ fn walk_route_leaves(
     topology: &Topology<'_>, root: usize, check_cancelled: impl Fn() -> Result<()>, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<(BTreeMap<usize, ((Iid, Iid), Option<usize>)>, usize)> {
     let mut pages = BTreeMap::new();
-    let page_walk::Reached { leaves, depth } = page_walk::walk(topology, root, &RouteRead { check: check_cancelled, admits })?;
+    let ops = IndexOps {
+        kind: |node| topology.kind(node),
+        fan: |node| topology.fan(node),
+        child: |node, slot| topology.child(node, slot),
+    };
+    let page_walk::Reached { leaves, depth } = page_walk::walk(
+        ops, root, |lower, upper| admits(*lower, *upper), check_cancelled, path_too_long,
+    )?;
     for (leaf, bounds) in leaves {
         if let Some((page, rows)) = topology.published_page(leaf)? { pages.entry(page).or_insert((bounds, rows)); }
     }

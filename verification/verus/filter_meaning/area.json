@@ -1025,6 +1025,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decided_and_uses_one_for_true": {
+      "defect": "A conjunction claims truth when only one conjunct holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "if want { each(terms, read, true) } else { one(terms, read, false) }",
+          "replace": "if want { one(terms, read, true) } else { one(terms, read, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "decided_and",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

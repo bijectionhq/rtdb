@@ -40,7 +40,7 @@ mod curve;
 mod faces;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id;
-use cover::{Relates, refine};
+use cover::{CoverOps, refine};
 pub use cover::CellRelation;
 use curve::in_square;
 use faces::face_of;
@@ -309,30 +309,6 @@ pub trait CellTarget {
     fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> Result<CellRelation, GeometryRefusal>;
 }
 
-/// A target and the work that its tests are charged to.
-struct Related<'a> {
-    target: &'a dyn CellTarget,
-    work: &'a mut GeometryWork,
-}
-
-/// Verus does not read this type. So this stands for the leaves that the target has a position in, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl cover::Wanting for Related<'_> {
-    fn wants(&self, _: u64) -> bool { unimplemented!() }
-}
-
-impl Relates<GeometryRefusal> for Related<'_> {
-    fn relate(&mut self, id: CellId) -> Result<CellRelation, GeometryRefusal> {
-        let target = self.target;
-        let cell = self.work.scoped(|work| Cell::new(id, work))?;
-        self.work.scoped(|work| target.relate(&cell, work))
-    }
-
-    fn chosen(&mut self, waiting: usize) -> Result<(), GeometryRefusal> {
-        self.work.charge(1 + (usize::BITS - waiting.leading_zeros()) as usize)
-    }
-}
-
 /// A bounded cover of a target: from the six faces, every cell the target
 /// meets may be split and every cell inside it kept whole. Refine coarse
 /// boundary cells first, breaking ties by ID. A split that does not fit keeps
@@ -351,7 +327,21 @@ pub fn cover(
     // Three ids for each cell that may be kept, and the children of one split. Which covers are refused rests on this number.
     let bytes = max_cells.saturating_mul(3 * std::mem::size_of::<CellId>()).saturating_add((6 + 2 * 4) * std::mem::size_of::<CellId>());
     work.allocate(bytes)?;
-    let mut kept = refine(&mut Related { target, work }, max_cells)?;
+    let mut kept = refine(
+        work,
+        max_cells,
+        CoverOps {
+            relate: |work: &mut GeometryWork, id: CellId| {
+                let cell = work.scoped(|work| Cell::new(id, work))?;
+                let rel = work.scoped(|work| target.relate(&cell, work))?;
+                Ok((work, rel))
+            },
+            chosen: |work: &mut GeometryWork, waiting: usize| {
+                work.charge(1 + (usize::BITS - waiting.leading_zeros()) as usize)?;
+                Ok(work)
+            },
+        },
+    )?;
     kept.sort_unstable();
     Ok(kept)
 }

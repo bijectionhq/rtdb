@@ -8,8 +8,10 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Outcome, Plan};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use rtdb_effects::plan::contract::{Law, leads};
 
 /// What the run asks of the writer. `T` is what the caller asked for, and `D` the decision that is ready to be sent.
 pub enum Ask<T, D> {
@@ -154,6 +156,23 @@ impl<T, R, D, E> Law<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for Publis
     }
 
     open spec fn left(&self) -> (nat, nat) { self.rest() }
+}
+
+}
+
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
+
+// `rtdb_effects::plan::Outcome` is not yet opted into Cargo Verus; this external `Law` impl keeps
+// `impl Plan` typechecking under Cargo Verus while `verification/verus/publish_run` verifies it.
+#[verifier::external]
+impl<T, R, D, E> rtdb_effects::plan::contract::Law<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for PublishRun<T, R> {
+    type Goal = ();
+    open spec fn goal(&self) -> () { () }
+    open spec fn awaits(&self, _request: Ask<T, D>) -> bool { false }
+    open spec fn answers(_request: Ask<T, D>, _answer: Told<R, D, E>) -> bool { false }
+    open spec fn meets(_goal: (), _end: Result<R, Refusal<E>>) -> bool { true }
+    open spec fn left(&self) -> (nat, nat) { (0, 0) }
 }
 
 }

@@ -20,7 +20,7 @@ use rtdb_typed::{
     summary_witness::SummaryWitness,
 };
 
-use super::{MemoryDatabase, PredecessorView, Result, State, erasure_fingerprint};
+use super::{MemoryDatabase, PredecessorView, Result, State, erasure_fingerprint, retention_step};
 
 impl MemoryDatabase {
     /// Reads one authenticated retained occupancy page under the caller's effective read scope.
@@ -45,7 +45,7 @@ impl MemoryDatabase {
         let state = self.retained(at)?;
         report.observe_cover(state.custody_edep)?;
         let table = state.tables.get(&request.table).ok_or_else(|| rtdb_typed::read::unknown_table(&request.table))?;
-        if scope.for_table(table.visibility.is_some()) != RowAccess::All {
+        if !retention_step::census_scope_admitted(scope.for_table(table.visibility.is_some()) == RowAccess::All) {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "A complete place census needs authority over every row of the table"));
         }

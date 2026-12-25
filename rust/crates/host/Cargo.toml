@@ -52,6 +52,7 @@ verus = [
     "rtdb-crypto/verus",
     "rtdb-database/verus",
     "rtdb-domain/verus",
+    "rtdb-effects/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-core/verus",

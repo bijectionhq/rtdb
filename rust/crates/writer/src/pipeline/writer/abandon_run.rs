@@ -9,8 +9,10 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Outcome, Plan};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use rtdb_effects::plan::contract::{Law, leads};
 
 pub enum Ask {
     /// Look for an earlier Abandon of the key.
@@ -142,6 +144,23 @@ impl<E> Law<Ask, Told<E>, End<E>> for AbandonRun {
     }
 
     open spec fn left(&self) -> (nat, nat) { self.rest() }
+}
+
+}
+
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
+
+// `rtdb_effects::plan::Outcome` is not yet opted into Cargo Verus; this external `Law` impl keeps
+// `impl Plan` typechecking under Cargo Verus while `verification/verus/abandon_run` verifies it.
+#[verifier::external]
+impl<E> rtdb_effects::plan::contract::Law<Ask, Told<E>, End<E>> for AbandonRun {
+    type Goal = ();
+    open spec fn goal(&self) -> () { () }
+    open spec fn awaits(&self, _request: Ask) -> bool { false }
+    open spec fn answers(_request: Ask, _answer: Told<E>) -> bool { false }
+    open spec fn meets(_goal: (), _end: End<E>) -> bool { true }
+    open spec fn left(&self) -> (nat, nat) { (0, 0) }
 }
 
 }

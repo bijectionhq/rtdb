@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-store/verus", "rtdb-value/verus"]
+verus = ["logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-effects/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-log-release/verus", "rtdb-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 async-trait.workspace = true

@@ -60,9 +60,11 @@ use rtdb_log::segment_log::next;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_step;
 mod cut_root;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derived_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derived_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drain_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -73,12 +75,15 @@ mod idle_root;
 mod plan_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod root_basis;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_place;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_run;
 mod root_size;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod segment_sweep;
 pub use cut_root::CutRoot;
 

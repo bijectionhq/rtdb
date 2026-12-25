@@ -18,6 +18,8 @@ mod lane_birth;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lane_split;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lanes_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_cursor;
 pub use writer_cursor::WriterChangeCursor;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

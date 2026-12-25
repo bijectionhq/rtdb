@@ -14,7 +14,7 @@ mod distinct;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restored;
-use {asked::{Asked, asked, concerns}, counted::CountedBatches, distinct::distinct, super::file_choice::{Current, kept}};
+use {asked::{Asked, asked, concerns}, counted::CountedBatches, distinct::distinct, super::file_choice::{current_may_need, kept}};
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
@@ -470,7 +470,13 @@ pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, bool
 /// cap hides the version that closed one of its rows. A dated file does hold current versions: compaction files a row
 /// with a bounded valid time under the date that time ends by.
 pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Result<Vec<&'s CatalogTrie>> {
-    Ok(kept(snapshot.trie_entries(table)?, &Current { floor: floor.map(|floor| floor.0), id: iid }))
+    use super::reader::Placed;
+    let floor = floor.map(|floor| floor.0);
+    Ok(kept(snapshot.trie_entries(table)?, |trie: &CatalogTrie| current_may_need(
+        floor, iid, trie,
+        |t: &CatalogTrie, f: i64| t.stands_past(f),
+        |t: &CatalogTrie, id: &Iid| t.has_room_for(id),
+    )))
 }
 
 /// How a batch names `label`: as its digest under the lineage secret, because a batch's row and record outlive the erase of

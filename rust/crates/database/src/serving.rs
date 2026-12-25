@@ -12,6 +12,8 @@ mod feed_wait;
 mod owner_counters;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod role;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod serving_step;
 pub use access::AttachmentAccess;
 pub use role::ServingRole;
 pub use owner_counters::CounterCoverage;
@@ -836,37 +838,43 @@ impl HostedDatabase {
             .map(|read| crate::delivery::cleared::Answer::captured(read.rows, read.delivery))
     }
 
+    async fn resolve_place_census_start(
+        &self, request: &rtdb_typed::place_census::Request,
+    ) -> Result<(Option<u64>, Option<rtdb_typed::place_census::PlaceCensusCursor>, UnopenedHead)> {
+        use rtdb_typed::place_census::Start;
+        let (at, cursor, captured_head) = match &request.start {
+            Start::Head => {
+                let head = self.handle.confirm_head_read_captured().await?;
+                (None, None, Some(head))
+            }
+            Start::At(at) => (Some(*at), None, None),
+            Start::Resume(token) => {
+                let cursor = self.tokens.open_place_census_cursor(token).await?;
+                let (at, head) = if request.hold.is_some() {
+                    (None, Some(self.handle.confirm_head_read_captured().await?))
+                } else {
+                    (Some(cursor.cut.basis.position()), None)
+                };
+                (at, Some(cursor), head)
+            }
+        };
+        let captured_head = match captured_head {
+            Some(head) => head,
+            None => self.handle.applied_head().await?,
+        };
+        Ok((at, cursor, captured_head))
+    }
+
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
     pub async fn place_census(
         &self, request: rtdb_typed::place_census::Request, scope: &ReaderScope, cancellation: &CancellationToken,
         report: &rtdb_typed::read::ReadReport,
     ) -> Result<(rtdb_typed::place_census::ObservedPage, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        use rtdb_typed::place_census::Start;
-
         let request = &request;
         cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
             request.check_limit()?;
-            let (at, cursor, captured_head) = match &request.start {
-                Start::Head => {
-                    let head = self.handle.confirm_head_read_captured().await?;
-                    (None, None, Some(head))
-                }
-                Start::At(at) => (Some(*at), None, None),
-                Start::Resume(token) => {
-                    let cursor = self.tokens.open_place_census_cursor(token).await?;
-                    let (at, head) = if request.hold.is_some() {
-                        (None, Some(self.handle.confirm_head_read_captured().await?))
-                    } else {
-                        (Some(cursor.cut.basis.position()), None)
-                    };
-                    (at, Some(cursor), head)
-                }
-            };
+            let (at, cursor, captured_head) = self.resolve_place_census_start(request).await?;
             let floor = self.handle.read_floor(at).await?;
-            let captured_head = match captured_head {
-                Some(head) => head,
-                None => self.handle.applied_head().await?,
-            };
             let admission = &self.handle.admit_head(floor, &captured_head).await?;
             let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
                 captured_head, None, Some(report), |head, read_ctx| async move {
@@ -941,39 +949,50 @@ impl HostedDatabase {
         self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), true, max_page_bytes).await
     }
 
+    fn check_speculative_read_gate(&self, queries: &[rtdb_typed::query::Query]) -> Result<()> {
+        let has_membership = queries.iter().flat_map(|q| q.predicates()).any(|p| p.has_membership());
+        match serving_step::speculative_read_admitted(self.handle.is_seat(), has_membership) {
+            serving_step::SpeculativeReadGate::Admit => Ok(()),
+            serving_step::SpeculativeReadGate::NotSeat => Err(rtdb_writer::adapter_submit::not_seat()),
+            serving_step::SpeculativeReadGate::MembershipRequiresCommitted => {
+                Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"))
+            }
+        }
+    }
+
+    async fn recheck_family_on_read_err(&self, head: &CapturedHead, rows_is_err: bool, work: &rtdb_typed::read::ReadReport) -> Result<()> {
+        if !serving_step::should_recheck_family_on_read_err(rows_is_err, work.enabled()) {
+            return Ok(());
+        }
+        if let Err(error) = self.handle.check_current_family(&InflightBasis::of(head), Some(work)).await {
+            work.discard();
+            return Err(error);
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_speculative_mode(
         &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
-        let work = &work;
-        let queries = &queries;
+        let (work, queries) = (&work, &queries);
         cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
-            if !self.handle.is_seat() { return Err(rtdb_writer::adapter_submit::not_seat()); }
-            if queries.iter().flat_map(|query| query.predicates()).any(|predicate| predicate.has_membership()) {
-                return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
-            }
+            self.check_speculative_read_gate(queries)?;
             let (head, generation, position) = self.handle.writes.speculative_head(epoch, pool).await?;
             let (admission, _) = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
             let release = SpeculativeReadRelease {
                 database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
-                report: work.clone(),
-                mask: admission.family_closure().read_fingerprint(),
+                report: work.clone(), mask: admission.family_closure().read_fingerprint(),
             };
             let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, UnopenedHead::from(head), Some(release), None, |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
-                // The writer's row cut includes the speculative suffix and excludes control-only log positions.
                 let cut = head.cut();
                 let register = head.census_register().clone();
                 let options = crate::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
                 let rows = crate::feeds::read_typed_at(&head, &storage, queries, cut, register, scope, options, None, work).await;
-                if rows.is_err() && work.enabled()
-                    && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
-                {
-                    work.discard();
-                    return Err(error);
-                }
+                self.recheck_family_on_read_err(head.as_ref(), rows.is_err(), work).await?;
                 rows
             }).await?;
             Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>, generation, position))
@@ -992,6 +1011,110 @@ impl HostedDatabase {
             .and_then(CommittedReadOutcome::into_read)
     }
 
+    fn check_typed_read_epochs(
+        epochs: &rtdb_fold_persisted::history::StructuralEpochView,
+        cut: Cut,
+        expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> std::result::Result<Option<rtdb_value::epochs::ObservedEpochs>, TypedReadInner> {
+        let Some(expected) = expect_epochs else { return Ok(None); };
+        match epochs.check_at(cut.basis.version(), expected) {
+            Ok(observed) => Ok(observed),
+            Err(rtdb_value::epochs::EpochRefusal::Mismatch(mismatch)) => Err(TypedReadInner::EpochMismatch {
+                cut, mismatch, history_truncated: epochs.history_truncated(),
+            }),
+            Err(rtdb_value::epochs::EpochRefusal::Refused(refusal)) => Err(TypedReadInner::EpochRefused { cut, refusal }),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_typed_read_queries(
+        &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
+        cut: Cut, register: rtdb_typed::place_census::CensusRegister, scope: &ReaderScope,
+        strict_scan: bool, options: crate::feeds::TypedReadOptions, work: &rtdb_typed::read::ReadReport,
+    ) -> Result<crate::feeds::AdapterRows> {
+        let rows = if strict_scan {
+            let position = cut.basis.position();
+            if !serving_step::strict_scan_cut_valid(position, queries.len()) {
+                if position == 0 {
+                    return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
+                        .with_context("cut", position.into()));
+                }
+                return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
+            }
+            let [query] = queries else {
+                return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
+            };
+            crate::feeds::read_strict_scan_at(head, storage, query, cut, register, scope, work).await
+        } else {
+            crate::feeds::read_typed_at(head, storage, queries, cut, register, scope, options, Some(&self.tokens), work).await
+        };
+        self.recheck_family_on_read_err(head, rows.is_err(), work).await?;
+        rows
+    }
+
+    fn apply_cut_opening(
+        rows: &mut crate::feeds::AdapterRows, opening: rtdb_writer::cut_evidence::CutOpening,
+        position: u64, strict_scan: bool, globals_empty: bool,
+    ) -> Result<()> {
+        use rtdb_writer::cut_evidence::{CutOpening, inherited_cut};
+        match opening {
+            CutOpening::Frame(exact) => {
+                if exact.frame.opening.header.requires_extension() {
+                    return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
+                        .with_context("cut", position.into()));
+                }
+                rows.frame_digest = Some(exact.digest());
+                rows.exact_seal = Some(exact.witness);
+                rows.frame = Some(exact.frame);
+            }
+            CutOpening::Birth(birth) => {
+                if !matches!(serving_step::judge_cut_opening(false, false, true, strict_scan, globals_empty), serving_step::CutOpeningAction::AttachBirth) {
+                    return Err(inherited_cut(position, rtdb_value::coord::Version(position)));
+                }
+                rows.birth = Some(birth);
+            }
+            CutOpening::Inherited { through, .. } => return Err(inherited_cut(position, through)),
+        }
+        Ok(())
+    }
+
+    async fn attach_cut_opening(
+        &self, rows: &mut crate::feeds::AdapterRows, strict_scan: bool,
+        evidence: crate::feeds::AdapterReadEvidence, globals_empty: bool,
+    ) -> Result<()> {
+        let position = rows.cut.basis.position();
+        if !serving_step::needs_cut_opening(position, strict_scan, evidence != crate::feeds::AdapterReadEvidence::None) {
+            return Ok(());
+        }
+        let opening = self.handle.read_cut_opening(position).await?
+            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
+                .with_context("position", position.into()))?;
+        Self::apply_cut_opening(rows, opening, position, strict_scan, globals_empty)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_typed_read_inner(
+        &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
+        globals: &[rtdb_typed::submit::GlobalRef], cut: Cut, exact: Option<u64>, admission: &ReadAdmission,
+        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, strict_scan: bool,
+        options: crate::feeds::TypedReadOptions, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        work: &rtdb_typed::read::ReadReport,
+    ) -> Result<std::result::Result<(crate::feeds::AdapterRows, rtdb_fold_persisted::history::StructuralEpochView, Option<rtdb_value::epochs::ObservedEpochs>), TypedReadInner>> {
+        let register = exact.map_or_else(|| head.census_register().clone(), |p| head.census_register_at(p).clone());
+        admission.require_cut(cut.basis.position())?;
+        let epochs = head.fold().meta.index().structural_epoch_view();
+        let observed_epochs = match Self::check_typed_read_epochs(&epochs, cut, expect_epochs) {
+            Ok(observed) => observed,
+            Err(early) => return Ok(Err(early)),
+        };
+        let mut rows = self.execute_typed_read_queries(head, storage, queries, cut, register, scope, strict_scan, options, work).await?;
+        self.attach_cut_opening(&mut rows, strict_scan, evidence, globals.is_empty()).await?;
+        if !globals.is_empty() {
+            rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
+        }
+        Ok(Ok((rows, epochs, observed_epochs)))
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn typed_read_with_epochs(
         &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
@@ -1001,32 +1124,14 @@ impl HostedDatabase {
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        use crate::feeds::{AdapterReadEvidence, read_typed_at};
-        enum TypedReadInner {
-            Read {
-                rows: crate::feeds::AdapterRows,
-                epochs: rtdb_fold_persisted::history::StructuralEpochView,
-                observed_epochs: Option<rtdb_value::epochs::ObservedEpochs>,
-            },
-            EpochMismatch {
-                cut: Cut,
-                mismatch: rtdb_value::epochs::EpochMismatch,
-                history_truncated: bool,
-            },
-            EpochRefused {
-                cut: Cut,
-                refusal: Anomaly,
-            },
-        }
         rtdb_typed::count_contributors::redemption(&queries, at.exact().is_some())?;
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
-        if strict_scan && (queries.len() != 1 || !globals.is_empty()) {
+        if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len(), globals.is_empty()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
-        let work = &work;
-        let queries = &queries;
+        let options = crate::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
+        let (work, queries) = (&work, &queries);
         let (inner, view) = cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
-            // A fresh generation must precede the family-mask opening on every route.
             let custody = if record_answers && !strict_scan {
                 Some(self.tokens.admit_answers().await?)
             } else { None };
@@ -1036,100 +1141,17 @@ impl HostedDatabase {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let exact = at.selected(&head)?;
                 let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
-                let register = match exact {
-                    Some(position) => head.census_register_at(position).clone(),
-                    None => head.census_register().clone(),
+                let (mut rows, epochs, observed_epochs) = match self.run_typed_read_inner(
+                    &head, &storage, queries, globals, cut, exact, admission, evidence, scope, strict_scan, options, expect_epochs, work,
+                ).await? {
+                    Ok(done) => done,
+                    Err(early) => return Ok(early),
                 };
-                let position = cut.basis.position();
-                admission.require_cut(position)?;
-                // Pre-scan structural epoch pushdown: evaluate the caller's epoch expectation at `cut`
-                // immediately after head capture and cut admission, BEFORE any query execution or page I/O.
-                let epochs = head.fold().meta.index().structural_epoch_view();
-                let observed_epochs = if let Some(expected) = expect_epochs {
-                    match epochs.check_at(cut.basis.version(), expected) {
-                        Ok(observed) => observed,
-                        Err(rtdb_value::epochs::EpochRefusal::Mismatch(mismatch)) => {
-                            return Ok::<_, Anomaly>(TypedReadInner::EpochMismatch {
-                                cut,
-                                mismatch,
-                                history_truncated: epochs.history_truncated(),
-                            });
-                        }
-                        Err(rtdb_value::epochs::EpochRefusal::Refused(refusal)) => {
-                            return Ok::<_, Anomaly>(TypedReadInner::EpochRefused { cut, refusal });
-                        }
-                    }
-                } else {
-                    None
-                };
-                let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
-                    .with_context("cut", position.into());
-                let rows = if strict_scan {
-                    if position == 0 { return Err(required()); }
-                    let [query] = queries.as_slice() else {
-                        return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
-                    };
-                    crate::feeds::read_strict_scan_at(
-                        &head, &storage, query, cut, register, scope, work,
-                    ).await
-                } else {
-                    let options = crate::feeds::TypedReadOptions {
-                        record_answers, prefer_columnar, max_page_bytes,
-                    };
-                    read_typed_at(
-                        &head, &storage, queries, cut, register, scope, options, Some(&self.tokens), work,
-                    ).await
-                };
-                if rows.is_err() && work.enabled()
-                    && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
-                {
-                    work.discard();
-                    return Err(error);
-                }
-                let mut rows = rows?;
                 if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
-                let position = rows.cut.basis.position();
-                if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
-                    use rtdb_writer::cut_evidence::{CutOpening, inherited_cut};
-                    let opening = self.handle.read_cut_opening(position).await?
-                        .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
-                            .with_context("position", position.into()))?;
-                    match opening {
-                        CutOpening::Frame(exact) => {
-                            if exact.frame.opening.header.requires_extension() {
-                                return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
-                                    .with_context("cut", position.into()));
-                            }
-                            rows.frame_digest = Some(exact.digest());
-                            rows.exact_seal = Some(exact.witness);
-                            rows.frame = Some(exact.frame);
-                        }
-                        // The birth record signs the cut and what the database was born on. A window or a register at the
-                        // cut needs a frame of its own, so those reads have nothing to open.
-                        CutOpening::Birth(_) if strict_scan || !globals.is_empty() => {
-                            return Err(inherited_cut(position, rtdb_value::coord::Version(position)));
-                        }
-                        CutOpening::Inherited { through, .. } => return Err(inherited_cut(position, through)),
-                        CutOpening::Birth(birth) => rows.birth = Some(birth),
-                    }
-                }
-                if !globals.is_empty() {
-                    rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
-                }
-                Ok::<_, Anomaly>(TypedReadInner::Read { rows, epochs, observed_epochs })
+                Ok(TypedReadInner::Read { rows, epochs, observed_epochs })
             }).await
         })).await.ok_or_else(interrupted)??;
-        Ok(match inner {
-            TypedReadInner::Read { rows, epochs, observed_epochs } => {
-                CommittedReadOutcome::Read(CommittedRead { rows, delivery: view, epochs, observed_epochs })
-            }
-            TypedReadInner::EpochMismatch { cut, mismatch, history_truncated } => {
-                CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery: view }
-            }
-            TypedReadInner::EpochRefused { cut, refusal } => {
-                CommittedReadOutcome::EpochRefused { cut, refusal, delivery: view }
-            }
-        })
+        Ok(inner.into_outcome(view))
     }
 
     /// Certifies a pool reader at the current home, retaining the single-log read index for a Never database.
@@ -1288,34 +1310,37 @@ impl HostedDatabase {
         crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, 0, scopes).await
     }
 
+    async fn record_router_activity(
+        &self, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64, activity: &mut FeedActivity,
+    ) {
+        match self.feed_router_places(head, after, through).await {
+            Ok(places) => {
+                let keys = head.snapshot().lineage_keys();
+                for (table, place) in places {
+                    let place = keys.change_place(&table, &place);
+                    activity.record(FeedTouch::Router(table, place));
+                }
+            }
+            Err(_) => activity.require_judgment(),
+        }
+    }
+
     /// One activity window at the same judged cut, before selecting which witnesses to evaluate.
     pub async fn adapter_witness_activity(&self, observed: &AdapterWitnessHead, after: u64) -> FeedActivity {
         use crate::read_progress::router_rows_changed;
-
         let mut activity = FeedActivity::default();
         let through = observed.cut.basis.position();
-        // No local negative evidence covers a moved owner. Route even an
-        // empty interval to the single-owner judge, which refuses placed history.
         if observed.head.fold().meta.placed() {
             activity.require_judgment();
             return activity;
         }
-        if through <= after { return activity; }
-        for head in [observed.head.state().clone()] {
-            activity.add_applied(&head, after, through);
-            if activity.is_uncertain() { break; }
-            if router_rows_changed(&head, after) {
-                match self.feed_router_places(&head, after, through).await {
-                    Ok(places) => {
-                        let keys = head.snapshot().lineage_keys();
-                        for (table, place) in places {
-                            let place = keys.change_place(&table, &place);
-                            activity.record(FeedTouch::Router(table, place));
-                        }
-                    }
-                    Err(_) => activity.require_judgment(),
-                }
-            }
+        if matches!(serving_step::witness_activity_gate(false, through, after), serving_step::WitnessActivityAction::Empty) {
+            return activity;
+        }
+        let head = observed.head.state().clone();
+        activity.add_applied(&head, after, through);
+        if !activity.is_uncertain() && router_rows_changed(&head, after) {
+            self.record_router_activity(&head, after, through, &mut activity).await;
         }
         activity
     }
@@ -1333,10 +1358,10 @@ impl HostedDatabase {
 
     /// The timed cut of the commit at `at`, at or below the judged head: where an invalidation it caused is stamped.
     pub async fn adapter_witness_cause(&self, observed: &AdapterWitnessHead, at: Version) -> Result<Cut> {
-        let system_time = match at {
-            Version(0) => Timestamp::MIN,
-            at if at == observed.cut.basis.version() => observed.cut.system_time,
-            at => self.storage.batch_time(&observed.head, at.0).await?,
+        let system_time = match serving_step::witness_cause_time_source(at.0, observed.cut.basis.version().0) {
+            serving_step::WitnessTimeSource::GenesisMin => Timestamp::MIN,
+            serving_step::WitnessTimeSource::ObservedHead => observed.cut.system_time,
+            serving_step::WitnessTimeSource::BatchStorage => self.storage.batch_time(&observed.head, at.0).await?,
         };
         Ok(Cut { basis: Basis::new(observed.cut.basis.database_id(), at.0), system_time })
     }
@@ -1409,11 +1434,9 @@ impl HostedDatabase {
                     applied: fold.ordering_position().max(position), placed: fold.meta.placed(),
                     floor: head.raised_floor().map(|floor| floor.position), restored: fold.meta.restored_after(observed),
                 };
-                // Let the page report restoration or refuse a regressed witness window.
                 if wait.must_judge(found) {
                     return Ok(FeedAdvance::Applied);
                 }
-                // An unrelated commit can cross a stable witness deadline before its node-clock wake.
                 if let Some(due) = next_premise && due <= self.judged_time(head.registers(), position).await? {
                     return Ok(FeedAdvance::Applied);
                 }
@@ -1426,13 +1449,13 @@ impl HostedDatabase {
                 }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
-        }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
+        }).await.ok_or_else(operation_cancelled)?
     }
 
     async fn applied_router_touches(
         &self, watch: &crate::read_progress::AppliedFeedWatch<'_>, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64,
     ) -> bool {
-        if through <= after || !watch.watches_router() || !crate::read_progress::router_rows_changed(head, after) {
+        if !serving_step::applied_router_scan_needed(through, after, watch.watches_router(), crate::read_progress::router_rows_changed(head, after)) {
             return false;
         }
         self.feed_router_places(head, after, through).await.map_or(true, |places| watch.rerouted(places))
@@ -1454,10 +1477,10 @@ impl HostedDatabase {
             let Some(mut floor) = self.handle.watch_restorable_floor() else { return std::future::pending().await };
             loop {
                 let raised = *floor.borrow_and_update();
-                if raised > observed { return Ok(raised); }
+                if serving_step::floor_raise_wakes(raised, observed) { return Ok(raised); }
                 floor.changed().await.map_err(|_| rtdb_log::no_writer())?;
             }
-        }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
+        }).await.ok_or_else(operation_cancelled)?
     }
 }
 
@@ -1678,6 +1701,37 @@ impl HostedDatabase {
 
 fn interrupted() -> Anomaly {
     Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
+}
+
+fn operation_cancelled() -> Anomaly {
+    Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")
+}
+
+enum TypedReadInner {
+    Read {
+        rows: crate::feeds::AdapterRows,
+        epochs: rtdb_fold_persisted::history::StructuralEpochView,
+        observed_epochs: Option<rtdb_value::epochs::ObservedEpochs>,
+    },
+    EpochMismatch {
+        cut: Cut,
+        mismatch: rtdb_value::epochs::EpochMismatch,
+        history_truncated: bool,
+    },
+    EpochRefused {
+        cut: Cut,
+        refusal: Anomaly,
+    },
+}
+
+impl TypedReadInner {
+    fn into_outcome(self, delivery: Arc<dyn crate::feeds::AdapterReadDelivery>) -> CommittedReadOutcome {
+        match self {
+            Self::Read { rows, epochs, observed_epochs } => CommittedReadOutcome::Read(CommittedRead { rows, delivery, epochs, observed_epochs }),
+            Self::EpochMismatch { cut, mismatch, history_truncated } => CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery },
+            Self::EpochRefused { cut, refusal } => CommittedReadOutcome::EpochRefused { cut, refusal, delivery },
+        }
+    }
 }
 
 impl HostedDatabase {

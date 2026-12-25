@@ -58,6 +58,8 @@ pub use snapshot::MaterializedSnapshot;
 mod ancestry;
 mod deadlines;
 mod decided;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decided_step;
 mod ended_rows;
 mod epochs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -69,9 +71,15 @@ mod purge;
 mod reads;
 mod points;
 mod retention;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retention_step;
 mod stats;
 mod submissions;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submissions_step;
 mod source;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod source_step;
 
 pub use decided::DecidedSubmit;
 pub use retention::{CursorPin, IndexedSealedChanges};

@@ -1,0 +1,241 @@
+//! Pure verified decision steps for `memory/retention.rs`, `memory/ended_rows.rs`,
+//! and `memory/place_census.rs`.
+//!
+//! Covers retained-floor collection monotonicity, sealed change-page bounds and
+//! partial-commit truncation, cursor-pin enrollment/advancement/stand transitions,
+//! feed-pin release tombstones, snapshot pin bounds, ended-row floor telling, and
+//! place-census start/scope admission.
+//!
+//! `verification/verus/w7_typed_mem_steps` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// State transition for the `Retention::done` set when recording a cursor stand.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum StandTransition {
+    NoOp,
+    MarkDone,
+    ClearDone,
+}
+
+/// Action taken by `MemoryDatabase::release_feed_pin`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ReleasePinAction {
+    NoOp,
+    RemoveLive,
+    CloseTombstone,
+}
+
+/// Computes the next retained floor from `old`, `requested`, the minimum active
+/// hold/fork blocker `min_blocker`, and an optional `reaction` horizon.
+/// Never lowers `old` and never exceeds `requested`, `min_blocker`, or `reaction`
+/// whenever those lie at or above `old`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= old,
+        (requested >= old && min_blocker >= old && (reaction matches Some(r) ==> r >= old))
+            ==> (out <= requested && out <= min_blocker && (reaction matches Some(r) ==> out <= r)),
+        out == old || out == requested || out == min_blocker || (reaction matches Some(r) && out == r),
+))]
+pub fn retained_floor_step(
+    old: u64,
+    requested: u64,
+    min_blocker: u64,
+    reaction: Option<u64>,
+) -> u64 {
+    let limit = match reaction {
+        Some(after) => if requested <= after { requested } else { after },
+        None => requested,
+    };
+    let clamped = if limit <= min_blocker { limit } else { min_blocker };
+    if old >= clamped { old } else { clamped }
+}
+
+/// Checks whether a sealed change-page request `(after, through]` lies within `[0, head]`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (after <= through && through <= head),
+))]
+pub fn sealed_bounds_valid(after: u64, through: u64, head: u64) -> bool {
+    after <= through && through <= head
+}
+
+/// Returns the last complete commit version before a partial commit at `partial`,
+/// or `None` if backing up would not advance strictly past `after`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (partial > 0u64 && partial - 1u64 > after) ==> out == Some((partial - 1u64) as u64),
+        !(partial > 0u64 && partial - 1u64 > after) ==> out is None,
+))]
+pub fn sealed_complete_cut(partial: u64, after: u64) -> Option<u64> {
+    if partial > 0 && partial - 1 > after {
+        Some(partial - 1)
+    } else {
+        None
+    }
+}
+
+/// Decides how `Retention::stand` updates the `done` marker for a cursor pin.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is NoOp <==> (cursor_is_whole == already_done),
+        out is MarkDone <==> (cursor_is_whole && !already_done),
+        out is ClearDone <==> (!cursor_is_whole && already_done),
+))]
+pub fn cursor_stand_transition(cursor_is_whole: bool, already_done: bool) -> StandTransition {
+    if cursor_is_whole == already_done {
+        StandTransition::NoOp
+    } else if cursor_is_whole {
+        StandTransition::MarkDone
+    } else {
+        StandTransition::ClearDone
+    }
+}
+
+/// Checks whether a cursor pin's optional event ordinal lies within `feed_len`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> match ordinal {
+            Some(ord) => ord <= feed_len as u64,
+            None => true,
+        },
+))]
+pub fn cursor_pin_ordinal_valid(ordinal: Option<u64>, feed_len: usize) -> bool {
+    match ordinal {
+        Some(ord) => ord <= feed_len as u64,
+        None => true,
+    }
+}
+
+/// Decides whether a feed-pin release is a no-op, removes a live pin, or records a closed tombstone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is NoOp <==> (!was_live && is_closed),
+        out is RemoveLive <==> was_live,
+        out is CloseTombstone <==> (!was_live && !is_closed),
+))]
+pub fn release_pin_action(was_live: bool, is_closed: bool) -> ReleasePinAction {
+    if was_live {
+        ReleasePinAction::RemoveLive
+    } else if is_closed {
+        ReleasePinAction::NoOp
+    } else {
+        ReleasePinAction::CloseTombstone
+    }
+}
+
+/// Checks whether a feed-pin acquire must be refused because its refusal-settled request is already fenced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (settles_on_refusal && request_refused),
+))]
+pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {
+    settles_on_refusal && request_refused
+}
+
+/// Checks whether a requested reclaim floor lies at or below `head`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> requested <= head,
+))]
+pub fn reclaim_requested_valid(requested: u64, head: u64) -> bool {
+    requested <= head
+}
+
+/// Checks whether a decoded snapshot pin's `after` and `at` positions lie within `[floor, head]`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            match after {
+                Some(a) => floor <= a && a <= head,
+                None => true,
+            }
+            && match at {
+                Some(p) => p <= head,
+                None => true,
+            }
+        ),
+))]
+pub fn snapshot_pin_in_bounds(
+    after: Option<u64>,
+    at: Option<u64>,
+    floor: u64,
+    head: u64,
+) -> bool {
+    let after_ok = match after {
+        Some(a) => floor <= a && a <= head,
+        None => true,
+    };
+    let at_ok = match at {
+        Some(p) => p <= head,
+        None => true,
+    };
+    after_ok && at_ok
+}
+
+/// Checks whether a reaction frontier allows the floor commit to be told no more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> match reaction_ver {
+            Some(v) => v != floor || !reaction_has_ordinal,
+            None => true,
+        },
+))]
+pub fn tells_no_more_reaction(
+    reaction_ver: Option<u64>,
+    reaction_has_ordinal: bool,
+    floor: u64,
+) -> bool {
+    match reaction_ver {
+        Some(v) => v != floor || !reaction_has_ordinal,
+        None => true,
+    }
+}
+
+/// Computes the first commit version whose changes are still told (`ended_rows::first_told`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (feed_empty && erased_empty) ==> (
+            (floor < u64::MAX ==> out == floor + 1u64)
+            && (floor == u64::MAX ==> out == u64::MAX)
+        ),
+        !(feed_empty && erased_empty) ==> out == floor,
+))]
+pub fn first_told_version(floor: u64, feed_empty: bool, erased_empty: bool) -> u64 {
+    if feed_empty && erased_empty {
+        if floor < u64::MAX { floor + 1 } else { u64::MAX }
+    } else {
+        floor
+    }
+}
+
+/// Checks whether a row's event history has ended and can be dropped from retained cuts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (all_no_image_before_told && has_erased_or_empty_delete),
+))]
+pub fn event_list_ended(
+    all_no_image_before_told: bool,
+    has_erased_or_empty_delete: bool,
+) -> bool {
+    all_no_image_before_told && has_erased_or_empty_delete
+}
+
+/// Checks whether the floor commit itself should stop being told before dropping erased keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (names_keys_at_floor && tells_no_more),
+))]
+pub fn should_end_floor_commit(names_keys_at_floor: bool, tells_no_more: bool) -> bool {
+    names_keys_at_floor && tells_no_more
+}
+
+/// Checks whether a reader has full-table authority required for a complete place census.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> has_all_row_access,
+))]
+pub fn census_scope_admitted(has_all_row_access: bool) -> bool {
+    has_all_row_access
+}

@@ -14,7 +14,7 @@ use rtdb_value::{
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{model::{Defined, Row, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting}};
 
-use super::{CarryBook, Event, MemoryDatabase, State, Table, visible_slices, visible_slices_of};
+use super::{CarryBook, Event, MemoryDatabase, State, Table, source_step, visible_slices, visible_slices_of};
 
 pub(super) struct MemorySections<'a> {
     pub(super) series_purpose: rtdb_typed::read::series::Purpose,
@@ -59,12 +59,46 @@ impl<'a> MemorySections<'a> {
     /// The row of `event` as this read may see it, before any copy.
     fn admitted<'e>(&self, table: &Table, event: &'e Event, live_at: Option<Timestamp>) -> Option<Cow<'e, Row>> {
         let raw = event.row()?;
-        if live_at.is_some_and(|at| !raw.live_at(at.0)) || event.erased(self.erased) { return None; }
+        let live_ok = live_at.is_none_or(|at| raw.live_at(at.0));
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
-        if access == RowAccess::Hidden { return None; }
+        if !source_step::row_admit_precheck(live_ok, event.erased(self.erased), access == RowAccess::Hidden) {
+            return None;
+        }
         let row = event.read_row(&table.def).expect("a put has a row");
         access.admits(visibility.and_then(|label| row.visibility_label(&label.column))).then_some(row)
+    }
+
+    fn has_wholesale_change(&self, name: &TableName, after: u64, latest: u64) -> bool {
+        self.database.history.range((Excluded(after), Included(latest)))
+            .any(|(_, entry)| entry.changes.get(name).is_some_and(|change| change.wholesale.is_some()))
+    }
+
+    fn place_keys_in_ranges(&self, table: &Table, ranges: &[KeyRange], wanted: Option<usize>) -> Result<BTreeSet<Vec<u8>>> {
+        let mut entries = BTreeSet::new();
+        for range in ranges {
+            for (entry, _) in table.place_directory.range::<_, Vec<u8>>(&range.0..)
+                .take_while(|(key, _)| KeySpan::of(range).holds(key))
+            {
+                entries.insert(entry.clone());
+                if source_step::place_keys_at_limit(entries.len(), wanted) {
+                    return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
+                }
+            }
+        }
+        Ok(entries)
+    }
+
+    fn rows_in_range(&self, table: &Table, range: &KeyRange, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<Vec<(VersionId, AdapterRow)>> {
+        let mut rows = Vec::new();
+        for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| KeySpan::of(range).holds(key)) {
+            for (valid, event) in visible_slices_of(history) {
+                if let Some(row) = self.admit_row(table, event, valid, live_at, budget)? {
+                    rows.push((event.version, row));
+                }
+            }
+        }
+        Ok(rows)
     }
 }
 
@@ -87,7 +121,7 @@ fn exhausted() -> Anomaly {
 
 impl Admission for Budget {
     fn admit(&mut self, bytes: u64) -> Result<()> {
-        let total = self.charged().checked_add(bytes).and_then(|total| usize::try_from(total).ok()).ok_or_else(exhausted)?;
+        let total = source_step::budget_checked_total(self.charged(), bytes).ok_or_else(exhausted)?;
         match &mut self.held {
             Some(held) => held.cover(total),
             None => {
@@ -102,7 +136,7 @@ impl Admission for Budget {
 
     fn release(&mut self, bytes: u64) {
         if let Some(held) = &mut self.held {
-            let keep = held.bytes().saturating_sub(usize::try_from(bytes).unwrap_or(usize::MAX));
+            let keep = source_step::budget_release_keep(held.bytes(), bytes);
             held.settle_to(keep).expect("a reservation shrinks to fewer bytes than it holds");
         }
     }
@@ -110,8 +144,7 @@ impl Admission for Budget {
     fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
 
     fn headroom(&self) -> Option<u64> {
-        let room = self.limit.available_bytes() as u64;
-        Some(self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.charged()))))
+        Some(source_step::budget_headroom(self.limit.available_bytes() as u64, self.ceiling, self.charged()))
     }
 }
 
@@ -198,13 +231,10 @@ impl SectionSource for MemorySections<'_> {
         let latest = self.cut.basis.position();
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(||
             Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A hash interval names an invalid typed table"))?;
-        let generation = earlier.tables.get(&name)
-            .map(|table| table.generation);
-        if generation != Some(key.generation) || !self.erased.is_empty()
-            || self.database.restores.iter().any(|&(cap, marker)| marker > after.0 && cap < latest)
-            || self.database.history.range((Excluded(after.0), Included(latest)))
-                .any(|(_, entry)| entry.changes.get(&name).is_some_and(|change| change.wholesale.is_some()))
-        {
+        let gen_matches = earlier.tables.get(&name).map(|table| table.generation) == Some(key.generation);
+        let restored = self.database.restores.iter().any(|&(cap, marker)| source_step::restore_intervenes(cap, marker, after.0, latest));
+        let wholesale = self.has_wholesale_change(&name, after.0, latest);
+        if !source_step::empty_range_history_admitted(gen_matches, self.erased.is_empty(), restored, wholesale) {
             let kind = Kind::NotFound(NotFoundKind::CutRetired);
             return Err(Anomaly::from_code(kind.code(), "The hash interval has no complete retained definition and erase history"));
         }
@@ -263,18 +293,7 @@ impl SectionSource for MemorySections<'_> {
         let table = &self.state.tables[table];
         let mut entries = BTreeSet::new();
         match index {
-            KeyIndex::Places => {
-                for range in &ranges {
-                    for (entry, _) in table.place_directory.range::<_, Vec<u8>>(&range.0..)
-                        .take_while(|(key, _)| KeySpan::of(range).holds(key))
-                    {
-                        entries.insert(entry.clone());
-                        if wanted.is_some_and(|wanted| entries.len() >= wanted) {
-                            return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
-                        }
-                    }
-                }
-            }
+            KeyIndex::Places => { entries = self.place_keys_in_ranges(table, &ranges, wanted)?; }
             KeyIndex::Units => {
                 for range in &ranges {
                     entries.extend(table.unit_keys.range(range.0.clone()..)
@@ -294,15 +313,7 @@ impl SectionSource for MemorySections<'_> {
         let live_at = Some(live_at.unwrap_or(self.cut.system_time));
         let mut entries = Vec::with_capacity(ranges.len());
         for range in ranges {
-            let mut rows = Vec::new();
-            for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| KeySpan::of(&range).holds(key)) {
-                for (valid, event) in visible_slices_of(history) {
-                    if let Some(row) = self.admit_row(table, event, valid, live_at, budget)? {
-                        rows.push((event.version, row));
-                    }
-                }
-            }
-            entries.push(rows);
+            entries.push(self.rows_in_range(table, &range, live_at, budget)?);
         }
         Ok(entries)
     }
@@ -405,7 +416,7 @@ impl SectionSource for MemorySections<'_> {
         for section in &sections { budget.charge(section.read_bytes())?; }
         let bypass_cache = rtdb_effects::buggify!("typed_memory.source.bypass_section_mask_cache", 150_000);
         let mask = EraseMask::for_sections(&sections, |version| {
-            if self.erased.is_empty() {
+            if !source_step::section_mask_needed(self.erased.is_empty()) {
                 return false;
             }
             if bypass_cache {

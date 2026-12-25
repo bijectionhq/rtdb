@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {super::walk::{account_true, lost, may_owe, opened}, rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 use super::walk::SegmentAccount;
@@ -59,7 +59,7 @@ pub struct SegmentRead {
 
 type Step<E> = Next<Ask, SegmentRead, Result<SegmentAccount<E>, Refusal>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The last batch read has this span. It has no definition, so whatever is proved holds for every segment.
@@ -136,11 +136,11 @@ impl<E> Law<Ask, Told<E>, Result<SegmentAccount<E>, Refusal>> for SegmentRead {
 }
 
 /// Whether the batch at `span` is the segment's own and holds `at`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == fits_spec(at, span)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fits_spec(at, span)))]
 pub fn fits(at: u64, span: Span) -> bool { span.own && span.previous_last < at && at <= span.last }
 
 /// Starts the account of `[from, last]` in a segment that ends at `end`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, Result<SegmentAccount<E>, Refusal>, SegmentRead>(out, Goal { from, last: shorter(last, end) }),
 ))]
 pub fn begin<E>(end: u64, from: u64, last: u64) -> Step<E> {
@@ -149,32 +149,32 @@ pub fn begin<E>(end: u64, from: u64, last: u64) -> Step<E> {
     Next::Ask(Ask::Batch { at: from, last }, SegmentRead { from, at: from, last, owes_erase: false, closed: false })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SegmentRead {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             self.sound() && (forall|p: int| self.at <= p <= self.last ==> #[trigger] lost(evidence, p))
                 ==> leads::<Ask, Told<E>, Result<SegmentAccount<E>, Refusal>, SegmentRead>(out, self.aim()),
             out is Done,
     ))]
     fn give_up<E>(self, evidence: E) -> Step<E> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
         Next::Done(Ok(SegmentAccount { through: self.last, unread: Some((self.at, evidence)), owes_erase: self.owes_erase }))
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, Result<SegmentAccount<E>, Refusal>> for SegmentRead {
     fn step(self, answer: Told<E>) -> Step<E> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
         match (self.closed, answer) {
             (false, Told::Batch { span, owes_erase: owes }) => {
                 if !fits(self.at, span) { return Next::Done(Err(Refusal::OtherBatch)); }
                 let owes_erase = self.owes_erase || owes;
                 let through = if span.last < self.last { span.last } else { self.last };
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     if self.owes_erase && self.sound() {
                         let p = choose|p: int| self.from <= p < self.at && #[trigger] opened(p) && may_owe(p);

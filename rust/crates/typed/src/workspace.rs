@@ -17,6 +17,8 @@ use crate::{model::Value, read::Admission};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod meter;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod workspace_step;
 
 use meter::{Charge, Meter};
 
@@ -98,7 +100,7 @@ impl AccountNode {
     }
 
     fn admit_up_to(&self, bytes: u64, ceiling: Option<u64>, stop: Option<*const AccountNode>) -> Result<()> {
-        if bytes == 0 || stop.is_some_and(|lca| std::ptr::eq(self, lca)) {
+        if workspace_step::hierarchy_walk_noop(bytes, stop.is_some_and(|lca| std::ptr::eq(self, lca))) {
             return Ok(());
         }
         let mut state = self.state.lock();
@@ -115,11 +117,11 @@ impl AccountNode {
     }
 
     fn release_up_to(&self, bytes: u64, stop: Option<*const AccountNode>) {
-        if bytes == 0 || stop.is_some_and(|lca| std::ptr::eq(self, lca)) {
+        if workspace_step::hierarchy_walk_noop(bytes, stop.is_some_and(|lca| std::ptr::eq(self, lca))) {
             return;
         }
         let released = self.state.lock().release(bytes);
-        if released > 0 && let Some(parent) = &self.parent {
+        if let Some(parent) = &self.parent && workspace_step::should_propagate_release(released, true) {
             parent.release_up_to(released, stop);
         }
     }
@@ -214,7 +216,7 @@ impl Account {
     pub fn excess(&self) -> u64 { self.node.excess() }
 
     /// True iff this account or any ancestor is currently over its limit.
-    pub fn over_limit(&self) -> bool { self.excess() > 0 }
+    pub fn over_limit(&self) -> bool { workspace_step::is_over_limit(self.excess()) }
 
     pub fn charged(&self) -> u64 { self.node.charged() }
 
@@ -316,11 +318,12 @@ impl Hold {
     /// Adjusts a speculative pre-decode or pre-lowering lease to `actual` bytes.
     /// Excess is returned immediately; growth fails atomically without mutating the lease.
     pub fn set(&mut self, actual: u64) -> Result<()> {
-        if actual <= self.bytes {
-            self.shrink(self.bytes - actual);
-            Ok(())
-        } else {
-            self.grow(actual - self.bytes)
+        match workspace_step::hold_set_action(actual, self.bytes) {
+            workspace_step::HoldSetAction::Shrink(delta) => {
+                self.shrink(delta);
+                Ok(())
+            }
+            workspace_step::HoldSetAction::Grow(delta) => self.grow(delta),
         }
     }
 
@@ -348,10 +351,8 @@ impl Hold {
     /// Checked merge of `other` (from the same [`Account`]) into `self` without releasing or re-charging. Bijection's
     /// kernel merges the hold of each page into its read's with it.
     pub fn try_absorb(&mut self, mut other: Self) -> Result<()> {
-        if !Arc::ptr_eq(&self.node, &other.node) {
-            return Err(exhausted());
-        }
-        let next = checked_add_bytes(self.bytes, other.bytes)?;
+        let next = workspace_step::try_absorb_checked(Arc::ptr_eq(&self.node, &other.node), self.bytes, other.bytes)
+            .ok_or_else(exhausted)?;
         other.bytes = 0;
         self.bytes = next;
         Ok(())
@@ -395,7 +396,7 @@ impl Hold {
 impl Drop for Hold {
     fn drop(&mut self) {
         let bytes = std::mem::take(&mut self.bytes);
-        if bytes > 0 {
+        if workspace_step::should_drop_release(bytes) {
             self.node.release(bytes);
         }
     }
@@ -543,12 +544,12 @@ pub fn field_bytes(name: &str, value: &Value) -> usize {
 
 /// Checked addition of byte counts, refusing [`BusyKind::ResourceExhausted`] on overflow.
 pub fn checked_add_bytes(a: u64, b: u64) -> Result<u64> {
-    a.checked_add(b).ok_or_else(exhausted)
+    workspace_step::checked_add_u64(a, b).ok_or_else(exhausted)
 }
 
 /// Checked multiplication of a byte count by a factor, refusing [`BusyKind::ResourceExhausted`] on overflow.
 pub fn checked_mul_bytes(bytes: u64, count: u64) -> Result<u64> {
-    bytes.checked_mul(count).ok_or_else(exhausted)
+    workspace_step::checked_mul_u64(bytes, count).ok_or_else(exhausted)
 }
 
 /// Checked sum of byte counts, refusing [`BusyKind::ResourceExhausted`] on overflow.

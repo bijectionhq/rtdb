@@ -27,7 +27,9 @@ use super::{
 use crate::{ErasureStorage, passes::collection::DiscardedRings};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod upload_discard_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor;

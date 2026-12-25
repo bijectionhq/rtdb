@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// A way to show that the record committed.
@@ -74,7 +74,7 @@ pub struct ShownRun {
 type End<E> = Result<Found, Refusal<E>>;
 type Step<E> = Next<Ask, ShownRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the log. They have no definition, so whatever is proved holds for every history.
@@ -146,14 +146,14 @@ impl<E> Law<Ask, Told<E>, End<E>> for ShownRun {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, ShownRun>(out, at),
 ))]
 pub fn begin<E>(at: u64) -> Step<E> {
     Next::Ask(Ask { by: By::Own, at }, ShownRun { at, by: By::Own, unread: false })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ShownRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         let ShownRun { at, by, unread } = self;
@@ -186,10 +186,10 @@ impl<E> Plan<Ask, Told<E>, End<E>> for ShownRun {
 
 /// Whether a seal of the segment that begins at `base` shows how the segment before it ended. Its writer signs a commit of a
 /// record of its own only after that end was fixed. `onto` says that the segment continues that very end.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (onto && base <= commit)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (onto && base <= commit)))]
 pub fn fixes_the_end(commit: u64, base: u64, onto: bool) -> bool { onto && commit >= base }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     /// The last record of the batch that is reached after `count` links.
     pub open spec fn batch_end(sealed: u64, links: Seq<u64>, count: int) -> u64 {
@@ -199,7 +199,7 @@ verus! {
 
 /// How many links lead from the batch that ends at `sealed` to the one that ends at `kept`, for which the votes were stored.
 /// `links` are the ends of the later batches. `None` where none of them ends there: votes for another batch show nothing.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(count) ==> count <= links@.len() && batch_end(sealed, links@, count as int) == kept
             && forall|i: int| 0 <= i < count ==> #[trigger] batch_end(sealed, links@, i) != kept,
@@ -209,7 +209,7 @@ verus! {
 pub fn links_to_votes(kept: u64, sealed: u64, links: &[u64]) -> Option<usize> {
     if kept == sealed { return Some(0); }
     let mut passed = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             passed <= links@.len(),
             forall|i: int| 0 <= i <= passed ==> #[trigger] batch_end(sealed, links@, i) != kept,

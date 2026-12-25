@@ -17,7 +17,7 @@ use tonic::Status;
 
 use crate::{
     carried::{self, series_span, span_message, FootprintRow, SelectorRow, SpanForm, TotalForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
-    told::{field::present, reach::limit_of},
+    told::{field::present, reach::limit_of}, typed_step as step,
 };
 
 pub mod append;
@@ -127,11 +127,10 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
 
 pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
     let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
-    if visibility.is_some() || !uncovered_fields.is_empty() {
-        return Err(invalid("a stage projects its named table with its existing visibility and coverage"));
-    }
-    if wire.owner.len() > StageLease::MAX_OWNER_BYTES {
-        return Err(invalid("a stage owner holds at most 64 bytes"));
+    match step::prepare_index_admitted(visibility.is_some(), uncovered_fields.is_empty(), wire.owner.len(), StageLease::MAX_OWNER_BYTES) {
+        step::PrepareIndexGate::RejectVisibilityOrCoverage => return Err(invalid("a stage projects its named table with its existing visibility and coverage")),
+        step::PrepareIndexGate::OwnerTooLong => return Err(invalid("a stage owner holds at most 64 bytes")),
+        step::PrepareIndexGate::Admit => {}
     }
     let expires_at_micros = wire.expires_at_micros.ok_or_else(|| invalid("missing stage lease expiry"))?;
     Ok(Mutation::PrepareIndex {
@@ -171,27 +170,30 @@ pub fn describe_to_wire(table: &TableName) -> proto::Query {
     }
 }
 
+fn decode_described_stage(stage: &proto::described::PreparedIndex) -> Result<DescribedStage, Status> {
+    let identity = stage.identity.as_ref().try_into().map_err(|_| invalid("a staged index identity must hold 32 bytes"))?;
+    if !step::stage_owner_len_valid(stage.owner.len(), StageLease::MAX_OWNER_BYTES) {
+        return Err(invalid("a stage owner holds at most 64 bytes"));
+    }
+    let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?)?;
+    let failure = match step::stage_failure_shape(stage.stall_code.is_some(), stage.stall_row.is_some()) {
+        step::StageFailureShape::None => None,
+        step::StageFailureShape::Waits => Some(StageFailure::Waits { code: stage.stall_code.clone().ok_or_else(|| invalid("missing stage stall code"))? }),
+        step::StageFailureShape::Final => Some(StageFailure::Final {
+            code: stage.stall_code.clone().ok_or_else(|| invalid("missing stage stall code"))?,
+            row: stage.stall_row.as_deref().ok_or_else(|| invalid("missing stage stall row"))?.try_into().map(Iid).map_err(|_| invalid("a failed stage's row must hold 16 bytes"))?,
+        }),
+        step::StageFailureShape::InvalidRowWithoutCode => return Err(invalid("a failed stage names a row without a code")),
+    };
+    Ok(DescribedStage {
+        name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros,
+        coverage, failure,
+    })
+}
+
 pub fn described(wire: &proto::Described) -> Result<Described, Status> {
     let DecodedDefinition { def, uncovered_fields, .. } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing described definition"))?)?;
-    let staged = wire.staged.iter().map(|stage| {
-        let identity = stage.identity.as_ref().try_into().map_err(|_| invalid("a staged index identity must hold 32 bytes"))?;
-        if stage.owner.len() > StageLease::MAX_OWNER_BYTES {
-            return Err(invalid("a stage owner holds at most 64 bytes"));
-        }
-        let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?)?;
-        let failure = match (stage.stall_code.clone(), stage.stall_row.as_deref()) {
-            (None, None) => None,
-            (Some(code), None) => Some(StageFailure::Waits { code }),
-            (Some(code), Some(row)) => Some(StageFailure::Final {
-                code, row: row.try_into().map(Iid).map_err(|_| invalid("a failed stage's row must hold 16 bytes"))?,
-            }),
-            (None, Some(_)) => return Err(invalid("a failed stage names a row without a code")),
-        };
-        Ok(DescribedStage {
-            name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros,
-            coverage, failure,
-        })
-    }).collect::<Result<_, Status>>()?;
+    let staged = wire.staged.iter().map(decode_described_stage).collect::<Result<_, Status>>()?;
     Ok(Described { def, uncovered_fields, added: wire.added.iter().map(|(name, position)| (name.clone(), *position)).collect(), staged })
 }
 
@@ -218,23 +220,15 @@ pub fn described_stage_to_wire(stage: &DescribedStage) -> proto::described::Prep
     }
 }
 
-pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
+fn decode_decimal_value(decimal: &proto::typed_value::Decimal) -> Result<Value, Status> {
+    let unscaled = i128::from_be_bytes(decimal.unscaled.as_ref().try_into().map_err(|_| invalid("a decimal coefficient must hold 16 bytes"))?);
+    let scale = present("decimal.scale", decimal.scale).map_err(field_refused)?;
+    Value::decimal(unscaled, scale).ok_or_else(|| invalid("a decimal coefficient or scale exceeds Decimal128 precision"))
+}
+
+fn decode_value_leaf(wire: &proto::typed_value::Value) -> Result<Value, Status> {
     use proto::typed_value::Value as Wire;
-    Ok(match wire.and_then(|value| value.value.as_ref()).ok_or_else(|| invalid("missing typed value"))? {
-        Wire::Null(_) => Value::Null,
-        Wire::Bool(value) => Value::Bool(*value),
-        Wire::Int64(value) => Value::Int64(*value),
-        Wire::Float64(value) => Value::Float64(F64(*value)),
-        Wire::Decimal(decimal) => {
-            let unscaled = i128::from_be_bytes(decimal.unscaled.as_ref().try_into().map_err(|_| invalid("a decimal coefficient must hold 16 bytes"))?);
-            let scale = present("decimal.scale", decimal.scale).map_err(field_refused)?;
-            Value::decimal(unscaled, scale).ok_or_else(|| invalid("a decimal coefficient or scale exceeds Decimal128 precision"))?
-        }
-        Wire::Utf8(value) => Value::Utf8(value.clone()),
-        Wire::Binary(value) => Value::Binary(value.to_vec()),
-        Wire::TimestampMicros(value) => Value::Timestamp(*value),
-        Wire::Id(value) => Value::Id(value.to_vec()),
-        Wire::Vector(vector) => Value::Vector(vector.values.iter().map(|item| F32(*item)).collect()),
+    Ok(match wire {
         Wire::Point(point) => match (point.lon, point.lat) {
             (Some(lon), Some(lat)) => Value::Point { lon: F64(lon), lat: F64(lat) },
             _ => return Err(invalid("a point must hold a longitude and a latitude")),
@@ -244,9 +238,35 @@ pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
         Wire::Struct(wire) => {
             let fields: BTreeMap<_, _> =
                 wire.fields.iter().map(|field| Ok((field.name.clone(), value(field.value.as_ref())?))).collect::<Result<_, Status>>()?;
-            if fields.len() != wire.fields.len() { return Err(invalid("a struct value names a field twice")); }
+            if !step::decoded_entries_unique(fields.len(), wire.fields.len()) { return Err(invalid("a struct value names a field twice")); }
             Value::Struct(fields)
         }
+        _ => return Err(invalid("missing typed value")),
+    })
+}
+
+fn decode_composite_value(wire: &proto::typed_value::Value) -> Result<Value, Status> {
+    use proto::typed_value::Value as Wire;
+    Ok(match wire {
+        Wire::TimestampMicros(v) => Value::Timestamp(*v),
+        Wire::Id(v) => Value::Id(v.to_vec()),
+        Wire::Vector(vector) => Value::Vector(vector.values.iter().map(|item| F32(*item)).collect()),
+        Wire::Decimal(decimal) => decode_decimal_value(decimal)?,
+        other => decode_value_leaf(other)?,
+    })
+}
+
+pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
+    use proto::typed_value::Value as Wire;
+    let raw = wire.and_then(|value| value.value.as_ref()).ok_or_else(|| invalid("missing typed value"))?;
+    Ok(match raw {
+        Wire::Null(_) => Value::Null,
+        Wire::Bool(v) => Value::Bool(*v),
+        Wire::Int64(v) => Value::Int64(*v),
+        Wire::Float64(v) => Value::Float64(F64(*v)),
+        Wire::Utf8(v) => Value::Utf8(v.clone()),
+        Wire::Binary(v) => Value::Binary(v.to_vec()),
+        other => decode_composite_value(other)?,
     })
 }
 
@@ -266,43 +286,52 @@ pub fn bound_group(wire: &proto::BoundGroup) -> Result<rtdb_typed::submit::Bound
     })
 }
 
-pub fn value_to_wire(value: &Value) -> proto::TypedValue {
+fn scalar_composite_to_wire(value: &Value) -> Option<proto::typed_value::Value> {
     use proto::typed_value::{self as wire, Value as Wire};
-    let value = match value {
-        Value::Null => Wire::Null(proto::Empty {}),
-        Value::Bool(value) => Wire::Bool(*value),
-        Value::Int64(value) => Wire::Int64(*value),
-        Value::Float64(F64(value)) => Wire::Float64(*value),
+    Some(match value {
+        Value::Timestamp(v) => Wire::TimestampMicros(*v),
+        Value::Id(v) => Wire::Id(Bytes::copy_from_slice(v)),
         Value::Decimal { scale, unscaled } => Wire::Decimal(wire::Decimal {
             unscaled: Bytes::copy_from_slice(&unscaled.to_be_bytes()), scale: Some(u32::from(*scale)),
         }),
-        Value::Utf8(value) => Wire::Utf8(value.clone()),
-        Value::Binary(value) => Wire::Binary(Bytes::copy_from_slice(value)),
-        Value::Timestamp(value) => Wire::TimestampMicros(*value),
-        Value::Id(value) => Wire::Id(Bytes::copy_from_slice(value)),
         Value::Vector(vector) => Wire::Vector(wire::Vector { values: vector.iter().map(|F32(item)| *item).collect() }),
         Value::Point { lon: F64(lon), lat: F64(lat) } => Wire::Point(wire::Point { lon: Some(*lon), lat: Some(*lat) }),
+        _ => return None,
+    })
+}
+
+fn composite_value_to_wire(value: &Value) -> proto::typed_value::Value {
+    use proto::typed_value::{self as wire, Value as Wire};
+    if let Some(encoded) = scalar_composite_to_wire(value) { return encoded; }
+    match value {
         Value::Geometry(wkb) => Wire::Geometry(Bytes::copy_from_slice(wkb)),
         Value::List(values) => Wire::List(wire::Values { values: values.iter().map(value_to_wire).collect() }),
         Value::Struct(fields) => Wire::Struct(wire::Fields {
             fields: fields.iter().map(|(name, value)| wire::Field { name: name.clone(), value: Some(value_to_wire(value)) }).collect(),
         }),
+        _ => Wire::Null(proto::Empty {}),
+    }
+}
+
+pub fn value_to_wire(value: &Value) -> proto::TypedValue {
+    use proto::typed_value::Value as Wire;
+    let value = match value {
+        Value::Null => Wire::Null(proto::Empty {}),
+        Value::Bool(v) => Wire::Bool(*v),
+        Value::Int64(v) => Wire::Int64(*v),
+        Value::Float64(F64(v)) => Wire::Float64(*v),
+        Value::Utf8(v) => Wire::Utf8(v.clone()),
+        Value::Binary(v) => Wire::Binary(Bytes::copy_from_slice(v)),
+        other => composite_value_to_wire(other),
     };
     proto::TypedValue { value: Some(value) }
 }
 
-pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status> {
+fn decode_composite_column_type(ty: &proto::column_type::Type) -> Result<ColumnType, Status> {
     use proto::column_type::Type;
-    Ok(match ty.and_then(|ty| ty.r#type.as_ref()).ok_or_else(|| invalid("missing typed column type"))? {
-        Type::Bool(_) => ColumnType::Bool,
-        Type::Int64(_) => ColumnType::Int64,
-        Type::Float64(_) => ColumnType::Float64,
+    Ok(match ty {
         Type::Decimal(decimal) => ColumnType::decimal(decimal.precision, present("decimal.scale", decimal.scale).map_err(field_refused)?)
             .ok_or_else(|| invalid("a decimal column requires 1 to 38 digits and scale at most precision"))?,
-        Type::Utf8(_) => ColumnType::Utf8,
-        Type::Binary(_) => ColumnType::Binary,
-        Type::Timestamp(_) => ColumnType::Timestamp,
-        Type::Id(_) => ColumnType::Id,
         Type::Vector(vector) => ColumnType::Vector { dims: u16::try_from(vector.dims).map_err(|_| invalid("a vector is too wide"))? },
         Type::Point(_) => ColumnType::Point,
         Type::Geometry(_) => ColumnType::Geometry,
@@ -312,6 +341,22 @@ pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status>
             ty: column_type(field.r#type.as_ref())?,
             nullable: present("field.nullable", field.nullable).map_err(field_refused)?,
         })).collect::<Result<_, Status>>()?),
+        _ => return Err(invalid("missing typed column type")),
+    })
+}
+
+pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status> {
+    use proto::column_type::Type;
+    let raw = ty.and_then(|ty| ty.r#type.as_ref()).ok_or_else(|| invalid("missing typed column type"))?;
+    Ok(match raw {
+        Type::Bool(_) => ColumnType::Bool,
+        Type::Int64(_) => ColumnType::Int64,
+        Type::Float64(_) => ColumnType::Float64,
+        Type::Utf8(_) => ColumnType::Utf8,
+        Type::Binary(_) => ColumnType::Binary,
+        Type::Timestamp(_) => ColumnType::Timestamp,
+        Type::Id(_) => ColumnType::Id,
+        other => decode_composite_column_type(other)?,
     })
 }
 
@@ -322,79 +367,104 @@ pub struct DecodedDefinition {
     pub uncovered_fields: std::collections::BTreeSet<String>,
 }
 
+fn decode_column_def(column: &proto::ColumnDef) -> Result<ColumnDef, Status> {
+    let ty = column_type(column.r#type.as_ref())?;
+    let backfill = column.backfill.as_ref().map(|backfill| value(Some(backfill))).transpose()?
+        .filter(|backfill| *backfill != Value::Null);
+    if backfill.as_ref().is_some_and(|backfill| !ty.admits(backfill)) {
+        return Err(invalid("a column backfill does not fit its column"));
+    }
+    let nullable = present("column.nullable", column.nullable).map_err(field_refused)?;
+    Ok(ColumnDef { name: column.name.clone(), ty, nullable, backfill })
+}
+
+fn vector_options_empty(index: &proto::IndexDef) -> bool {
+    index.vector_filter_fields.is_empty() && index.vector_recall.is_none()
+        && index.vector_model.is_none() && index.vector_router == 0
+}
+
+fn check_index_options(index: &proto::IndexDef, kind: &proto::index_def::Kind) -> Result<(), Status> {
+    use proto::index_def::Kind;
+    match step::index_options_consistent(
+        matches!(kind, Kind::Text(_)), index.text_filter_fields.is_empty(),
+        matches!(kind, Kind::Vector(_)), vector_options_empty(index),
+        matches!(kind, Kind::Spatial(_)), index.spatial_partition_fields.is_empty(),
+    ) {
+        step::IndexOptionsVerdict::Valid => Ok(()),
+        step::IndexOptionsVerdict::RequiresText => Err(invalid("text filter fields require a text index")),
+        step::IndexOptionsVerdict::RequiresVector => Err(invalid("vector options require a vector index")),
+        step::IndexOptionsVerdict::RequiresSpatial => Err(invalid("spatial partition fields require a spatial index")),
+    }
+}
+
+fn decode_total_policies(on_expire: Option<i32>, overflow: Option<i32>) -> Result<(rtdb_typed::model::OnExpire, Overflow), Status> {
+    let on_expire = match proto::index_def::total::OnExpire::try_from(present("total.on_expire", on_expire).map_err(field_refused)?) {
+        Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
+        Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
+        Err(_unknown) => return Err(invalid("a total requires a recognized expiry policy")),
+    };
+    let overflow = match proto::Overflow::try_from(present("total.overflow", overflow).map_err(field_refused)?) {
+        Ok(proto::Overflow::Refuse) => Overflow::Refuse,
+        Ok(proto::Overflow::Clamp) => Overflow::Clamp,
+        Err(_unknown) => return Err(invalid("a total requires a recognized overflow policy")),
+    };
+    Ok((on_expire, overflow))
+}
+
+fn decode_total_index_kind(total: &proto::index_def::Total) -> Result<IndexKind, Status> {
+    let TotalForm { keeps_erased, overflow, on_expire, bound } = carried::total(total);
+    let (on_expire, overflow) = decode_total_policies(on_expire, overflow)?;
+    Ok(IndexKind::Total {
+        group_by: total.group_by.clone(), sums: total.sums.clone(),
+        keeps_erased: present("total.keeps_erased", keeps_erased).map_err(field_refused)?,
+        bound: limit_of("total.limit", bound).map_err(field_refused)?.map(|bound| {
+            let max = present("total.bound.max", bound.max).map_err(field_refused)?;
+            Ok::<_, Status>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+        }).transpose()?,
+        on_expire, overflow,
+    })
+}
+
+fn decode_index_def(index: &proto::IndexDef) -> Result<IndexDef, Status> {
+    use proto::index_def::Kind;
+    let kind = index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))?;
+    check_index_options(index, kind)?;
+    let kind = match kind {
+        Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
+        Kind::Total(total) => decode_total_index_kind(total)?,
+        Kind::Text(column) => IndexKind::Text {
+            column: column.clone(),
+            analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
+                .map_err(|_: String| invalid("unknown typed text analyzer"))?.map_or_else(Default::default, |a| a),
+            filter_fields: index.text_filter_fields.clone(),
+        },
+        Kind::Vector(column) => IndexKind::Vector {
+            column: column.clone(), filter_fields: index.vector_filter_fields.clone(), recall: index.vector_recall.map(F64),
+            model: index.vector_model.clone(),
+            router: match proto::VectorRouter::try_from(index.vector_router) {
+                Ok(proto::VectorRouter::LearnedPerPlace) => RouterScheme::LearnedPerPlace,
+                _ => return Err(invalid("a vector index requires a recognized router scheme")),
+            },
+        },
+        Kind::Spatial(column) => IndexKind::Spatial {
+            column: column.clone(), partition_fields: index.spatial_partition_fields.clone(),
+        },
+    };
+    Ok(IndexDef { name: index.name.clone(), kind })
+}
+
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
-    use proto::{index_def::Kind, table_def::{Placement, VisibleBy}};
+    use proto::table_def::{Placement, VisibleBy};
     let visibility = match present("definition.visible_by", def.visible_by.as_ref()).map_err(field_refused)? {
         VisibleBy::Visibility(vis) => Some(Visibility { column: vis.column.clone() }),
         VisibleBy::NoneNamed(_) => None,
     };
     let uncovered_fields: std::collections::BTreeSet<_> = def.uncovered_fields.iter().cloned().collect();
-    if uncovered_fields.len() != def.uncovered_fields.len() { return Err(invalid("duplicate uncovered field")); }
+    if !step::decoded_entries_unique(uncovered_fields.len(), def.uncovered_fields.len()) { return Err(invalid("duplicate uncovered field")); }
     let def = TableDef {
         table: table(def.table.as_ref())?,
-        columns: def.columns.iter().map(|column| {
-            let ty = column_type(column.r#type.as_ref())?;
-            let backfill = column.backfill.as_ref().map(|backfill| value(Some(backfill))).transpose()?
-                .filter(|backfill| *backfill != Value::Null);
-            if backfill.as_ref().is_some_and(|backfill| !ty.admits(backfill)) {
-                return Err(invalid("a column backfill does not fit its column"));
-            }
-            let nullable = present("column.nullable", column.nullable).map_err(field_refused)?;
-            Ok(ColumnDef { name: column.name.clone(), ty, nullable, backfill })
-        }).collect::<Result<_, Status>>()?,
-        indexes: def.indexes.iter().map(|index| {
-            let kind = index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))?;
-            if !matches!(kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
-                return Err(invalid("text filter fields require a text index"));
-            }
-            if !matches!(kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty()
-                || index.vector_recall.is_some() || index.vector_model.is_some() || index.vector_router != 0)
-            {
-                return Err(invalid("vector options require a vector index"));
-            }
-            if !matches!(kind, Kind::Spatial(_)) && !index.spatial_partition_fields.is_empty() {
-                return Err(invalid("spatial partition fields require a spatial index"));
-            }
-            let kind = match kind {
-                Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
-                Kind::Total(total) => { let TotalForm { keeps_erased, overflow, on_expire, bound } = carried::total(total); IndexKind::Total {
-                    group_by: total.group_by.clone(), sums: total.sums.clone(),
-                    keeps_erased: present("total.keeps_erased", keeps_erased).map_err(field_refused)?,
-                    bound: limit_of("total.limit", bound).map_err(field_refused)?.map(|bound| {
-                        let max = present("total.bound.max", bound.max).map_err(field_refused)?;
-                        Ok::<_, Status>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
-                    }).transpose()?,
-                    on_expire: match proto::index_def::total::OnExpire::try_from(present("total.on_expire", on_expire).map_err(field_refused)?) {
-                        Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
-                        Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
-                        Err(_) => return Err(invalid("a total requires a recognized expiry policy")),
-                    },
-                    overflow: match proto::Overflow::try_from(present("total.overflow", overflow).map_err(field_refused)?) {
-                        Ok(proto::Overflow::Refuse) => Overflow::Refuse,
-                        Ok(proto::Overflow::Clamp) => Overflow::Clamp,
-                        Err(_) => return Err(invalid("a total requires a recognized overflow policy")),
-                    },
-                } }
-                Kind::Text(column) => IndexKind::Text {
-                    column: column.clone(),
-                    analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
-                        .map_err(|_: String| invalid("unknown typed text analyzer"))?.unwrap_or_default(),
-                    filter_fields: index.text_filter_fields.clone(),
-                },
-                Kind::Vector(column) => IndexKind::Vector {
-                    column: column.clone(), filter_fields: index.vector_filter_fields.clone(), recall: index.vector_recall.map(F64),
-                    model: index.vector_model.clone(),
-                    router: match proto::VectorRouter::try_from(index.vector_router) {
-                        Ok(proto::VectorRouter::LearnedPerPlace) => RouterScheme::LearnedPerPlace,
-                        _ => return Err(invalid("a vector index requires a recognized router scheme")),
-                    },
-                },
-                Kind::Spatial(column) => IndexKind::Spatial {
-                    column: column.clone(), partition_fields: index.spatial_partition_fields.clone(),
-                },
-            };
-            Ok(IndexDef { name: index.name.clone(), kind })
-        }).collect::<Result<_, Status>>()?,
+        columns: def.columns.iter().map(decode_column_def).collect::<Result<_, Status>>()?,
+        indexes: def.indexes.iter().map(decode_index_def).collect::<Result<_, Status>>()?,
         valid_mode: present("definition.valid_mode", def.valid_mode).map_err(field_refused)?.try_into().map_err(invalid)?,
         expires: present("definition.expires", def.expires).map_err(field_refused)?,
         place_by: match present("definition.placement", def.placement.as_ref()).map_err(field_refused)? {
@@ -411,8 +481,64 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
     definition_with_coverage_to_wire(def, visibility, &std::collections::BTreeSet::new())
 }
 
+fn encode_total_index_kind(
+    group_by: &[String], sums: &[String], keeps_erased: bool, overflow: Overflow,
+    on_expire: rtdb_typed::model::OnExpire, bound: Option<&rtdb_typed::model::TotalBound>,
+) -> proto::index_def::Kind {
+    use proto::index_def::{total::Limit, Kind, Total};
+    Kind::Total(Total {
+        group_by: group_by.to_vec(), sums: sums.to_vec(), keeps_erased: Some(keeps_erased),
+        limit: Some(match bound {
+            None => Limit::Unbounded(proto::Empty {}),
+            Some(bound) => Limit::Bound(proto::index_def::total::Bound {
+                sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
+            }),
+        }),
+        on_expire: Some(match on_expire {
+            rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
+            rtdb_typed::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
+        } as i32),
+        overflow: Some(match overflow {
+            Overflow::Refuse => proto::Overflow::Refuse,
+            Overflow::Clamp => proto::Overflow::Clamp,
+        } as i32),
+    })
+}
+
+fn encode_index_kind(kind: &IndexKind) -> proto::index_def::Kind {
+    use proto::index_def::{Kind, Ordered};
+    match kind {
+        IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
+        IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => {
+            encode_total_index_kind(group_by, sums, *keeps_erased, *overflow, *on_expire, bound.as_ref())
+        }
+        IndexKind::Text { column, .. } => Kind::Text(column.clone()),
+        IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
+        IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
+    }
+}
+
+fn encode_index_def(index: &IndexDef) -> proto::IndexDef {
+    let mut wire = proto::IndexDef { name: index.name.clone(), kind: Some(encode_index_kind(&index.kind)), ..Default::default() };
+    match &index.kind {
+        IndexKind::Text { analyzer, filter_fields, .. } => {
+            if *analyzer != Default::default() { wire.text_analyzer = Some((*analyzer).into()); }
+            wire.text_filter_fields = filter_fields.clone();
+        }
+        IndexKind::Vector { filter_fields, recall, model, router: RouterScheme::LearnedPerPlace, .. } => {
+            wire.vector_filter_fields = filter_fields.clone();
+            wire.vector_recall = recall.map(|target| target.0);
+            wire.vector_model = model.clone();
+            wire.vector_router = proto::VectorRouter::LearnedPerPlace as i32;
+        }
+        IndexKind::Spatial { partition_fields, .. } => wire.spatial_partition_fields = partition_fields.clone(),
+        IndexKind::Ordered { .. } | IndexKind::Total { .. } => {}
+    }
+    wire
+}
+
 pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>, uncovered_fields: &std::collections::BTreeSet<String>) -> proto::TableDef {
-    use proto::{index_def::{total::Limit, Kind, Ordered, Total}, table_def::{Placement, VisibleBy}};
+    use proto::table_def::{Placement, VisibleBy};
     proto::TableDef {
         table: Some(table_to_wire(&def.table)),
         columns: def.columns.iter().map(|column| proto::ColumnDef {
@@ -421,60 +547,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
             nullable: Some(column.nullable),
             backfill: column.backfill.as_ref().map(value_to_wire),
         }).collect(),
-        indexes: def.indexes.iter().map(|index| proto::IndexDef {
-            name: index.name.clone(),
-            kind: Some(match &index.kind {
-                IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-                IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
-                    group_by: group_by.clone(), sums: sums.clone(), keeps_erased: Some(*keeps_erased),
-                    limit: Some(match bound {
-                        None => Limit::Unbounded(proto::Empty {}),
-                        Some(bound) => Limit::Bound(proto::index_def::total::Bound {
-                            sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
-                        }),
-                    }),
-                    on_expire: Some(match on_expire {
-                        rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
-                        rtdb_typed::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
-                    } as i32),
-                    overflow: Some(match overflow {
-                        Overflow::Refuse => proto::Overflow::Refuse,
-                        Overflow::Clamp => proto::Overflow::Clamp,
-                    } as i32),
-                }),
-                IndexKind::Text { column, .. } => Kind::Text(column.clone()),
-                IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
-                IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
-            }),
-            text_analyzer: match &index.kind {
-                IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
-                _ => None,
-            },
-            text_filter_fields: match &index.kind {
-                IndexKind::Text { filter_fields, .. } => filter_fields.clone(),
-                _ => Vec::new(),
-            },
-            vector_filter_fields: match &index.kind {
-                IndexKind::Vector { filter_fields, .. } => filter_fields.clone(),
-                _ => Vec::new(),
-            },
-            vector_recall: match &index.kind {
-                IndexKind::Vector { recall, .. } => recall.map(|target| target.0),
-                _ => None,
-            },
-            vector_model: match &index.kind {
-                IndexKind::Vector { model, .. } => model.clone(),
-                _ => None,
-            },
-            vector_router: match &index.kind {
-                IndexKind::Vector { router: RouterScheme::LearnedPerPlace, .. } => proto::VectorRouter::LearnedPerPlace,
-                _ => proto::VectorRouter::Unspecified,
-            } as i32,
-            spatial_partition_fields: match &index.kind {
-                IndexKind::Spatial { partition_fields, .. } => partition_fields.clone(),
-                _ => Vec::new(),
-            },
-        }).collect(),
+        indexes: def.indexes.iter().map(encode_index_def).collect(),
         valid_mode: Some(def.valid_mode as i32),
         expires: Some(def.expires),
         visible_by: Some(match visibility {
@@ -506,17 +579,10 @@ fn domain_decl_to_wire(domain: &rtdb_value::domain::DomainDecl) -> proto::Domain
     }
 }
 
-fn column_type_to_wire(ty: &ColumnType) -> proto::ColumnType {
+fn composite_column_type_to_wire(ty: &ColumnType) -> proto::column_type::Type {
     use proto::column_type::{Decimal, Fields, Type, Vector};
-    let ty = match ty {
-        ColumnType::Bool => Type::Bool(proto::Empty {}),
-        ColumnType::Int64 => Type::Int64(proto::Empty {}),
-        ColumnType::Float64 => Type::Float64(proto::Empty {}),
+    match ty {
         ColumnType::Decimal { precision, scale } => Type::Decimal(Decimal { precision: u32::from(*precision), scale: Some(u32::from(*scale)) }),
-        ColumnType::Utf8 => Type::Utf8(proto::Empty {}),
-        ColumnType::Binary => Type::Binary(proto::Empty {}),
-        ColumnType::Timestamp => Type::Timestamp(proto::Empty {}),
-        ColumnType::Id => Type::Id(proto::Empty {}),
         ColumnType::Vector { dims } => Type::Vector(Vector { dims: u32::from(*dims) }),
         ColumnType::Point => Type::Point(proto::Empty {}),
         ColumnType::Geometry => Type::Geometry(proto::Empty {}),
@@ -528,6 +594,21 @@ fn column_type_to_wire(ty: &ColumnType) -> proto::ColumnType {
                 nullable: Some(field.nullable),
             }).collect(),
         }),
+        _ => Type::Bool(proto::Empty {}),
+    }
+}
+
+fn column_type_to_wire(ty: &ColumnType) -> proto::ColumnType {
+    use proto::column_type::Type;
+    let ty = match ty {
+        ColumnType::Bool => Type::Bool(proto::Empty {}),
+        ColumnType::Int64 => Type::Int64(proto::Empty {}),
+        ColumnType::Float64 => Type::Float64(proto::Empty {}),
+        ColumnType::Utf8 => Type::Utf8(proto::Empty {}),
+        ColumnType::Binary => Type::Binary(proto::Empty {}),
+        ColumnType::Timestamp => Type::Timestamp(proto::Empty {}),
+        ColumnType::Id => Type::Id(proto::Empty {}),
+        other => composite_column_type_to_wire(other),
     };
     proto::ColumnType { r#type: Some(ty) }
 }
@@ -559,83 +640,97 @@ pub fn keyset_to_wire(keyset: &Keyset) -> proto::Keyset {
     proto::Keyset { values: keyset.0.iter().map(value_to_wire).collect() }
 }
 
-pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
+fn decode_compare_op(raw: Option<i32>) -> Result<Compare, Status> {
+    match proto::CompareOp::try_from(present("filter.op", raw).map_err(field_refused)?).map_err(|_| invalid("unknown compare operator"))? {
+        proto::CompareOp::Eq => Ok(Compare::Eq),
+        proto::CompareOp::Ne => Ok(Compare::Ne),
+        proto::CompareOp::Lt => Ok(Compare::Lt),
+        proto::CompareOp::Le => Ok(Compare::Le),
+        proto::CompareOp::Gt => Ok(Compare::Gt),
+        proto::CompareOp::Ge => Ok(Compare::Ge),
+    }
+}
+
+fn decode_keyset_filter(bound: &proto::filter::KeysetBound) -> Result<Filter, Status> {
+    let side = match proto::KeysetSide::try_from(present("filter.side", bound.side).map_err(field_refused)?).map_err(|_| invalid("unknown keyset side"))? {
+        proto::KeysetSide::After => KeysetSide::After,
+        proto::KeysetSide::Through => KeysetSide::Through,
+    };
+    Ok(Filter::Keyset { order: order(&bound.order)?, key: keyset(bound.key.as_ref().ok_or_else(|| invalid("missing keyset"))?)?, side })
+}
+
+fn decode_union_selector(selector: &proto::filter::place_set_union::Selector) -> Result<PlaceSetSelector, Status> {
+    let (residual_none, ordered_none, group_empty) = selector.membership.as_ref().map_or((false, false, false), |m| {
+        (m.residual.is_none(), m.ordered_selector.is_none(), m.group.is_empty())
+    });
+    match step::union_selector_kind(
+        selector.exact_destination.is_some(), selector.membership.is_some(), selector.interval_set.is_some(),
+        selector.family.is_empty(), residual_none, ordered_none, group_empty,
+    ) {
+        step::UnionSelectorKind::ExactDestination => Ok(PlaceSetSelector::ExactDestination(selector.exact_destination.as_ref().ok_or_else(|| invalid("missing exact destination"))?.to_vec())),
+        step::UnionSelectorKind::Indexed => Ok(PlaceSetSelector::Indexed {
+            family: selector.family.to_vec(),
+            membership: indexed_membership(selector.membership.as_ref().ok_or_else(|| invalid("missing membership"))?)?,
+        }),
+        step::UnionSelectorKind::IndexedIntervals => {
+            let membership = selector.membership.as_ref().ok_or_else(|| invalid("missing membership"))?;
+            let set = selector.interval_set.as_ref().ok_or_else(|| invalid("missing interval set"))?;
+            let intervals = set.intervals.iter().map(|interval| {
+                let (lower, upper) = membership_bounds(interval.range.as_ref().ok_or_else(invalid_membership_intervals)?)?;
+                Ok(MembershipInterval { family: interval.family.to_vec(), lower, upper })
+            }).collect::<Result<Vec<_>, Status>>()?;
+            Ok(PlaceSetSelector::IndexedIntervals {
+                registry: membership_registry(membership)?,
+                intervals: MembershipIntervalSet::new(intervals).ok_or_else(invalid_membership_intervals)?,
+            })
+        }
+        step::UnionSelectorKind::Invalid => Err(invalid("a union selector needs an exact destination or a family and registry interval")),
+    }
+}
+
+fn decode_compound_filter(wire: &proto::filter::Filter) -> Result<Filter, Status> {
     use proto::filter::Filter as Wire;
-    let filters = |filters: &proto::filter::Filters| filters.filters.iter().map(self::filter).collect::<Result<Vec<_>, _>>();
-    Ok(match filter.filter.as_ref().ok_or_else(|| invalid("missing typed filter"))? {
-        Wire::Compare(compare) => Filter::Compare {
-            column: column(compare.column.as_ref())?,
-            op: match proto::CompareOp::try_from(present("filter.op", compare.op).map_err(field_refused)?).map_err(|_| invalid("unknown compare operator"))? {
-                proto::CompareOp::Eq => Compare::Eq,
-                proto::CompareOp::Ne => Compare::Ne,
-                proto::CompareOp::Lt => Compare::Lt,
-                proto::CompareOp::Le => Compare::Le,
-                proto::CompareOp::Gt => Compare::Gt,
-                proto::CompareOp::Ge => Compare::Ge,
-            },
-            value: value(compare.value.as_ref())?,
-        },
-        Wire::In(set) => Filter::In {
-            column: column(set.column.as_ref())?,
-            values: set.values.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
-        },
-        Wire::Prefix(prefix) => Filter::Prefix { column: column(prefix.column.as_ref())?, prefix: value(prefix.prefix.as_ref())? },
-        Wire::IsNull(null) => Filter::IsNull(column(Some(null))?),
-        Wire::Contains(contains) => Filter::Contains { column: column(contains.column.as_ref())?, value: value(contains.value.as_ref())? },
-        Wire::Keyset(bound) => Filter::Keyset {
-            order: order(&bound.order)?,
-            key: keyset(bound.key.as_ref().ok_or_else(|| invalid("missing keyset"))?)?,
-            side: match proto::KeysetSide::try_from(present("filter.side", bound.side).map_err(field_refused)?).map_err(|_| invalid("unknown keyset side"))? {
-                proto::KeysetSide::After => KeysetSide::After,
-                proto::KeysetSide::Through => KeysetSide::Through,
-            },
-        },
+    let filters = |f: &proto::filter::Filters| f.filters.iter().map(self::filter).collect::<Result<Vec<_>, _>>();
+    Ok(match wire {
         Wire::And(all) => Filter::And(filters(all)?),
         Wire::Or(any) => Filter::Or(filters(any)?),
         Wire::Not(inner) => Filter::Not(Box::new(self::filter(inner)?)),
         Wire::PlaceSet(set) => Filter::PlaceSet {
             membership: indexed_membership(set)?,
-            residual: set.residual.as_ref().map(|operand| self::filter(operand).map(Box::new)).transpose()?,
+            residual: set.residual.as_ref().map(|op| self::filter(op).map(Box::new)).transpose()?,
         },
         Wire::PlaceSetUnion(set) => {
-            let selectors = set.selectors.iter().map(|selector| {
-                match (&selector.exact_destination, &selector.membership, &selector.interval_set) {
-                    (Some(place), None, None) if selector.family.is_empty() => {
-                        Ok(PlaceSetSelector::ExactDestination(place.to_vec()))
-                    }
-                    (None, Some(membership), None) if !selector.family.is_empty() && membership.residual.is_none() => {
-                        Ok(PlaceSetSelector::Indexed {
-                            family: selector.family.to_vec(), membership: indexed_membership(membership)?,
-                        })
-                    }
-                    (None, Some(membership), Some(set)) if selector.family.is_empty() && membership.residual.is_none()
-                        && membership.ordered_selector.is_none() && membership.group.is_empty() =>
-                    {
-                        let intervals = set.intervals.iter().map(|interval| {
-                            let range = interval.range.as_ref().ok_or_else(invalid_membership_intervals)?;
-                            let (lower, upper) = membership_bounds(range)?;
-                            Ok(MembershipInterval { family: interval.family.to_vec(), lower, upper })
-                        }).collect::<Result<Vec<_>, Status>>()?;
-                        Ok(PlaceSetSelector::IndexedIntervals {
-                            registry: membership_registry(membership)?,
-                            intervals: MembershipIntervalSet::new(intervals).ok_or_else(invalid_membership_intervals)?,
-                        })
-                    }
-                    _ => Err(invalid("a union selector needs an exact destination or a family and registry interval")),
-                }
-            }).collect::<Result<Vec<_>, Status>>()?;
+            let selectors = set.selectors.iter().map(decode_union_selector).collect::<Result<Vec<_>, Status>>()?;
             Filter::PlaceSetUnion {
                 union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("an empty place-set union"))?,
-                residual: set.residual.as_ref().map(|operand| self::filter(operand).map(Box::new)).transpose()?,
+                residual: set.residual.as_ref().map(|op| self::filter(op).map(Box::new)).transpose()?,
             }
         }
+        _ => return Err(invalid("missing typed filter")),
+    })
+}
+
+pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
+    use proto::filter::Filter as Wire;
+    let raw = filter.filter.as_ref().ok_or_else(|| invalid("missing typed filter"))?;
+    Ok(match raw {
+        Wire::Compare(compare) => Filter::Compare {
+            column: column(compare.column.as_ref())?, op: decode_compare_op(compare.op)?, value: value(compare.value.as_ref())?,
+        },
+        Wire::In(set) => Filter::In {
+            column: column(set.column.as_ref())?, values: set.values.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
+        },
+        Wire::Prefix(prefix) => Filter::Prefix { column: column(prefix.column.as_ref())?, prefix: value(prefix.prefix.as_ref())? },
+        Wire::IsNull(null) => Filter::IsNull(column(Some(null))?),
+        Wire::Contains(contains) => Filter::Contains { column: column(contains.column.as_ref())?, value: value(contains.value.as_ref())? },
+        Wire::Keyset(bound) => decode_keyset_filter(bound)?,
+        other => decode_compound_filter(other)?,
     })
 }
 
 fn indexed_membership(set: &proto::filter::PlaceSet) -> Result<IndexedMembership, Status> {
     use proto::filter::place_set::OrderedSelector;
-
-    if set.ordered_selector.is_some() && !set.group.is_empty() {
+    if step::membership_group_conflicts_ordered(set.ordered_selector.is_some(), set.group.is_empty()) {
         return Err(invalid("a membership group cannot accompany a prefix or range"));
     }
     let selector = match &set.ordered_selector {
@@ -720,37 +815,40 @@ fn projection(projection: Option<&proto::Projection>) -> Projection {
     }
 }
 
+fn query_staged_parts(query: &proto::Query) -> Vec<&proto::query::Staged> {
+    let mut parts = Vec::new();
+    if let Some(s) = &query.staged { parts.push(s); }
+    match &query.shape {
+        Some(proto::query::Shape::Fuse(fuse)) => parts.extend(fuse.components.iter().filter_map(|c| c.staged.as_ref())),
+        Some(proto::query::Shape::SpatialJoin(join)) => parts.extend(join.right.as_ref().and_then(|r| r.staged.as_ref())),
+        Some(proto::query::Shape::NearestJoin(join)) => parts.extend(join.right.as_ref().and_then(|r| r.staged.as_ref())),
+        _ => {}
+    }
+    parts
+}
+
+fn decoded_query_staged_edits(decoded: &DecodedQuery) -> usize {
+    let extra: usize = match &decoded.query.shape {
+        Shape::Fuse { components, .. } => components.iter().map(|c| c.staged.changes().count()).sum(),
+        Shape::SpatialJoin { right, .. } | Shape::NearestJoin { right, .. } => right.staged.changes().count(),
+        _ => 0,
+    };
+    decoded.query.staged.changes().count().saturating_add(extra)
+}
+
 pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
-    if queries.len() > MAX_QUERIES {
+    if !step::queries_within_limit(queries.len(), MAX_QUERIES) {
         return Err(invalid("too many typed queries"));
     }
-    let (legacy_edits, bytes) = queries.iter().flat_map(|query| {
-        let components = match &query.shape {
-            Some(proto::query::Shape::Fuse(fuse)) => fuse.components.as_slice(),
-            _ => &[],
-        };
-        let joined = match &query.shape {
-            Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().and_then(|right| right.staged.as_ref()),
-            Some(proto::query::Shape::NearestJoin(join)) => join.right.as_ref().and_then(|right| right.staged.as_ref()),
-            _ => None,
-        };
-        query.staged.iter().chain(joined).chain(components.iter().filter_map(|component| component.staged.as_ref()))
-    }).fold((0usize, 0usize), |(edits, bytes), staged| {
+    let (legacy_edits, bytes) = queries.iter().flat_map(query_staged_parts).fold((0usize, 0usize), |(edits, bytes), staged| {
         (edits.saturating_add(staged.instant_series.len()).saturating_add(staged.additions.len()).saturating_add(staged.retractions.len()), bytes.saturating_add(staged.encoded_len()))
     });
-    if legacy_edits > MAX_STAGED_EDITS || bytes > MAX_STAGED_BYTES {
+    if !step::staged_budget_within_limits(legacy_edits, MAX_STAGED_EDITS, bytes, MAX_STAGED_BYTES) {
         return Err(invalid("staged overlays exceed the read's edit or byte limit"));
     }
     let decoded: Vec<DecodedQuery> = queries.iter().map(query).collect::<Result<_, _>>()?;
-    let total_edits: usize = decoded.iter().map(|q| {
-        let fuse_edits: usize = match &q.query.shape {
-            Shape::Fuse { components, .. } => components.iter().map(|c| c.staged.changes().count()).sum(),
-            Shape::SpatialJoin { right, .. } | Shape::NearestJoin { right, .. } => right.staged.changes().count(),
-            _ => 0,
-        };
-        q.query.staged.changes().count().saturating_add(fuse_edits)
-    }).sum();
-    if total_edits > MAX_STAGED_EDITS {
+    let total_edits: usize = decoded.iter().map(decoded_query_staged_edits).sum();
+    if !step::staged_budget_within_limits(total_edits, MAX_STAGED_EDITS, 0, MAX_STAGED_BYTES) {
         return Err(invalid("staged overlays exceed the read's edit or byte limit"));
     }
     Ok(decoded)
@@ -820,27 +918,28 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
 }
 
 fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
-    if !staged.instant_series.is_empty() {
-        if !staged.arrow_ipc.is_empty() || !staged.additions.is_empty() || !staged.retractions.is_empty() {
-            return Err(invalid("series edits cannot be mixed with row replacements"));
+    let has_proto = !staged.additions.is_empty() || !staged.retractions.is_empty();
+    match step::staged_overlay_kind(!staged.instant_series.is_empty(), !staged.arrow_ipc.is_empty(), has_proto) {
+        step::StagedOverlayKind::ConflictSeries => Err(invalid("series edits cannot be mixed with row replacements")),
+        step::StagedOverlayKind::ConflictArrow => Err(invalid("staged overlay cannot carry both protobuf rows and arrow_ipc")),
+        step::StagedOverlayKind::InstantSeries => {
+            let mut overlay = Staged::default();
+            overlay.instant_series = staged.instant_series.iter().map(instant_edit).collect::<Result<_, _>>()?;
+            Ok(overlay)
         }
-        let mut overlay = Staged::default();
-        overlay.instant_series = staged.instant_series.iter().map(instant_edit).collect::<Result<_, _>>()?;
-        return Ok(overlay);
+        step::StagedOverlayKind::ArrowIpc => {
+            let (decoded, edits) = wire_ipc::decode_staged(&staged.arrow_ipc)?;
+            if !step::staged_budget_within_limits(edits, MAX_STAGED_EDITS, 0, MAX_STAGED_BYTES) {
+                return Err(invalid("staged overlays exceed the read's edit or byte limit"));
+            }
+            Ok(decoded)
+        }
+        step::StagedOverlayKind::ProtoRows => {
+            let additions = staged.additions.iter().map(typed_row).collect::<Result<Vec<_>, _>>()?;
+            let retractions = staged.retractions.iter().map(|key| (key.place.to_vec(), key.id.to_vec())).collect();
+            Staged::new(additions, retractions).map_err(invalid_request_status)
+        }
     }
-    if !staged.arrow_ipc.is_empty() {
-        if !staged.additions.is_empty() || !staged.retractions.is_empty() {
-            return Err(invalid("staged overlay cannot carry both protobuf rows and arrow_ipc"));
-        }
-        let (decoded, edits) = wire_ipc::decode_staged(&staged.arrow_ipc)?;
-        if edits > MAX_STAGED_EDITS {
-            return Err(invalid("staged overlays exceed the read's edit or byte limit"));
-        }
-        return Ok(decoded);
-    }
-    let additions = staged.additions.iter().map(typed_row).collect::<Result<Vec<_>, _>>()?;
-    let retractions = staged.retractions.iter().map(|key| (key.place.to_vec(), key.id.to_vec())).collect();
-    Staged::new(additions, retractions).map_err(invalid_request_status)
 }
 
 fn typed_row(row: &proto::query::staged::Row) -> Result<Row, Status> {
@@ -866,193 +965,217 @@ pub struct DecodedQuery {
     pub section_after: Option<SealedSectionCursor>,
 }
 
-pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
-    use proto::{query::Shape as Wire, measure::Measure as WireMeasure};
-    let shape = match query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))? {
-        Wire::Describe(describe) => {
-            if query.predicate.is_some() || query.staged.is_some() || query.section_after.is_some() {
-                return Err(invalid("Describe selects only a table"));
-            }
-            return Ok(DecodedQuery {
-                query: Read::Describe { table: table(describe.table.as_ref())? }.into(),
-                section_after: None,
-            });
+fn decode_aggregate_measure(measure: &proto::Measure) -> Result<Measure, Status> {
+    use proto::measure::Measure as WireMeasure;
+    Ok(match measure.measure.as_ref().ok_or_else(|| invalid("missing measure"))? {
+        WireMeasure::Count(_) => Measure::Count,
+        WireMeasure::Sum(column) => Measure::Sum(column.clone()),
+        WireMeasure::Min(column) => Measure::Min(column.clone()),
+        WireMeasure::Max(column) => Measure::Max(column.clone()),
+    })
+}
+
+fn decode_total_shape(total: &proto::query::Total) -> Result<Shape, Status> {
+    Ok(Shape::Total {
+        index: total.index.clone(),
+        group: total.group.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
+        frame: total.frame.as_ref().map(|frame| Ok::<_, Status>(rtdb_index::total::TotalFrame {
+            live_at: rtdb_value::timestamp::Timestamp(present("total.frame.live_at_micros", frame.live_at_micros).map_err(field_refused)?),
+            moving_valid_time: present("total.frame.moving_valid_time", frame.moving_valid_time).map_err(field_refused)?,
+        })).transpose()?,
+    })
+}
+
+fn decode_fuse_rank(rank: Option<&proto::query::fuse::component::Rank>) -> Result<FuseRank, Status> {
+    use proto::query::fuse::component::Rank;
+    match rank.ok_or_else(|| invalid("missing fusion ranking"))? {
+        Rank::Text(probe) if step::fuse_probe_shape_valid(probe.after.is_none(), probe.project.is_none(), probe.limit) => {
+            Ok(FuseRank::Text { index: probe.index.clone(), query: probe.query.clone() })
         }
-        Wire::Rows(rows) => Shape::Rows {
-            project: projection(rows.project.as_ref()),
-            order: order(&rows.order)?,
-            limit: rows.limit,
-            after: rows.after.as_ref().map(keyset).transpose()?,
-        },
-        Wire::UnitRows(rows) => Shape::UnitRows {
-            project: projection(rows.project.as_ref()),
-            limit: rows.limit,
-            after: rows.after.as_ref().map(keyset).transpose()?,
-        },
-        Wire::InstantSeries(rows) => Shape::InstantSeries {
-            ids: rows.ids.iter().map(|id| id.to_vec()).collect(),
-            prefix: rows.prefix.as_ref().map(|p| p.to_vec()),
-            limit: rows.limit,
-            after: rows.after.as_ref().map(keyset).transpose()?,
-        },
-        Wire::PrimaryRows(rows) => Shape::PrimaryRows {
-            project: projection(rows.project.as_ref()),
-            limit: rows.limit,
-            after: rows.after.as_ref().map(keyset).transpose()?,
-            include_system_from: rows.include_system_from,
-        },
-        Wire::StrictScan(scan) => {
-            let cells = scan.cells.as_ref().ok_or_else(|| invalid("a strict scan needs a cell window"))?;
-            Shape::StrictScan {
-                cells: rtdb_domain::cell::CellRange::new(present("strict_scan.cells.start", cells.start).map_err(field_refused)?, cells.end)
-                    .map_err(|_| invalid("a strict scan needs a nonempty cell window"))?,
-                project: projection(scan.project.as_ref()),
-                limit: scan.limit,
-            }
+        Rank::Vector(probe) if step::fuse_probe_shape_valid(probe.after.is_none(), probe.project.is_none(), probe.limit) => {
+            Ok(FuseRank::Vector {
+                index: probe.index.clone(), vector: probe.vector.iter().copied().map(F32).collect(),
+                near: nearness(probe.nearness.as_ref())?, within: probe.within.map(F64),
+            })
         }
-        Wire::FamilySubjects(_) => return Err(invalid("a family subject scan requires the family Read path")),
-        Wire::Count(_) => Shape::Count,
-        Wire::CompleteCount(_) => Shape::CompleteCount,
-        Wire::LiveMin(minimum) => Shape::LiveMin { index: minimum.index.clone(), column: minimum.column.clone() },
-        Wire::EmptyRange(range) => Shape::EmptyRange {
-            index: range.index.clone(),
-            after: rtdb_value::coord::Version(present("empty_range.after", range.after).map_err(field_refused)?),
-            lower: range.lower.to_vec(), upper: range.upper.to_vec(),
-        },
-        Wire::FirstExpiry(first) => Shape::FirstExpiry {
-            after: present("first_expiry.after_micros", first.after_micros).map_err(field_refused)?, through: first.through_micros,
-        },
-        Wire::CountContributors(request) => Shape::CountContributors(rtdb_typed::count_contributors::Request {
-            handle: request.handle.to_vec(), answer_recipe: request.answer_recipe.to_vec(),
-            columns: request.columns.iter().cloned().collect(),
-            after: request.after.as_ref().map(answer::contributor_position_from_wire).transpose()?,
-        }),
-        Wire::Aggregate(aggregate) | Wire::CompleteGroups(aggregate) => {
-            let group_by = aggregate.group_by.clone();
-            let measures = aggregate.measures.iter().map(|measure| Ok(match measure.measure.as_ref().ok_or_else(|| invalid("missing measure"))? {
-                WireMeasure::Count(_) => Measure::Count,
-                WireMeasure::Sum(column) => Measure::Sum(column.clone()),
-                WireMeasure::Min(column) => Measure::Min(column.clone()),
-                WireMeasure::Max(column) => Measure::Max(column.clone()),
-            })).collect::<Result<_, Status>>()?;
-            if matches!(query.shape, Some(Wire::CompleteGroups(_))) {
-                Shape::CompleteGroups { group_by, measures }
-            } else {
-                Shape::Aggregate { group_by, measures }
+        _ => Err(invalid("fusion probes leave projection, cut and depth unset")),
+    }
+}
+
+fn decode_fuse_projection(project: Option<&proto::Projection>) -> Result<Projection, Status> {
+    match project.and_then(|p| p.projection.as_ref()) {
+        Some(proto::projection::Projection::All(_)) => Ok(Projection::All),
+        Some(proto::projection::Projection::Columns(columns)) => {
+            let fields: BTreeSet<_> = columns.names.iter().cloned().collect();
+            if !step::decoded_entries_unique(fields.len(), columns.names.len()) {
+                return Err(invalid("duplicate fusion projection column"));
             }
+            Ok(Projection::Columns(fields))
         }
-        Wire::Total(total) => Shape::Total {
-            index: total.index.clone(),
-            group: total.group.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
-            frame: total.frame.as_ref().map(|frame| Ok::<_, Status>(rtdb_index::total::TotalFrame {
-                live_at: rtdb_value::timestamp::Timestamp(
-                    present("total.frame.live_at_micros", frame.live_at_micros).map_err(field_refused)?,
-                ),
-                moving_valid_time: present("total.frame.moving_valid_time", frame.moving_valid_time).map_err(field_refused)?,
-            })).transpose()?,
-        },
-        Wire::Text(text) => text_shape(text)?,
-        Wire::Vector(vector) => vector_shape(vector)?,
-        Wire::Spatial(spatial) => spatial_shape(spatial)?,
-        Wire::Fuse(fuse) => {
-            use proto::query::fuse::component::Rank;
-            if query.predicate.is_some() || query.staged.is_some() || query.section_after.is_some()
-                || !(2..=MAX_FUSE_COMPONENTS).contains(&fuse.components.len())
-            {
-                return Err(invalid("a fuse names 2 to 32 components, each with its own selection"));
-            }
-            let components = fuse.components.iter().map(|component| {
-                let rank = match component.rank.as_ref().ok_or_else(|| invalid("missing fusion ranking"))? {
-                    Rank::Text(probe) if probe.after.is_none() && probe.project.is_none() && probe.limit == 0 =>
-                        FuseRank::Text { index: probe.index.clone(), query: probe.query.clone() },
-                    Rank::Vector(probe) if probe.after.is_none() && probe.project.is_none() && probe.limit == 0 =>
-                        FuseRank::Vector { index: probe.index.clone(), vector: probe.vector.iter().copied().map(F32).collect(),
-                            near: nearness(probe.nearness.as_ref())?, within: probe.within.map(F64) },
-                    _ => return Err(invalid("fusion probes leave projection, cut and depth unset")),
-                };
-                let project = match component.project.as_ref().and_then(|p| p.projection.as_ref()) {
-                    Some(proto::projection::Projection::All(_)) => Projection::All,
-                    Some(proto::projection::Projection::Columns(columns)) => {
-                        let fields: BTreeSet<_> = columns.names.iter().cloned().collect();
-                        if fields.len() != columns.names.len() {
-                            return Err(invalid("duplicate fusion projection column"));
-                        }
-                        Projection::Columns(fields)
-                    },
-                    _ => return Err(invalid("each fusion component needs an explicit live projection")),
-                };
-                Ok(FuseComponent {
-                    project,
-                    predicate: Predicate {
-                        table: table(component.table.as_ref())?,
-                        places: component.places.iter().map(|place| place.to_vec()).collect(),
-                        families: component.families.iter().map(|family| family.to_vec()).collect(),
-                        valid: valid_select(component.valid.as_ref())?,
-                        filter: component.filter.as_ref().map(filter).transpose()?,
-                    },
-                    rank, weight: F64(present("fuse.weight", component.weight).map_err(field_refused)?),
-                    staged: component.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
-                })
-            }).collect::<Result<Vec<_>, Status>>()?;
-            Shape::Fuse {
-                components, limit: fuse.limit,
-                after: fuse.after.as_ref().map(ranked_cursor).transpose()?,
-            }
-        }
-        Wire::SpatialJoin(join) => {
-            use proto::query::spatial_join::Area;
-            let right = join.right.as_ref().ok_or_else(|| invalid("a spatial join names its right side"))?;
-            Shape::SpatialJoin {
-                index: join.index.clone(),
-                area: match join.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
-                    Area::Within(area) => within(area)?,
-                    Area::Near(area) => near(area)?,
-                    Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects {
-                        wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
-                    },
-                    Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
-                    Area::Knn(area) => knn(area)?,
-                },
-                right: join_right(right)?,
-                distance_m: join.distance_m.map(F64),
-                project: projection(join.project.as_ref()),
-                limit: join.limit,
-                after: join.after.as_ref().map(join_cursor).transpose()?,
-            }
-        }
-        Wire::NearestJoin(join) => {
-            use proto::query::nearest_join::Left;
-            let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated nearest read names its left ranking"))? {
-                Left::Text(text) => text_shape(text)?,
-                Left::Vector(vector) => vector_shape(vector)?,
-                Left::Spatial(spatial) => spatial_shape(spatial)?,
-            };
-            Shape::NearestJoin {
-                left: Box::new(left),
-                origin: join.origin.clone(),
-                right: join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated nearest read names its right side"))?)?,
-                radius_m: said("nearest_join.radius_m", join.radius_m)?,
-                per: join.per,
-                after: join.after.as_ref().map(join_cursor).transpose()?,
-            }
-        }
+        _ => Err(invalid("each fusion component needs an explicit live projection")),
+    }
+}
+
+fn decode_fuse_component(component: &proto::query::fuse::Component) -> Result<FuseComponent, Status> {
+    let staged_val = match component.staged.as_ref().map(staged).transpose()? {
+        Some(s) => s,
+        None => Staged::default(),
     };
+    Ok(FuseComponent {
+        project: decode_fuse_projection(component.project.as_ref())?,
+        predicate: Predicate {
+            table: table(component.table.as_ref())?,
+            places: component.places.iter().map(|place| place.to_vec()).collect(),
+            families: component.families.iter().map(|family| family.to_vec()).collect(),
+            valid: valid_select(component.valid.as_ref())?,
+            filter: component.filter.as_ref().map(filter).transpose()?,
+        },
+        rank: decode_fuse_rank(component.rank.as_ref())?,
+        weight: F64(present("fuse.weight", component.weight).map_err(field_refused)?),
+        staged: staged_val,
+    })
+}
+
+fn decode_fuse_shape(query: &proto::Query, fuse: &proto::query::Fuse) -> Result<Shape, Status> {
+    if !step::fuse_query_shape_valid(query.predicate.is_some(), query.staged.is_some(), query.section_after.is_some(), fuse.components.len(), MAX_FUSE_COMPONENTS) {
+        return Err(invalid("a fuse names 2 to 32 components, each with its own selection"));
+    }
+    let components = fuse.components.iter().map(decode_fuse_component).collect::<Result<Vec<_>, Status>>()?;
+    Ok(Shape::Fuse { components, limit: fuse.limit, after: fuse.after.as_ref().map(ranked_cursor).transpose()? })
+}
+
+fn decode_spatial_join_area(area: Option<&proto::query::spatial_join::Area>) -> Result<SpatialArea, Status> {
+    use proto::query::spatial_join::Area;
+    match area.ok_or_else(|| invalid("missing spatial area"))? {
+        Area::Within(area) => within(area),
+        Area::Near(area) => near(area),
+        Area::Intersects(intersects) if step::wkb_within_limit(intersects.wkb.len(), MAX_WKB_BYTES) => Ok(SpatialArea::Intersects {
+            wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
+        }),
+        Area::Intersects(_) => Err(invalid("spatial WKB exceeds 1 MiB")),
+        Area::Knn(area) => knn(area),
+    }
+}
+
+fn decode_spatial_join_shape(join: &proto::query::SpatialJoin) -> Result<Shape, Status> {
+    let right = join.right.as_ref().ok_or_else(|| invalid("a spatial join names its right side"))?;
+    Ok(Shape::SpatialJoin {
+        index: join.index.clone(), area: decode_spatial_join_area(join.area.as_ref())?,
+        right: join_right(right)?, distance_m: join.distance_m.map(F64),
+        project: projection(join.project.as_ref()), limit: join.limit,
+        after: join.after.as_ref().map(join_cursor).transpose()?,
+    })
+}
+
+fn decode_nearest_join_shape(join: &proto::query::NearestJoin) -> Result<Shape, Status> {
+    use proto::query::nearest_join::Left;
+    let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated nearest read names its left ranking"))? {
+        Left::Text(text) => text_shape(text)?,
+        Left::Vector(vector) => vector_shape(vector)?,
+        Left::Spatial(spatial) => spatial_shape(spatial)?,
+    };
+    Ok(Shape::NearestJoin {
+        left: Box::new(left), origin: join.origin.clone(),
+        right: join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated nearest read names its right side"))?)?,
+        radius_m: said("nearest_join.radius_m", join.radius_m)?, per: join.per,
+        after: join.after.as_ref().map(join_cursor).transpose()?,
+    })
+}
+
+fn decode_shape_scan_or_count(wire: &proto::query::Shape) -> Result<Shape, Status> {
+    use proto::query::Shape as Wire;
+    match wire {
+        Wire::Rows(rows) => Ok(Shape::Rows { project: projection(rows.project.as_ref()), order: order(&rows.order)?, limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
+        Wire::UnitRows(rows) => Ok(Shape::UnitRows { project: projection(rows.project.as_ref()), limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
+        Wire::InstantSeries(rows) => Ok(Shape::InstantSeries { ids: rows.ids.iter().map(|id| id.to_vec()).collect(), prefix: rows.prefix.as_ref().map(|p| p.to_vec()), limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
+        Wire::PrimaryRows(rows) => Ok(Shape::PrimaryRows { project: projection(rows.project.as_ref()), limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()?, include_system_from: rows.include_system_from }),
+        _ => decode_shape_scan_count_tail(wire),
+    }
+}
+
+fn decode_shape_scan_count_tail(wire: &proto::query::Shape) -> Result<Shape, Status> {
+    use proto::query::Shape as Wire;
+    match wire {
+        Wire::StrictScan(scan) => decode_strict_scan_shape(scan),
+        Wire::FamilySubjects(_) => Err(invalid("a family subject scan requires the family Read path")),
+        Wire::Count(_) => Ok(Shape::Count),
+        Wire::CompleteCount(_) => Ok(Shape::CompleteCount),
+        _ => Err(invalid("missing query shape")),
+    }
+}
+
+fn decode_strict_scan_shape(scan: &proto::query::StrictScan) -> Result<Shape, Status> {
+    let cells = scan.cells.as_ref().ok_or_else(|| invalid("a strict scan needs a cell window"))?;
+    Ok(Shape::StrictScan {
+        cells: rtdb_domain::cell::CellRange::new(present("strict_scan.cells.start", cells.start).map_err(field_refused)?, cells.end)
+            .map_err(|_| invalid("a strict scan needs a nonempty cell window"))?,
+        project: projection(scan.project.as_ref()), limit: scan.limit,
+    })
+}
+
+fn decode_shape_meta_or_agg(wire: &proto::query::Shape) -> Result<Shape, Status> {
+    use proto::query::Shape as Wire;
+    Ok(match wire {
+        Wire::LiveMin(m) => Shape::LiveMin { index: m.index.clone(), column: m.column.clone() },
+        Wire::EmptyRange(r) => Shape::EmptyRange { index: r.index.clone(), after: rtdb_value::coord::Version(present("empty_range.after", r.after).map_err(field_refused)?), lower: r.lower.to_vec(), upper: r.upper.to_vec() },
+        Wire::FirstExpiry(f) => Shape::FirstExpiry { after: present("first_expiry.after_micros", f.after_micros).map_err(field_refused)?, through: f.through_micros },
+        Wire::CountContributors(r) => Shape::CountContributors(rtdb_typed::count_contributors::Request { handle: r.handle.to_vec(), answer_recipe: r.answer_recipe.to_vec(), columns: r.columns.iter().cloned().collect(), after: r.after.as_ref().map(answer::contributor_position_from_wire).transpose()? }),
+        Wire::Aggregate(a) => Shape::Aggregate { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
+        Wire::CompleteGroups(a) => Shape::CompleteGroups { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
+        Wire::Total(total) => decode_total_shape(total)?,
+        _ => return Err(invalid("missing query shape")),
+    })
+}
+
+fn decode_ranked_or_join_shape(query: &proto::Query, wire: &proto::query::Shape) -> Result<Shape, Status> {
+    use proto::query::Shape as Wire;
+    match wire {
+        Wire::Text(text) => text_shape(text),
+        Wire::Vector(vector) => vector_shape(vector),
+        Wire::Spatial(spatial) => spatial_shape(spatial),
+        Wire::Fuse(fuse) => decode_fuse_shape(query, fuse),
+        Wire::SpatialJoin(join) => decode_spatial_join_shape(join),
+        Wire::NearestJoin(join) => decode_nearest_join_shape(join),
+        _ => Err(invalid("Describe selects only a table")),
+    }
+}
+
+fn decode_query_shape(query: &proto::Query, wire: &proto::query::Shape) -> Result<Shape, Status> {
+    use proto::query::Shape as Wire;
+    match wire {
+        Wire::Rows(_) | Wire::UnitRows(_) | Wire::InstantSeries(_) | Wire::PrimaryRows(_)
+        | Wire::StrictScan(_) | Wire::FamilySubjects(_) | Wire::Count(_) | Wire::CompleteCount(_) => decode_shape_scan_or_count(wire),
+        Wire::LiveMin(_) | Wire::EmptyRange(_) | Wire::FirstExpiry(_) | Wire::CountContributors(_)
+        | Wire::Aggregate(_) | Wire::CompleteGroups(_) | Wire::Total(_) => decode_shape_meta_or_agg(wire),
+        other => decode_ranked_or_join_shape(query, other),
+    }
+}
+
+fn finish_decoded_query(query: &proto::Query, shape: Shape) -> Result<DecodedQuery, Status> {
     let section_after = query.section_after.as_ref().map(SealedSectionCursor::from_wire).transpose()?;
-    if section_after.is_some() && !supports_section_cursor(&shape) {
+    if !step::section_cursor_allowed(section_after.is_some(), supports_section_cursor(&shape)) {
         return Err(invalid("the section cursor must accompany a section-paged query"));
     }
     let representative = match &shape {
-        Shape::Fuse { components, .. } => components.first()
-            .ok_or_else(|| invalid("a fuse names its components"))?.predicate.clone(),
+        Shape::Fuse { components, .. } => components.first().ok_or_else(|| invalid("a fuse names its components"))?.predicate.clone(),
         _ => predicate(query.predicate.as_ref())?,
     };
-    let query = Query {
-        predicate: representative, shape,
-        staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
-        section_after: None,
-    };
-    if matches!(query.shape, Shape::Fuse { .. }) { query.check_fuse().map_err(tonic::Status::invalid_argument)?; }
-    Ok(DecodedQuery { query, section_after })
+    let staged_val = match query.staged.as_ref().map(staged).transpose()? { Some(s) => s, None => Staged::default() };
+    let decoded = Query { predicate: representative, shape, staged: staged_val, section_after: None };
+    if matches!(decoded.shape, Shape::Fuse { .. }) { decoded.check_fuse().map_err(tonic::Status::invalid_argument)?; }
+    Ok(DecodedQuery { query: decoded, section_after })
+}
+
+pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
+    let wire = query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))?;
+    if let proto::query::Shape::Describe(describe) = wire {
+        if !step::describe_query_shape_valid(query.predicate.is_some(), query.staged.is_some(), query.section_after.is_some()) {
+            return Err(invalid("Describe selects only a table"));
+        }
+        return Ok(DecodedQuery { query: Read::Describe { table: table(describe.table.as_ref())? }.into(), section_after: None });
+    }
+    let shape = decode_query_shape(query, wire)?;
+    finish_decoded_query(query, shape)
 }
 
 fn supports_section_cursor(shape: &Shape) -> bool {
@@ -1107,9 +1230,7 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
     let (Some(score), Some(cell), Some(ordinal), Some(valid_from)) = (cursor.score, cursor.cell, cursor.ordinal, cursor.valid_from_micros) else {
         return Err(invalid("a ranked cursor must name each part of its position"));
     };
-    if !score.is_finite() || score < 0.0
-        || !(1..=MAX_KEY_BYTES).contains(&cursor.id.len()) || !(1..=MAX_KEY_BYTES).contains(&cursor.place.len())
-    {
+    if !step::ranked_cursor_bounds_valid(score.is_finite(), score >= 0.0, cursor.id.len(), cursor.place.len(), MAX_KEY_BYTES) {
         return Err(invalid("a ranked cursor must name a finite score, id and place"));
     }
     Ok(RankedCursor {
@@ -1247,43 +1368,41 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
     Ok(())
 }
 
+fn ranked_after(shape: Option<&proto::query::Shape>) -> Option<&proto::RankedCursor> {
+    use proto::query::Shape;
+    match shape {
+        Some(Shape::Text(text)) => text.after.as_ref(),
+        Some(Shape::Vector(vector)) => vector.after.as_ref(),
+        Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
+        Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
+        _ => None,
+    }
+}
+
+fn joined_after(shape: Option<&proto::query::Shape>) -> Option<&proto::query::JoinCursor> {
+    use proto::query::Shape;
+    match shape {
+        Some(Shape::SpatialJoin(join)) => join.after.as_ref(),
+        Some(Shape::NearestJoin(join)) => join.after.as_ref(),
+        _ => None,
+    }
+}
+
 /// Whether a query goes on from an earlier page at the cut of that page.
 pub fn continues(queries: &[proto::Query]) -> bool {
-    use proto::query::Shape;
-    queries.iter().any(|query| query.section_after.is_some() || match &query.shape {
-        Some(Shape::Text(text)) => text.after.is_some(),
-        Some(Shape::Vector(vector)) => vector.after.is_some(),
-        Some(Shape::Spatial(spatial)) => spatial.after.is_some(),
-        Some(Shape::Fuse(fuse)) => fuse.after.is_some(),
-        Some(Shape::SpatialJoin(join)) => join.after.is_some(),
-        Some(Shape::NearestJoin(join)) => join.after.is_some(),
-        _ => false,
-    })
+    queries.iter().any(|q| q.section_after.is_some() || ranked_after(q.shape.as_ref()).is_some() || joined_after(q.shape.as_ref()).is_some())
 }
+
+const CUT_AGREEMENT: &str = "a cursor must agree with the exact cut of the read";
 
 /// Resolves the exact cut named by the continuations without changing the encoded request.
 pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>, Status> {
     use proto::query::Shape;
-    const CUT_AGREEMENT: &str = "a cursor must agree with the exact cut of the read";
     let at = ReadAt::from_wire(request.selector.as_ref());
     let mut cuts = CursorCuts::default();
     for query in &request.queries {
-        let ranked = match &query.shape {
-            Some(Shape::Text(text)) => text.after.as_ref(),
-            Some(Shape::Vector(vector)) => vector.after.as_ref(),
-            Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
-            Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::SpatialJoin(_) | Shape::NearestJoin(_)) => None,
-            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::InstantSeries(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::FirstExpiry(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
-        };
-        let joined = match &query.shape {
-            Some(Shape::SpatialJoin(join)) => join.after.as_ref(),
-            Some(Shape::NearestJoin(join)) => join.after.as_ref(),
-            _ => None,
-        };
-        let intent = match (ranked, joined, &query.section_after) {
+        let intent = match (ranked_after(query.shape.as_ref()), joined_after(query.shape.as_ref()), &query.section_after) {
             (Some(after), None, None) => CursorCut::Ranked(ranked_cursor(after)?.cut),
-            // A join cursor names the join's one cut, as a ranked cursor does.
             (None, Some(after), None) => CursorCut::Ranked(join_cursor(after)?.cut),
             (None, None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
                 CursorCut::Section(SealedSectionCursor::from_wire(after)?.cut()),
@@ -1292,22 +1411,25 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
         };
         cuts.include(intent, request.named_database()).map_err(|_| invalid(CUT_AGREEMENT))?;
     }
-    if cuts.common().is_some() {
-        match at {
-            ReadAt::Head => {}
-            ReadAt::Exact(position) => {
-                cuts.require_exact(Version(position)).map_err(|error| {
-                    if error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)) {
-                        rtdb_wire::grpc::anomaly(error)
-                    } else {
-                        invalid(CUT_AGREEMENT)
-                    }
-                })?;
-            }
-            ReadAt::AtLeast(_) | ReadAt::Speculative => return Err(invalid(CUT_AGREEMENT)),
+    check_cursor_cut_selector(at, &cuts)
+}
+
+fn check_cursor_cut_selector(at: ReadAt, cuts: &CursorCuts) -> Result<Option<Cut>, Status> {
+    let Some(common) = cuts.common() else { return Ok(None); };
+    match at {
+        ReadAt::Head => Ok(Some(common)),
+        ReadAt::Exact(position) => {
+            cuts.require_exact(Version(position)).map_err(|error| {
+                if error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)) {
+                    rtdb_wire::grpc::anomaly(error)
+                } else {
+                    invalid(CUT_AGREEMENT)
+                }
+            })?;
+            Ok(Some(common))
         }
+        ReadAt::AtLeast(_) | ReadAt::Speculative => return Err(invalid(CUT_AGREEMENT)),
     }
-    Ok(cuts.common())
 }
 
 #[cfg(test)]
@@ -1618,13 +1740,17 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 }
 
 pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjection, Status> {
-    match (selection.ids_only, &selection.columns) {
-        (false, None) => Ok(ChangeProjection::Full),
-        (true, None) => Ok(ChangeProjection::Ids),
-        (false, Some(columns)) if columns.names.is_sorted_by(|before, after| before < after)
-            && columns.names.iter().all(|name| rtdb_typed::model::declared_identifier(name)) =>
-                Ok(ChangeProjection::Columns(columns.names.iter().cloned().collect())),
-        _ => Err(invalid("invalid change projection")),
+    let valid_cols = selection.columns.as_ref().is_some_and(|cols| {
+        cols.names.is_sorted_by(|before, after| before < after)
+            && cols.names.iter().all(|name| rtdb_typed::model::declared_identifier(name))
+    });
+    match step::change_projection_kind(selection.ids_only, selection.columns.is_some(), valid_cols) {
+        step::ChangeProjectionKind::Full => Ok(ChangeProjection::Full),
+        step::ChangeProjectionKind::Ids => Ok(ChangeProjection::Ids),
+        step::ChangeProjectionKind::Columns => Ok(ChangeProjection::Columns(
+            selection.columns.as_ref().map_or_else(BTreeSet::new, |c| c.names.iter().cloned().collect()),
+        )),
+        step::ChangeProjectionKind::Invalid => Err(invalid("invalid change projection")),
     }
 }
 
@@ -1665,8 +1791,7 @@ pub fn submit_rows_columnar(
 
 pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
     use proto::guard::Guard;
-
-    if !wire.answer_recipe.is_empty() && !matches!(&wire.guard, Some(Guard::Answer(_))) {
+    if !step::guard_recipe_consistent(wire.answer_recipe.is_empty(), matches!(&wire.guard, Some(Guard::Answer(_)))) {
         return Err(invalid("a replay recipe accompanies an answer guard"));
     }
     match &wire.guard {

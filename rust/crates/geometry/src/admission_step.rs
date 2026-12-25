@@ -1,0 +1,316 @@
+//! Pure verified decisions for geometry admission, work-budget accounting, WKB size bounds, and
+//! canonical JSON byte sizing.
+//!
+//! `verification/verus/w7_geometry_steps` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Remaining budget capacity before saturating at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if used <= limit { limit - used } else { 0usize },
+))]
+pub(crate) fn work_remaining(limit: usize, used: usize) -> usize {
+    if used <= limit { limit - used } else { 0 }
+}
+
+/// Checked budget debit: advances `used` by `amount` only while the sum stays within `limit`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(next) <==> (used <= limit && amount <= limit - used && next == used + amount),
+))]
+pub(crate) fn work_take(used: usize, amount: usize, limit: usize) -> Option<usize> {
+    if used > limit || amount > limit - used {
+        return None;
+    }
+    Some(used + amount)
+}
+
+/// Checked budget release: returns `(new_allocated, released_observed, new_observed)` when `bytes <= allocated`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> bytes > allocated,
+        out matches Some((new_alloc, rel_obs, new_obs)) ==> {
+            &&& bytes <= allocated
+            &&& new_alloc + bytes == allocated
+            &&& rel_obs == if bytes <= observed { bytes } else { observed }
+            &&& new_obs + rel_obs == observed
+        },
+))]
+pub(crate) fn work_release(allocated: usize, observed: usize, bytes: usize) -> Option<(usize, usize, usize)> {
+    if bytes > allocated {
+        return None;
+    }
+    let rel_obs = if bytes <= observed { bytes } else { observed };
+    Some((allocated - bytes, rel_obs, observed - rel_obs))
+}
+
+/// High-water mark after an allocation reaches `allocated`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= peak && out >= allocated && (out == peak || out == allocated),
+))]
+pub(crate) fn work_peak(peak: usize, allocated: usize) -> usize {
+    if allocated > peak { allocated } else { peak }
+}
+
+/// Clamps a caller-requested work limit to the tier ceiling.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= requested && out <= max_limit && (out == requested || out == max_limit),
+))]
+pub(crate) fn work_clamp_limit(requested: usize, max_limit: usize) -> usize {
+    if requested < max_limit { requested } else { max_limit }
+}
+
+/// Whether a declaration of `(same_space, self_large)` is subsumed by `(other_large)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_space && (!self_large || other_large)),
+))]
+pub(crate) fn declaration_within(same_space: bool, self_large: bool, other_large: bool) -> bool {
+    same_space && (!self_large || other_large)
+}
+
+/// Largest WKB byte length of one geometry within a tier's limits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        coordinates <= 10_000_000usize,
+        rings <= 10_000_000usize,
+        ring_coordinates <= 10_000_000usize,
+    ensures ({
+        let stride: int = if z { 24 } else { 16 };
+        out as int == coordinates as int * stride + rings as int * 4 + (ring_coordinates as int + 1) * (9 + stride)
+    }),
+))]
+pub(crate) fn wkb_max_bytes(coordinates: usize, rings: usize, ring_coordinates: usize, z: bool) -> usize {
+    let stride: usize = if z { 24 } else { 16 };
+    coordinates * stride + rings * 4 + (ring_coordinates + 1) * (9 + stride)
+}
+
+/// Limit enforced for each `TierBound` discriminant (`0..=8`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires tag <= 8,
+    ensures
+        (tag == 0 || tag == 6) ==> out == ring_coordinates,
+        tag == 1 ==> out == coordinates,
+        tag == 2 ==> out == rings,
+        tag == 3 ==> out == bytes,
+        tag == 4 ==> out == work_steps,
+        tag == 5 ==> out == allocated_bytes,
+        tag == 7 ==> out == 16usize,
+        tag == 8 ==> out == wkb_bytes,
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn tier_bound_limit(
+    tag: u8,
+    ring_coordinates: usize,
+    coordinates: usize,
+    rings: usize,
+    bytes: usize,
+    work_steps: usize,
+    allocated_bytes: usize,
+    wkb_bytes: usize,
+) -> usize {
+    if tag == 0 || tag == 6 {
+        ring_coordinates
+    } else if tag == 1 {
+        coordinates
+    } else if tag == 2 {
+        rings
+    } else if tag == 3 {
+        bytes
+    } else if tag == 4 {
+        work_steps
+    } else if tag == 5 {
+        allocated_bytes
+    } else if tag == 7 {
+        16
+    } else {
+        wkb_bytes
+    }
+}
+
+/// Coordinate nesting depth for a WKB geometry type code (`1..=7`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 1 <= code <= 7,
+    ensures
+        (code == 1) ==> out == 1usize,
+        (code == 2 || code == 4) ==> out == 2usize,
+        (code == 3 || code == 5) ==> out == 3usize,
+        (code == 6) ==> out == 4usize,
+        (code == 7) ==> out == 0usize,
+))]
+pub(crate) fn kind_depth(code: i64) -> usize {
+    if code == 1 {
+        1
+    } else if code == 2 || code == 4 {
+        2
+    } else if code == 3 || code == 5 {
+        3
+    } else if code == 6 {
+        4
+    } else {
+        0
+    }
+}
+
+/// Member type code of a multipart WKB type code (`4..=6`), or `None` for single/collection types.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 1 <= code <= 7,
+    ensures
+        code == 4 ==> out == Some(1i64),
+        code == 5 ==> out == Some(2i64),
+        code == 6 ==> out == Some(3i64),
+        (code <= 3 || code == 7) ==> out is None,
+))]
+pub(crate) fn kind_member_code(code: i64) -> Option<i64> {
+    if code == 4 {
+        Some(1)
+    } else if code == 5 {
+        Some(2)
+    } else if code == 6 {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+/// Whether recursion `depth` is within the allowed ceiling `max_depth`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (depth <= max_depth),
+))]
+pub(crate) fn admit_depth_ok(depth: usize, max_depth: usize) -> bool {
+    depth <= max_depth
+}
+
+/// Whether a GeoJSON object's member keys are valid for its kind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!has_unsupported && !(is_collection && has_coords) && !(!is_collection && has_geoms)),
+))]
+pub(crate) fn object_members_ok(
+    is_collection: bool,
+    has_unsupported: bool,
+    has_coords: bool,
+    has_geoms: bool,
+) -> bool {
+    if has_unsupported {
+        return false;
+    }
+    if is_collection && has_coords {
+        return false;
+    }
+    if !is_collection && has_geoms {
+        return false;
+    }
+    true
+}
+
+/// Expected number of ordinates in one admitted position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if has_heights { 3usize } else { 2usize },
+))]
+pub(crate) fn position_arity(has_heights: bool) -> usize {
+    if has_heights { 3 } else { 2 }
+}
+
+/// Minimum number of positions in a non-empty line or closed ring.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if is_ring { 4usize } else { 2usize },
+))]
+pub(crate) fn line_min_positions(is_ring: bool) -> usize {
+    if is_ring { 4 } else { 2 }
+}
+
+/// Saturating accumulation step for one `GeometryCollection` member against tier bounds.
+/// Returns `Err(0)` for component bound, `Err(1)` for position bound, `Err(2)` for ring bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let nc = if components > usize::MAX - add_components { usize::MAX } else { components + add_components };
+        let np = if positions > usize::MAX - add_positions { usize::MAX } else { positions + add_positions };
+        let nr = if rings > usize::MAX - add_rings { usize::MAX } else { rings + add_rings };
+        match out {
+            Ok((c, p, r)) => c == nc && p == np && r == nr
+                && c <= max_components && p <= max_positions && r <= max_rings,
+            Err(code) => (code == 0 && nc > max_components)
+                || (code == 1 && nc <= max_components && np > max_positions)
+                || (code == 2 && nc <= max_components && np <= max_positions && nr > max_rings),
+        }
+    }),
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn collection_step(
+    components: usize,
+    positions: usize,
+    rings: usize,
+    add_components: usize,
+    add_positions: usize,
+    add_rings: usize,
+    max_components: usize,
+    max_positions: usize,
+    max_rings: usize,
+) -> Result<(usize, usize, usize), u8> {
+    let nc = if components > usize::MAX - add_components { usize::MAX } else { components + add_components };
+    if nc > max_components {
+        return Err(0);
+    }
+    let np = if positions > usize::MAX - add_positions { usize::MAX } else { positions + add_positions };
+    let nr = if rings > usize::MAX - add_rings { usize::MAX } else { rings + add_rings };
+    if np > max_positions {
+        return Err(1);
+    }
+    if nr > max_rings {
+        return Err(2);
+    }
+    Ok((nc, np, nr))
+}
+
+/// Byte length of one Unicode scalar `code` (with UTF-8 byte length `utf8_len`) inside a JSON string.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 1 <= utf8_len <= 4,
+    ensures
+        1 <= out <= 6,
+        (code == 0x22 || code == 0x5c || code == 0x0a || code == 0x0d || code == 0x09 || code == 0x08 || code == 0x0c)
+            ==> out == 2usize,
+        (code < 0x20 && code != 0x0a && code != 0x0d && code != 0x09 && code != 0x08 && code != 0x0c)
+            ==> out == 6usize,
+        (code >= 0x20 && code != 0x22 && code != 0x5c) ==> out == utf8_len,
+))]
+pub(crate) fn json_char_escaped_len(code: u32, utf8_len: usize) -> usize {
+    if code == 0x22 || code == 0x5c || code == 0x0a || code == 0x0d || code == 0x09 || code == 0x08 || code == 0x0c {
+        2
+    } else if code < 0x20 {
+        6
+    } else {
+        utf8_len
+    }
+}
+
+/// Unsigned decimal body length in ECMAScript `Number::toString` for `count` significant digits,
+/// decimal position `point`, and `exp_digits` digits in `|point - 1|`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 1 <= count <= 17, -400 <= point <= 400, 1 <= exp_digits <= 4,
+    ensures
+        out >= count,
+        (1 <= point && point <= 21) ==> out == (if point as usize >= count + if count > point as usize { 1usize } else { 0usize } { point as usize } else { count + if count > point as usize { 1usize } else { 0usize } }),
+        (-5 <= point && point <= 0) ==> out == 2 + (-point) as usize + count,
+        (point < -5 || point > 21) ==> out == count + (if count > 1 { 1usize } else { 0usize }) + 2 + exp_digits,
+))]
+pub(crate) fn json_number_body_len(count: usize, point: i32, exp_digits: usize) -> usize {
+    if 1 <= point && point <= 21 {
+        let p = point as usize;
+        let with_dot = count + if count > p { 1 } else { 0 };
+        if p >= with_dot { p } else { with_dot }
+    } else if -5 <= point && point <= 0 {
+        2 + (-point) as usize + count
+    } else {
+        count + if count > 1 { 1 } else { 0 } + 2 + exp_digits
+    }
+}
+
+/// Whether a deduplicated projected line collapses to a single point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (deduped_len == 1),
+))]
+pub(crate) fn ground_line_collapses(deduped_len: usize) -> bool {
+    deduped_len == 1
+}

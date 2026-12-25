@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -52,7 +52,7 @@ pub struct GiveUpRun {
 type End<E> = Result<bool, Refusal<E>>;
 type Step<E> = Next<Ask, GiveUpRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the restore. They have no definition, so whatever is proved holds for every history.
@@ -125,12 +125,12 @@ impl<E> Law<Ask, Told<E>, End<E>> for GiveUpRun {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, GiveUpRun>(out, hidden),
 ))]
 pub fn begin<E>(hidden: bool) -> Step<E> { Next::Ask(Ask::Judge, GiveUpRun { hidden, stage: Stage::Judge }) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for GiveUpRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         let hidden = self.hidden;

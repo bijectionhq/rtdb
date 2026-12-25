@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// Segments are counted down from the one that the walk begins at, which is number 0.
@@ -74,7 +74,7 @@ pub struct OlderRun {
 type End<E> = Result<bool, Refusal<E>>;
 type Step<E> = Next<Ask, OlderRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the segments. They have no definition, so whatever is proved holds for every history.
@@ -197,19 +197,19 @@ impl<E> Law<Ask, Told<E>, End<E>> for OlderRun {
 } // verus!
 
 /// The walk below one segment. `tail` says that the caller has a tail that ends right below it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, OlderRun>(out, ()),
 ))]
 pub fn begin<E>(tail: bool) -> Step<E> {
     Next::Ask(Ask::Below { above: 0 }, OlderRun { at: 0, left: false, joined: tail, stage: Stage::Below })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for OlderRun {
     #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sum in range.")]
     fn step(self, answer: Told<E>) -> Step<E> {
         let OlderRun { at, left, joined, stage } = self;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             if ends(at, left) { ends_is_true::<E>(at, left); }
             if ends(at, true) { ends_is_true::<E>(at, true); }

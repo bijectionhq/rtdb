@@ -18,10 +18,12 @@ mod adoption;
 mod cover_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erasure_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod finish_run;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod held_copies;
 mod hold;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_run;
 pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, capture_blocked, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
 

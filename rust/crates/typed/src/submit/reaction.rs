@@ -33,6 +33,8 @@ mod enrolled;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
 mod layout;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reaction_step;
 use debt::ReactionDebtSlot;
 use edits::{Given, Repartition, has_room, layout_fits, may_give_up, may_withdraw};
 pub use debt::{ReactionDebt, ReactionDebtCounts};
@@ -50,7 +52,7 @@ pub fn require_stock(owner: u32, database: u32) -> Result<()> {
 }
 
 pub fn require_read_scope(scope: Option<&ReaderScope>) -> Result<()> {
-    if scope != Some(&ReaderScope::Unrestricted) {
+    if !reaction_step::read_scope_is_unrestricted(scope == Some(&ReaderScope::Unrestricted)) {
         return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Reaction operations require unrestricted database read authority"));
     }
@@ -117,17 +119,16 @@ impl AdmittedInterest {
 
     pub fn check_retry(&self, principal: Digest, interest: &ReactionInterest) -> Result<()> {
         self.require_principal(principal)?;
-        if self.interest != *interest {
-            if let (Some(prior), Some(requested)) = (self.interest.keyed(), interest.keyed())
-                && prior.key == requested.key && self.interest.table == interest.table
-                && self.interest.members == interest.members
-            {
-                return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
-                    "Use Repartition to change a keyed reaction's lane count"));
-            }
-            return Err(interest_conflict());
+        let same_keyed = matches!((self.interest.keyed(), interest.keyed()), (Some(prior), Some(requested))
+            if prior.key == requested.key && self.interest.table == interest.table && self.interest.members == interest.members);
+        match reaction_step::retry_conflict_kind(self.interest == *interest, same_keyed) {
+            reaction_step::RetryConflictKind::Matches => Ok(()),
+            reaction_step::RetryConflictKind::UseRepartition => Err(Anomaly::from_code(
+                Kind::Conflict(ConflictKind::Conflict).code(),
+                "Use Repartition to change a keyed reaction's lane count",
+            )),
+            reaction_step::RetryConflictKind::OtherConflict => Err(interest_conflict()),
         }
-        Ok(())
     }
 }
 
@@ -219,31 +220,37 @@ impl ReactionInterest {
 
     pub fn keyed(&self) -> Option<&KeyedReaction> { self.keyed.as_ref() }
 
+    fn check_members(&self) -> Result<bool> {
+        let Some(selector) = &self.members else { return Ok(true); };
+        selector.check().map_err(|msg| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), msg))?;
+        Ok(match selector {
+            Selector::Places(places) => places.iter().all(|p| reaction_step::place_len_valid(p.len(), MAX_KEY_BYTES)),
+            Selector::Family(family) => reaction_step::family_len_valid(family.len(), MAX_KEY_BYTES),
+        })
+    }
+
+    fn declared_key_valid(&self) -> bool {
+        match self.keyed.as_ref().map(KeyedReaction::key) {
+            Some(KeySelector::DeclaredColumn(column)) => declared_identifier(column),
+            _ => true,
+        }
+    }
+
     pub fn check(&self) -> Result<()> {
         let invalid = |message| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message);
-        if self.id.is_nil() { return Err(invalid("A reaction interest needs an id")); }
-        if TableName::new(&self.table.schema, &self.table.name).is_none() {
-            return Err(invalid("A reaction interest needs a typed table"));
+        let members_ok = self.check_members()?;
+        let table_ok = TableName::new(&self.table.schema, &self.table.name).is_some();
+        match reaction_step::interest_check_verdict(
+            self.id.is_nil(), table_ok, members_ok, self.keyed.is_some(), self.range.is_some(), self.declared_key_valid(),
+        ) {
+            reaction_step::InterestCheckVerdict::Ok => Ok(()),
+            reaction_step::InterestCheckVerdict::NilId => Err(invalid("A reaction interest needs an id")),
+            reaction_step::InterestCheckVerdict::InvalidTable => Err(invalid("A reaction interest needs a typed table")),
+            reaction_step::InterestCheckVerdict::InvalidMembers => Err(invalid("The member selector exceeds the typed place bounds")),
+            reaction_step::InterestCheckVerdict::RangeAndKeyed =>
+                Err(invalid("An enrollment cannot have both an ordered reaction range and a keyed layout")),
+            reaction_step::InterestCheckVerdict::InvalidDeclaredKey => Err(invalid("A reaction key must name a declared column")),
         }
-        if let Some(selector) = &self.members {
-            selector.check().map_err(invalid)?;
-            let valid = match selector {
-                Selector::Places(places) => places.iter().all(|place| !place.is_empty() && place.len() <= MAX_KEY_BYTES),
-                Selector::Family(family) => family.len() <= MAX_KEY_BYTES,
-            };
-            if !valid { return Err(invalid("The member selector exceeds the typed place bounds")); }
-        }
-        if let Some(keyed) = &self.keyed {
-            if self.range.is_some() {
-                return Err(invalid("An enrollment cannot have both an ordered reaction range and a keyed layout"));
-            }
-            if let KeySelector::DeclaredColumn(column) = &keyed.key
-                && !declared_identifier(column)
-            {
-                return Err(invalid("A reaction key must name a declared column"));
-            }
-        }
-        Ok(())
     }
 }
 
@@ -456,7 +463,7 @@ pub(crate) fn deterministic_reaction_event_id(
     let digest: [u8; 32] = hasher.finalize().into();
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&digest[..16]);
-    if bytes == [0u8; 16] || bytes == *previous.as_bytes() {
+    if reaction_step::event_bytes_need_tweak(bytes == [0u8; 16], bytes == *previous.as_bytes()) {
         bytes[0] ^= 1;
     }
     uuid::Builder::from_custom_bytes(bytes).into_uuid()
@@ -604,27 +611,39 @@ impl ReactionMutation {
         }
     }
 
+    fn check_advance(interest: Uuid, place: &[u8], event: Uuid, through: Version, lost: Option<LostHistory>) -> bool {
+        let whole = lost.is_some_and(|lost| lost.reason == LossReason::Erased);
+        !interest.is_nil() && !event.is_nil() && key::advance_names(place, MAX_KEY_BYTES, whole)
+            && may_give_up(lost.map(|lost| Given { whole, through: lost.through.0 }), through.0)
+    }
+
+    fn check_lane(edit: &ReactionLaneMutation) -> bool {
+        let (lane, firing) = edit.commit.firing();
+        let through = edit.commit.through();
+        let cursor_valid = through.version() != Version(0) || through.receipt().is_none();
+        let lost_ok = edit.commit.lost().is_none_or(|lost| {
+            lost.reason != LossReason::Erased && WriterChangeCursor::commit(lost.through) <= through
+        });
+        reaction_step::lane_mutation_valid(
+            !edit.reaction.is_nil(),
+            reaction_step::place_len_valid(edit.place.len(), MAX_KEY_BYTES),
+            lane.layout_generation.0,
+            lane.revised_at.0,
+            !firing.is_nil(),
+            cursor_valid,
+            lost_ok,
+        )
+    }
+
     pub fn check(&self) -> Result<()> {
         let valid = match self {
             Self::Enroll(interest) => return interest.check(),
             Self::Withdraw { id, .. } => !id.is_nil(),
-            Self::Repartition { id, expected_generation, .. } => !id.is_nil() && *expected_generation != Version(0),
-            Self::Advance { interest, place, event, through, lost } => {
-                let whole = lost.is_some_and(|lost| lost.reason == LossReason::Erased);
-                !interest.is_nil() && !event.is_nil() && key::advance_names(place, MAX_KEY_BYTES, whole)
-                    && may_give_up(lost.map(|lost| Given { whole, through: lost.through.0 }), through.0)
-            }
-            Self::Lane(edit) => {
-                let (lane, firing) = edit.commit.firing();
-                let through = edit.commit.through();
-                let cursor_valid = through.version() != Version(0) || through.receipt().is_none();
-                !edit.reaction.is_nil() && !edit.place.is_empty() && edit.place.len() <= MAX_KEY_BYTES
-                    && lane.layout_generation != Version(0) && lane.revised_at >= lane.layout_generation
-                    && !firing.is_nil() && cursor_valid
-                    && edit.commit.lost().is_none_or(|lost| {
-                        lost.reason != LossReason::Erased && WriterChangeCursor::commit(lost.through) <= through
-                    })
-            }
+            Self::Repartition { id, expected_generation, .. } =>
+                reaction_step::repartition_mutation_valid(!id.is_nil(), expected_generation.0),
+            Self::Advance { interest, place, event, through, lost } =>
+                Self::check_advance(*interest, place, *event, *through, *lost),
+            Self::Lane(edit) => Self::check_lane(edit),
         };
         if !valid {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid reaction interest, place, or event id"));
@@ -653,33 +672,46 @@ pub enum SourceConsume<'a> {
     Member { interest: Uuid, place: &'a [u8], event: Uuid, through: Version, lost: Option<LostHistory> },
 }
 
+enum OpGateClass<'a> {
+    Consume(SourceConsume<'a>),
+    GuardOnly,
+    Effect,
+}
+
+fn classify_gated_op(op: &super::Mutation) -> OpGateClass<'_> {
+    use super::Mutation;
+    match op {
+        Mutation::Reaction(ReactionMutation::Lane(edit)) => OpGateClass::Consume(SourceConsume::Keyed(edit)),
+        Mutation::Reaction(ReactionMutation::Advance { interest, place, event, through, lost }) => {
+            OpGateClass::Consume(SourceConsume::Member {
+                interest: *interest, place, event: *event, through: *through, lost: *lost,
+            })
+        }
+        Mutation::Observe(_) | Mutation::RequireUnique(_) => OpGateClass::GuardOnly,
+        Mutation::Reaction(ReactionMutation::Enroll(_) | ReactionMutation::Withdraw { .. } | ReactionMutation::Repartition { .. })
+        | Mutation::InstantSeries(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Put { .. }
+        | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::Add(_) | Mutation::Erase(_)
+        | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::Delta(_) => OpGateClass::Effect,
+    }
+}
+
 /// The source-consuming edits the firing gate must re-authorize in one arm: present exactly when the arm carries at
 /// least one source-consuming edit and at least one effect-bearing mutation. Guards (`Observe`, `RequireUnique`) bear no
 /// effect; every other mutation does, including a registry edit beside a consume. A bare consume is not gated.
 pub fn gated_consumes(ops: &[super::Mutation]) -> Option<Vec<SourceConsume<'_>>> {
-    use super::Mutation;
-
     let mut consumes = Vec::new();
     let mut effects = false;
     for op in ops {
-        match op {
-            Mutation::Reaction(ReactionMutation::Lane(edit)) => consumes.push(SourceConsume::Keyed(edit)),
-            Mutation::Reaction(ReactionMutation::Advance { interest, place, event, through, lost }) => {
-                consumes.push(SourceConsume::Member {
-                    interest: *interest, place, event: *event, through: *through, lost: *lost,
-                });
-            }
-            Mutation::Observe(_) | Mutation::RequireUnique(_) => {}
-            Mutation::Reaction(ReactionMutation::Enroll(_) | ReactionMutation::Withdraw { .. } | ReactionMutation::Repartition { .. })
-            | Mutation::InstantSeries(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-            | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Put { .. }
-            | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
-            | Mutation::Delta(_) => effects = true,
+        match classify_gated_op(op) {
+            OpGateClass::Consume(consume) => consumes.push(consume),
+            OpGateClass::GuardOnly => {}
+            OpGateClass::Effect => effects = true,
         }
     }
-    (effects && !consumes.is_empty()).then_some(consumes)
+    reaction_step::arm_is_gated(effects, consumes.len()).then_some(consumes)
 }
 
 #[cfg(test)]

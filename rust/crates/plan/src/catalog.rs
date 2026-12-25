@@ -1,4 +1,5 @@
 use rtdb_format::SystemColumn;
+use crate::catalog_step::{self, LookupVerdict, MatchVerdict, ReachedAction, TableNameArity, ThreePartVerdict};
 use crate::names_once::{reaches, stays_missing};
 use rtdb_value::ordered::StructFields;
 use crate::{ColumnId, Expr};
@@ -148,51 +149,12 @@ impl SystemRelationSpec {
             .bytes_or(system_catalog_size)
     }
 
-    #[allow(clippy::expect_used, clippy::unreachable, reason = "The field list is a literal of this file, never input. A wrong one is a fault of the build that no caller can handle.")]
+    #[allow(clippy::expect_used, reason = "The field list is a literal of this file, never input. A wrong one is a fault of the build that no caller can handle.")]
     pub fn columns(&self) -> StructFields<LogicalType> {
         let mut fields: Vec<(String, LogicalType)> = self
             .fields
             .split_ascii_whitespace()
-            .map(|field| {
-                let (name, ty) = field.split_once(':').expect("catalog field delimiter");
-                let base = ty.strip_suffix('?').unwrap_or(ty);
-                let value = match base {
-                    "s" => LogicalType::Scalar(ScalarType::Utf8),
-                    "i" => LogicalType::Scalar(ScalarType::I32),
-                    "l" => LogicalType::Scalar(ScalarType::I64),
-                    "i16" => LogicalType::Scalar(ScalarType::I16),
-                    "b" => LogicalType::Scalar(ScalarType::Bool),
-                    "f" => LogicalType::Scalar(ScalarType::F64),
-                    "null" => LogicalType::Null,
-                    "li" => LogicalType::list(LogicalType::Scalar(ScalarType::I32)),
-                    "ls" => LogicalType::list(LogicalType::Scalar(ScalarType::Utf8)),
-                    "date" => LogicalType::Scalar(ScalarType::DateDay),
-                    "duration" => LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)),
-                    "instant" => system_instant_type(),
-                    "tags" => LogicalType::List {
-                        kind: ListKind::Map { sorted: false },
-                        element: Box::new(LogicalType::Struct(StructFields::from([
-                            ("key".into(), LogicalType::Scalar(ScalarType::Utf8)),
-                            ("value".into(), LogicalType::Scalar(ScalarType::Utf8)),
-                        ]))),
-                    },
-                    "temporal" => LogicalType::Struct(
-                        [
-                            "min_valid_from",
-                            "max_valid_from",
-                            "min_valid_to",
-                            "max_valid_to",
-                            "min_system_from",
-                            "max_system_from",
-                        ]
-                        .into_iter()
-                        .map(|name| (name.into(), system_instant_type()))
-                        .collect(),
-                    ),
-                    _ => unreachable!("catalog field type"),
-                };
-                (name.to_owned(), if ty.ends_with('?') { value.maybe() } else { value })
-            })
+            .map(parse_system_field)
             .collect();
         fields.sort_by(|(left, _), (right, _)| left.cmp(right));
         fields.into_iter().collect()
@@ -208,6 +170,63 @@ pub fn system_instant_type() -> LogicalType {
         unit: TimeUnit::Microsecond,
         timezone: Some("UTC".to_owned()),
     })
+}
+
+#[allow(clippy::expect_used, reason = "The field list is a literal of this file, never input.")]
+fn parse_system_field(field: &str) -> (String, LogicalType) {
+    let (name, ty) = field.split_once(':').expect("catalog field delimiter");
+    let (base, nullable) = match ty.strip_suffix('?') {
+        Some(base) => (base, true),
+        None => (ty, false),
+    };
+    let value = parse_system_scalar_type(base).unwrap_or_else(|| parse_system_complex_type(base));
+    (name.to_owned(), if nullable { value.maybe() } else { value })
+}
+
+fn parse_system_scalar_type(base: &str) -> Option<LogicalType> {
+    Some(match base {
+        "s" => LogicalType::Scalar(ScalarType::Utf8),
+        "i" => LogicalType::Scalar(ScalarType::I32),
+        "l" => LogicalType::Scalar(ScalarType::I64),
+        "i16" => LogicalType::Scalar(ScalarType::I16),
+        "b" => LogicalType::Scalar(ScalarType::Bool),
+        "f" => LogicalType::Scalar(ScalarType::F64),
+        "null" => LogicalType::Null,
+        _ => return None,
+    })
+}
+
+#[allow(clippy::unreachable, reason = "The field list is a literal of this file, never input.")]
+fn parse_system_complex_type(base: &str) -> LogicalType {
+    match base {
+        "li" => LogicalType::list(LogicalType::Scalar(ScalarType::I32)),
+        "ls" => LogicalType::list(LogicalType::Scalar(ScalarType::Utf8)),
+        "date" => LogicalType::Scalar(ScalarType::DateDay),
+        "duration" => LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)),
+        "instant" => system_instant_type(),
+        "tags" => system_tags_type(),
+        "temporal" => system_temporal_type(),
+        _ => unreachable!("catalog field type"),
+    }
+}
+
+fn system_tags_type() -> LogicalType {
+    LogicalType::List {
+        kind: ListKind::Map { sorted: false },
+        element: Box::new(LogicalType::Struct(StructFields::from([
+            ("key".into(), LogicalType::Scalar(ScalarType::Utf8)),
+            ("value".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ]))),
+    }
+}
+
+fn system_temporal_type() -> LogicalType {
+    LogicalType::Struct(
+        ["min_valid_from", "max_valid_from", "min_valid_to", "max_valid_to", "min_system_from", "max_system_from"]
+            .into_iter()
+            .map(|name| (name.into(), system_instant_type()))
+            .collect(),
+    )
 }
 
 fn system_catalog_size() -> Anomaly {
@@ -265,8 +284,8 @@ impl SystemCatalog {
     }
 
     pub fn allocation_bound(&self, database: &str) -> Result<usize> {
-        self.entries.iter().try_fold(4096usize, |bytes, spec| {
-            bytes.checked_add(spec.allocation_bound(database)?).ok_or_else(system_catalog_size)
+        self.entries.iter().try_fold(catalog_step::CATALOG_ALLOC_BASE, |bytes, spec| {
+            catalog_step::checked_bytes_add(bytes, spec.allocation_bound(database)?).ok_or_else(system_catalog_size)
         })
     }
 }
@@ -322,7 +341,7 @@ pub struct UserColumnName(String);
 impl UserColumnName {
     pub fn try_new(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
-        if name.is_empty() || SystemColumn::is_reserved_name(&name) {
+        if !catalog_step::user_column_name_valid(name.is_empty(), SystemColumn::is_reserved_name(&name)) {
             return Err(Anomaly::from_code(crate::errors::RESERVED_COLUMN, format!("User column name cannot be empty or shadow a system column: {name}")));
         }
         Ok(Self(name))
@@ -418,42 +437,58 @@ pub trait Catalog {
     fn transaction_scoped(&self) -> bool { false }
 }
 
-pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[String]) -> Result<TableBinding> {
-    let normalized: Vec<_> = name.iter().map(Identifier::normalized).collect();
+fn build_table_candidates(catalog: &dyn Catalog, normalized: &[String], search_path: &[String]) -> Result<Vec<QualifiedTable>> {
     let default_database = catalog.default_database();
-    let mut candidates = match normalized.as_slice() {
-        [table] => search_path.iter().map(|schema| QualifiedTable { database: default_database.to_owned(), table: TableRef::new(schema, table) })
-            .chain(std::iter::once(QualifiedTable { database: default_database.to_owned(), table: TableRef::new("pg_catalog", table) })).collect::<Vec<_>>(),
-        [prefix, table] => {
+    match (catalog_step::table_name_arity(normalized.len()), normalized) {
+        (TableNameArity::One, [table]) => Ok(search_path.iter()
+            .map(|schema| QualifiedTable { database: default_database.to_owned(), table: TableRef::new(schema, table) })
+            .chain(std::iter::once(QualifiedTable { database: default_database.to_owned(), table: TableRef::new("pg_catalog", table) }))
+            .collect()),
+        (TableNameArity::Two, [prefix, table]) => {
             let mut candidates = vec![QualifiedTable { database: default_database.to_owned(), table: TableRef::new(prefix, table) }];
-            if !catalog.transaction_scoped() && catalog.databases().contains(prefix) {
+            if catalog_step::two_part_checks_database(catalog.transaction_scoped(), catalog.databases().contains(prefix)) {
                 candidates.push(QualifiedTable { database: prefix.clone(), table: TableRef::new("public", table) });
             }
-            candidates
+            Ok(candidates)
         }
-        [database, schema, table] => {
-            if catalog.transaction_scoped() && database != default_database { return Err(table_not_found(format!("A transaction resolves tables only within its own database ('{default_database}')"))); }
-            if !catalog.databases().contains(database) { return Err(Anomaly::from_code(crate::errors::UNKNOWN_DB, format!("Unknown database: {database}"))); }
-            vec![QualifiedTable { database: database.clone(), table: TableRef::new(schema, table) }]
-        }
-        _ => return Err(Anomaly::from_code(crate::errors::SQL_ERROR, "Table names have one, two, or three components")),
-    };
+        (TableNameArity::Three, [database, schema, table]) => match catalog_step::three_part_database_check(
+            catalog.transaction_scoped(), database == default_database, catalog.databases().contains(database),
+        ) {
+            ThreePartVerdict::CrossDbInTransaction => Err(table_not_found(format!("A transaction resolves tables only within its own database ('{default_database}')"))),
+            ThreePartVerdict::UnknownDatabase => Err(Anomaly::from_code(crate::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
+            ThreePartVerdict::Allowed => Ok(vec![QualifiedTable { database: database.clone(), table: TableRef::new(schema, table) }]),
+        },
+        _ => Err(Anomaly::from_code(crate::errors::SQL_ERROR, "Table names have one, two, or three components")),
+    }
+}
+
+pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[String]) -> Result<TableBinding> {
+    let normalized: Vec<_> = name.iter().map(Identifier::normalized).collect();
+    let mut candidates = build_table_candidates(catalog, &normalized, search_path)?;
     let mut seen = BTreeSet::new();
     candidates.retain(|candidate| seen.insert(candidate.clone()));
     let mut matches = Vec::new();
-    for name in candidates {
-        if let Some(binding) = catalog.table(&name)? {
+    for candidate in candidates {
+        if let Some(binding) = catalog.table(&candidate)? {
             if normalized.len() == 1 { return Ok(binding); }
             matches.push(binding);
         }
     }
-    match matches.len() {
-        1 => return matches.pop().ok_or_else(|| Anomaly::from_code(crate::errors::NAME_RESOLUTION, "Resolved table disappeared")),
-        2.. => return Err(Anomaly::from_code(crate::errors::AMBIGUOUS_TABLE, format!("Ambiguous table reference: {}", normalized.join(".")))),
-        _ => {}
+    finish_table_resolution(catalog, &normalized, matches)
+}
+
+fn finish_table_resolution(catalog: &dyn Catalog, normalized: &[String], mut matches: Vec<TableBinding>) -> Result<TableBinding> {
+    match catalog_step::table_match_verdict(matches.len()) {
+        MatchVerdict::Unique => matches.pop().ok_or_else(|| Anomaly::from_code(crate::errors::NAME_RESOLUTION, "Resolved table disappeared")),
+        MatchVerdict::Ambiguous => Err(Anomaly::from_code(crate::errors::AMBIGUOUS_TABLE, format!("Ambiguous table reference: {}", normalized.join(".")))),
+        MatchVerdict::NotFound => {
+            let default_database = catalog.default_database();
+            let suffix = if catalog.transaction_scoped() {
+                format!(" - a transaction resolves tables only within its own database ('{default_database}'), reading a two-part name as schema.table")
+            } else { String::new() };
+            Err(table_not_found(format!("Table not found: {}{suffix}", normalized.join("."))))
+        }
     }
-    let suffix = if catalog.transaction_scoped() { format!(" - a transaction resolves tables only within its own database ('{default_database}'), reading a two-part name as schema.table") } else { String::new() };
-    Err(table_not_found(format!("Table not found: {}{suffix}", normalized.join("."))))
 }
 
 pub fn table_not_found(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -483,18 +518,24 @@ impl ColumnQualifier {
             Self::Alias(alias) => &[alias],
             Self::ScopedAlias { alias, symbol } => &[alias, symbol],
         };
-        for part in parts { bytes = bytes.checked_add(part.len()).ok_or_else(|| Anomaly::from_code(crate::errors::QUALIFIER_SIZE, "Column qualifier exceeds addressable memory"))?; }
+        for part in parts {
+            bytes = catalog_step::checked_bytes_add(bytes, part.len())
+                .ok_or_else(|| Anomaly::from_code(crate::errors::QUALIFIER_SIZE, "Column qualifier exceeds addressable memory"))?;
+        }
         Ok(bytes)
     }
 
     fn matches(&self, parts: &[String]) -> bool {
         let Some(alias) = parts.last() else { return true; };
-        if alias.as_str() != self.alias() { return false; }
-        match self {
-            Self::BaseTable { database, schema, .. } => parts.iter().rev().nth(1).is_none_or(|part| part.as_str() == schema.as_ref())
-                && parts.iter().rev().nth(2).is_none_or(|part| part.as_str() == database.as_ref()),
-            Self::Alias(_) | Self::ScopedAlias { .. } => true,
-        }
+        let (is_base, schema_ok, db_ok) = match self {
+            Self::BaseTable { database, schema, .. } => (
+                true,
+                parts.iter().rev().nth(1).is_none_or(|part| part.as_str() == schema.as_ref()),
+                parts.iter().rev().nth(2).is_none_or(|part| part.as_str() == database.as_ref()),
+            ),
+            Self::Alias(_) | Self::ScopedAlias { .. } => (false, true, true),
+        };
+        catalog_step::qualifier_matches_components(alias.as_str() == self.alias(), is_base, schema_ok, db_ok)
     }
 }
 
@@ -535,7 +576,7 @@ impl Schema {
         if fields.is_empty() {
             return Ok(Self(empty_fields()));
         }
-        if fields.len() <= 16 {
+        if catalog_step::schema_uses_linear_dup_check(fields.len()) {
             for (index, field) in fields.iter().enumerate() {
                 if fields.iter().take(index).any(|prior| prior.id == field.id) {
                     return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0)));
@@ -565,21 +606,24 @@ impl Schema {
     /// Resolves as `resolve` does, saying why a name matched no single field instead of raising.
     pub fn lookup(&self, name: &[Identifier]) -> std::result::Result<&Field, Unresolved> {
         let parts: Vec<_> = name.iter().map(Identifier::normalized).collect();
-        let mut matches = self.0.iter().filter(|field| match parts.split_last() {
-            Some((column, [])) => !field.qualified_only && &field.name == column,
-            Some((column, qualifiers)) => &field.name == column && field.qualifier.as_ref().is_some_and(|qualifier| qualifier.matches(qualifiers)),
-            None => false,
-        });
-        match (matches.next(), matches.next()) {
-            (Some(field), None) => Ok(field),
-            (None, _) => Err(Unresolved::Missing),
-            (Some(_), Some(_)) => Err(Unresolved::Ambiguous),
+        let Some((column, qualifiers)) = parts.split_last() else { return Err(Unresolved::Missing); };
+        let mut matches = self.0.iter().filter(|field| field_matches_parts(field, column, qualifiers));
+        let first = matches.next();
+        match catalog_step::schema_lookup_verdict(first.is_some(), matches.next().is_some()) {
+            LookupVerdict::Unique => first.ok_or(Unresolved::Missing),
+            LookupVerdict::Missing => Err(Unresolved::Missing),
+            LookupVerdict::Ambiguous => Err(Unresolved::Ambiguous),
         }
     }
     pub fn concat(&self, other: &Self) -> Result<Self> { Self::new(self.0.iter().chain(other.0.iter()).cloned().collect()) }
     pub fn nullable(&self) -> Result<Self> {
         Self::new(self.0.iter().cloned().map(|mut field| { field.data_type = field.data_type.maybe(); field }).collect())
     }
+}
+
+fn field_matches_parts(field: &Field, column: &str, qualifiers: &[String]) -> bool {
+    let qualifier_ok = field.qualifier.as_ref().is_some_and(|qualifier| qualifier.matches(qualifiers));
+    catalog_step::field_matches_lookup(!qualifiers.is_empty(), field.qualified_only, field.name == column, qualifier_ok)
 }
 
 /// Why a column name matched no single field of a schema.
@@ -628,34 +672,55 @@ enum Lookup {
     TransactionScoped(bool),
 }
 
+fn catalog_lookup_overflow() -> Anomaly {
+    Anomaly::from_code(crate::errors::CATALOG_SIZE, "Catalog lookup storage exceeds addressable memory")
+}
+
+fn qualified_name_bytes(name: &QualifiedTable) -> usize {
+    name.database.capacity().saturating_add(name.table.schema.capacity()).saturating_add(name.table.table.capacity())
+}
+
+fn binding_retained_bytes(table: &TableBinding) -> Result<usize> {
+    let mut size = catalog_step::checked_bytes_add(qualified_name_bytes(&table.name), table.backfill_bytes()?)
+        .ok_or_else(catalog_lookup_overflow)?;
+    for (name, ty) in &table.columns {
+        size = catalog_step::lookup_column_entry_bytes(size, name.capacity(), ty.retained_bytes()?)
+            .ok_or_else(catalog_lookup_overflow)?;
+    }
+    Ok(size)
+}
+
+fn lookup_entry_retained_bytes(lookup: &Lookup) -> Result<usize> {
+    match lookup {
+        Lookup::DefaultDatabase(database) => Ok(database.capacity()),
+        Lookup::Databases(databases) => databases.iter().try_fold(0usize, |size, database| {
+            catalog_step::lookup_db_entry_bytes(size, database.capacity()).ok_or_else(catalog_lookup_overflow)
+        }),
+        Lookup::Table(name, table) => {
+            let table_size = match table { Some(table) => binding_retained_bytes(table)?, None => 0 };
+            catalog_step::checked_bytes_add(qualified_name_bytes(name), table_size).ok_or_else(catalog_lookup_overflow)
+        }
+        Lookup::Tables(database, tables) => {
+            let base = tables.capacity().checked_mul(std::mem::size_of::<TableBinding>())
+                .and_then(|n| catalog_step::checked_bytes_add(n, database.capacity()))
+                .ok_or_else(catalog_lookup_overflow)?;
+            tables.iter().try_fold(base, |size, table| {
+                catalog_step::checked_bytes_add(size, binding_retained_bytes(table)?).ok_or_else(catalog_lookup_overflow)
+            })
+        }
+        Lookup::TransactionScoped(_) => Ok(0),
+    }
+}
+
 /// What a planning read from its catalog: a later catalog that answers each lookup the same plans the statement the same way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogLookups(Vec<Lookup>);
 impl CatalogLookups {
     pub fn retained_bytes(&self) -> Result<usize> {
-        let overflow = || Anomaly::from_code(crate::errors::CATALOG_SIZE, "Catalog lookup storage exceeds addressable memory");
-        let name_bytes = |name: &QualifiedTable| name.database.capacity().saturating_add(name.table.schema.capacity()).saturating_add(name.table.table.capacity());
-        let table_bytes = |table: &TableBinding| -> Result<usize> {
-            let mut size = name_bytes(&table.name).checked_add(table.backfill_bytes()?).ok_or_else(overflow)?;
-            for (name, ty) in &table.columns {
-                size = size.checked_add(name.capacity()).and_then(|n| n.checked_add(256)).and_then(|n| n.checked_add(ty.retained_bytes().ok()?)).ok_or_else(overflow)?;
-            }
-            Ok(size)
-        };
-        let mut bytes = self.0.capacity().checked_mul(std::mem::size_of::<Lookup>()).ok_or_else(overflow)?;
+        let mut bytes = self.0.capacity().checked_mul(std::mem::size_of::<Lookup>()).ok_or_else(catalog_lookup_overflow)?;
         for lookup in &self.0 {
-            let size = match lookup {
-                Lookup::DefaultDatabase(database) => database.capacity(),
-                Lookup::Databases(databases) => databases.iter().try_fold(0usize, |size, database| size.checked_add(database.capacity()).and_then(|n| n.checked_add(128))).ok_or_else(overflow)?,
-                Lookup::Table(name, table) => name_bytes(name).checked_add(table.as_ref().map(table_bytes).transpose()?.unwrap_or(0)).ok_or_else(overflow)?,
-                Lookup::Tables(database, tables) => {
-                    let mut size = tables.capacity().checked_mul(std::mem::size_of::<TableBinding>()).and_then(|n| n.checked_add(database.capacity())).ok_or_else(overflow)?;
-                    for table in tables { size = size.checked_add(table_bytes(table)?).ok_or_else(overflow)?; }
-                    size
-                }
-                Lookup::TransactionScoped(_) => 0,
-            };
-            bytes = bytes.checked_add(size).ok_or_else(overflow)?;
+            bytes = catalog_step::checked_bytes_add(bytes, lookup_entry_retained_bytes(lookup)?)
+                .ok_or_else(catalog_lookup_overflow)?;
         }
         Ok(bytes)
     }
@@ -671,11 +736,15 @@ impl CatalogLookups {
         let mut passed: Vec<&QualifiedTable> = Vec::new();
         for lookup in &self.0 {
             let Lookup::Table(name, binding) = lookup else { continue };
-            if !bound && binding.is_none() { reached.entry(name.table.clone()).or_insert(false); }
             passed.retain(|earlier| earlier.table.table == name.table.table && earlier.database == name.database);
-            if binding.is_none() { passed.push(name); continue; }
-            reached.insert(name.table.clone(), true);
-            for earlier in passed.drain(..) { reached.insert(earlier.table.clone(), false); }
+            match catalog_step::reached_table_action(bound, binding.is_some()) {
+                ReachedAction::RecordMissingAndPass => { reached.entry(name.table.clone()).or_insert(false); passed.push(name); }
+                ReachedAction::PassOnly => { passed.push(name); }
+                ReachedAction::RecordFoundAndDrainPassed => {
+                    reached.insert(name.table.clone(), true);
+                    for earlier in passed.drain(..) { reached.insert(earlier.table.clone(), false); }
+                }
+            }
         }
         reached.into_iter().collect()
     }

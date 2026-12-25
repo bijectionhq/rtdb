@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of an attempt before its first swap.
@@ -50,7 +50,7 @@ pub struct SendRun {
 /// The end `Ok` lets the attempt send its swaps.
 pub type Turn<F> = Next<Act, SendRun, Result<(), Unfinished<F>>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the attempt. They have no definition, so whatever is proved holds for every history.
@@ -118,7 +118,7 @@ impl<F> Law<Act, Told<F>, Result<(), Unfinished<F>>> for SendRun {
 }
 
 /// Begins one attempt.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         leads::<Act, Told<F>, Result<(), Unfinished<F>>, SendRun>(out, ()),
         out == first::<F>(),
@@ -127,10 +127,10 @@ pub fn begin<F>() -> Turn<F> {
     Next::Ask(Act::Announce, SendRun { stage: Stage::Announcing })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SendRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<F>, Result<(), Unfinished<F>>, SendRun>(out, ()),
@@ -148,7 +148,7 @@ impl SendRun {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F> Plan<Act, Told<F>, Result<(), Unfinished<F>>> for SendRun {
     fn step(self, answer: Told<F>) -> Turn<F> {
         self.on(answer)

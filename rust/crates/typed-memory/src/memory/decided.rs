@@ -5,7 +5,7 @@
 //! so no guard, condition or operation stands in a journal that an erase does not reach. Installing it judges nothing: the
 //! live decision installs the same record, so both leave one state.
 
-use super::{*, ancestry::{Ancestry, Step}};
+use super::{*, ancestry::{Ancestry, Step}, decided_step};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
 
@@ -195,39 +195,25 @@ impl DecidedSubmit {
         if decided.coherent() { Ok(decided) } else { Err(invalid()) }
     }
 
+    fn payload_coherent(&self) -> bool {
+        match &self.recorded {
+            Recorded::Applied { batch_digest, row_deadlines, .. } =>
+                decided_step::applied_payload_coherent(*batch_digest == self.fingerprint, row_deadlines.len(), self.arm.deadlines.len()),
+            Recorded::Refused { .. } => self.arm == ArmEffects::default(),
+        }
+    }
+
     fn coherent(&self) -> bool {
         let head = self.head();
-        head.time.is_some() && head.cut.through.0 != 0 && head.cut.log.bytes() == self.request.database_id
-            && self.request.fingerprint(self.cover).is_ok_and(|fingerprint| fingerprint == self.fingerprint)
-            && (!self.withheld || self.erases())
-            && match &self.recorded {
-                Recorded::Applied { batch_digest, row_deadlines, .. } =>
-                    *batch_digest == self.fingerprint && row_deadlines.len() == self.arm.deadlines.len(),
-                Recorded::Refused { .. } => self.arm == ArmEffects::default(),
-            }
+        let fp_ok = self.request.fingerprint(self.cover).is_ok_and(|fingerprint| fingerprint == self.fingerprint);
+        decided_step::decided_coherent(
+            head.time.is_some(), head.cut.through.0, head.cut.log.bytes() == self.request.database_id,
+            fp_ok, self.withheld, self.erases(), self.payload_coherent(),
+        )
     }
 }
 
 impl MemoryDatabase {
-    /// Installs a decision this engine or its [`fork_snapshot`](Self::fork_snapshot) made at the next position, and answers
-    /// what the decision answered. Nothing of it is judged again: neither a guard, the window, a lease nor a bound. The
-    /// receipt keys, the pin fence, the erases this member owes and the position are the engine's own and are checked as a
-    /// live decision's are. A record of another database, another position or a key in use is refused and changes nothing.
-    /// So is one decided on another log, whatever its position: it names the log it continues.
-    ///
-    /// The owner holds the order from the decision to the install. Nothing else may take a position of this engine in
-    /// between: no submission, pin or restore, and no erase of the family. An erase that does so takes the record's
-    /// position, and the record installs nowhere (`HistoryRegressed`). Nobody was answered from it, so the owner removes its
-    /// bytes from the journal, which the erase does not reach, before or with the next entry it writes, and decides the
-    /// request again under the same key, which is still free. At recovery the owner installs the records in their order. One
-    /// that is refused there was not removed, so the journal and the checkpoint do not belong together: the owner stops and
-    /// does not skip it, since a caller may hold its answer. The erases of a linked family are part of that order: each is
-    /// issued again only after the records that were installed before it.
-    ///
-    /// The token key has no rotation today. One would need an empty journal and a new checkpoint first: the name of a log is
-    /// taken under that key, so after the rotation a record that continues one decided under the old key is refused.
-    ///
-    /// A turn a live decision held is not in the record. An engine rebuilt from a snapshot lets such a turn lapse.
     pub fn install_decided(&mut self, decided: &DecidedSubmit) -> Result<SubmitOrder, Refusal> {
         let unavailable = |_: Anomaly| Refusal::EvidenceUnavailable;
         self.check_fault("submit").map_err(unavailable)?;
@@ -273,14 +259,18 @@ impl MemoryDatabase {
     pub(super) fn check_pin_fence(
         &mut self, principal: &Digest, retry_key: &RetryIdentity, within: Option<HistoryWindow>,
     ) -> Result<(), Refusal> {
-        if !self.retention.has_settlements() { return Ok(()); }
-        if self.pin_request_refused(principal, retry_key) { return Err(Refusal::KeyConflict); }
-        if !self.within_arm_fence(principal, retry_key, within.and_then(HistoryWindow::before)) {
-            // A definite refusal, so the pins armed on it settle as refused.
-            self.refuse_pin_request(principal, retry_key);
-            return Err(Refusal::OutsideWindow(WindowSide::Late));
+        let has_settlements = self.retention.has_settlements();
+        let refused = has_settlements && self.pin_request_refused(principal, retry_key);
+        let within_fence = !has_settlements || refused || self.within_arm_fence(principal, retry_key, within.and_then(HistoryWindow::before));
+        match decided_step::pin_fence_verdict(has_settlements, refused, within_fence) {
+            decided_step::PinFenceVerdict::Allowed => Ok(()),
+            decided_step::PinFenceVerdict::KeyConflict => Err(Refusal::KeyConflict),
+            decided_step::PinFenceVerdict::OutsideLateWindow => {
+                // A definite refusal, so the pins armed on it settle as refused.
+                self.refuse_pin_request(principal, retry_key);
+                Err(Refusal::OutsideWindow(WindowSide::Late))
+            }
         }
-        Ok(())
     }
 
     /// The state `decided` leaves over this head, with nothing published.
@@ -309,12 +299,13 @@ impl MemoryDatabase {
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         let raised = decided.arm.raised();
         state.generation_floors.join(&raised);
-        if decided.erases() || decided.applied_writes().iter().any(|write| {
+        let raises_cover = decided.erases() || decided.applied_writes().iter().any(|write| {
             matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::InstantSeries(_))
-        }) {
-            state.custody_edep = state.custody_edep.max(decided.cover);
-        }
-        if decided.branch().is_some() && !(decided.arm.reactions.is_empty() && state.reactions.is_empty()) {
+        });
+        state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, raises_cover);
+        if decided_step::should_apply_reactions(
+            decided.branch().is_some(), decided.arm.reactions.is_empty(), state.reactions.is_empty(),
+        ) {
             let edits: Vec<_> = decided.arm.reactions.iter().cloned().map(Mutation::Reaction).collect();
             let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
             // The samples that this submit's erase takes, which no write of it names.
@@ -361,9 +352,6 @@ impl MemoryDatabase {
         let receipt = if decided.withheld {
             MemoryReceipt::Redacted { position }
         } else {
-            // The receipt depends on every row it writes and every row its decision read (`spec/erasure.allium`
-            // ReceiptsRedactWhatErasureCovers): an erase closing any of their units redacts it ([`MemoryReceipt::read`]).
-            // An erase's own receipt keeps an answer that only acknowledges it, and any other is withheld from its first retry.
             let mut units = decided.units.clone();
             units.extend(decided.applied_writes().iter().filter_map(|write| match write {
                 Write::Put { row, .. } => Some(row.units.iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),

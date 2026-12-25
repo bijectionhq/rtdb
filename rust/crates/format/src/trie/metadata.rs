@@ -6,7 +6,7 @@ use {
 use super::bloom::Bloom;
 
 use super::reach_step::{Extent, Limits, all_known};
-use super::select_step::{Content, Dated, ScanBounds, select};
+use super::select_step::{Dated, ScanBounds, may_show_page, select};
 use super::summary_step::{Bounds, BoundsSummary, join_summary};
 #[cfg(test)]
 use super::summary_step::join_position;
@@ -292,7 +292,7 @@ pub fn select_pages_with_scratch<'a>(
 }
 
 fn select_pages_impl<'a>(
-    pages: impl Iterator<Item = &'a PageSummary>, options: PruningOptions, content_matches: impl FnMut(&PageSummary) -> bool,
+    pages: impl Iterator<Item = &'a PageSummary>, options: PruningOptions, mut content_matches: impl FnMut(&PageSummary) -> bool,
     eligible: &mut Vec<&'a PageSummary>, emitted: &mut Vec<&'a PageSummary>, dependent: &mut Vec<&'a PageSummary>,
 ) {
     eligible.clear();
@@ -303,12 +303,6 @@ fn select_pages_impl<'a>(
         std::mem::swap(eligible, emitted);
         return;
     }
-    let dated: Vec<Dated<'a, PageSummary>> = eligible.iter().filter_map(|&page| {
-        let temporal = page.temporal?;
-        let recency = page.recency?;
-        Some(Dated { page, extent: temporal.extent(), recency: recency.0 })
-    }).collect();
-    let refs: Vec<&Dated<'a, PageSummary>> = dated.iter().collect();
     let read = ScanBounds {
         valid: (options.bounds.valid_time.lower().0, options.bounds.valid_time.upper().0),
         system: (options.bounds.system_time.lower().0, options.bounds.system_time.upper().0),
@@ -317,17 +311,18 @@ fn select_pages_impl<'a>(
             projects: options.projects_temporal_columns && !options.clamp_valid_time,
         },
     };
+    let dated: Vec<Dated<'a, PageSummary>> = eligible.iter().filter_map(|&page| {
+        let temporal = page.temporal?;
+        let recency = page.recency?;
+        let extent = temporal.extent();
+        let matched = may_show_page(read, extent, recency.0) && content_matches(page);
+        Some(Dated { page, extent, recency: recency.0, matched })
+    }).collect();
+    let refs: Vec<&Dated<'a, PageSummary>> = dated.iter().collect();
     let mut selected = Vec::with_capacity(refs.len());
     let mut work = Vec::with_capacity(refs.len());
-    select(read, &mut Asked(content_matches), refs.as_slice(), &mut selected, &mut work);
+    select(read, refs.as_slice(), &mut selected, &mut work);
     emitted.extend(selected.into_iter().map(|dated| dated.page));
-}
-
-/// The caller's content test.
-struct Asked<F>(F);
-
-impl<F: FnMut(&PageSummary) -> bool> Content<PageSummary> for Asked<F> {
-    fn matches(&mut self, page: &PageSummary) -> bool { (self.0)(page) }
 }
 
 #[cfg(test)]

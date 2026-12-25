@@ -28,6 +28,7 @@ use super::{
     admission::{Activation, Admission, Admitted, Load, store_prefix},
     key_watch::KeySeat,
     pass_step::{NextEnd, left_after},
+    residency_step,
     NodePresence,
 };
 
@@ -73,15 +74,9 @@ impl InUse {
         let seat = self.attachment.upgrade().ok_or_else(not_held)?;
         let epoch = scope.r#ref.writer_epoch;
         seat.writer().require_scope_in_pool(epoch, Some(scope.pool.as_str())).await?;
-        if scope.r#ref.database_id != Db(self.db_id.uuid())
-            || &scope.pool != node.seats.pool() || &scope.cell != node.seats.cell()
-            || !node.standing.borrow().may_hold() || node.presence.is_draining()
-            || Serving::read(occupancy(&seat).epoch(), node.seats.names_active(observed, &seat, epoch)).is_none()
-            || !node.residency.holdings.lock().get(&self.db_id).is_some_and(|(current, attachment)| {
-                Arc::ptr_eq(&current.seat, &seat) && current.writer_epoch() == epoch
-                    && attachment.erase_only.is_none() && matches!(attachment.usage, Usage::Serving(n) if n > 0)
-            })
-        {
+        let scope_ok = node.active_scope_matches(self.db_id, scope, observed, &seat, epoch);
+        let holding_ok = node.active_holding_matches(self.db_id, &seat, epoch);
+        if !scope_ok || !holding_ok {
             return Err(not_held());
         }
         Ok(())
@@ -161,11 +156,9 @@ impl HeldDesk<'_> {
         let (node, db) = (self.node, Db(self.db_id.uuid()));
         let Some(EnteredSeat { seat, writer_epoch, .. }) = &self.entered else { return Err(not_held()) };
         let Some(observed) = node.seats.observe(db).await? else { return Ok(AskingNews::Stale) };
-        let serves = node.seats.serves(db, &observed, seat, *writer_epoch).await?.is_some()
-            && occupancy(seat).holds(*writer_epoch)
-            && node.residency.holdings.lock().get(&self.db_id).is_some_and(|(current, _)| {
-                Arc::ptr_eq(&current.seat, seat) && current.writer_epoch() == *writer_epoch
-            });
+        let seats_serves = node.seats.serves(db, &observed, seat, *writer_epoch).await?.is_some();
+        let (same_seat, epoch_matches) = node.holding_seat_match(self.db_id, seat, *writer_epoch);
+        let serves = residency_step::held_seat_serves(seats_serves, occupancy(seat).holds(*writer_epoch), same_seat, epoch_matches);
         Ok(if serves { AskingNews::Serves } else { AskingNews::Stale })
     }
 
@@ -240,6 +233,46 @@ impl NodeServing {
             tick: options.reseal_every.max(MIN_TICK),
             idle_park: options.idle_park,
         }
+    }
+
+    fn may_hold_now(&self) -> bool {
+        residency_step::node_may_hold(self.presence.is_draining(), self.standing.borrow().may_hold())
+    }
+
+    fn active_scope_matches(
+        &self,
+        db_id: DatabaseId,
+        scope: &rtdb_cell_records::records::ServingScope,
+        observed: &rtdb_log::scoped_head::HeadObservation,
+        seat: &Arc<Seat>,
+        epoch: u64,
+    ) -> bool {
+        let serving_active = Serving::read(occupancy(seat).epoch(), self.seats.names_active(observed, seat, epoch)).is_some();
+        residency_step::active_writer_scope_matches(
+            scope.r#ref.database_id == Db(db_id.uuid()),
+            &scope.pool == self.seats.pool(),
+            &scope.cell == self.seats.cell(),
+            self.may_hold_now(),
+            serving_active,
+        )
+    }
+
+    fn active_holding_matches(&self, db_id: DatabaseId, seat: &Arc<Seat>, epoch: u64) -> bool {
+        let holdings = self.residency.holdings.lock();
+        let Some((current, attachment)) = holdings.get(&db_id) else { return false };
+        let serving_count = match attachment.usage { Usage::Serving(n) => n, Usage::Parking => 0 };
+        residency_step::active_writer_holding_matches(
+            Arc::ptr_eq(&current.seat, seat),
+            current.writer_epoch() == epoch,
+            attachment.erase_only.is_some(),
+            serving_count,
+        )
+    }
+
+    fn holding_seat_match(&self, db_id: DatabaseId, seat: &Arc<Seat>, epoch: u64) -> (bool, bool) {
+        self.residency.holdings.lock().get(&db_id).map_or((false, false), |(current, _)| {
+            (Arc::ptr_eq(&current.seat, seat), current.writer_epoch() == epoch)
+        })
     }
 
     pub fn acts(&self) -> &Arc<LifecycleActs> { &self.acts }
@@ -334,9 +367,10 @@ impl NodeServing {
         let Some(observed) = self.seats.observe(db).await? else { return self.unplaced(db).await };
         self.log().database(db.0).require_not_moving(&observed.head).await.map_err(log_error)?;
         Ok(match records.departure(cell, source, db, &observed.head).await? {
-            Departure::Moved(route) if route.pool == binding.pool && route.generation == binding.route_generation =>
-                Verdict::Moved { pool: route.pool, route_generation: route.generation },
-            Departure::Moved(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
+            Departure::Moved(route) => match residency_step::departed_move_verdict(route.pool == binding.pool, route.generation == binding.route_generation) {
+                residency_step::DepartedMoveVerdict::Moved => Verdict::Moved { pool: route.pool, route_generation: route.generation },
+                residency_step::DepartedMoveVerdict::InFlight => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
+            },
             Departure::Gone => Verdict::Gone,
         })
     }
@@ -351,7 +385,7 @@ impl NodeServing {
     async fn wake_admitted(&self, db_id: DatabaseId, kind: WakeKind, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let db = Db(db_id.uuid());
         if budget.expired() { return Err(dispatch_unavailable()); }
-        if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
+        if !self.may_hold_now() { return Ok((Verdict::Redirect { to: None }, None)); }
         if let Some(verdict) = self.held_verdict(db_id, kind, budget).await { return verdict; }
         let node = self.me.upgrade().ok_or_else(not_held)?;
         let budget = budget.clone();
@@ -361,7 +395,10 @@ impl NodeServing {
     /// The seat of an admitted wake and the serving region over it.
     async fn seat_and_serve(&self, db: Db, kind: WakeKind, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let basis = self.wake_basis(db, budget).await;
-        let activation = if matches!(basis, WakeBasis::Absent(_)) { Activation::Failover } else { Activation::Wake };
+        let activation = match residency_step::wake_activation_kind(matches!(basis, WakeBasis::Absent(_))) {
+            residency_step::WakeActivation::Failover => Activation::Failover,
+            residency_step::WakeActivation::Wake => Activation::Wake,
+        };
         let admitted = match budget.run(self.admit(activation, db)).await.ok_or_else(dispatch_unavailable)? {
             Ok(admitted) => admitted,
             Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
@@ -383,7 +420,7 @@ impl NodeServing {
     /// A database held here for a transient erase answers `rtdb/suspended`.
     pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<(Verdict, Option<InUse>)> {
         let budget = &DispatchBudget::standard(&self.monotonic);
-        if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
+        if !self.may_hold_now() { return Ok((Verdict::Redirect { to: None }, None)); }
         let db = Db(db_id.uuid());
         if let Some(verdict) = self.held_verdict(db_id, WakeKind::Demand, budget).await {
             return verdict;
@@ -398,19 +435,25 @@ impl NodeServing {
     /// it reads that segment's key, then creates and deletes one of its own (`logkeeper::Log::probe_keys`). `Ok` is about
     /// this moment. A node that would refuse the handoff proves nothing.
     pub async fn prove_keys(&self, asked: &crate::peer::ProbeKeys, asker: KeyDigest) -> Result<()> {
-        if self.presence.is_draining() || !self.standing.borrow().may_hold() || asked.successor != self.seats.me() {
+        let successor_matches = !(asked.successor != self.seats.me());
+        if !residency_step::prove_keys_admitted(self.may_hold_now(), successor_matches) {
             return Err(not_held());
         }
         let segment = SegmentId(asked.segment.as_u128());
-        DispatchBudget::standard(&self.monotonic).run(async {
-            let head = self.seats.observe(asked.db).await?.ok_or_else(not_held)?.head;
-            let named = head.version.0 == asked.head && head.value.segment().is_some_and(|current| current.id == segment)
-                && matches!(&head.value, Head::Hot { writer, .. } if *writer == asker);
-            if !named {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_MOVING, "The head is not the one the question names"));
-            }
-            self.log().database(asked.db.0).probe_keys(segment).await
-        }).await.ok_or_else(dispatch_unavailable)?
+        DispatchBudget::standard(&self.monotonic)
+            .run(self.prove_keys_observed(asked, asker, segment))
+            .await
+            .ok_or_else(dispatch_unavailable)?
+    }
+
+    async fn prove_keys_observed(&self, asked: &crate::peer::ProbeKeys, asker: KeyDigest, segment: SegmentId) -> Result<()> {
+        let head = self.seats.observe(asked.db).await?.ok_or_else(not_held)?.head;
+        let named = head.version.0 == asked.head && head.value.segment().is_some_and(|current| current.id == segment)
+            && matches!(&head.value, Head::Hot { writer, .. } if *writer == asker);
+        if !named {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_MOVING, "The head is not the one the question names"));
+        }
+        self.log().database(asked.db.0).probe_keys(segment).await
     }
 
     async fn take_handoff(&self, db: Db, handed: Handed, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
@@ -535,38 +578,38 @@ impl NodeServing {
         let victims = self.residency.holdings.lock().lru_idle_victims();
         let mut evicted = 0usize;
         for victim in victims {
-            if victim == exclude_id {
-                continue;
-            }
-            if evicted > 0
-                && !self.admission.is_awake_pressured(self.load())
-                && !rtdb_effects::buggify!("cell.residency.early_pressure_evict", 150_000)
-            {
+            if victim == exclude_id { continue; }
+            let force_early = rtdb_effects::buggify!("cell.residency.early_pressure_evict", 150_000);
+            if residency_step::pressure_evict_should_stop(evicted, self.admission.is_awake_pressured(self.load()), force_early) {
                 break;
             }
-            let Some((serving, transient_erase)) = self.residency.holdings.lock().get(&victim)
-                .map(|(seated, att)| (Arc::clone(&seated.seat), att.erase_only.is_some()))
-            else {
-                continue;
-            };
-            if !transient_erase && let Err(error) = self.plan_jobs_for(victim, Some(&serving)).await {
-                tracing::warn!(db_id = %victim, code = %error.code.name, "Skipping pressure eviction: maintenance demand publish failed");
-                continue;
-            }
-            match self.park_idle_seat(victim, &serving, transient_erase).await {
-                Ok(true) => {
-                    evicted += 1;
-                    if !self.admission.is_awake_pressured(self.load()) {
-                        break;
-                    }
-                }
-                Ok(false) => {}
-                Err(error) => {
-                    tracing::warn!(db_id = %victim, code = %error.code.name, "Pressure eviction of an idle seat failed");
-                }
+            if self.evict_one_idle_victim(victim).await {
+                evicted += 1;
+                if !self.admission.is_awake_pressured(self.load()) { break; }
             }
         }
         evicted
+    }
+
+    async fn evict_one_idle_victim(&self, victim: DatabaseId) -> bool {
+        let Some((serving, transient_erase)) = self.residency.holdings.lock().get(&victim)
+            .map(|(seated, att)| (Arc::clone(&seated.seat), att.erase_only.is_some()))
+        else {
+            return false;
+        };
+        if residency_step::pressure_evict_needs_plan(transient_erase)
+            && let Err(error) = self.plan_jobs_for(victim, Some(&serving)).await
+        {
+            tracing::warn!(db_id = %victim, code = %error.code.name, "Skipping pressure eviction: maintenance demand publish failed");
+            return false;
+        }
+        match self.park_idle_seat(victim, &serving, transient_erase).await {
+            Ok(parked) => parked,
+            Err(error) => {
+                tracing::warn!(db_id = %victim, code = %error.code.name, "Pressure eviction of an idle seat failed");
+                false
+            }
+        }
     }
 
     /// Effective `idle_park` duration, tightened adaptively as node open-slot utilization rises above 75%.
@@ -604,26 +647,30 @@ impl NodeServing {
         let reopening: Reopening = Box::new(move || attachments.reopen(&name));
         let _kept = self.residency.tenancy(db);
         match self.acts.roll_seat(db, expected, reopening).await {
-            Ok(Rolled::InPlace) => {
-                tracing::info!(%db, "The writer rolled onto a fresh segment");
-                let serving = self.residency.holdings.lock().get(&db_id)
-                    .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, expected))
-                    .map(|(seated, _)| Arc::clone(&seated.seat));
-                if let Some(serving) = serving {
-                    self.cover_rolled(db, serving).await;
-                }
-            }
-            // Holding the reopen until the fresh writer serves keeps a session of this tenure waiting for it. A takeover
-            // in between serves another epoch, which the session refuses.
-            Ok(Rolled::Reseated(_reopen)) => {
-                tracing::info!(%db, "The writer resealed onto a fresh segment");
-                // The fresh writer's serving region covers the fenced segment below it.
-                if let Err(error) = self.serve_seated(db, WakeKind::Erasure).await {
-                    tracing::warn!(%db, code = %error.code.name, "The resealed writer did not start serving; the next request seals onward");
-                }
-            }
+            Ok(Rolled::InPlace) => self.after_in_place_roll(db, db_id, expected).await,
+            Ok(Rolled::Reseated(_reopen)) => self.after_reseated_roll(db).await,
             Ok(Rolled::Kept | Rolled::Released) => {}
             Err(error) => tracing::warn!(%db, code = %error.code.name, "A self-seal failed; the next request or the awake timer seals onward"),
+        }
+    }
+
+    async fn after_in_place_roll(&self, db: Db, db_id: DatabaseId, expected: &Arc<Seat>) {
+        tracing::info!(%db, "The writer rolled onto a fresh segment");
+        let serving = self.residency.holdings.lock().get(&db_id)
+            .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, expected))
+            .map(|(seated, _)| Arc::clone(&seated.seat));
+        if let Some(serving) = serving {
+            self.cover_rolled(db, serving).await;
+        }
+    }
+
+    /// Holding the reopen until the fresh writer serves keeps a session of this tenure waiting for it. A takeover
+    /// in between serves another epoch, which the session refuses.
+    async fn after_reseated_roll(&self, db: Db) {
+        tracing::info!(%db, "The writer resealed onto a fresh segment");
+        // The fresh writer's serving region covers the fenced segment below it.
+        if let Err(error) = self.serve_seated(db, WakeKind::Erasure).await {
+            tracing::warn!(%db, code = %error.code.name, "The resealed writer did not start serving; the next request seals onward");
         }
     }
 
@@ -684,40 +731,42 @@ impl NodeServing {
     async fn serve(&self, db: Db, serving: Arc<Seat>, region: ServingRegion) -> Result<InUse> {
         let ServingRegion { placement, permit, feed_key, rolled, erase_only } = region;
         let db_id = DatabaseId::from(db.0);
-        let residency = self.me.clone();
         let hold_attachment = Arc::downgrade(&serving);
-        let attachment = hold_attachment.clone();
+        self.register_progress_hook(db_id, &serving, hold_attachment.clone());
+        let access = self.reads.attachment_access(db).await?;
+        self.attachments.attach(catalog_name(db_id), Arc::clone(serving.handle()), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
+        let transient_erase = erase_only.is_some();
+        if !self.attach_holding(db_id, &serving, erase_only, rolled) { return Err(not_held()); }
+        let hold = InUse { residency: self.me.clone(), db_id, attachment: hold_attachment };
+        self.residency.rescheduled.notify_one();
+        if residency_step::should_spawn_cover_rolled(rolled, transient_erase) && let Some(residency) = self.me.upgrade() {
+            tokio::spawn(async move { residency.cover_rolled(db, serving).await });
+        }
+        Ok(hold)
+    }
+
+    fn register_progress_hook(&self, db_id: DatabaseId, serving: &Arc<Seat>, attachment: Weak<Seat>) {
+        let residency = self.me.clone();
         serving.writer().on_local_progress(move || {
             if let Some(residency) = residency.upgrade() {
                 residency.appended(db_id, &attachment);
             }
         });
-        let access = self.reads.attachment_access(db).await?;
-        self.attachments.attach(catalog_name(db_id), Arc::clone(serving.handle()), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
+    }
+
+    fn attach_holding(&self, db_id: DatabaseId, serving: &Arc<Seat>, erase_only: Option<Anomaly>, rolled: bool) -> bool {
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
-        let transient_erase = erase_only.is_some();
-        let attached = {
-            let mut holdings = self.residency.holdings.lock();
-            let attached = holdings.attach(db_id, &serving, ServingAttachment {
-                erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
-                standing_due: now + STANDING_READ_EVERY, standing_read: now,
-                jobs: JobPlan::Deferred { recovering: rolled },
-            }, now);
-            if attached {
-                let effective = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
-                if effective < self.idle_park {
-                    holdings.tighten_idle_deadlines(effective, now);
-                }
-            }
-            attached
-        };
-        if !attached { return Err(not_held()); }
-        let hold = InUse { residency: self.me.clone(), db_id, attachment: hold_attachment };
-        self.residency.rescheduled.notify_one();
-        if rolled && !transient_erase && let Some(residency) = self.me.upgrade() {
-            tokio::spawn(async move { residency.cover_rolled(db, serving).await });
+        let mut holdings = self.residency.holdings.lock();
+        let attached = holdings.attach(db_id, serving, ServingAttachment {
+            erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
+            standing_due: now + STANDING_READ_EVERY, standing_read: now,
+            jobs: JobPlan::Deferred { recovering: rolled },
+        }, now);
+        let effective = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
+        if residency_step::should_tighten_idle_deadlines(attached, effective.as_nanos(), self.idle_park.as_nanos()) {
+            holdings.tighten_idle_deadlines(effective, now);
         }
-        Ok(hold)
+        attached
     }
 
     pub(super) async fn maintenance_seat(&self, database: DatabaseId, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
@@ -731,50 +780,13 @@ impl NodeServing {
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         use rtdb_cell_due::due_runner::MaintenanceWork;
-        use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
         let db = Db(hold.db_id.uuid());
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
-        if let MaintenanceWork::ExpireIndex(expiry) = work {
-            let receipt = seat.writer().expire_index_stage(expiry.clone()).await?;
-            return match receipt.adapter {
-                Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {
-                    let cancellation = seat.bind_maintenance()?;
-                    seat.writer().flush().await?;
-                    let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref(), &cancellation).await?;
-                    if cancellation.is_cancelled() { return Err(not_held()); }
-                    if owed {
-                        Ok(MaintenanceProgress::RetrySoon)
-                    } else {
-                        self.require_in_tenure(db, &hold).await?;
-                        Ok(MaintenanceProgress::Done)
-                    }
-                }
-                Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(MaintenanceProgress::RetrySoon),
-                other => Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, format!("Index stage expiry answered {other:?}"))),
-            };
-        }
-        if let MaintenanceWork::ReplaceDamagedRoot { root } = work {
-            seat.writer().flush().await?;
-            seat.writer().replace_damaged_root(*root).await?;
-            self.require_in_tenure(db, &hold).await?;
-            return Ok(MaintenanceProgress::Done);
-        }
         if matches!(work, MaintenanceWork::HeldCopies) {
             // It waits its turn behind an erase that is under way here. One whose record can still land keeps the due.
             let finished = seat.writer().finish_erases().await?;
             self.require_in_tenure(db, &hold).await?;
             return Ok(if finished { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon });
-        }
-        if matches!(work, MaintenanceWork::SettleHoldLease) {
-            let settled = seat.writer().settle_hold_lease().await?;
-            self.require_in_tenure(db, &hold).await?;
-            return Ok(if settled { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon });
-        }
-        if matches!(work, MaintenanceWork::RowExpiry) {
-            self.require_in_tenure(db, &hold).await?;
-            let status = seat.writer().status();
-            let again = status.expiry_invitation.fired(status.row_expiry_due, self.presence.wall.now().as_micros());
-            return Ok(again.map_or(MaintenanceProgress::Done, |at_micros| MaintenanceProgress::RetryAt { at_micros }));
         }
         if matches!(work, MaintenanceWork::PruneHistory) {
             // It leaves a maintenance pass that is running here alone.
@@ -782,6 +794,94 @@ impl NodeServing {
             self.require_in_tenure(db, &hold).await?;
             return Ok(MaintenanceProgress::Done);
         }
+        if let Some(done) = self.maintain_special_work(db, &hold, &seat, work).await? {
+            return Ok(done);
+        }
+        self.maintain_held_pass(db, hold, &seat).await
+    }
+
+    async fn maintain_expire_index(
+        &self,
+        db: Db,
+        hold: &InUse,
+        seat: &Arc<Seat>,
+        expiry: &rtdb_typed::submit::ExpireIndexStage,
+    ) -> Result<crate::peer::MaintenanceProgress> {
+        use crate::peer::MaintenanceProgress;
+        use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
+        let receipt = seat.writer().expire_index_stage(expiry.clone()).await?;
+        let applied_or_validated = matches!(receipt.adapter, Some(Evidence::Applied { .. } | Evidence::Validated { .. }));
+        let early_window = matches!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))));
+        match residency_step::expire_stage_outcome(applied_or_validated, early_window) {
+            residency_step::ExpireStageOutcome::Retire => self.retire_expired_index_stage(db, hold, seat, expiry).await,
+            residency_step::ExpireStageOutcome::RetrySoon => Ok(MaintenanceProgress::RetrySoon),
+            residency_step::ExpireStageOutcome::Refused => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::DUE_EXECUTOR,
+                format!("Index stage expiry answered {:?}", receipt.adapter),
+            )),
+        }
+    }
+
+    async fn retire_expired_index_stage(
+        &self,
+        db: Db,
+        hold: &InUse,
+        seat: &Arc<Seat>,
+        expiry: &rtdb_typed::submit::ExpireIndexStage,
+    ) -> Result<crate::peer::MaintenanceProgress> {
+        use crate::peer::MaintenanceProgress;
+        let cancellation = seat.bind_maintenance()?;
+        seat.writer().flush().await?;
+        let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref(), &cancellation).await?;
+        match residency_step::expire_retire_action(cancellation.is_cancelled(), owed) {
+            residency_step::ExpireRetireAction::NotHeld => Err(not_held()),
+            residency_step::ExpireRetireAction::RetrySoon => Ok(MaintenanceProgress::RetrySoon),
+            residency_step::ExpireRetireAction::Done => {
+                self.require_in_tenure(db, hold).await?;
+                Ok(MaintenanceProgress::Done)
+            }
+        }
+    }
+
+    async fn maintain_special_work(
+        &self,
+        db: Db,
+        hold: &InUse,
+        seat: &Arc<Seat>,
+        work: &rtdb_cell_due::due_runner::MaintenanceWork,
+    ) -> Result<Option<crate::peer::MaintenanceProgress>> {
+        use crate::peer::MaintenanceProgress;
+        use rtdb_cell_due::due_runner::MaintenanceWork;
+        match work {
+            MaintenanceWork::ExpireIndex(expiry) => Ok(Some(self.maintain_expire_index(db, hold, seat, expiry).await?)),
+            MaintenanceWork::ReplaceDamagedRoot { root } => {
+                seat.writer().flush().await?;
+                seat.writer().replace_damaged_root(*root).await?;
+                self.require_in_tenure(db, hold).await?;
+                Ok(Some(MaintenanceProgress::Done))
+            }
+            MaintenanceWork::SettleHoldLease => {
+                let settled = seat.writer().settle_hold_lease().await?;
+                self.require_in_tenure(db, hold).await?;
+                Ok(Some(if settled { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon }))
+            }
+            MaintenanceWork::RowExpiry => {
+                self.require_in_tenure(db, hold).await?;
+                let status = seat.writer().status();
+                let again = status.expiry_invitation.fired(status.row_expiry_due, self.presence.wall.now().as_micros());
+                Ok(Some(again.map_or(MaintenanceProgress::Done, |at_micros| MaintenanceProgress::RetryAt { at_micros })))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    async fn maintain_held_pass(
+        &self,
+        db: Db,
+        hold: InUse,
+        seat: &Arc<Seat>,
+    ) -> Result<crate::peer::MaintenanceProgress> {
+        use crate::peer::MaintenanceProgress;
         let cancellation = seat.bind_maintenance()?;
         // Nothing else records an ancestor's erase in a fork that stays awake. Its feeds name the erase from this record on.
         seat.writer().apply_lineage_masks().await?;
@@ -813,18 +913,19 @@ impl NodeServing {
                 left_after(more, next).into()
             }
         };
-        if let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0))
-            .witness_scope()
-            .await
-            && let Ok(witness) = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)
-            && let Err(error) = self.control.reclaim_expired_receipt_births(witness, 64).await
-        {
-            tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
-        }
+        self.reclaim_birth_floor(db).await;
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
         passed.map(|_| progress)
+    }
+
+    async fn reclaim_birth_floor(&self, db: Db) {
+        let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0)).witness_scope().await else { return };
+        let Ok(witness) = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed) else { return };
+        if let Err(error) = self.control.reclaim_expired_receipt_births(witness, 64).await {
+            tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
+        }
     }
 
     pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::peer::HoldCloseOutcome> {
@@ -897,7 +998,7 @@ impl NodeServing {
 
     /// Refreshes the park under the same admission bounds as an ordinary wake.
     pub(crate) async fn refresh_park_recovery(&self, db: Db, expected_version: u64) -> Result<()> {
-        if self.presence.is_draining() || !self.standing.borrow().may_hold() {
+        if !self.may_hold_now() {
             return Err(not_held());
         }
         let route = self.seats.registers().control_records().read_route(self.seats.cell(), db).await?;
@@ -924,20 +1025,23 @@ impl NodeServing {
     /// Reconciles any writer a refused park or refresh left seated without a serving region: a live node serves it
     /// again so its idle tick supervises and parks it; a draining or ineligible node releases it cleanly.
     async fn settle_unparked(&self, db: Db) {
-        if !self.residency.has_unserved_seat(db) { return }
-        if self.presence.is_draining() || !self.standing.borrow().may_hold() {
-            self.acts.release_unserved(db).await;
-        } else {
-            self.serve_unparked(db).await;
+        match residency_step::unserved_seat_action(self.residency.has_unserved_seat(db), self.may_hold_now()) {
+            residency_step::UnservedSeatAction::Nothing => {}
+            residency_step::UnservedSeatAction::Release => self.acts.release_unserved(db).await,
+            residency_step::UnservedSeatAction::Serve => self.serve_unparked(db).await,
         }
     }
 
     /// Gives a writer that a due seated its serving region, whose tick does the work it came for and parks it when idle.
     /// A node that may serve nothing parks it at once.
     pub(super) async fn serve_woken(&self, db: Db) {
-        if !self.presence.is_draining() && self.standing.borrow().may_hold() { return self.serve_unparked(db).await; }
-        if let Err(error) = self.acts.park_unserved(db).await {
-            tracing::warn!(%db, code = %error.code.name, "A writer that a due seated on a node that stops could not be parked");
+        match residency_step::serve_woken_action(self.may_hold_now()) {
+            residency_step::ServeWokenAction::Serve => self.serve_unparked(db).await,
+            residency_step::ServeWokenAction::Park => {
+                if let Err(error) = self.acts.park_unserved(db).await {
+                    tracing::warn!(%db, code = %error.code.name, "A writer that a due seated on a node that stops could not be parked");
+                }
+            }
         }
     }
 
@@ -988,11 +1092,15 @@ impl NodeServing {
         let _kept = self.residency.tenancy(Db(db_id.uuid()));
         let parked = self.acts.park_seat(Db(db_id.uuid()), expected).await;
         drop(parking);
+        self.finish_park_seat(Db(db_id.uuid()), parked).await
+    }
+
+    async fn finish_park_seat<T>(&self, db: Db, parked: Result<Option<T>>) -> Result<bool> {
         match parked {
             Ok(Some(_)) => Ok(true),
             Ok(None) => Ok(false),
             Err(error) => {
-                self.settle_unparked(Db(db_id.uuid())).await;
+                self.settle_unparked(db).await;
                 Err(error)
             }
         }
@@ -1047,21 +1155,7 @@ impl NodeServing {
             let Some((seated, tenancy)) = holdings.get(&db_id) else { return; };
             (Arc::clone(&seated.seat), tenancy.usage, tenancy.erase_only.is_some(), self.park_due(&holdings, tenancy, now))
         };
-        if let Err(error) = self.read_standing_for(db, &serving, now).await {
-            tracing::warn!(%db, code = %error.code.name, "Could not read whether a held database is quarantined");
-            self.visit_soon_for(db_id, &serving);
-            return;
-        }
-        if !transient_erase && usage != Usage::Parking && let Err(error) = self.plan_jobs_for(db_id, Some(&serving)).await {
-            tracing::warn!(%db, code = %error.code.name, "Could not publish writer maintenance demand");
-            self.visit_soon_for(db_id, &serving);
-            return;
-        }
-        if !transient_erase && usage != Usage::Parking && let Err(error) = self.invite_row_expiry(db, &serving).await {
-            tracing::warn!(%db, code = %error.code.name, "Could not arm the row expiry of a held database");
-            self.visit_soon_for(db_id, &serving);
-            return;
-        }
+        if !self.visit_before_park(db_id, db, &serving, usage, transient_erase, now).await { return; }
         if park_due.is_some_and(|due| due <= 0) {
             match self.park_idle_seat(db_id, &serving, transient_erase).await {
                 Ok(true) => return,
@@ -1093,6 +1187,36 @@ impl NodeServing {
         if notify {
             self.residency.rescheduled.notify_one();
         }
+    }
+
+    async fn visit_before_park(
+        &self,
+        db_id: DatabaseId,
+        db: Db,
+        serving: &Arc<Seat>,
+        usage: Usage,
+        transient_erase: bool,
+        now: Instant,
+    ) -> bool {
+        if let Err(error) = self.read_standing_for(db, serving, now).await {
+            tracing::warn!(%db, code = %error.code.name, "Could not read whether a held database is quarantined");
+            self.visit_soon_for(db_id, serving);
+            return false;
+        }
+        if !residency_step::visit_runs_maintenance(transient_erase, usage == Usage::Parking) {
+            return true;
+        }
+        if let Err(error) = self.plan_jobs_for(db_id, Some(serving)).await {
+            tracing::warn!(%db, code = %error.code.name, "Could not publish writer maintenance demand");
+            self.visit_soon_for(db_id, serving);
+            return false;
+        }
+        if let Err(error) = self.invite_row_expiry(db, serving).await {
+            tracing::warn!(%db, code = %error.code.name, "Could not arm the row expiry of a held database");
+            self.visit_soon_for(db_id, serving);
+            return false;
+        }
+        true
     }
 
     /// Releases every seat whose head no read has found here for [`SEAT_UNREAD_FOR`]: another node may have sealed over
@@ -1188,52 +1312,63 @@ impl NodeServing {
     }
 
     async fn plan_jobs_for(&self, db_id: DatabaseId, expected: Option<&Arc<Seat>>) -> Result<()> {
-        let held = self.residency.holdings.lock().get(&db_id)
-            .filter(|(seated, tenancy)| {
-                expected.is_none_or(|expected| Arc::ptr_eq(&seated.seat, expected))
-                    && tenancy.erase_only.is_none()
-                    && tenancy.jobs.wants_root(tenancy.appended.is_some())
-            })
-            .map(|(seated, tenancy)| (Arc::clone(&seated.seat), seated.writer_epoch(), tenancy.appended));
-        let Some((serving, seated_epoch, appended)) = held else { return Ok(()); };
+        let Some((serving, seated_epoch, appended)) = self.plan_jobs_candidate(db_id, expected) else { return Ok(()); };
         let db = Db(db_id.uuid());
         let Some(tenancy) = self.acts.residency().get(db) else { return Ok(()); };
         let _turn = tenancy.lock_turn().await;
-        if !self.residency.holdings.lock().get(&db_id).is_some_and(|(seated, _)| {
-            Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch() == seated_epoch
-        }) {
-            return Ok(());
-        }
+        if !self.holding_still_seated(db_id, &serving, seated_epoch) { return Ok(()); }
         let home = serving.writer().job_root().await?;
         let inputs = JobInputs { home, owners: Vec::new(), appended };
-        {
-            let holdings = self.residency.holdings.lock();
-            let Some((_, current)) = holdings.get(&db_id).filter(|(seated, _)| {
-                Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch() == seated_epoch
-            }) else {
-                return Ok(());
-            };
-            if matches!(&current.jobs, JobPlan::Reported(previous) if *previous == inputs) { return Ok(()); }
+        if !self.needs_job_report(db_id, &serving, seated_epoch, &inputs) { return Ok(()); }
+        self.arm_maintenance_due(db).await?;
+        self.record_job_report(db_id, &serving, seated_epoch, inputs);
+        Ok(())
+    }
+
+    fn plan_jobs_candidate(&self, db_id: DatabaseId, expected: Option<&Arc<Seat>>) -> Option<(Arc<Seat>, u64, Option<Instant>)> {
+        let holdings = self.residency.holdings.lock();
+        let (seated, tenancy) = holdings.get(&db_id)?;
+        let expected_matches = expected.is_none_or(|expected| Arc::ptr_eq(&seated.seat, expected));
+        if !residency_step::plan_jobs_candidate_eligible(expected_matches, tenancy.erase_only.is_some(), tenancy.jobs.wants_root(tenancy.appended.is_some())) {
+            return None;
         }
-        if !matches!(
-            serving.writer().status().role,
-            rtdb_writer::Role::Writer(rtdb_value::coord::WriterEpoch(epoch)) if epoch == seated_epoch
-        ) {
-            return Ok(());
+        Some((Arc::clone(&seated.seat), seated.writer_epoch(), tenancy.appended))
+    }
+
+    fn holding_still_seated(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64) -> bool {
+        let (same_seat, epoch_matches) = self.holding_seat_match(db_id, serving, seated_epoch);
+        same_seat && epoch_matches
+    }
+
+    fn needs_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: &JobInputs) -> bool {
+        let writer_epoch = match serving.writer().status().role {
+            rtdb_writer::Role::Writer(rtdb_value::coord::WriterEpoch(epoch)) => Some(epoch),
+            _ => None,
+        };
+        let holdings = self.residency.holdings.lock();
+        let Some((seated, current)) = holdings.get(&db_id) else { return false };
+        if !residency_step::plan_jobs_epoch_still_active(Arc::ptr_eq(&seated.seat, serving), seated_epoch, seated.writer_epoch(), writer_epoch) {
+            return false;
         }
+        !matches!(&current.jobs, JobPlan::Reported(previous) if *previous == *inputs)
+    }
+
+    async fn arm_maintenance_due(&self, db: Db) -> Result<()> {
         let now = rtdb_cell_records::timing::wall_millis(self.presence.wall.as_ref());
-        let delay = i64::try_from(self.job_delay.as_millis()).unwrap_or(i64::MAX);
+        let delay = residency_step::clamp_nonnegative_i64(self.job_delay.as_millis());
         let due = [rtdb_cell_due::database_dues::DatabaseDue::after(
             self.seats.pool(), db, DueKind::Maintenance, now, delay, self.presence.node().as_str(),
         )];
-        self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await?;
+        self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await
+    }
+
+    fn record_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: JobInputs) {
         let mut holdings = self.residency.holdings.lock();
-        if let Some((_, current)) = holdings.get_mut(&db_id).filter(|(seated, _)| {
-            Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch() == seated_epoch
-        }) {
+        if let Some((seated, current)) = holdings.get_mut(&db_id)
+            && Arc::ptr_eq(&seated.seat, serving) && seated.writer_epoch() == seated_epoch
+        {
             current.jobs = JobPlan::Reported(inputs);
         }
-        Ok(())
     }
 
     /// Whether the writer `expected` serving `db` here still needs its roll (`SeatStatus::needs_reseal`).
@@ -1278,7 +1413,7 @@ const _: () = assert!(rtdb_effects::plaintext_hold::fits(
     rtdb_effects::plaintext_hold::PlaintextPlace::WriterRows,
 ));
 
-fn nanos(duration: Duration) -> i64 { i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX) }
+fn nanos(duration: Duration) -> i64 { residency_step::clamp_nonnegative_i64(duration.as_nanos()) }
 
 /// `at` in nanoseconds from `now`, negative where it passed.
 fn nanos_from(now: Instant, at: Instant) -> i64 {

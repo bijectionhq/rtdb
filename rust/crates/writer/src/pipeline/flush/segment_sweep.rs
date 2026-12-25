@@ -10,7 +10,7 @@
 
 use super::drop_scope::{JournalledDrop, JournalledKey, journalled_drop, owed_outside};
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// How many segments one pass walks down at most. Each step takes calls to the key homes, so no real log is this long, and a
@@ -104,6 +104,7 @@ pub enum Told<E> {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Pass {
     /// The deletion of the keys below a purged segment has begun, and nothing else was dropped.
     Clearing,
@@ -145,7 +146,7 @@ pub struct SegmentSweep {
 type End<E> = Result<Pass, Refusal<E>>;
 type Step<E> = Next<Ask, SegmentSweep, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the key homes, the journal and the log at hand. They have no definition, so whatever is proved holds for
@@ -345,7 +346,7 @@ pub proof fn only_a_purged_segment_clears_what_is_below(run: SegmentSweep, barri
 }
 
 /// `purged` says that the segment below the tail may be purged and that the journal does not show every older one settled.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, Result<Pass, Refusal<E>>, SegmentSweep>(out, limit),
 ))]
 pub fn begin<E>(limit: u64, purged: bool, tail: bool) -> Step<E> {
@@ -356,10 +357,10 @@ pub fn begin<E>(limit: u64, purged: bool, tail: bool) -> Step<E> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == oldest_first(rows@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == oldest_first(rows@)))]
 fn in_order(rows: &Vec<Row>) -> bool {
     let mut at = 1;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             1 <= at,
             at <= rows@.len() || at == 1,
@@ -375,7 +376,7 @@ fn in_order(rows: &Vec<Row>) -> bool {
 }
 
 /// Goes on with the first row from `from` on that is owed, and after the last one with the tail.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         from <= rows@.len() && listed(rows@) && oldest_first(rows@) && went(rows@, from as int, limit)
             ==> leads::<Ask, Told<E>, Result<Pass, Refusal<E>>, SegmentSweep>(out, limit),
@@ -384,7 +385,7 @@ fn in_order(rows: &Vec<Row>) -> bool {
 ))]
 fn next_owed<E>(rows: Vec<Row>, from: usize, limit: u64, tail: bool) -> Step<E> {
     let mut at = from;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             from <= at,
             at <= rows@.len() || at == from,
@@ -405,7 +406,7 @@ fn next_owed<E>(rows: Vec<Row>, from: usize, limit: u64, tail: bool) -> Step<E> 
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, Result<Pass, Refusal<E>>> for SegmentSweep {
     fn step(self, answer: Told<E>) -> Step<E> {
         let SegmentSweep { limit, tail, stage } = self;
@@ -477,6 +478,7 @@ impl<E> Plan<Ask, Told<E>, Result<Pass, Refusal<E>>> for SegmentSweep {
 /// What a drop below the newest root rests on.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Rest {
     /// The newest root, which the register calls published.
     Root,
@@ -488,7 +490,7 @@ pub enum Rest {
 
 /// `published` says of the writer's newest covered root whether the register calls it published, and `sealed` of the park's
 /// checkpoint whether the register selects it. Each is absent where there is none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Root <==> published == Some(true),
         out is Seal <==> published is None && sealed == Some(true),
@@ -503,11 +505,11 @@ pub fn rests_on(published: Option<bool>, sealed: Option<bool>) -> Rest {
 
 /// Whether an earlier deletion below a purged segment goes on: only for the same writer, on the same segment and under the
 /// same root.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (same_writer && same_segment && same_root)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_writer && same_segment && same_root)))]
 pub fn goes_on(same_writer: bool, same_segment: bool, same_root: bool) -> bool { same_writer && same_segment && same_root }
 
 /// Whether a description is the one of the journal's segment.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (segment == span.segment && same_database && base == span.base)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (segment == span.segment && same_database && base == span.base)))]
 pub fn describes(span: Span, segment: u128, same_database: bool, base: u64) -> bool {
     segment == span.segment && same_database && base == span.base
 }

@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 mod actor;
 mod authority;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod issued;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod issuer_order;
@@ -300,7 +302,7 @@ impl LedgerFences {
 
     fn join_entry(&mut self, key: FenceKey, value: FenceValue, at: Version) {
         if let Some(sealed_at) = self.seal_at(key.lineage) {
-            if at > sealed_at {
+            if fence_step::seal_receipt_advances(at.0, sealed_at.0) {
                 self.put_seal(FenceSpan::lineage(key.lineage), at, true);
             }
         } else {
@@ -350,7 +352,7 @@ impl FenceRegister {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ledgers.is_empty() && self.authorities.is_empty()
+        fence_step::register_is_empty(self.ledgers.is_empty(), self.authorities.is_empty())
     }
 
     pub fn is_enrolled(&self, namespace: FenceNamespace, ledger: DatabaseId) -> bool {
@@ -389,7 +391,7 @@ impl FenceRegister {
         let current_active = self.claim_enrollment(namespace, ledger).is_some();
         let held = self.enrollment(namespace, ledger).map(|current| (current.stand(), current_active));
         let next = issuer_order::enrolled(held, issuer.stand(), active).ok_or(FenceAuthorityRefusal::InconsistentGeneration)?;
-        if next.keeps && current_active == next.active {
+        if !fence_step::enrollment_update_needed(next.keeps, current_active, next.active) {
             return Ok(false);
         }
         let group = self.ledger_mut(namespace, ledger);
@@ -520,7 +522,7 @@ impl FenceRegister {
             namespace,
             key: FenceKey { lineage, slot: 0 },
         };
-        if self.confirms(fence, incarnation) {
+        if !fence_step::confirm_changes_register(self.confirms(fence, incarnation)) {
             return false;
         }
         self.ledger_mut(namespace, lineage.ledger)
@@ -596,7 +598,7 @@ impl FenceRegister {
             Some(current) => current.join(&observed)?,
             None => observed,
         };
-        if self.authority(namespace) == Some(&authority) {
+        if !fence_step::issuer_record_changes(self.authority(namespace) == Some(&authority)) {
             return Ok(false);
         }
         Arc::make_mut(&mut self.authorities).insert(namespace, authority);

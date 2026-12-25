@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -57,7 +57,7 @@ pub struct Named {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, ExposeRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the head. They have no definition, so whatever is proved holds for every history.
@@ -123,7 +123,7 @@ impl<E> Law<Ask, Told<E>, End<E>> for ExposeRun {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         leads::<Ask, Told<E>, End<E>, ExposeRun>(out, scoped),
         out is Ask <==> named.agree(),
@@ -133,7 +133,7 @@ pub fn begin<E>(named: Named, scoped: bool) -> Step<E> {
     Next::Ask(Ask::Object, ExposeRun { scoped, stage: Stage::Object })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ExposeRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         let scoped = self.scoped;

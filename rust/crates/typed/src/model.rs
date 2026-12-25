@@ -24,6 +24,8 @@ mod decimal_type;
 mod declared_name;
 mod index_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod model_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod table_name;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table_names;
@@ -274,21 +276,13 @@ impl Value {
     }
 
     fn normalize_floats(&mut self) {
-        let normalize = |value: &mut F64| {
-            if value.0.is_nan() { value.0 = f64::NAN; }
-        };
         match self {
-            Self::Float64(value) => normalize(value),
-            Self::Point { lon, lat } => { normalize(lon); normalize(lat); }
-            Self::Vector(values) => {
-                for value in values {
-                    if value.0.is_nan() { value.0 = f32::NAN; }
-                }
-            }
+            Self::Float64(value) => normalize_f64(value),
+            Self::Point { lon, lat } => { normalize_f64(lon); normalize_f64(lat); }
+            Self::Vector(values) => normalize_f32s(values),
             Self::List(values) => values.iter_mut().for_each(Self::normalize_floats),
             Self::Struct(fields) => fields.values_mut().for_each(Self::normalize_floats),
-            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Utf8(_) | Self::Binary(_)
-            | Self::Timestamp(_) | Self::Id(_) | Self::Decimal { .. } | Self::Geometry(_) => {}
+            _ => {}
         }
     }
 
@@ -317,19 +311,28 @@ impl Value {
     /// The value bytes a submit's envelope charges for this value: its payload at its fixed width, a struct's field
     /// names with their values, and nothing for `Null`.
     pub fn charged_bytes(&self) -> usize {
+        if let Some(fixed) = self.fixed_charged_bytes() {
+            return fixed;
+        }
         match self {
-            Self::Null => 0,
-            Self::Bool(_) => charge::BOOL,
-            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => charge::WORD,
             Self::Utf8(text) => text.len(),
-            Self::Binary(bytes) | Self::Id(bytes) => bytes.len(),
+            Self::Binary(bytes) | Self::Id(bytes) | Self::Geometry(bytes) => bytes.len(),
             Self::Vector(items) => charge::vector(items.len()),
-            Self::Point { .. } => charge::POINT,
-            Self::Geometry(wkb) => wkb.len(),
-            Self::Decimal { .. } => charge::DECIMAL,
             Self::List(items) => items.iter().fold(0, |bytes, item| charge::plus(bytes, item.charged_bytes())),
             Self::Struct(fields) => fields.iter()
                 .fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes())),
+            _ => 0,
+        }
+    }
+
+    fn fixed_charged_bytes(&self) -> Option<usize> {
+        match self {
+            Self::Null => Some(0),
+            Self::Bool(_) => Some(charge::BOOL),
+            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => Some(charge::WORD),
+            Self::Point { .. } => Some(charge::POINT),
+            Self::Decimal { .. } => Some(charge::DECIMAL),
+            _ => None,
         }
     }
 }
@@ -359,7 +362,7 @@ pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
 /// Whether `wkb` is an admitted WGS84 XY geometry written canonically, as `rtdb_geometry::Geometry::wkb` writes it:
 /// valid rings and holes, finite coordinates in range, `-0` written as `0`. Nothing is repaired.
 pub fn canonical_geometry(wkb: &[u8]) -> bool {
-    wkb.len() <= MAX_GEOMETRY_BYTES
+    model_step::geometry_bytes_within_limit(wkb.len())
         && rtdb_index::spatial::stored_shape(wkb).is_some_and(|geometry| geometry.wkb() == wkb)
 }
 
@@ -394,31 +397,52 @@ impl ColumnType {
     /// it for good.
     pub fn holds(&self, value: &Value) -> bool { self.fits(value, |_| true, |_| true) }
 
-    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
-        match (self, value) {
+    fn fits_scalar(&self, value: &Value) -> bool {
+        matches!(
+            (self, value),
             (Self::Bool, Value::Bool(_))
-            | (Self::Int64, Value::Int64(_))
-            | (Self::Float64, Value::Float64(_))
-            | (Self::Utf8, Value::Utf8(_))
-            | (Self::Binary, Value::Binary(_))
-            | (Self::Timestamp, Value::Timestamp(_))
-            | (Self::Id, Value::Id(_))
-            | (Self::Point, Value::Point { .. }) => true,
+                | (Self::Int64, Value::Int64(_))
+                | (Self::Float64, Value::Float64(_))
+                | (Self::Utf8, Value::Utf8(_))
+                | (Self::Binary, Value::Binary(_))
+                | (Self::Timestamp, Value::Timestamp(_))
+                | (Self::Id, Value::Id(_))
+                | (Self::Point, Value::Point { .. })
+        )
+    }
+
+    fn fits_struct(fields: &[FieldType], values: &BTreeMap<String, Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+        let all_known = values.keys().all(|key| fields.iter().any(|field| &field.name == key));
+        all_known && fields.iter().all(|field| Self::fits_struct_field(field, values.get(&field.name), shape, numbers))
+    }
+
+    fn fits_struct_field(field: &FieldType, entry: Option<&Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+        // Arrow has one missing-member representation. Only omission
+        // survives opening a nullable child as the same typed map.
+        match entry {
+            None => model_step::struct_field_fits(false, false, field.nullable, false),
+            Some(Value::Null) => model_step::struct_field_fits(true, true, field.nullable, false),
+            Some(value) => model_step::struct_field_fits(true, false, field.nullable, field.ty.fits(value, shape, numbers)),
+        }
+    }
+
+    fn fits_compound(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+        match (self, value) {
+            (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims) && numbers(vector),
+            (Self::List(item), Value::List(items)) => items.iter().all(|v| !v.is_null() && item.fits(v, shape, numbers)),
+            (Self::Struct(fields), Value::Struct(values)) => Self::fits_struct(fields, values, shape, numbers),
+            _ => false,
+        }
+    }
+
+    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+        if self.fits_scalar(value) {
+            return true;
+        }
+        match (self, value) {
             (Self::Geometry, Value::Geometry(wkb)) => shape(wkb),
             (Self::Decimal { .. }, Value::Decimal { scale, unscaled }) => self.admits_decimal(*unscaled, *scale),
-            (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims) && numbers(vector),
-            (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.fits(value, shape, numbers)),
-            (Self::Struct(fields), Value::Struct(values)) => {
-                values.keys().all(|key| fields.iter().any(|field| &field.name == key))
-                    && fields.iter().all(|field| match values.get(&field.name) {
-                        // Arrow has one missing-member representation. Only omission
-                        // survives opening a nullable child as the same typed map.
-                        None => field.nullable,
-                        Some(Value::Null) => false,
-                        Some(value) => field.ty.fits(value, shape, numbers),
-                    })
-            }
-            _ => false,
+            _ => self.fits_compound(value, shape, numbers),
         }
     }
 
@@ -427,17 +451,19 @@ impl ColumnType {
         crate::query::names::keyed(crate::filter::kind::Kind::of_type(self))
     }
 
+    fn valid_struct_fields(fields: &[FieldType]) -> bool {
+        !fields.is_empty()
+            && fields.iter().map(|field| &field.name).collect::<BTreeSet<_>>().len() == fields.len()
+            && fields.iter().all(|field| declared_identifier(&field.name) && field.ty.valid())
+    }
+
     /// Whether this type can be declared, including all nested fields.
     pub fn valid(&self) -> bool {
         match self {
-            Self::Vector { dims } => (1..=MAX_VECTOR_DIMS).contains(dims),
+            Self::Vector { dims } => model_step::vector_dims_valid(*dims),
             Self::Decimal { precision, scale } => decimal_digits(u32::from(*precision), u32::from(*scale)).is_some(),
             Self::List(item) => item.valid(),
-            Self::Struct(fields) => {
-                !fields.is_empty()
-                    && fields.iter().map(|field| &field.name).collect::<BTreeSet<_>>().len() == fields.len()
-                    && fields.iter().all(|field| declared_identifier(&field.name) && field.ty.valid())
-            }
+            Self::Struct(fields) => Self::valid_struct_fields(fields),
             _ => true,
         }
     }
@@ -459,8 +485,10 @@ pub struct ColumnDef {
 impl ColumnDef {
     /// An ordered key for this column can carry the version's stored visibility label.
     pub fn has_stored_label_key(&self) -> bool {
-        matches!(self.ty, ColumnType::Binary | ColumnType::Id)
-            && self.backfill.as_ref().is_none_or(Value::is_null)
+        model_step::column_has_stored_label_key(
+            matches!(self.ty, ColumnType::Binary | ColumnType::Id),
+            self.backfill.as_ref().is_none_or(Value::is_null),
+        )
     }
 }
 
@@ -571,7 +599,6 @@ impl TotalBound {
             && i64::try_from(self.max).is_ok()
             && self.scope.iter().collect::<BTreeSet<_>>().len() == self.scope.len()
             && self.scope.iter().all(|scoped| group_by.contains(scoped))
-
     }
 
     /// Whether `next` may replace this bound in a redefine: the `max` moves freely (lowering reclaims), the sum and the scope never do.
@@ -708,7 +735,11 @@ pub enum ValidMode {
 
 impl From<bool> for ValidMode {
     fn from(period: bool) -> Self {
-        if period { Self::Period } else { Self::None }
+        match model_step::valid_mode_from_bool(period) {
+            model_step::ValidModeTag::None => Self::None,
+            model_step::ValidModeTag::Period => Self::Period,
+            model_step::ValidModeTag::Instant => Self::Instant,
+        }
     }
 }
 
@@ -716,11 +747,11 @@ impl TryFrom<i32> for ValidMode {
     type Error = &'static str;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Self::None),
-            1 => Ok(Self::Period),
-            2 => Ok(Self::Instant),
-            _ => Err("Unknown valid-time mode"),
+        match model_step::valid_mode_from_i32(value) {
+            Some(model_step::ValidModeTag::None) => Ok(Self::None),
+            Some(model_step::ValidModeTag::Period) => Ok(Self::Period),
+            Some(model_step::ValidModeTag::Instant) => Ok(Self::Instant),
+            None => Err("Unknown valid-time mode"),
         }
     }
 }
@@ -753,13 +784,11 @@ impl TableDef {
 
     /// System time columns survive projection even when no declared field does.
     pub fn check_row_times(&self, valid: ValidTime, expires: Option<i64>) -> Result<(), String> {
-        if !self.valid_time() && valid != ValidTime::ALWAYS {
-            return Err(format!("Table {} has no valid time", self.table));
+        match model_step::row_times_verdict(self.valid_time(), valid == ValidTime::ALWAYS, self.expires, expires.is_some()) {
+            model_step::RowTimesVerdict::Ok => Ok(()),
+            model_step::RowTimesVerdict::NoValidTime => Err(format!("Table {} has no valid time", self.table)),
+            model_step::RowTimesVerdict::NoLifetime => Err(format!("Table {} has no lifetime", self.table)),
         }
-        if !self.expires && expires.is_some() {
-            return Err(format!("Table {} has no lifetime", self.table));
-        }
-        Ok(())
     }
 
     pub fn instant_series(&self) -> bool { self.valid_mode == ValidMode::Instant }
@@ -771,35 +800,62 @@ impl TableDef {
         *table == other.table && *columns == other.columns && *valid_mode == other.valid_mode && *expires == other.expires
     }
 
-    /// The definition this one makes of `current`, the defined table of the same name, keeping every row version: each
-    /// current column kept with its type (relaxing it to nullable) and its backfill (omitted keeps it, and no later
-    /// define sets or changes it), added columns nullable or backfilled, a lifetime added and indexes changed freely.
-    /// Anything else would discard or reinterpret stored values.
-    pub fn evolution(&self, current: &TableDef) -> Result<TableDef, String> {
+    fn check_evolution_header(&self, current: &TableDef) -> Result<(), String> {
         let table = &self.table;
-        if self.table != current.table { return Err(format!("Table {table} cannot evolve {}", current.table)); }
-        if self.valid_mode != current.valid_mode { return Err(format!("Table {table} cannot change valid-time mode")); }
-        if current.expires && !self.expires { return Err(format!("Table {table} cannot remove its lifetime")); }
-        if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }
-        if self.domain != current.domain { return Err(format!("Table {table} cannot change its dependency domain")); }
-        for column in &current.columns {
-            let Some(next) = self.column(&column.name) else { return Err(format!("Table {table} cannot remove column {}", column.name)) };
-            if next.ty != column.ty { return Err(format!("Column {} of {table} cannot change its type", column.name)); }
-            if column.nullable && !next.nullable { return Err(format!("Column {} of {table} cannot become required", column.name)); }
-            if next.backfill.is_some() && next.backfill != column.backfill {
-                return Err(format!("Column {} of {table} cannot change its backfill", column.name));
-            }
+        if self.place_by != current.place_by {
+            return Err(format!("Table {table} cannot change how it is placed"));
         }
+        match model_step::table_evolution_header_verdict(
+            self.table == current.table,
+            self.valid_mode == current.valid_mode,
+            current.expires,
+            self.expires,
+            true,
+            self.domain == current.domain,
+        ) {
+            model_step::EvolutionHeaderVerdict::Ok | model_step::EvolutionHeaderVerdict::PlacementChanged => Ok(()),
+            model_step::EvolutionHeaderVerdict::DifferentTable => Err(format!("Table {table} cannot evolve {}", current.table)),
+            model_step::EvolutionHeaderVerdict::ValidModeChanged => Err(format!("Table {table} cannot change valid-time mode")),
+            model_step::EvolutionHeaderVerdict::LifetimeRemoved => Err(format!("Table {table} cannot remove its lifetime")),
+            model_step::EvolutionHeaderVerdict::DomainChanged => Err(format!("Table {table} cannot change its dependency domain")),
+        }
+    }
+
+    fn kept_column_verdict(&self, column: &ColumnDef) -> model_step::KeptColumnVerdict {
+        match self.column(&column.name) {
+            None => model_step::kept_column_evolution_verdict(false, false, column.nullable, false, false, false),
+            Some(next) => model_step::kept_column_evolution_verdict(
+                true, next.ty == column.ty, column.nullable, next.nullable, next.backfill.is_some(), next.backfill == column.backfill,
+            ),
+        }
+    }
+
+    fn check_kept_column(&self, column: &ColumnDef) -> Result<(), String> {
+        let table = &self.table;
+        match self.kept_column_verdict(column) {
+            model_step::KeptColumnVerdict::Ok => Ok(()),
+            model_step::KeptColumnVerdict::Removed => Err(format!("Table {table} cannot remove column {}", column.name)),
+            model_step::KeptColumnVerdict::TypeChanged => Err(format!("Column {} of {table} cannot change its type", column.name)),
+            model_step::KeptColumnVerdict::BecameRequired => Err(format!("Column {} of {table} cannot become required", column.name)),
+            model_step::KeptColumnVerdict::BackfillChanged => Err(format!("Column {} of {table} cannot change its backfill", column.name)),
+        }
+    }
+
+    fn check_added_columns(&self, current: &TableDef) -> Result<(), String> {
         for column in self.columns.iter().filter(|column| current.column(&column.name).is_none()) {
-            if !column.nullable && column.backfill.as_ref().is_none_or(|value| *value == Value::Null) {
-                return Err(format!("Column {} added to {table} is neither nullable nor backfilled", column.name));
+            let has_backfill = column.backfill.as_ref().is_some_and(|value| *value != Value::Null);
+            if !model_step::added_column_evolution_ok(column.nullable, has_backfill) {
+                return Err(format!("Column {} added to {} is neither nullable nor backfilled", column.name, self.table));
             }
         }
+        Ok(())
+    }
+
+    fn check_evolved_bounds(&self, current: &TableDef) -> Result<(), String> {
+        let table = &self.table;
         // A bound's maximum moves freely on a redefine; its sum and its scope are what its parents are keyed by, and never change.
         for index in &current.indexes {
-            let (IndexKind::Total { bound: Some(was), .. }, Some(IndexDef { kind: IndexKind::Total { bound: Some(now), .. }, .. })) =
-                (&index.kind, self.index(&index.name))
-            else { continue };
+            let (Some(was), Some(now)) = (index.bound(), self.index(&index.name).and_then(IndexDef::bound)) else { continue };
             if !was.evolves_to(now) {
                 return Err(format!("Index {} of {table} cannot change the sum or the scope of its bound", index.name));
             }
@@ -810,6 +866,20 @@ impl TableDef {
         {
             return Err(format!("Index {} of {table} cannot begin a bound that counts rows erased before it", index.name));
         }
+        Ok(())
+    }
+
+    /// The definition this one makes of `current`, the defined table of the same name, keeping every row version: each
+    /// current column kept with its type (relaxing it to nullable) and its backfill (omitted keeps it, and no later
+    /// define sets or changes it), added columns nullable or backfilled, a lifetime added and indexes changed freely.
+    /// Anything else would discard or reinterpret stored values.
+    pub fn evolution(&self, current: &TableDef) -> Result<TableDef, String> {
+        self.check_evolution_header(current)?;
+        for column in &current.columns {
+            self.check_kept_column(column)?;
+        }
+        self.check_added_columns(current)?;
+        self.check_evolved_bounds(current)?;
         let mut evolved = self.clone();
         for column in &mut evolved.columns {
             if let Some(kept) = current.column(&column.name) { column.backfill.clone_from(&kept.backfill); }
@@ -834,17 +904,38 @@ impl TableDef {
         }
     }
 
-    /// Distinct names, valid types, and indexes over existing columns of a fitting type.
-    pub fn validate(&self) -> Result<(), String> {
-        if self.instant_series() && (!(self.columns.len() == 2 || self.columns.len() == 3
-                && self.column("accepted_micros").is_some_and(|c| c.ty == ColumnType::Int64 && c.nullable && c.backfill.is_none()))
-            || ["value", "label"].iter().any(|name| !self.column(name).is_some_and(|column|
-                column.ty == ColumnType::Binary && !column.nullable && column.backfill.is_none()))
-            || !self.indexes.is_empty() || self.domain.is_some())
-        {
+    fn has_instant_column(&self, name: &str, ty: ColumnType, nullable: bool) -> bool {
+        self.column(name).is_some_and(|c| c.ty == ty && c.nullable == nullable && c.backfill.is_none())
+    }
+
+    fn validate_instant_series(&self) -> Result<(), String> {
+        if !self.instant_series() {
+            return Ok(());
+        }
+        let accepted_ok = self.has_instant_column("accepted_micros", ColumnType::Int64, true);
+        let samples_ok = self.has_instant_column("value", ColumnType::Binary, false)
+            && self.has_instant_column("label", ColumnType::Binary, false);
+        if !model_step::instant_series_schema_valid(self.columns.len(), accepted_ok, samples_ok, self.indexes.is_empty(), self.domain.is_some()) {
             return Err(format!("Instant series {} has a fixed sample schema", self.table));
         }
-        if self.columns.len() > MAX_COLUMNS || self.indexes.len() > MAX_INDEXES {
+        Ok(())
+    }
+
+    fn validate_column_types(&self) -> Result<(), String> {
+        if self.columns.iter().map(|c| &c.name).collect::<BTreeSet<_>>().len() != self.columns.len() {
+            return Err(format!("Table {} declares a column twice", self.table));
+        }
+        if let Some(column) = self.columns.iter().find(|column| !column.ty.valid()) {
+            return Err(format!("Column {} of {} has an invalid type", column.name, self.table));
+        }
+        if self.indexes.iter().map(|i| &i.name).collect::<BTreeSet<_>>().len() != self.indexes.len() {
+            return Err(format!("Table {} declares an index twice", self.table));
+        }
+        Ok(())
+    }
+
+    fn validate_columns_and_names(&self) -> Result<(), String> {
+        if !model_step::table_bounds_within_limits(self.columns.len(), self.indexes.len()) {
             return Err(format!("Table {} declares too many columns or indexes", self.table));
         }
         if self.columns.iter().any(|column| !declared_identifier(&column.name))
@@ -852,62 +943,99 @@ impl TableDef {
         {
             return Err(format!("Table {} declares a name that is not an identifier", self.table));
         }
-        if self.columns.iter().map(|column| &column.name).collect::<BTreeSet<_>>().len() != self.columns.len() {
-            return Err(format!("Table {} declares a column twice", self.table));
+        self.validate_column_types()
+    }
+
+    fn is_partition_column(&self, name: &str) -> bool {
+        name == PLACE || self.column(name).is_some_and(|column| {
+            matches!(column.ty, ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id | ColumnType::Int64)
+        })
+    }
+
+    fn validate_domain(&self) -> Result<(), String> {
+        let Some(domain) = &self.domain else { return Ok(()); };
+        domain.validate().map_err(|error| format!("Table {}: {}", self.table, error.message.unwrap_or_default()))?;
+        if let Some(column) = domain.partition_columns().iter().find(|name| !self.is_partition_column(name)) {
+            return Err(format!("Table {} partitions its domain by {column}, which is not a UTF-8, binary, id or integer column", self.table));
         }
-        if let Some(column) = self.columns.iter().find(|column| !column.ty.valid()) {
-            return Err(format!("Column {} of {} has an invalid type", column.name, self.table));
+        Ok(())
+    }
+
+    fn column_fits(&self, name: &str, admits: fn(&ColumnType) -> bool) -> bool {
+        self.column(name).is_some_and(|column| admits(&column.ty))
+    }
+
+    fn ordered_columns_fit(&self, names: &[String]) -> bool {
+        distinct_names(names) && names.iter().all(|field| self.column_fits(field, ColumnType::ordered))
+    }
+
+    fn total_index_columns_fit(&self, group_by: &[String], sums: &[String], bound: &Option<TotalBound>) -> bool {
+        let bound_ok = bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums, |name| self.column(name).map(|c| c.ty.clone())));
+        let sums_ok = distinct_names(sums) && sums.iter().all(|c| self.column_fits(c, is_summable_type));
+        bound_ok && self.ordered_columns_fit(group_by) && sums_ok
+    }
+
+    fn validate_total_index(
+        &self, group_by: &[String], sums: &[String], keeps_erased: bool, on_expire: OnExpire, bound: &Option<TotalBound>,
+    ) -> Result<bool, String> {
+        let has_group_or_sum = !group_by.is_empty() || !sums.is_empty();
+        match model_step::total_index_policy_verdict(
+            on_expire == OnExpire::Fold, self.expires, self.valid_time(), keeps_erased, has_group_or_sum, bound.is_some(),
+        ) {
+            model_step::TotalIndexPolicyVerdict::FoldingRequiresExpiryOnly =>
+                return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table)),
+            model_step::TotalIndexPolicyVerdict::GroupedKeptTotalCannotBind =>
+                return Err(format!("A grouped kept total of {} has no capacity bound", self.table)),
+            model_step::TotalIndexPolicyVerdict::Ok => {}
         }
-        if self.indexes.iter().map(|index| &index.name).collect::<BTreeSet<_>>().len() != self.indexes.len() {
-            return Err(format!("Table {} declares an index twice", self.table));
+        Ok(self.total_index_columns_fit(group_by, sums, bound))
+    }
+
+    fn validate_vector_index(&self, column: &str, filter_fields: &[String], recall: Option<F64>, model: Option<&str>) -> bool {
+        self.column_fits(column, is_vector_type) && self.ordered_columns_fit(filter_fields)
+            && vector_options_valid(recall, model)
+    }
+
+    fn validate_secondary_index(&self, kind: &IndexKind) -> bool {
+        match kind {
+            IndexKind::Text { column, filter_fields, .. } =>
+                self.column_fits(column, is_utf8_type) && self.ordered_columns_fit(filter_fields),
+            IndexKind::Vector { column, filter_fields, recall, model, .. } =>
+                self.validate_vector_index(column, filter_fields, *recall, model.as_deref()),
+            IndexKind::Spatial { column, partition_fields } =>
+                self.column_fits(column, is_spatial_type) && self.ordered_columns_fit(partition_fields),
+            _ => false,
         }
-        if let Some(domain) = &self.domain {
-            domain.validate().map_err(|error| format!("Table {}: {}", self.table, error.message.unwrap_or_default()))?;
-            // A partition column hashes the value a write puts: the key's place, or a declared column of a key-like type.
-            let partitions = |name: &String| name == PLACE || self.column(name)
-                .is_some_and(|column| matches!(column.ty, ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id | ColumnType::Int64));
-            if let Some(column) = domain.partition_columns().iter().find(|name| !partitions(name)) {
-                return Err(format!("Table {} partitions its domain by {column}, which is not a UTF-8, binary, id or integer column", self.table));
+    }
+
+    fn column_fits_dyn(&self, name: &str, admits: &dyn Fn(&ColumnType) -> bool) -> bool {
+        self.column(name).is_some_and(|column| admits(&column.ty))
+    }
+
+    fn validate_index(&self, index: &IndexDef) -> Result<(), String> {
+        let fits = |column: &String, admits: &dyn Fn(&ColumnType) -> bool| self.column_fits_dyn(column, admits);
+        let valid = match &index.kind {
+            IndexKind::Ordered { columns } => {
+                !columns.is_empty() && distinct_names(columns)
+                    && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
             }
+            IndexKind::Total { group_by, sums, keeps_erased, on_expire, bound, .. } =>
+                self.validate_total_index(group_by, sums, *keeps_erased, *on_expire, bound)?,
+            other => self.validate_secondary_index(other),
+        };
+        if !valid {
+            return Err(format!("Index {} of {} does not fit its columns", index.name, self.table));
         }
+        Ok(())
+    }
+
+    /// Distinct names, valid types, and indexes over existing columns of a fitting type.
+    pub fn validate(&self) -> Result<(), String> {
+        self.validate_instant_series()?;
+        self.validate_columns_and_names()?;
+        self.validate_domain()?;
         for index in &self.indexes {
-            let fits = |column: &String, admits: &dyn Fn(&ColumnType) -> bool| self.column(column).is_some_and(|column| admits(&column.ty));
-            let valid = match &index.kind {
-                IndexKind::Ordered { columns } => {
-                    !columns.is_empty()
-                        && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
-                        && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
-                }
-                IndexKind::Total { group_by, sums, keeps_erased, on_expire, bound, .. } => {
-                    if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time()) {
-                        return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table));
-                    }
-                    // SHARD-v2 R44: a placed table's grouped residues are each owner's partial, handed off with their places
-                    // and their settle-once ledger and merged at one pinned cut, so placement admits them; an escrowed bound does not.
-                    if (*keeps_erased || *on_expire == OnExpire::Fold) && (!group_by.is_empty() || !sums.is_empty()) && bound.is_some() {
-                        return Err(format!("A grouped kept total of {} has no capacity bound", self.table));
-                    }
-                    bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums, |name| self.column(name).map(|column| column.ty.clone())))
-                        && group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
-                        && group_by.iter().all(|column| fits(column, &ColumnType::ordered))
-                        && sums.iter().collect::<BTreeSet<_>>().len() == sums.len()
-                        && sums.iter().all(|column| fits(column, &|ty| matches!(ty, ColumnType::Int64 | ColumnType::Decimal { .. })))
-                }
-                IndexKind::Text { column, filter_fields, .. } => fits(column, &|ty| *ty == ColumnType::Utf8)
-                    && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
-                    && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
-                IndexKind::Vector { column, filter_fields, recall, model, .. } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. }))
-                    && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
-                    && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered))
-                    && recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0)
-                    && model.as_ref().is_none_or(|model| !model.is_empty()),
-                IndexKind::Spatial { column, partition_fields } => fits(column, &|ty| matches!(ty, ColumnType::Point | ColumnType::Geometry))
-                    && partition_fields.iter().collect::<BTreeSet<_>>().len() == partition_fields.len()
-                    && partition_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
-            };
-            if !valid {
-                return Err(format!("Index {} of {} does not fit its columns", index.name, self.table));
-            }
+            self.validate_index(index)?;
         }
         Ok(())
     }
@@ -960,7 +1088,7 @@ impl Defined {
     /// Whether a version written at log position `written` predates `column`; a version without its written position
     /// predates every column an evolving define added, as it predates the table's generation.
     pub fn predates(&self, column: &str, written: Option<u64>) -> bool {
-        self.added.get(column).is_some_and(|added| written.is_none_or(|written| written < *added))
+        model_step::column_predates_version(self.added.get(column).copied(), written)
     }
 }
 
@@ -1030,30 +1158,73 @@ impl Row {
         charge::row(self.place.len(), self.id.len(), units, self.expires.is_some(), columns)
     }
 
+    fn check_row_identity(&self, table: &TableName) -> Result<(), String> {
+        let keys_ok = model_step::row_key_sizes_valid(self.id.len(), self.place.len());
+        let units_ok = admitted_row_units(&self.units)
+            && self.units.iter().all(|unit| model_step::row_unit_len_valid(unit.len()));
+        if !keys_ok || !units_ok {
+            return Err(format!("A row of {table} has an invalid id, place or unit"));
+        }
+        Ok(())
+    }
+
+    fn check_row_column(&self, column: &ColumnDef, table: &TableName) -> Result<(), String> {
+        let value = self.columns.get(&column.name);
+        let missing_or_null = value.is_none_or(Value::is_null);
+        let admits = value.is_some_and(|v| !v.is_null() && column.ty.admits(v));
+        match model_step::row_column_admission_verdict(missing_or_null, column.nullable, admits) {
+            model_step::RowColumnVerdict::Ok => Ok(()),
+            model_step::RowColumnVerdict::NullNotAllowed => Err(format!("Column {} of {table} is not nullable", column.name)),
+            model_step::RowColumnVerdict::TypeMismatch => Err(format!("Column {} of {table} does not admit the value", column.name)),
+        }
+    }
+
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
-        if self.id.is_empty() || self.id.len() > MAX_KEY_BYTES || self.place.is_empty() || self.place.len() > MAX_KEY_BYTES
-            || !admitted_row_units(&self.units)
-            || self.units.iter().any(|unit| unit.is_empty() || unit.len() > MAX_KEY_BYTES)
-        {
-            return Err(format!("A row of {} has an invalid id, place or unit", def.table));
-        }
+        self.check_row_identity(&def.table)?;
         def.check_row_times(self.valid, self.expires)?;
         if let Some(name) = self.columns.keys().find(|name| name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()) {
             return Err(format!("Table {} has no column {name}", def.table));
         }
         for column in &def.columns {
-            match self.columns.get(&column.name) {
-                None | Some(Value::Null) if column.nullable => {}
-                None | Some(Value::Null) => return Err(format!("Column {} of {} is not nullable", column.name, def.table)),
-                Some(value) if !column.ty.admits(value) => {
-                    return Err(format!("Column {} of {} does not admit the value", column.name, def.table));
-                }
-                Some(_) => {}
-            }
+            self.check_row_column(column, &def.table)?;
         }
         Ok(())
     }
+}
+
+fn normalize_f64(value: &mut F64) {
+    if value.0.is_nan() { value.0 = f64::NAN; }
+}
+
+fn normalize_f32s(values: &mut [F32]) {
+    for value in values {
+        if value.0.is_nan() { value.0 = f32::NAN; }
+    }
+}
+
+fn distinct_names(names: &[String]) -> bool {
+    names.iter().collect::<BTreeSet<_>>().len() == names.len()
+}
+
+fn is_summable_type(ty: &ColumnType) -> bool {
+    matches!(ty, ColumnType::Int64 | ColumnType::Decimal { .. })
+}
+
+fn is_utf8_type(ty: &ColumnType) -> bool {
+    *ty == ColumnType::Utf8
+}
+
+fn is_vector_type(ty: &ColumnType) -> bool {
+    matches!(ty, ColumnType::Vector { .. })
+}
+
+fn is_spatial_type(ty: &ColumnType) -> bool {
+    matches!(ty, ColumnType::Point | ColumnType::Geometry)
+}
+
+fn vector_options_valid(recall: Option<F64>, model: Option<&str>) -> bool {
+    recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0) && model.is_none_or(|m| !m.is_empty())
 }
 
 /// A row can attach one exact generation per wrapping protection, up to the unit cap. The held units of a copy have the

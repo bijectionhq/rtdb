@@ -21,6 +21,8 @@ mod cursor;
 mod operators;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limit_bounds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod snapshot_step;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]
 mod test_support;

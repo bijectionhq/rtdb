@@ -2,7 +2,7 @@
 
 use crate::{
     counter_slots::{ascending, slots},
-    held::{forget, hold, in_step, schedule, Timed},
+    held::{ShownRow, forget, hold, in_step, reads_next, schedule},
     keyed::{Contained, Members, Rows, Tables},
     timestamp::Timestamp,
 };
@@ -11,14 +11,16 @@ use vstd::prelude::*;
 verus! {
 
 /// CENSUS-ROWS-1: a row that an erase ended leaves no time in the calendar, and the times of the others stay.
-fn an_ended_row_leaves_no_time<K: Copy, R: Timed, Held: Rows<K, R>, Times: Members<(Timestamp, K)>>(rows: &mut Held, times: &mut Times, id: K)
-    requires in_step(*old(rows), *old(times)),
+fn an_ended_row_leaves_no_time<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Timestamp, K)>, F: Fn(&R) -> Option<Timestamp>>(
+    rows: &mut Held, times: &mut Times, id: K, next_change: F,
+)
+    requires in_step(*old(rows), *old(times)), reads_next(next_change),
     ensures
         in_step(*final(rows), *final(times)),
         forall|time: Timestamp| !#[trigger] final(times).has((time, id)),
         forall|time: Timestamp, other: K| other != id ==> #[trigger] final(times).has((time, other)) == old(times).has((time, other)),
 {
-    forget(rows, times, id);
+    forget(rows, times, id, next_change);
     assert(rows.held(id) is None);
     assert forall|time: Timestamp, other: K| other != id implies #[trigger] times.has((time, other)) == old(times).has((time, other)) by {
         assert(rows.held(other) == old(rows).held(other));
@@ -26,18 +28,19 @@ fn an_ended_row_leaves_no_time<K: Copy, R: Timed, Held: Rows<K, R>, Times: Membe
 }
 
 /// CENSUS-ROWS-2: a commit and the replay of its record, from equal rows, leave equal rows and equal calendars.
-fn a_replay_leaves_what_the_commit_left<K: Copy, R: Timed + Copy, Held: Rows<K, R>, Times: Members<(Timestamp, K)>>(
-    live: &mut Held, live_times: &mut Times, replayed: &mut Held, replayed_times: &mut Times, id: K, row: R,
+fn a_replay_leaves_what_the_commit_left<K: Copy, R: ShownRow + Copy, Held: Rows<K, R>, Times: Members<(Timestamp, K)>, F: Copy + Fn(&R) -> Option<Timestamp>>(
+    live: &mut Held, live_times: &mut Times, replayed: &mut Held, replayed_times: &mut Times, id: K, row: R, counts: bool, next_change: F,
 )
     requires
         in_step(*old(live), *old(live_times)), in_step(*old(replayed), *old(replayed_times)),
+        reads_next(next_change),
         forall|other: K| old(live).held(other) == #[trigger] old(replayed).held(other),
     ensures
         forall|other: K| final(live).held(other) == #[trigger] final(replayed).held(other),
         forall|time: Timestamp, other: K| final(live_times).has((time, other)) == #[trigger] final(replayed_times).has((time, other)),
 {
-    hold(live, live_times, id, row);
-    hold(replayed, replayed_times, id, row);
+    hold(live, live_times, id, row, counts, next_change);
+    hold(replayed, replayed_times, id, row, counts, next_change);
     assert forall|other: K| live.held(other) == #[trigger] replayed.held(other) by {
         assert(old(live).held(other) == old(replayed).held(other));
     }
@@ -50,11 +53,11 @@ fn a_replay_leaves_what_the_commit_left<K: Copy, R: Timed + Copy, Held: Rows<K, 
 spec fn among<K>(ids: Seq<K>, n: int, id: K) -> bool { exists|k: int| 0 <= k < n && #[trigger] ids[k] == id }
 
 /// CENSUS-ROWS-3: the calendar that a restore lays from the rows is the one that the commits kept.
-fn a_restored_calendar_is_the_kept_one<K: Copy, R: Timed, Held: Rows<K, R>, Times: Members<(Timestamp, K)>>(
-    rows: &Held, kept: Ghost<Times>, ids: &Vec<K>, none: Times,
+fn a_restored_calendar_is_the_kept_one<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Timestamp, K)>, F: Fn(&R) -> Option<Timestamp>>(
+    rows: &Held, kept: Ghost<Times>, ids: &Vec<K>, none: Times, next_change: F,
 ) -> (made: Times)
     requires
-        in_step(*rows, kept@),
+        in_step(*rows, kept@), reads_next(next_change),
         forall|time: Timestamp, id: K| !#[trigger] none.has((time, id)),
         forall|id: K| #[trigger] rows.held(id) is Some ==> among(ids@, ids@.len() as int, id),
     ensures forall|time: Timestamp, id: K| #[trigger] made.has((time, id)) == kept@.has((time, id)),
@@ -63,14 +66,14 @@ fn a_restored_calendar_is_the_kept_one<K: Copy, R: Timed, Held: Rows<K, R>, Time
     let mut at: usize = 0;
     while at < ids.len()
         invariant
-            at <= ids@.len(), in_step(*rows, kept@),
+            at <= ids@.len(), in_step(*rows, kept@), reads_next(next_change),
             forall|time: Timestamp, id: K| #[trigger] made.has((time, id)) == (among(ids@, at as int, id) && kept@.has((time, id))),
         decreases ids@.len() - at,
     {
         let id = ids[at];
         let ghost before = made;
         if let Some(row) = rows.get(&id) {
-            schedule(&mut made, id, row);
+            schedule(&mut made, id, next_change(row));
         }
         proof {
             assert forall|time: Timestamp, other: K| #[trigger] made.has((time, other))

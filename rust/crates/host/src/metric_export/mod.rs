@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::ModuleSettings;
 use stepping::{Stepping, SteppingAct, SteppingEvent, SteppingSource};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stepping;
 
 /// The incident lines of the process's log ([`crate::logging::incident_lines`]). Every process that exports metrics reports

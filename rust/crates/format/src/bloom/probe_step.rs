@@ -9,28 +9,12 @@
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Marked {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<M> Marked for M {}
-
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
-    pub trait Marked {
-        spec fn holds(&self, place: u32) -> bool;
+    pub open spec fn checks<F: Fn(u32) -> bool>(is_marked: F, holds: spec_fn(u32) -> bool) -> bool {
+        &&& forall|place: u32| #[trigger] is_marked.requires((place,))
+        &&& forall|place: u32, out: bool| #[trigger] is_marked.ensures((place,), out) ==> out == holds(place)
     }
-}
-
-/// A set of marked places. That the bitmap behind it is one is a premise.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Marks: Marked {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        ensures forall|other: u32| #[trigger] final(self).holds(other) == (other == place || old(self).holds(other)),
-    ))]
-    fn mark(&mut self, place: u32);
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.holds(place)))]
-    fn is_marked(&self, place: u32) -> bool;
 }
 
 /// How many places a filter has.
@@ -47,40 +31,61 @@ pub fn hashes(hash1: i32, hash2: i32) -> [u32; 5] {
     [place(hash1, hash2, 0), place(hash1, hash2, 1), place(hash1, hash2, 2), place(hash1, hash2, 3), place(hash1, hash2, 4)]
 }
 
-/// Marks every place of `places`, and unmarks none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
-    forall|other: u32| old(marks).holds(other) ==> #[trigger] final(marks).holds(other),
-    forall|i: int| 0 <= i < K ==> final(marks).holds(#[trigger] places[i]),
-))]
-pub fn mark_all<M: Marks, const K: usize>(marks: &mut M, places: &[u32; K]) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_decl! { let ghost before = *marks; }
-    let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant
-            i <= K,
-            forall|other: u32| before.holds(other) ==> #[trigger] marks.holds(other),
-            forall|j: int| 0 <= j < i ==> marks.holds(#[trigger] places[j]),
-        decreases K - i,
+/// Steps through the `K` probe places to mark in a filter.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+pub struct MarkStep<const K: usize> {
+    index: usize,
+}
+
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+    impl<const K: usize> MarkStep<K> {
+        pub closed spec fn done(self) -> int { self.index as int }
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+impl<const K: usize> MarkStep<K> {
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.done() == 0))]
+    pub fn new() -> Self { Self { index: 0 } }
+
+    /// The next probe place to mark, or `None` once every place of `places` has been yielded.
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+        requires old(self).done() <= K,
+        ensures
+            out matches Some(place) ==> old(self).done() < K && final(self).done() == old(self).done() + 1
+                && place == places[old(self).done()],
+            out is None ==> old(self).done() == K && final(self).done() == K,
     ))]
-    while i < K {
-        marks.mark(places[i]);
-        i += 1;
+    pub fn next_place(&mut self, places: &[u32; K]) -> Option<u32> {
+        if self.index < K {
+            let place = places[self.index];
+            self.index += 1;
+            Some(place)
+        } else {
+            None
+        }
     }
 }
 
 /// Whether every place of `places` is marked.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out <==> forall|i: int| 0 <= i < K ==> marks.holds(#[trigger] places[i]),
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires forall|place: u32| #[trigger] is_marked.requires((place,)),
+    ensures forall|holds: spec_fn(u32) -> bool| #[trigger] checks(is_marked, holds) ==>
+        (out <==> forall|i: int| 0 <= i < K ==> holds(#[trigger] places[i])),
 ))]
-pub fn all_marked<M: Marks, const K: usize>(marks: &M, places: &[u32; K]) -> bool {
+pub fn all_marked<F: Fn(u32) -> bool, const K: usize>(is_marked: F, places: &[u32; K]) -> bool {
     let mut i = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant i <= K, forall|j: int| 0 <= j < i ==> marks.holds(#[trigger] places[j]),
+        invariant
+            i <= K,
+            forall|place: u32| #[trigger] is_marked.requires((place,)),
+            forall|holds: spec_fn(u32) -> bool| #[trigger] checks(is_marked, holds) ==>
+                forall|j: int| 0 <= j < i ==> holds(#[trigger] places[j]),
         decreases K - i,
     ))]
     while i < K {
-        if !marks.is_marked(places[i]) { return false; }
+        if !is_marked(places[i]) { return false; }
         i += 1;
     }
     true

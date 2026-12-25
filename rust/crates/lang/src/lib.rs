@@ -25,6 +25,8 @@ mod aggregate_absence;
 pub mod aggregate_inputs;
 mod arrow_kernel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arithmetic_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bits;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod calendar_fields;

@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -86,7 +86,7 @@ pub struct ShowRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, ShowRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the store and the head. They have no definition, so whatever is proved holds for every history.
@@ -207,12 +207,12 @@ impl<E> Law<Ask, Told<E>, End<E>> for ShowRun {
 } // verus!
 
 /// The way to the head of a log whose heads have a scope or not (`scoped`), once the restored root is cut.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, ShowRun>(out, scoped),
 ))]
 pub fn begin<E>(scoped: bool) -> Step<E> { Next::Ask(Ask::Archived, ShowRun { scoped, stage: Stage::Archived }) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ShowRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         let scoped = self.scoped;

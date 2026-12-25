@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {super::{accounting::within, asked::{covers, needs}}, rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 use super::{accounting, asked::{Asked, split_asked}};
@@ -16,6 +16,7 @@ use crate::ended::EndKind;
 /// The inclusive range `[from, through]`, which the segment that `evidence` names held, or could have held where no opened
 /// segment says which one did.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct UnreadableRange<E> {
     pub from: u64,
     pub through: u64,
@@ -24,6 +25,7 @@ pub struct UnreadableRange<E> {
 
 /// Every position that was asked for, once each. Only a finished [`Walk`] makes one.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct UncoveredHistory<E> {
     unreadable: Vec<UnreadableRange<E>>,
     not_asked: Vec<(u64, u64)>,
@@ -112,7 +114,7 @@ pub struct Walk<E> {
 
 type Step<S, E> = Next<Ask<S>, Walk<E>, Result<UncoveredHistory<E>, Refusal>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// What a walk is for.
@@ -328,7 +330,7 @@ impl<E> UncoveredHistory<E> {
 }
 
 /// Starts the walk over the parts of `ranges` that `asked` needs, in the log of `database`, whose head names `head`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         !same_end(database, given, head) ==> (out matches Next::Done(Err(refusal)) && refusal is OtherEnd),
         same_end(database, given, head) ==> exists|goal: Goal| {
@@ -346,11 +348,11 @@ pub fn begin<S, E>(database: u128, given: GivenEnd, head: Option<HeadEnd>, range
     };
     if !dropped || given.database != database || head.end != given.end { return Next::Done(Err(Refusal::OtherEnd)); }
     let (needed, not_asked) = split_asked(asked, ranges, head.last_from);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost goal = Goal { needed: needed@, not_asked: not_asked@, last_from: head.last_from, end: given.end };
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|p: int| !(#[trigger] passed(goal.needed, 0, 0, p)) by { assert(goal.needed.take(0).len() == 0); }
         assert(divides(goal, ranges@, asked));
@@ -360,7 +362,7 @@ pub fn begin<S, E>(database: u128, given: GivenEnd, head: Option<HeadEnd>, range
 }
 
 /// Goes to the range `turn`, or ends behind the last one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires turn <= ranges@.len(),
     ensures
         out matches Next::Ask(_, walk) ==> walk.rest().0 == ranges@.len() - turn,
@@ -373,10 +375,10 @@ pub fn begin<S, E>(database: u128, given: GivenEnd, head: Option<HeadEnd>, range
 fn enter<S, E>(
     ranges: Vec<(u64, u64)>, turn: usize, ended: u64, last_from: Option<u64>, history: UncoveredHistory<E>,
 ) -> Step<S, E> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost goal = Goal { needed: ranges@, not_asked: history.not_asked@, last_from, end: ended }; }
     if turn >= ranges.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(ranges@.take(turn as int) =~= ranges@);
             assert forall|p: int| stands(goal, history, turn as int, 0) && #[trigger] covers(goal.needed, p)
@@ -386,11 +388,11 @@ fn enter<S, E>(
     }
     let (from, last) = ranges[turn];
     if from == 0 || from > last || last > ended {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(holds_none(goal.needed[turn as int], goal.end)); }
         return Next::Done(Err(Refusal::BadRange));
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|p: int| stands(goal, history, turn as int, 0) && #[trigger] passed(goal.needed, turn as int, from as int, p)
             implies said(goal, history, p) by { assert(passed(goal.needed, turn as int, 0, p)); }
@@ -399,7 +401,7 @@ fn enter<S, E>(
 }
 
 /// `listed`, and behind it each of `evidence` for `[from, through]`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out@.len() == listed@.len() + evidence@.len(),
         forall|i: int| 0 <= i < listed@.len() ==> #[trigger] out@[i] == listed@[i],
@@ -407,13 +409,13 @@ fn enter<S, E>(
             ==> #[trigger] out@[i] == (UnreadableRange { from, through, evidence: evidence@[i - listed@.len()] }),
 ))]
 fn with_lost<E>(listed: Vec<UnreadableRange<E>>, from: u64, through: u64, evidence: Vec<E>) -> Vec<UnreadableRange<E>> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost all = evidence@;
         let ghost before = listed@;
     }
     let mut longer = listed;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
             iter.seq() == all,
             longer@.len() == before.len() + iter.index@,
@@ -427,10 +429,10 @@ fn with_lost<E>(listed: Vec<UnreadableRange<E>>, from: u64, through: u64, eviden
     longer
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Walk<E> {
     /// Goes on behind `through`, the last position that the history now speaks for.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out matches Next::Ask(_, walk) ==> walk.rest().0 < self.rest().0
                 || (walk.rest().0 == self.rest().0 && walk.rest().1 < 2 * (self.last - self.at)),
@@ -439,9 +441,9 @@ impl<E> Walk<E> {
                 ==> leads::<Ask<S>, Told<S, E>, Result<UncoveredHistory<E>, Refusal>, Walk<E>>(out, self.aim()),
     ))]
     fn advance<S>(self, through: u64) -> Step<S, E> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost goal = self.aim();
             let ghost turn = self.turn as int;
@@ -451,7 +453,7 @@ impl<E> Walk<E> {
         match accounting::walked(self.at, through, self.last) {
             accounting::Walked::Stuck => Next::Done(Err(Refusal::Stuck)),
             accounting::Walked::Whole => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|p: int| told && #[trigger] passed(goal.needed, turn + 1, 0, p)
                         implies said(goal, self.history, p) by {
@@ -464,7 +466,7 @@ impl<E> Walk<E> {
                 enter(self.ranges, self.turn + 1, self.ended, self.last_from, self.history)
             }
             accounting::Walked::Next(next) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|p: int| told && #[trigger] passed(goal.needed, turn, next as int, p)
                         implies said(goal, self.history, p) by {
@@ -478,16 +480,16 @@ impl<E> Walk<E> {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out matches Next::Ask(_, walk) ==> fewer(walk.rest(), self.rest()),
             self.sound() && self.told_true(told)
                 ==> leads::<Ask<S>, Told<S, E>, Result<UncoveredHistory<E>, Refusal>, Walk<E>>(out, self.aim()),
     ))]
     fn take<S>(self, told: Told<S, E>) -> Step<S, E> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost goal = self.aim();
             let ghost before = self.history;
@@ -502,13 +504,13 @@ impl<E> Walk<E> {
             }
             (None, Told::Holder(Extent::BeforeOwn { through })) => self.advance(through),
             (None, Told::Holder(Extent::Unreadable { through, evidence })) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof_decl! { let ghost proofs = evidence@; }
                 let through = if through < self.last { through } else { self.last };
                 let UncoveredHistory { unreadable, not_asked, owes_erase, last_segment_opens } = self.history;
                 let unreadable = with_lost(unreadable, self.at, through, evidence);
                 let history = UncoveredHistory { unreadable, not_asked, owes_erase, last_segment_opens };
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     if told_so {
                         let old_len = before.unreadable@.len() as int;
@@ -537,7 +539,7 @@ impl<E> Walk<E> {
                 Walk { history, ..self }.advance(through)
             }
             (Some(held), Told::Account(account)) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof_decl! { let ghost given = account; }
                 let SegmentAccount { through, unread, owes_erase: owes } = account;
                 let of_last = match self.last_from {
@@ -557,7 +559,7 @@ impl<E> Walk<E> {
                     unreadable, not_asked, owes_erase: owes_erase || owes,
                     last_segment_opens: last_segment_opens || (of_last && opens),
                 };
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     if told_so {
                         let old_len = before.unreadable@.len() as int;
@@ -601,7 +603,7 @@ impl<E> Walk<E> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S, E> Plan<Ask<S>, Told<S, E>, Result<UncoveredHistory<E>, Refusal>> for Walk<E> {
     fn step(self, answer: Told<S, E>) -> Step<S, E> { self.take(answer) }
 }

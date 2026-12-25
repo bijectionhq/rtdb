@@ -6,66 +6,15 @@
 //! by mistake hides its versions from every history, so [`kept`] keeps each file with a version that the read needs. The
 //! Verus area `iid_bounds` mounts this file. Lean `RTDB.Read.FileReach` takes the files that a read opens from here.
 
-use rtdb_format::page_walk::{Bounds, Selection, leaves_out};
+use rtdb_format::page_walk::leaves_out;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_format::page_walk::{Selects, Stores};
+use rtdb_format::page_walk::{holds_bounds, selects};
 use rtdb_value::id::Iid;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Versions {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<F> Versions for F {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Needs<F> {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<F, C> Needs<F> for C {}
-
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
-
-pub trait Versions {
-    /// The file holds a version of `id` that the commit `at` wrote. `until` is the first instant from which on
-    /// it is not current.
-    spec fn has(&self, id: Seq<u8>, at: u64, until: i64) -> bool;
-}
-
-pub trait Needs<F> {
-    /// What the read says of itself is true.
-    spec fn sound(&self) -> bool;
-
-    /// The file holds a version that the read needs.
-    spec fn needs(&self, file: F) -> bool;
-}
-
-impl<'f, F: Versions> Needs<&'f F> for Current {
-    open spec fn sound(&self) -> bool { true }
-
-    open spec fn needs(&self, file: &'f F) -> bool {
-        exists|id: Seq<u8>, at: u64, until: i64| {
-            &&& #[trigger] file.has(id, at, until)
-            &&& self.floor matches Some(floor) ==> floor < until
-            &&& self.id matches Some(one) ==> one.0@ == id
-        }
-    }
-}
-
-impl<'r, F: Versions + Stores, R: Selects> Needs<F> for Wanted<'r, R> {
-    open spec fn sound(&self) -> bool {
-        self.points matches Some(few) ==> forall|id: Seq<u8>| #[trigger] self.read.wants(id)
-            ==> exists|j: int| 0 <= j < few@.len() && (#[trigger] few@[j]).0@ == id
-    }
-
-    open spec fn needs(&self, file: F) -> bool {
-        exists|id: Seq<u8>, at: u64, until: i64| {
-            &&& #[trigger] file.has(id, at, until)
-            &&& file.holds(id)
-            &&& self.read.wants(id)
-            &&& self.after matches Some(after) ==> after < at
-        }
-    }
-}
 
 pub open spec fn at_or_before(at: u64, last: u64) -> bool { at <= last }
 
@@ -74,6 +23,28 @@ pub open spec fn at_or_before(at: u64, last: u64) -> bool { at <= last }
 pub open spec fn kept_of<F>(files: Seq<F>, out: Seq<F>, needs: spec_fn(F) -> bool) -> bool {
     &&& forall|i: int| 0 <= i < out.len() ==> files.contains(#[trigger] out[i])
     &&& forall|i: int| 0 <= i < files.len() && needs(#[trigger] files[i]) ==> out.contains(files[i])
+}
+
+pub open spec fn current_needs<F>(
+    floor: Option<i64>, id: Option<Iid>, has: spec_fn(F, Seq<u8>, u64, i64) -> bool, file: F,
+) -> bool {
+    exists|row_id: Seq<u8>, at: u64, until: i64| {
+        &&& #[trigger] has(file, row_id, at, until)
+        &&& floor matches Some(floor) ==> floor < until
+        &&& id matches Some(one) ==> one.0@ == row_id
+    }
+}
+
+pub open spec fn wanted_needs<F>(
+    after: Option<u64>, wants: spec_fn(Seq<u8>) -> bool, has: spec_fn(F, Seq<u8>, u64, i64) -> bool,
+    holds: spec_fn(Seq<u8>) -> bool, file: F,
+) -> bool {
+    exists|id: Seq<u8>, at: u64, until: i64| {
+        &&& #[trigger] has(file, id, at, until)
+        &&& holds(id)
+        &&& wants(id)
+        &&& after matches Some(after) ==> after < at
+    }
 }
 
 }
@@ -86,108 +57,89 @@ pub open spec fn kept_of<F>(files: Seq<F>, out: Seq<F>, needs: spec_fn(F) -> boo
 ))]
 pub fn reaches(last: u64, written: u64) -> bool { last >= written }
 
-/// Where a file stands: in time by its date, and among the ids by its partition.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Placed: Versions {
-    /// Whether the file may hold a version that is current at `floor` or later.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        !out ==> forall|id: Seq<u8>, at: u64, until: i64| #[trigger] self.has(id, at, until) ==> until <= floor,
-    ))]
-    fn stands_past(&self, floor: i64) -> bool;
-
-    /// Whether the partition of the file has room for `id`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        !out ==> forall|other: Seq<u8>, at: u64, until: i64| #[trigger] self.has(other, at, until) ==> other != id.0@,
-    ))]
-    fn has_room_for(&self, id: &Iid) -> bool;
-}
-
-/// What a file says of its commits.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Written: Versions {
-    /// The last commit that wrote a version of the file, where the file knows it.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out matches Some(last) ==> forall|id: Seq<u8>, at: u64, until: i64| #[trigger] self.has(id, at, until) ==> at <= last,
-    ))]
-    fn last_commit(&self) -> Option<u64>;
-}
-
-/// What a read asks of a file.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Choice<F>: Needs<F> {
-    /// Whether `file` may hold a version that the read needs.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => requires self.sound(), ensures !out ==> !self.needs(file)))]
-    fn may_need(&self, file: F) -> bool;
-}
-
-/// A read of the versions that are current past `floor`, of the one entity `id` where it names one. Without a floor it
-/// reads every version.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub struct Current {
-    pub floor: Option<i64>,
-    pub id: Option<Iid>,
-}
-
-/// A read of the versions of the ids in `read` that a commit after `after` wrote. `points` are those ids, if they are few.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub struct Wanted<'r, R> {
-    pub read: &'r R,
-    pub points: Option<&'r [Iid]>,
-    pub after: Option<u64>,
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl<'f, F: Placed> Choice<&'f F> for Current {
-    fn may_need(&self, file: &'f F) -> bool {
-        if let Some(floor) = self.floor {
-            if !file.stands_past(floor) { return false; }
-        }
-        if let Some(id) = &self.id {
-            if !file.has_room_for(id) { return false; }
-        }
-        true
+/// Whether `file` may hold a version current past `floor` (and of `id`, if given).
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires
+        forall|f: i64| #[trigger] stands_past.requires((file, f)),
+        forall|one: &Iid| #[trigger] has_room_for.requires((file, one)),
+    ensures
+        !out ==> forall|has: spec_fn(F, Seq<u8>, u64, i64) -> bool|
+            (forall|f: i64, ok: bool| #[trigger] stands_past.ensures((file, f), ok)
+                ==> (!ok ==> forall|row_id: Seq<u8>, at: u64, until: i64| #[trigger] has(file, row_id, at, until) ==> until <= f))
+            && (forall|one: &Iid, ok: bool| #[trigger] has_room_for.ensures((file, one), ok)
+                ==> (!ok ==> forall|other: Seq<u8>, at: u64, until: i64| #[trigger] has(file, other, at, until) ==> other != one.0@))
+            ==> !current_needs(floor, id, has, file),
+))]
+pub fn current_may_need<F: Copy, SP: Fn(F, i64) -> bool, HR: Fn(F, &Iid) -> bool>(
+    floor: Option<i64>, id: Option<Iid>, file: F, stands_past: SP, has_room_for: HR,
+) -> bool {
+    if let Some(floor) = floor {
+        if !stands_past(file, floor) { return false; }
     }
+    if let Some(id) = &id {
+        if !has_room_for(file, id) { return false; }
+    }
+    true
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl<F: Written + Bounds, R: Selection> Choice<F> for Wanted<'_, R> {
-    fn may_need(&self, file: F) -> bool {
-        if let Some(after) = self.after {
-            if let Some(last) = file.last_commit() {
-                if last <= after { return false; }
-            }
+/// Whether `file` may hold a wanted version written after `after`.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires
+        forall|id: &Iid| #[trigger] may_hold.requires((id,)),
+        forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
+    ensures
+        !out ==> forall|has: spec_fn(F, Seq<u8>, u64, i64) -> bool, holds: spec_fn(Seq<u8>) -> bool, wants: spec_fn(Seq<u8>) -> bool|
+            (last_commit matches Some(last) ==> forall|id: Seq<u8>, at: u64, until: i64| #[trigger] has(file, id, at, until) ==> at <= last)
+            && #[trigger] holds_bounds(partition, recorded, may_hold, holds)
+            && #[trigger] selects(may_want, wants)
+            && (points matches Some(few) ==> forall|id: Seq<u8>| #[trigger] wants(id)
+                ==> exists|j: int| 0 <= j < few@.len() && (#[trigger] few@[j]).0@ == id)
+            ==> !wanted_needs(after, wants, has, holds, file),
+))]
+pub fn wanted_may_need<F, M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
+    _file: F, after: Option<u64>, last_commit: Option<u64>,
+    partition: Option<(Iid, Iid)>, recorded: Option<(Iid, Iid)>,
+    may_hold: M, may_want: W, points: Option<&[Iid]>,
+) -> bool {
+    if let Some(after) = after {
+        if let Some(last) = last_commit {
+            if last <= after { return false; }
         }
-        !leaves_out(&file, self.read, self.points)
     }
+    !leaves_out(partition, recorded, may_hold, may_want, points)
 }
 
 /// The files that a read opens, in their order.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires choice.sound(),
-    ensures kept_of(files@, out@, |file: F| choice.needs(file)),
+    requires forall|file: F| #[trigger] may_need.requires((file,)),
+    ensures
+        forall|needs: spec_fn(F) -> bool|
+            (forall|file: F, ok: bool| #[trigger] may_need.ensures((file,), ok) ==> (!ok ==> !needs(file)))
+            ==> #[trigger] kept_of(files@, out@, needs),
 ))]
-pub fn kept<F: Copy, C: Choice<F>>(files: Vec<F>, choice: &C) -> Vec<F> {
+pub fn kept<F: Copy, P: Fn(F) -> bool>(files: Vec<F>, may_need: P) -> Vec<F> {
     let mut out: Vec<F> = Vec::new();
     let mut at: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
-            at <= files@.len(), choice.sound(),
-            forall|i: int| 0 <= i < at && choice.needs(#[trigger] files@[i]) ==> out@.contains(files@[i]),
+            at <= files@.len(),
+            forall|file: F| #[trigger] may_need.requires((file,)),
+            forall|i: int| 0 <= i < at && !out@.contains(#[trigger] files@[i]) ==> may_need.ensures((files@[i],), false),
             forall|i: int| 0 <= i < out@.len() ==> files@.contains(#[trigger] out@[i]),
         decreases files@.len() - at,
     ))]
     while at < files.len() {
         let file = files[at];
-        if choice.may_need(file) {
+        if may_need(file) {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof_decl! { let ghost before = out@; }
             out.push(file);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(out@[before.len() as int] == files@[at as int]);
-                assert forall|i: int| 0 <= i <= at && choice.needs(#[trigger] files@[i]) implies out@.contains(files@[i]) by {
-                    if i < at {
-                        assert(before.contains(files@[i]));
+                assert forall|i: int| 0 <= i <= at && !out@.contains(#[trigger] files@[i])
+                    implies may_need.ensures((files@[i],), false) by {
+                    if i < at && before.contains(files@[i]) {
                         let j = choose|j: int| 0 <= j < before.len() && before[j] == files@[i];
                         assert(out@[j] == files@[i]);
                     }
@@ -204,18 +156,12 @@ pub fn kept<F: Copy, C: Choice<F>>(files: Vec<F>, choice: &C) -> Vec<F> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, kept};
-
-    struct Below(u8);
-
-    impl Choice<u8> for Below {
-        fn may_need(&self, file: u8) -> bool { file < self.0 }
-    }
+    use super::kept;
 
     #[test]
     fn the_needed_files_keep_their_order() {
-        assert_eq!(kept(vec![4, 1, 9, 1, 3], &Below(4)), [1, 1, 3]);
-        assert!(kept(Vec::new(), &Below(4)).is_empty());
-        assert!(kept(vec![4], &Below(0)).is_empty());
+        assert_eq!(kept(vec![4, 1, 9, 1, 3], |file: u8| file < 4), [1, 1, 3]);
+        assert!(kept(Vec::<u8>::new(), |file: u8| file < 4).is_empty());
+        assert!(kept(vec![4], |file: u8| file < 0).is_empty());
     }
 }

@@ -12,7 +12,62 @@ use grants::{Book, Edit};
 use listed::Refused;
 use standing::Redeemed;
 
-pub(crate) mod grants;
+#[path = "reservation/grants.rs"]
+pub(crate) mod grants_core;
+pub(crate) mod grants {
+    use super::grants_core::{self, BookOps};
+    pub(crate) use grants_core::Edit;
+    pub use grants_core::{LiveReservation, ReservationRedemption};
+
+    pub(crate) trait Book<K, P, F>: Sized {
+        fn turn(&self, sequence: u64) -> Option<&LiveReservation<P, F>>;
+        fn receipt(&self, conflict: &K) -> Option<&ReservationRedemption<P>>;
+        fn redeemed(&self, sequence: u64) -> bool;
+        fn hold(&mut self, sequence: u64, turn: LiveReservation<P, F>);
+        fn end(&mut self, sequence: u64);
+        fn record(&mut self, conflict: K, receipt: ReservationRedemption<P>);
+        fn charge(&mut self, sequence: u64, lease_micros: u64);
+        fn forget(&mut self, closed: u64);
+    }
+
+    fn book_ops<K, P: Copy, F, B: Book<K, P, F>>() -> BookOps<
+        impl Fn(&B, u64) -> Option<(P, i64)>,
+        impl Fn(&B, &K) -> Option<ReservationRedemption<P>>,
+        impl Fn(&B, u64) -> bool,
+        impl Fn(B, u64, LiveReservation<P, F>) -> B,
+        impl Fn(B, u64) -> B,
+        impl Fn(B, K, ReservationRedemption<P>) -> B,
+        impl Fn(B, u64, u64) -> B,
+        impl Fn(B, u64) -> B,
+    > {
+        BookOps {
+            turn: |b: &B, s: u64| b.turn(s).map(|t| (t.principal, t.lapse)),
+            receipt: |b: &B, k: &K| b.receipt(k).copied(),
+            redeemed: |b: &B, s: u64| b.redeemed(s),
+            hold: |mut b: B, s: u64, t: LiveReservation<P, F>| { b.hold(s, t); b },
+            end: |mut b: B, s: u64| { b.end(s); b },
+            record: |mut b: B, k: K, r: ReservationRedemption<P>| { b.record(k, r); b },
+            charge: |mut b: B, s: u64, l: u64| { b.charge(s, l); b },
+            forget: |mut b: B, c: u64| { b.forget(c); b },
+        }
+    }
+
+    pub(crate) fn fold<K, P: Copy, F, B: Book<K, P, F> + Default, Same: Fn(&P, &P) -> bool>(
+        book: &mut B, through: &mut u64, fence: Option<u64>, closed: u64, sequence: u64, edit: Edit<K, P, F>, same: Same,
+    ) -> bool {
+        let taken = std::mem::take(book);
+        let (next, accepted) = grants_core::fold(taken, through, fence, closed, sequence, edit, same, book_ops());
+        *book = next;
+        accepted
+    }
+
+    pub(crate) fn reopened<K: Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> bool>(
+        book: B, through: u64, fence: Option<u64>, turns: Vec<(u64, LiveReservation<P, F>)>,
+        receipts: Vec<(K, ReservationRedemption<P>)>, same: Same,
+    ) -> Option<B> {
+        grants_core::reopened(book, through, fence, turns, receipts, same, book_ops())
+    }
+}
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 mod listed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -13,10 +13,9 @@ use rtdb_domain::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ChangeCursor, LostHistory, WriterChangeCursor, lane_birth::passed_at_birth, lane_split::{self, Split}};
+use super::{ChangeCursor, LostHistory, WriterChangeCursor, lane_birth::passed_at_birth, lane_split::{self, Split}, lanes_step};
 
 const DOMAIN_END: u64 = 1 << 32;
-const GRID_WIDTH: u64 = DOMAIN_END / 256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "u32", into = "u32")]
@@ -187,27 +186,40 @@ impl<C: Copy + Ord> LaneProgress<C> {
 }
 
 impl<C: LaneCursor> LaneProgress<C> {
-    pub fn validates(&self, at: Version) -> bool {
+    fn validates_frontiers(&self, at: Version) -> bool {
         let mut next = 0;
         let mut previous = None;
         for &(range, cursor) in &self.frontiers {
-            if u64::from(range.start()) != next || range.end() <= next || range.end() > DOMAIN_END
-                || range.end() % GRID_WIDTH != 0 || cursor.version() > at || previous == Some(cursor)
-            {
+            if !lanes_step::frontier_segment_valid(
+                u64::from(range.start()), range.end(), next, cursor.version().0, at.0, previous == Some(cursor),
+            ) {
                 return false;
             }
             next = range.end();
             previous = Some(cursor);
         }
-        next == DOMAIN_END && self.revisions.as_ref().is_none_or(|revisions| {
+        next == DOMAIN_END
+    }
+
+    fn validates_revisions(&self, at: Version) -> bool {
+        self.revisions.as_ref().is_none_or(|revisions| {
             revisions.layout.generation != Version(0) && revisions.overrides.iter().all(|(&start, &at_revision)| {
-                revisions.layout.count.range(start).is_some()
-                    && at_revision > revisions.layout.generation && at_revision <= at
+                lanes_step::revision_override_valid(
+                    revisions.layout.count.range(start).is_some(), at_revision.0, revisions.layout.generation.0, at.0,
+                )
             })
-        }) && self.retired.is_sorted_by(|earlier, later| earlier.0 < later.0)
+        })
+    }
+
+    fn validates_retired(&self, at: Version) -> bool {
+        self.retired.is_sorted_by(|earlier, later| earlier.0 < later.0)
             && self.retired.iter().all(|&(cursor, hash)| {
                 cursor.is_event() && cursor.version() <= at && cursor > self.frontier_at(hash)
             })
+    }
+
+    pub fn validates(&self, at: Version) -> bool {
+        self.validates_frontiers(at) && self.validates_revisions(at) && self.validates_retired(at)
     }
 
     /// The frontier of the window that contains `hash`.
@@ -280,11 +292,13 @@ impl<C: LaneCursor> LaneProgress<C> {
     /// Retires the exact refused sources of one pending firing without consuming any frontier. The lane's guard moves
     /// to `at`, so every arm computed before the retirement fails the guard check.
     pub fn retire(&self, layout: Layout, lane: &Lane<C>, sources: &BTreeMap<C, u32>, at: Version) -> Result<Self> {
-        if sources.is_empty() || lane.guard().revised_at >= at {
+        if !lanes_step::retire_header_valid(sources.is_empty(), lane.guard().revised_at.0, at.0) {
             return Err(invalid("A retirement names at least one source before its committing version"));
         }
         for (&cursor, &hash) in sources {
-            if !cursor.is_event() || cursor.version() >= at || !lane.range().contains(hash) || !lane.owes_receipt(hash, cursor) {
+            if !lanes_step::retire_source_valid(
+                cursor.is_event(), cursor.version().0, at.0, lane.range().contains(hash), lane.owes_receipt(hash, cursor),
+            ) {
                 return Err(invalid("A retired source must be an owed event of its lane"));
             }
         }
@@ -521,7 +535,7 @@ impl<C: LaneCursor> MovedLane<C> {
             let digest: [u8; 32] = hasher.finalize().into();
             let mut bytes = [0u8; 16];
             bytes.copy_from_slice(&digest[..16]);
-            if bytes == [0u8; 16] || bytes == *firing.as_bytes() {
+            if lanes_step::successor_event_needs_tweak(bytes == [0u8; 16], bytes == *firing.as_bytes()) {
                 bytes[0] ^= 1;
             }
             let event = uuid::Builder::from_custom_bytes(bytes).into_uuid();
@@ -554,12 +568,14 @@ impl MemberProgress {
     pub fn through(through: Version) -> Self { Self { after: through } }
 
     /// Every consume, bare or gated, moves the position to at least its cursor in the consuming commit.
-    pub fn consume(self, through: Version) -> Self { Self { after: self.after.max(through) } }
+    pub fn consume(self, through: Version) -> Self {
+        Self { after: Version(lanes_step::member_consume_after(self.after.0, through.0)) }
+    }
 
     /// The sealed prefix `(after, through]` of a gated firing, refused when it spans no version. Whether it holds a change is
     /// for the signed row addresses to say.
     pub fn sealed(self, through: Version) -> Result<(Version, Version)> {
-        if through <= self.after {
+        if !lanes_step::member_sealed_valid(self.after.0, through.0) {
             return Err(invalid("The firing cursor does not bind an unconsumed reaction prefix"));
         }
         Ok((self.after, through))

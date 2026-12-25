@@ -193,8 +193,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/cells/cover.rs",
-          "find": "Ok(CellRelation::Meets) => boundary.push(child),",
-          "replace": "Ok(CellRelation::Meets) => {}"
+          "find": "Ok((next, CellRelation::Meets)) => { state = next; boundary.push(child); }",
+          "replace": "Ok((next, CellRelation::Meets)) => { state = next; }"
         }
       ],
       "expect": [
@@ -210,7 +210,7 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/cells/cover.rs",
-          "find": "if inside.len() + boundary.len() > room { return Ok(None); }",
+          "find": "if inside.len() + boundary.len() > room { return Ok((state, None)); }",
           "replace": ""
         }
       ],
@@ -363,8 +363,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/cells/cover.rs",
-          "find": "fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Result<Vec<CellId>, E> {\n",
-          "replace": "fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Result<Vec<CellId>, E> {\n    return Ok(Vec::new());\n"
+          "find": ">(mut state: T, max_cells: usize, ops: CoverOps<Relate, Chosen>) -> Result<Vec<CellId>, E> {\n",
+          "replace": ">(mut state: T, max_cells: usize, ops: CoverOps<Relate, Chosen>) -> Result<Vec<CellId>, E> {\n    return Ok(Vec::new());\n"
         }
       ],
       "expect": [
@@ -380,8 +380,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/cells/cover.rs",
-          "find": "fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Option<(Vec<CellId>, Vec<CellId>)>, E> {\n",
-          "replace": "fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Option<(Vec<CellId>, Vec<CellId>)>, E> {\n    return Ok(Some((Vec::new(), Vec::new())));\n"
+          "find": ">(mut state: T, id: CellId, room: usize, ops: CoverOps<Relate, Chosen>) -> Result<(T, Option<(Vec<CellId>, Vec<CellId>)>), E> {\n",
+          "replace": ">(mut state: T, id: CellId, room: usize, ops: CoverOps<Relate, Chosen>) -> Result<(T, Option<(Vec<CellId>, Vec<CellId>)>), E> {\n    return Ok((state, Some((Vec::new(), Vec::new()))));\n"
         }
       ],
       "expect": [

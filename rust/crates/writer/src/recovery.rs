@@ -20,6 +20,7 @@ use rtdb_fold_persisted::durable_roots::{
     ColdImage, ColdRoot, RootNamed, StoredRoots, newest_replay_base, object_at, publication::{PublishedCheckpoint, put_cold_if_missing},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod older_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;

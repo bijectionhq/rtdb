@@ -20,10 +20,14 @@ mod asked;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod descent;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extent_read;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod nowhere;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod segment_read;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk;
 
 pub use asked::Asked;

@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// Each act of the round `round`. The rounds count down.
@@ -56,7 +56,7 @@ pub struct MarkRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, MarkRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the head. They have no definition, so whatever is proved holds for every history.
@@ -129,12 +129,12 @@ impl<E> Law<Ask, Told<E>, End<E>> for MarkRun {
 } // verus!
 
 /// The way to the mark in at most `rounds` rounds after the first.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, MarkRun>(out, ()),
 ))]
 pub fn begin<E>(rounds: u64) -> Step<E> { Next::Ask(Ask::Read { round: rounds }, MarkRun { round: rounds, stage: Stage::Read }) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for MarkRun {
     #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the difference in range.")]
     fn step(self, answer: Told<E>) -> Step<E> {

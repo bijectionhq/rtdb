@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use supervision::{Cause, HostAct, HostEvent, HostSource, Supervising};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod supervision;
 #[cfg(test)]
 mod tests;

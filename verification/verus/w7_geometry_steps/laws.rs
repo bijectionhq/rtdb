@@ -1,0 +1,68 @@
+use crate::admission_step::{
+    declaration_within, kind_depth, kind_member_code, wkb_max_bytes, work_release, work_take,
+};
+use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
+use vstd::prelude::*;
+
+verus! {
+
+/// Taking and immediately releasing the same byte count returns allocation to its prior value.
+fn take_then_release_conserves_bytes(used: usize, observed: usize, amount: usize, limit: usize)
+    requires used <= limit, amount <= limit - used, observed <= usize::MAX - amount,
+{
+    let after = work_take(used, amount, limit);
+    assert(after == Some((used + amount) as usize));
+    let rel = work_release(used + amount, observed + amount, amount);
+    assert(rel == Some((used, amount, observed)));
+}
+
+/// Every multipart WKB geometry type has nesting depth one greater than its member type.
+fn multipart_depth_exceeds_member_by_one(code: i64)
+    requires 4 <= code <= 6,
+{
+    let member = kind_member_code(code);
+    assert(member is Some);
+    let m = member.unwrap();
+    assert(kind_depth(code) == kind_depth(m) + 1);
+}
+
+/// 3D WKB bounds are strictly greater than 2D WKB bounds whenever at least one ring or position exists.
+fn wkb_3d_exceeds_2d(coordinates: usize, rings: usize, ring_coordinates: usize)
+    requires coordinates <= 10_000_000usize, rings <= 10_000_000usize, ring_coordinates <= 10_000_000usize,
+{
+    let b2 = wkb_max_bytes(coordinates, rings, ring_coordinates, false);
+    let b3 = wkb_max_bytes(coordinates, rings, ring_coordinates, true);
+    assert(b3 > b2);
+}
+
+/// Declaration subsumption is reflexive and transitive.
+fn declaration_within_preorder(a_large: bool, b_large: bool, c_large: bool) {
+    assert(declaration_within(true, a_large, a_large));
+    if declaration_within(true, a_large, b_large) && declaration_within(true, b_large, c_large) {
+        assert(declaration_within(true, a_large, c_large));
+    }
+}
+
+/// The S2 `Ortho` slot is always distinct from the largest axis, and clamping is idempotent.
+fn ortho_and_clamp_laws(largest: usize, diff: i64)
+    requires largest < 3,
+{
+    let slot = ortho_axis_slot(largest);
+    assert(slot < 3 && slot != largest);
+    let clamped = shift_clamp(diff);
+    assert(shift_clamp(clamped) == clamped);
+}
+
+/// In any simple ring of `n >= 3` vertices, edge `i` is always adjacent to its successor edge.
+fn consecutive_ring_edges_are_adjacent(i: usize, n: usize)
+    requires n >= 3, i < n,
+{
+    let next = ring_next_vertex(i, n);
+    if i < next {
+        assert(ring_edges_adjacent(i, next, n));
+    } else {
+        assert(ring_edges_adjacent(next, i, n));
+    }
+}
+
+}

@@ -159,8 +159,9 @@ impl Reader<'_> {
         let evidence = &self.snapshot.live().point_routes;
         let pool = self.storage.read_memory();
         let files = Files::of(file);
+        use super::reader::Bounds;
         let seen = SeenFile { trie: file, partition: None, evidence, pool, files };
-        if leaves_out(&seen, &selected, selected.small_points()) { return Ok(()); }
+        if leaves_out(seen.partition(), seen.recorded(), |id| seen.may_hold(id), |lower, upper| selected.meets(*lower, *upper), selected.small_points()) { return Ok(()); }
         let mut routed = route_pages(self.storage, &self.memory, check, slug, file, |first, last| selected.meets(first, last)).await?;
         let learning = learned_route(evidence, pool, selected, files, file, &routed);
         if let Some(route) = routed.retain_points(&self.memory, check, &open, learning).await? { evidence.publish(route); }

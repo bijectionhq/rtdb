@@ -28,17 +28,36 @@ pub enum CellRelation {
     Inside,
 }
 
-#[cfg(not(verus_keep_ghost))]
-pub trait Wanting {}
-#[cfg(not(verus_keep_ghost))]
-impl<T> Wanting for T {}
+/// How [`refine`] tests a cell against the target and accounts for choosing the next cell.
+#[derive(Clone, Copy)]
+pub(super) struct CoverOps<Relate, Chosen> {
+    pub(super) relate: Relate,
+    pub(super) chosen: Chosen,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The leaves that the target has a position in.
-pub trait Wanting {
-    spec fn wants(&self, leaf: u64) -> bool;
+pub open spec fn cover_callable<
+    E, T,
+    Relate: Fn(T, CellId) -> Result<(T, CellRelation), E>,
+    Chosen: Fn(T, usize) -> Result<T, E>,
+>(ops: CoverOps<Relate, Chosen>) -> bool {
+    &&& forall|t: T, id: CellId| cell(id.id()) ==> #[trigger] ops.relate.requires((t, id))
+    &&& forall|t: T, waiting: usize| #[trigger] ops.chosen.requires((t, waiting))
+}
+
+pub open spec fn cover_ops<
+    E, T,
+    Relate: Fn(T, CellId) -> Result<(T, CellRelation), E>,
+    Chosen: Fn(T, usize) -> Result<T, E>,
+>(ops: CoverOps<Relate, Chosen>, wants: spec_fn(u64) -> bool) -> bool {
+    &&& cover_callable(ops)
+    &&& forall|t: T, id: CellId, out: Result<(T, CellRelation), E>|
+        cell(id.id()) && #[trigger] ops.relate.ensures((t, id), out) ==> match out {
+            Ok((_, CellRelation::Misses)) => forall|leaf: u64| is_leaf(leaf) && #[trigger] over(id.id(), leaf) ==> !wants(leaf),
+            _ => true,
+        }
 }
 
 /// A leaf of one of the six faces.
@@ -97,69 +116,62 @@ proof fn first_or_rest(all: Seq<CellId>, rest: Seq<CellId>, leaf: u64)
 
 }
 
-/// Tells how cells stand to the target of one cover. The first failure ends the cover.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Relates<E>: Wanting {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires cell(id.id()),
-        ensures
-            forall|leaf: u64| #[trigger] final(self).wants(leaf) == old(self).wants(leaf),
-            out matches Ok(CellRelation::Misses) ==>
-                forall|leaf: u64| is_leaf(leaf) && #[trigger] over(id.id(), leaf) ==> !old(self).wants(leaf),
-    ))]
-    fn relate(&mut self, id: CellId) -> Result<CellRelation, E>;
-
-    /// Accounts for a choice among one more than `waiting` cells.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures forall|leaf: u64| #[trigger] final(self).wants(leaf) == old(self).wants(leaf)))]
-    fn chosen(&mut self, waiting: usize) -> Result<(), E>;
-}
-
-/// Refines the six faces against `target` into at most `max_cells` cells: coarse cells first, and those of one level by id.
+/// Refines the six faces against the target into at most `max_cells` cells: coarse cells first, and those of one level by id.
 /// A queue has that order (`in_turn`): the faces join it by id, and the children of a cell behind every cell of its own level.
 /// Stored covers rest on it, because it says which cells are split before the room is used up.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires 6 <= max_cells,
+    requires 6 <= max_cells, cover_callable(ops),
     ensures
         out matches Ok(kept) ==> all_cells(kept@) && kept@.len() <= max_cells
-            && forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) ==> covered(kept@, leaf),
+            && forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) ==>
+                forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf) ==> covered(kept@, leaf),
 ))]
 #[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
-pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Result<Vec<CellId>, E> {
+pub(super) fn refine<
+    E, T,
+    Relate: Copy + Fn(T, CellId) -> Result<(T, CellRelation), E>,
+    Chosen: Copy + Fn(T, usize) -> Result<T, E>,
+>(mut state: T, max_cells: usize, ops: CoverOps<Relate, Chosen>) -> Result<Vec<CellId>, E> {
     let mut kept: Vec<CellId> = Vec::with_capacity(max_cells);
     let mut waiting: VecDeque<CellId> = VecDeque::with_capacity(max_cells);
     let faces = CellId::faces();
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            cover_callable(ops),
             at <= 6, 6 <= max_cells, kept@.len() + waiting@.len() <= at, all_cells(kept@), all_cells(waiting@),
             forall|k: int| 0 <= k < 6 ==> cell((#[trigger] faces@[k]).id()), in_turn(waiting@),
             forall|k: int, m: int| 0 <= k < m < 6 ==> before((#[trigger] faces@[k]).id(), (#[trigger] faces@[m]).id()),
             forall|i: int, k: int| 0 <= i < waiting@.len() && at <= k < 6 ==> before((#[trigger] waiting@[i]).id(), (#[trigger] faces@[k]).id()),
-            forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
-            forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at && #[trigger] over(faces@[k].id(), leaf)
-                ==> covered(kept@, leaf) || covered(waiting@, leaf),
+            forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) ==>
+                forall|leaf: u64, k: int| is_leaf(leaf) && wants(leaf) && 0 <= k < at && #[trigger] over(faces@[k].id(), leaf)
+                    ==> covered(kept@, leaf) || covered(waiting@, leaf),
         decreases 6 - at,
     ))]
     while at < 6 {
         let face = faces[at];
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = kept@; let ghost waited = waiting@; }
-        match target.relate(face) {
-            Ok(CellRelation::Misses) => {}
-            Ok(CellRelation::Meets) => waiting.push_back(face),
-            Ok(CellRelation::Inside) => kept.push(face),
+        match (ops.relate)(state, face) {
+            Ok((next, CellRelation::Misses)) => { state = next; }
+            Ok((next, CellRelation::Meets)) => { state = next; waiting.push_back(face); }
+            Ok((next, CellRelation::Inside)) => { state = next; kept.push(face); }
             Err(error) => return Err(error),
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at + 1 && #[trigger] over(faces@[k].id(), leaf)
-                implies covered(kept@, leaf) || covered(waiting@, leaf) by {
-                if k < at {
-                    if covered(before, leaf) { more_cover(before, kept@, leaf); } else { more_cover(waited, waiting@, leaf); }
-                } else if kept@.len() > before.len() {
-                    assert(kept@[before.len() as int] == face);
-                } else {
-                    assert(waiting@[waited.len() as int] == face);
+            assert forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) implies
+                forall|leaf: u64, k: int| is_leaf(leaf) && wants(leaf) && 0 <= k < at + 1 && #[trigger] over(faces@[k].id(), leaf)
+                    ==> covered(kept@, leaf) || covered(waiting@, leaf) by {
+                assert forall|leaf: u64, k: int| is_leaf(leaf) && wants(leaf) && 0 <= k < at + 1 && #[trigger] over(faces@[k].id(), leaf)
+                    implies covered(kept@, leaf) || covered(waiting@, leaf) by {
+                    if k < at {
+                        if covered(before, leaf) { more_cover(before, kept@, leaf); } else { more_cover(waited, waiting@, leaf); }
+                    } else if kept@.len() > before.len() {
+                        assert(kept@[before.len() as int] == face);
+                    } else {
+                        assert(waiting@[waited.len() as int] == face);
+                    }
                 }
             }
             if waiting@.len() > waited.len() {
@@ -171,17 +183,22 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf)
-            implies covered(kept@, leaf) || covered(waiting@, leaf) by {
-            let k = choose|k: int| 0 <= k < 6 && over((#[trigger] faces@[k]).id(), leaf);
-            assert(over(faces@[k].id(), leaf));
+        assert forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) implies
+            forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf)
+                ==> covered(kept@, leaf) || covered(waiting@, leaf) by {
+            assert forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf)
+                implies covered(kept@, leaf) || covered(waiting@, leaf) by {
+                let k = choose|k: int| 0 <= k < 6 && over((#[trigger] faces@[k]).id(), leaf);
+                assert(over(faces@[k].id(), leaf));
+            }
         }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            cover_callable(ops),
             kept@.len() + waiting@.len() <= max_cells, all_cells(kept@), all_cells(waiting@), in_turn(waiting@),
-            forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
-            forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) ==> covered(kept@, leaf) || covered(waiting@, leaf),
+            forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) ==>
+                forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf) ==> covered(kept@, leaf) || covered(waiting@, leaf),
         ensures waiting@.len() == 0,
     ))]
     loop {
@@ -201,24 +218,29 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
                 assert(rest[i] == waited[i + 1] && id == waited[0]);
             }
         }
-        match target.chosen(waiting.len()) { Ok(()) => {}, Err(error) => return Err(error) }
+        state = match (ops.chosen)(state, waiting.len()) { Ok(next) => next, Err(error) => return Err(error) };
         // A split fits only while its kept children stay within the room left. Once they cannot, the parent stays and the
         // remaining children need no test.
         let room = max_cells - kept.len() - waiting.len();
-        let parts = match split(target, id, room) { Ok(parts) => parts, Err(error) => return Err(error) };
+        let (next, parts) = match split(state, id, room, ops) { Ok(out) => out, Err(error) => return Err(error) };
+        state = next;
         match parts {
             None => {
                 // Keeping the unsplit parent preserves complete coverage.
                 kept.push(id);
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf)
-                        implies covered(kept@, leaf) || covered(waiting@, leaf) by {
-                        if covered(before, leaf) {
-                            more_cover(before, kept@, leaf);
-                        } else if !covered(rest, leaf) {
-                            first_or_rest(waited, rest, leaf);
-                            assert(kept@[before.len() as int] == id);
+                    assert forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) implies
+                        forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf)
+                            ==> covered(kept@, leaf) || covered(waiting@, leaf) by {
+                        assert forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf)
+                            implies covered(kept@, leaf) || covered(waiting@, leaf) by {
+                            if covered(before, leaf) {
+                                more_cover(before, kept@, leaf);
+                            } else if !covered(rest, leaf) {
+                                first_or_rest(waited, rest, leaf);
+                                assert(kept@[before.len() as int] == id);
+                            }
                         }
                     }
                 }
@@ -262,22 +284,26 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
                 }
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf)
-                        implies covered(kept@, leaf) || covered(waiting@, leaf) by {
-                        if covered(before, leaf) {
-                            more_cover(before, kept@, leaf);
-                        } else if covered(rest, leaf) {
-                            more_cover(rest, waiting@, leaf);
-                        } else {
-                            first_or_rest(waited, rest, leaf);
-                            assert(over(id.id(), leaf));
-                            if covered(inside@, leaf) {
-                                let i = choose|i: int| 0 <= i < inside@.len() && over((#[trigger] inside@[i]).id(), leaf);
-                                assert(kept@[before.len() + i] == inside@[i]);
+                    assert forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) implies
+                        forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf)
+                            ==> covered(kept@, leaf) || covered(waiting@, leaf) by {
+                        assert forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf)
+                            implies covered(kept@, leaf) || covered(waiting@, leaf) by {
+                            if covered(before, leaf) {
+                                more_cover(before, kept@, leaf);
+                            } else if covered(rest, leaf) {
+                                more_cover(rest, waiting@, leaf);
                             } else {
-                                assert(covered(boundary@, leaf));
-                                let i = choose|i: int| 0 <= i < boundary@.len() && over((#[trigger] boundary@[i]).id(), leaf);
-                                assert(waiting@[rest.len() + i] == boundary@[i]);
+                                first_or_rest(waited, rest, leaf);
+                                assert(over(id.id(), leaf));
+                                if covered(inside@, leaf) {
+                                    let i = choose|i: int| 0 <= i < inside@.len() && over((#[trigger] inside@[i]).id(), leaf);
+                                    assert(kept@[before.len() + i] == inside@[i]);
+                                } else {
+                                    assert(covered(boundary@, leaf));
+                                    let i = choose|i: int| 0 <= i < boundary@.len() && over((#[trigger] boundary@[i]).id(), leaf);
+                                    assert(waiting@[rest.len() + i] == boundary@[i]);
+                                }
                             }
                         }
                     }
@@ -287,8 +313,11 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) implies covered(kept@, leaf) by {
-            assert(!covered(waiting@, leaf));
+        assert forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) implies
+            forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf) ==> covered(kept@, leaf) by {
+            assert forall|leaf: u64| is_leaf(leaf) && #[trigger] wants(leaf) implies covered(kept@, leaf) by {
+                assert(!covered(waiting@, leaf));
+            }
         }
     }
     Ok(kept)
@@ -297,23 +326,28 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
 /// The children of `id` inside the target and those on its boundary, or none where `id` is a leaf or more than `room` of
 /// them would stay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires cell(id.id()),
+    requires cell(id.id()), cover_callable(ops),
     ensures
-        forall|leaf: u64| #[trigger] final(target).wants(leaf) == old(target).wants(leaf),
-        out matches Ok(Some(parts)) ==> {
+        out matches Ok((_, Some(parts))) ==> {
             &&& all_cells(parts.0@) && all_cells(parts.1@) && parts.0@.len() + parts.1@.len() <= room
             &&& in_turn(parts.1@) && forall|i: int| 0 <= i < parts.1@.len() ==> quarter_of(id.id(), (#[trigger] parts.1@[i]).id())
-            &&& forall|leaf: u64| is_leaf(leaf) && old(target).wants(leaf) && #[trigger] over(id.id(), leaf)
-                ==> covered(parts.0@, leaf) || covered(parts.1@, leaf)
+            &&& forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) ==>
+                forall|leaf: u64| is_leaf(leaf) && wants(leaf) && #[trigger] over(id.id(), leaf)
+                    ==> covered(parts.0@, leaf) || covered(parts.1@, leaf)
         },
 ))]
-fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Option<(Vec<CellId>, Vec<CellId>)>, E> {
-    let Some(children) = id.children() else { return Ok(None) };
+fn split<
+    E, T,
+    Relate: Copy + Fn(T, CellId) -> Result<(T, CellRelation), E>,
+    Chosen: Copy + Fn(T, usize) -> Result<T, E>,
+>(mut state: T, id: CellId, room: usize, ops: CoverOps<Relate, Chosen>) -> Result<(T, Option<(Vec<CellId>, Vec<CellId>)>), E> {
+    let Some(children) = id.children() else { return Ok((state, None)) };
     let mut inside: Vec<CellId> = Vec::with_capacity(4);
     let mut boundary: Vec<CellId> = Vec::with_capacity(4);
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            cover_callable(ops),
             at <= 4, all_cells(inside@), all_cells(boundary@), inside@.len() + boundary@.len() <= room,
             inside@.len() + boundary@.len() <= at,
             forall|k: int| 0 <= k < 4 ==> cell((#[trigger] children@[k]).id()) && quarter_of(id.id(), children@[k].id()),
@@ -321,32 +355,36 @@ fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Op
             in_turn(boundary@), forall|i: int| 0 <= i < boundary@.len() ==> quarter_of(id.id(), (#[trigger] boundary@[i]).id()),
             forall|i: int, k: int| 0 <= i < boundary@.len() && at <= k < 4
                 ==> before((#[trigger] boundary@[i]).id(), (#[trigger] children@[k]).id()),
-            forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
-            forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at && #[trigger] over(children@[k].id(), leaf)
-                ==> covered(inside@, leaf) || covered(boundary@, leaf),
+            forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) ==>
+                forall|leaf: u64, k: int| is_leaf(leaf) && wants(leaf) && 0 <= k < at && #[trigger] over(children@[k].id(), leaf)
+                    ==> covered(inside@, leaf) || covered(boundary@, leaf),
         decreases 4 - at,
     ))]
     while at < 4 {
         let child = children[at];
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost within = inside@; let ghost across = boundary@; }
-        match target.relate(child) {
-            Ok(CellRelation::Misses) => {}
-            Ok(CellRelation::Meets) => boundary.push(child),
-            Ok(CellRelation::Inside) => inside.push(child),
+        match (ops.relate)(state, child) {
+            Ok((next, CellRelation::Misses)) => { state = next; }
+            Ok((next, CellRelation::Meets)) => { state = next; boundary.push(child); }
+            Ok((next, CellRelation::Inside)) => { state = next; inside.push(child); }
             Err(error) => return Err(error),
         }
-        if inside.len() + boundary.len() > room { return Ok(None); }
+        if inside.len() + boundary.len() > room { return Ok((state, None)); }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at + 1 && #[trigger] over(children@[k].id(), leaf)
-                implies covered(inside@, leaf) || covered(boundary@, leaf) by {
-                if k < at {
-                    if covered(within, leaf) { more_cover(within, inside@, leaf); } else { more_cover(across, boundary@, leaf); }
-                } else if inside@.len() > within.len() {
-                    assert(inside@[within.len() as int] == child);
-                } else {
-                    assert(boundary@[across.len() as int] == child);
+            assert forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) implies
+                forall|leaf: u64, k: int| is_leaf(leaf) && wants(leaf) && 0 <= k < at + 1 && #[trigger] over(children@[k].id(), leaf)
+                    ==> covered(inside@, leaf) || covered(boundary@, leaf) by {
+                assert forall|leaf: u64, k: int| is_leaf(leaf) && wants(leaf) && 0 <= k < at + 1 && #[trigger] over(children@[k].id(), leaf)
+                    implies covered(inside@, leaf) || covered(boundary@, leaf) by {
+                    if k < at {
+                        if covered(within, leaf) { more_cover(within, inside@, leaf); } else { more_cover(across, boundary@, leaf); }
+                    } else if inside@.len() > within.len() {
+                        assert(inside@[within.len() as int] == child);
+                    } else {
+                        assert(boundary@[across.len() as int] == child);
+                    }
                 }
             }
             if boundary@.len() > across.len() {
@@ -358,11 +396,15 @@ fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Op
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|leaf: u64| is_leaf(leaf) && old(target).wants(leaf) && #[trigger] over(id.id(), leaf)
-            implies covered(inside@, leaf) || covered(boundary@, leaf) by {
-            assert(over(children@[0].id(), leaf) || over(children@[1].id(), leaf)
-                || over(children@[2].id(), leaf) || over(children@[3].id(), leaf));
+        assert forall|wants: spec_fn(u64) -> bool| #[trigger] cover_ops(ops, wants) implies
+            forall|leaf: u64| is_leaf(leaf) && wants(leaf) && #[trigger] over(id.id(), leaf)
+                ==> covered(inside@, leaf) || covered(boundary@, leaf) by {
+            assert forall|leaf: u64| is_leaf(leaf) && wants(leaf) && #[trigger] over(id.id(), leaf)
+                implies covered(inside@, leaf) || covered(boundary@, leaf) by {
+                assert(over(children@[0].id(), leaf) || over(children@[1].id(), leaf)
+                    || over(children@[2].id(), leaf) || over(children@[3].id(), leaf));
+            }
         }
     }
-    Ok(Some((inside, boundary)))
+    Ok((state, Some((inside, boundary))))
 }

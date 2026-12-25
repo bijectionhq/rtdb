@@ -13,6 +13,7 @@ use rtdb_value::big_endian as head_word;
 
 pub mod append_capacity;
 mod authority;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clock_envelope;
 pub mod wall_gap;
 pub use authority::AppendAuthority;
@@ -59,6 +60,7 @@ pub mod time;
 mod parked_root;
 pub mod probe;
 pub mod node_heads;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod released_record;
 mod trim_basis;
 

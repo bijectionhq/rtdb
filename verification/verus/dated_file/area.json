@@ -17,10 +17,12 @@
     "proof::dated_file::date_end": "rust/crates/format/src/dated_file.rs",
     "proof::laws::a_skipped_file_answers_nothing": "verification/verus/dated_file/laws.rs",
     "proof::probe_step::hashes": "rust/crates/format/src/bloom/probe_step.rs",
-    "proof::probe_step::mark_all": "rust/crates/format/src/bloom/probe_step.rs",
+    "proof::probe_step::MarkStep::new": "rust/crates/format/src/bloom/probe_step.rs",
+    "proof::probe_step::MarkStep::next_place": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::probe_step::all_marked": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::laws::an_added_value_is_found": "verification/verus/dated_file/laws.rs",
     "proof::select_step::pushed": "rust/crates/format/src/trie/select_step.rs",
+    "proof::select_step::may_show_page": "rust/crates/format/src/trie/select_step.rs",
     "proof::select_step::select": "rust/crates/format/src/trie/select_step.rs",
     "proof::reach_step::a_version_that_ends_a_match_is_read": "rust/crates/format/src/trie/reach_step.rs",
     "proof::reach_step::an_erase_of_a_match_is_read": "rust/crates/format/src/trie/reach_step.rs",
@@ -35,8 +37,8 @@
       "mutate": [
         {
           "file": "verification/verus/dated_file/laws.rs",
-          "find": "    all_marked(marks, added)\n",
-          "replace": "    !all_marked(marks, added)\n"
+          "find": "    all_marked(is_marked, added)\n",
+          "replace": "    !all_marked(is_marked, added)\n"
         }
       ],
       "expect": [
@@ -186,19 +188,36 @@
         }
       ]
     },
-    "the_last_probe_is_not_marked": {
-      "defect": "A filter leaves out one probe of a value it was given, so an erase skips the file that holds it.",
+    "the_first_probe_starts_late": {
+      "defect": "MarkStep skips the first probe place.",
       "mutate": [
         {
           "file": "rust/crates/format/src/bloom/probe_step.rs",
-          "find": "    while i < K {\n        marks.mark(places[i]);",
-          "replace": "    while K > 0 && i < K - 1 {\n        marks.mark(places[i]);"
+          "find": "pub fn new() -> Self { Self { index: 0 } }",
+          "replace": "pub fn new() -> Self { Self { index: 1 } }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/bloom/probe_step.rs",
-          "function": "mark_all",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_probe_is_not_marked": {
+      "defect": "A filter leaves out one probe of a value it was given, so an erase skips the file that holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "        if self.index < K {\n            let place = places[self.index];",
+          "replace": "        if K > 0 && self.index < K - 1 {\n            let place = places[self.index];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "function": "next_place",
           "category": "postcondition not satisfied"
         }
       ]
@@ -208,8 +227,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/bloom/probe_step.rs",
-          "find": "if !marks.is_marked(places[i]) { return false; }",
-          "replace": "if marks.is_marked(places[i]) { return false; }"
+          "find": "if !is_marked(places[i]) { return false; }",
+          "replace": "if is_marked(places[i]) { return false; }"
         }
       ],
       "expect": [
@@ -222,6 +241,23 @@
           "file": "rust/crates/format/src/bloom/probe_step.rs",
           "function": "all_marked",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_showing_page_is_hidden": {
+      "defect": "may_show_page always reports that no page shows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "find": "    may_show(extent.valid, extent.system.0, recency, read.valid, read.system)\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/select_step.rs",
+          "function": "may_show_page",
+          "category": "postcondition not satisfied"
         }
       ]
     },

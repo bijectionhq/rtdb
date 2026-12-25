@@ -8,7 +8,7 @@
 
 use super::own_birth::BirthCopy;
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -43,7 +43,7 @@ pub struct BirthRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, BirthRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the database. They have no definition, so whatever is proved holds for every history.
@@ -98,7 +98,7 @@ impl<E> Law<Ask, Told<E>, End<E>> for BirthRun {
 } // verus!
 
 /// `owes` is what [`copy`](super::own_birth::copy) says of the segment.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, BirthRun>(out, owes),
 ))]
 pub fn begin<E>(owes: BirthCopy) -> Step<E> {
@@ -109,7 +109,7 @@ pub fn begin<E>(owes: BirthCopy) -> Step<E> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for BirthRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         let owes = self.owes;

@@ -165,6 +165,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "parkable_head_starts_last_hot": {
+      "defect": "A refused end route still enters the last-hot fencing path.",
+      "mutate": [
+        {
+          "file": "verification/verus/place_run/laws.rs",
+          "find": "begin(EndRoute::Refused, held)",
+          "replace": "begin(EndRoute::LastHot, held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/place_run/laws.rs",
+          "function": "a_head_that_can_be_parked_is_left_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

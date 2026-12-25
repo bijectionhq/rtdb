@@ -12,11 +12,6 @@ use super::reach_step::{erases, meets, supersedes};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Judged<P> {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<P, C> Judged<P> for C {}
-
 /// The bounds and projection limits of a scan.
 #[derive(Clone, Copy)]
 pub struct ScanBounds {
@@ -25,20 +20,16 @@ pub struct ScanBounds {
     pub limits: Limits,
 }
 
-/// A page paired with its temporal bounds and recency.
+/// A page paired with its temporal bounds, recency, and whether its content matched the caller's test.
 pub struct Dated<'a, P> {
     pub page: &'a P,
     pub extent: Extent,
     pub recency: i64,
+    pub matched: bool,
 }
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
-
-pub trait Judged<P> {
-    /// The page may hold a match.
-    spec fn may_match(&self, page: P) -> bool;
-}
 
 /// The page may show a version to the scan.
 pub open spec fn page_shows(read: ScanBounds, extent: Extent, recency: i64) -> bool {
@@ -69,14 +60,14 @@ pub open spec fn chosen_of<P>(
             ==> out.contains(all[i])
 }
 
-/// `chosen_of` by the scan bounds and the caller's content test.
-pub open spec fn chosen<'a, 'b, P, C: Judged<P>>(
-    read: ScanBounds, content: C, all: Seq<&'b Dated<'a, P>>, out: Seq<&'b Dated<'a, P>>, oldest: int, stale: bool,
+/// `chosen_of` by the scan bounds and the caller's content match flag.
+pub open spec fn chosen<'a, 'b, P>(
+    read: ScanBounds, all: Seq<&'b Dated<'a, P>>, out: Seq<&'b Dated<'a, P>>, oldest: int, stale: bool,
 ) -> bool {
     chosen_of(
         all, out,
         |page: &'b Dated<'a, P>| page_shows(read, page.extent, page.recency),
-        |page: &'b Dated<'a, P>| content.may_match(*page.page),
+        |page: &'b Dated<'a, P>| page.matched,
         |page: &'b Dated<'a, P>| page.extent.system.0 as int,
         |page: &'b Dated<'a, P>| page.extent.system.1 as int,
         |page: &'b Dated<'a, P>| page_erases(read, page.extent, page.recency),
@@ -98,25 +89,21 @@ proof fn pushed<A>(s: Seq<A>, x: A)
 
 }
 
-/// The caller's test of a page's content.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Content<P>: Judged<P> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out == old(self).may_match(*page),
-        forall|other: P| #[trigger] final(self).may_match(other) == old(self).may_match(other),
-    ))]
-    fn matches(&mut self, page: &P) -> bool;
+/// Whether a page with `extent` and `recency` may show a version to `read`.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == page_shows(read, extent, recency)))]
+pub fn may_show_page(read: ScanBounds, extent: Extent, recency: i64) -> bool {
+    may_show(extent.valid, extent.system.0, recency, read.valid, read.system)
 }
 
 /// Puts the pages that a scan reads in `emitted`: the matches, and then the pages that matter to them. Both keep the order of
-/// `eligible`. `dependent` is a worklist. `content` is asked once, in order, of each page that shows something.
+/// `eligible`. `dependent` is a worklist.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     requires old(emitted)@.len() == 0, old(dependent)@.len() == 0,
     ensures exists|oldest: int, stale: bool|
-        #[trigger] chosen(read, *old(content), eligible@, final(emitted)@, oldest, stale),
+        #[trigger] chosen(read, eligible@, final(emitted)@, oldest, stale),
 ))]
-pub fn select<'a, 'b, P, C: Content<P>>(
-    read: ScanBounds, content: &mut C, eligible: &[&'b Dated<'a, P>],
+pub fn select<'a, 'b, P>(
+    read: ScanBounds, eligible: &[&'b Dated<'a, P>],
     emitted: &mut Vec<&'b Dated<'a, P>>, dependent: &mut Vec<&'b Dated<'a, P>>,
 ) {
     let mut first_valid = i64::MAX;
@@ -125,12 +112,11 @@ pub fn select<'a, 'b, P, C: Content<P>>(
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             k <= eligible@.len(),
-            forall|other: P| #[trigger] content.may_match(other) == old(content).may_match(other),
             forall|i: int| 0 <= i < emitted@.len() ==> eligible@.contains(#[trigger] emitted@[i])
                 && page_shows(read, emitted@[i].extent, emitted@[i].recency),
             forall|i: int| 0 <= i < dependent@.len() ==> eligible@.contains(#[trigger] dependent@[i]),
             forall|j: int| 0 <= j < k && page_shows(read, (#[trigger] eligible@[j]).extent, eligible@[j].recency)
-                && old(content).may_match(*eligible@[j].page)
+                && eligible@[j].matched
                 ==> emitted@.contains(eligible@[j]) && first_system <= eligible@[j].extent.system.0,
             forall|j: int| 0 <= j < k
                 && (page_shows(read, (#[trigger] eligible@[j]).extent, eligible@[j].recency)
@@ -147,8 +133,8 @@ pub fn select<'a, 'b, P, C: Content<P>>(
             pushed(emitted@, page);
             pushed(dependent@, page);
         }
-        let shows = may_show(page.extent.valid, page.extent.system.0, page.recency, read.valid, read.system);
-        if shows && content.matches(page.page) {
+        let shows = may_show_page(read, page.extent, page.recency);
+        if shows && page.matched {
             let valid = page.extent.valid.0;
             let system = page.extent.system.0;
             if valid < first_valid { first_valid = valid; }
@@ -164,7 +150,7 @@ pub fn select<'a, 'b, P, C: Content<P>>(
     let count = emitted.len();
     if count == 0 {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! { assert(chosen(read, *old(content), eligible@, emitted@, i64::MAX + 1, false)); }
+        proof! { assert(chosen(read, eligible@, emitted@, i64::MAX + 1, false)); }
         return;
     }
     let first = (first_valid, first_system);
@@ -184,7 +170,7 @@ pub fn select<'a, 'b, P, C: Content<P>>(
     ))]
     while i < dependent.len() && !stale {
         let page = dependent[i];
-        let shows = may_show(page.extent.valid, page.extent.system.0, page.recency, read.valid, read.system);
+        let shows = may_show_page(read, page.extent, page.recency);
         let extent_of = {
             #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == Some(of.extent)))]
             |of: &Dated<'a, P>| -> Option<Extent> { Some(of.extent) }
@@ -218,7 +204,7 @@ pub fn select<'a, 'b, P, C: Content<P>>(
     ))]
     while i < dependent.len() {
         let page = dependent[i];
-        let shows = may_show(page.extent.valid, page.extent.system.0, page.recency, read.valid, read.system);
+        let shows = may_show_page(read, page.extent, page.recency);
         let retained = if shows {
             may_supersede(page.extent.system.1, first.1, stale)
         } else if !stale && page.extent.system.0 < read.system.1 {
@@ -244,7 +230,7 @@ pub fn select<'a, 'b, P, C: Content<P>>(
     proof! {
         assert forall|j: int| 0 <= j < eligible@.len()
             && page_shows(read, (#[trigger] eligible@[j]).extent, eligible@[j].recency)
-            && (old(content).may_match(*eligible@[j].page)
+            && (eligible@[j].matched
                 || supersedes(eligible@[j].extent.system.1 as int, first.1 as int, stale))
             implies emitted@.contains(eligible@[j]) by {
             if !matched.contains(eligible@[j]) {
@@ -260,6 +246,6 @@ pub fn select<'a, 'b, P, C: Content<P>>(
                 assert(emitted@.contains(dependent@[d]));
             }
         }
-        assert(chosen(read, *old(content), eligible@, emitted@, first.1 as int, stale));
+        assert(chosen(read, eligible@, emitted@, first.1 as int, stale));
     }
 }

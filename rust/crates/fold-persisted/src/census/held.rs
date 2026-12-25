@@ -27,12 +27,15 @@ verus! {
 pub(crate) trait ShownRow {
     /// When it first counts otherwise than now.
     spec fn next(&self) -> Option<Timestamp>;
-    /// Whether it counts now.
-    spec fn is_counted(&self) -> bool;
 }
 
 pub(crate) open spec fn next_of<R: ShownRow>(held: Option<R>) -> Option<Timestamp> {
     match held { Some(row) => row.next(), None => None }
+}
+
+pub(crate) open spec fn reads_next<R: ShownRow, F: Fn(&R) -> Option<Timestamp>>(next_change: F) -> bool {
+    &&& forall|row: &R| #[trigger] next_change.requires((row,))
+    &&& forall|row: &R, out: Option<Timestamp>| #[trigger] next_change.ensures((row,), out) ==> out == row.next()
 }
 
 /// The calendar names each row at the time when it next counts otherwise, and nothing else.
@@ -41,41 +44,33 @@ pub(crate) open spec fn in_step<K, R: ShownRow, Held: Tables<K, R>, Times: Conta
 }
 
 /// A row that counts neither now nor later is not held.
-pub(crate) open spec fn kept<R: ShownRow>(row: R) -> Option<R> {
-    if row.next() is Some || row.is_counted() { Some(row) } else { None }
+pub(crate) open spec fn kept<R: ShownRow>(row: R, counts: bool) -> Option<R> {
+    if row.next() is Some || counts { Some(row) } else { None }
 }
 
 }
 
-/// A row of the census.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub(crate) trait Timed: ShownRow {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.next()))]
-    fn next_change(&self) -> Option<Timestamp>;
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.is_counted()))]
-    fn counts(&self) -> bool;
-}
-
-/// Enters `id` at the time when `row` next counts otherwise, if it ever does.
+/// Enters `id` at the time when the row next counts otherwise, if it ever does.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
     forall|time: Timestamp, other: K| #[trigger] final(times).has((time, other))
-        == (old(times).has((time, other)) || other == id && row.next() == Some(time)),
+        == (old(times).has((time, other)) || other == id && next == Some(time)),
 ))]
-pub(super) fn schedule<K: Copy, R: Timed, Times: Members<(Timestamp, K)>>(times: &mut Times, id: K, row: &R) {
-    if let Some(time) = row.next_change() { times.enter((time, id)); }
+pub(super) fn schedule<K: Copy, Times: Members<(Timestamp, K)>>(times: &mut Times, id: K, next: Option<Timestamp>) {
+    if let Some(time) = next { times.enter((time, id)); }
 }
 
 /// Forgets the row `id` and its time.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-    requires in_step(*old(rows), *old(times)),
+    requires in_step(*old(rows), *old(times)), reads_next(next_change),
     ensures
         in_step(*final(rows), *final(times)),
         forall|other: K| #[trigger] final(rows).held(other) == if other == id { None } else { old(rows).held(other) },
 ))]
-pub(super) fn forget<K: Copy, R: Timed, Held: Rows<K, R>, Times: Members<(Timestamp, K)>>(rows: &mut Held, times: &mut Times, id: K) {
+pub(super) fn forget<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Timestamp, K)>, F: Fn(&R) -> Option<Timestamp>>(
+    rows: &mut Held, times: &mut Times, id: K, next_change: F,
+) {
     let next = match rows.get(&id) {
-        Some(row) => row.next_change(),
+        Some(row) => next_change(row),
         None => None,
     };
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -87,21 +82,24 @@ pub(super) fn forget<K: Copy, R: Timed, Held: Rows<K, R>, Times: Members<(Timest
 /// Holds `row` as the row `id` in place of what was held there, and names it in the calendar. A row that counts neither now
 /// nor later is let go.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-    requires in_step(*old(rows), *old(times)),
+    requires in_step(*old(rows), *old(times)), reads_next(next_change),
     ensures
         in_step(*final(rows), *final(times)),
-        forall|other: K| #[trigger] final(rows).held(other) == if other == id { kept(row) } else { old(rows).held(other) },
+        forall|other: K| #[trigger] final(rows).held(other) == if other == id { kept(row, counts) } else { old(rows).held(other) },
 ))]
-pub(super) fn hold<K: Copy, R: Timed, Held: Rows<K, R>, Times: Members<(Timestamp, K)>>(rows: &mut Held, times: &mut Times, id: K, row: R) {
+pub(super) fn hold<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Timestamp, K)>, F: Fn(&R) -> Option<Timestamp>>(
+    rows: &mut Held, times: &mut Times, id: K, row: R, counts: bool, next_change: F,
+) {
     let next = match rows.get(&id) {
-        Some(held) => held.next_change(),
+        Some(held) => next_change(held),
         None => None,
     };
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(next == next_of(rows.held(id))); }
     if let Some(time) = next { times.leave(&(time, id)); }
-    schedule(times, id, &row);
-    if row.next_change().is_some() || row.counts() { rows.set(id, row); } else { rows.take(&id); }
+    let row_next = next_change(&row);
+    schedule(times, id, row_next);
+    if row_next.is_some() || counts { rows.set(id, row); } else { rows.take(&id); }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -113,9 +111,8 @@ mod tests {
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct Line { now: bool, next: Option<i64> }
 
-    impl Timed for Line {
+    impl Line {
         fn next_change(&self) -> Option<Timestamp> { self.next.map(Timestamp) }
-        fn counts(&self) -> bool { self.now }
     }
 
     #[test]
@@ -125,7 +122,11 @@ mod tests {
         let id = |row: u8| (Iid::MIN, Iid([row; 16]));
         for step in 0..60_u8 {
             let row = Line { now: step % 3 == 0, next: (step % 4 != 1).then_some(i64::from(step % 5)) };
-            if step % 7 == 6 { forget(&mut rows, &mut times, id(step % 6)); } else { hold(&mut rows, &mut times, id(step % 6), row); }
+            if step % 7 == 6 {
+                forget(&mut rows, &mut times, id(step % 6), Line::next_change);
+            } else {
+                hold(&mut rows, &mut times, id(step % 6), row, row.now, Line::next_change);
+            }
             assert!(rows.values().all(|row| row.now || row.next.is_some()));
             let named = rows.iter().filter_map(|(&id, row)| Some((row.next_change()?, id))).collect::<imbl::OrdSet<_>>();
             assert_eq!(times, named);

@@ -16,7 +16,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act of the disposal.
@@ -73,7 +73,7 @@ pub struct EndRun<L> {
 /// progress stay.
 pub type Turn<L, W, F> = Next<Act, EndRun<L>, Result<(L, bool), Unfinished<W, F>>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the database. They have no definition, so whatever is proved holds for every history.
@@ -167,7 +167,7 @@ impl<L, W, F> Law<Act, Told<L, W, F>, Result<(L, bool), Unfinished<W, F>>> for E
 }
 
 /// Begins the end of the erases. `needed`: a relative can still need one of them.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         leads::<Act, Told<L, W, F>, Result<(L, bool), Unfinished<W, F>>, EndRun<L>>(out, ()),
         out == first::<L, W, F>(needed),
@@ -180,10 +180,10 @@ pub fn begin<L, W, F>(needed: bool) -> Turn<L, W, F> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<L> EndRun<L> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told<L, W, F>, Result<(L, bool), Unfinished<W, F>>, EndRun<L>>(out, ()),
@@ -207,7 +207,7 @@ impl<L> EndRun<L> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<L, W, F> Plan<Act, Told<L, W, F>, Result<(L, bool), Unfinished<W, F>>> for EndRun<L> {
     fn step(self, answer: Told<L, W, F>) -> Turn<L, W, F> {
         self.on(answer)

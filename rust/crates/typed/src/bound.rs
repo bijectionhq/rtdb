@@ -35,6 +35,8 @@ mod account;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod exposure;
 pub mod ledger;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -185,7 +187,7 @@ pub(crate) fn valid_seeded_group(def: &TableDef, stage: &StagedIndex, group: &Bo
 
 fn scopes(def: &TableDef, bound: &TotalBound, group: &BoundGroup) -> bool {
     group.scope.len() == bound.scope.len() && bound.scope.iter().zip(&group.scope).all(|(name, value)| {
-        def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
+        def.column(name).is_some_and(|c| bound_step::scope_value_admitted(c.ty.admits(value), c.nullable, value.is_null()))
     })
 }
 
@@ -252,15 +254,16 @@ pub fn generation_range(place: &[u8], prefix: &[u8; GENERATION_PREFIX]) -> (Vec<
 /// The key of the end row of the generation the ledger row of `table` at `key` belongs to. An end row belongs to its own.
 /// `None` for a key no ledger row has.
 pub fn end_key(table: &TableName, key: &[u8]) -> Option<Vec<u8>> {
+    if !is_bound_table(table) { return None; }
     let (place, id) = rtdb_value::place::split_key(key)?;
-    let (placed, length) = match table.name.as_str() {
-        _ if !is_bound_table(table) => return None,
-        PARENTS => (place == BOUND_PLACE, 48),
-        BLOCKS => (place.len() == 8, 48),
-        TIMES => (place == BOUND_PLACE, 57),
-        _ => (place == BOUND_PLACE, GENERATION_PREFIX),
+    let kind = match table.name.as_str() {
+        PARENTS => bound_step::LedgerTableKind::Parents,
+        BLOCKS => bound_step::LedgerTableKind::Blocks,
+        TIMES => bound_step::LedgerTableKind::Times,
+        _ => bound_step::LedgerTableKind::EndsOrSeeds,
     };
-    id.get(..GENERATION_PREFIX).filter(|_| placed && id.len() == length).map(|generation| row_key(BOUND_PLACE, generation))
+    let valid = bound_step::ledger_end_key_valid(kind, place == BOUND_PLACE, place.len(), id.len());
+    id.get(..GENERATION_PREFIX).filter(|_| valid).map(|generation| row_key(BOUND_PLACE, generation))
 }
 
 /// The generation an end row's key names.
@@ -412,27 +415,41 @@ pub fn parent_row(key: &LedgerKey, bound: &BoundRow) -> Option<LedgerPut> {
         ("debt", int(bound.debt)?),
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
         ("credits", Value::Binary(encode_blocks(&bound.credits))),
-        ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1 })),
+        ("mode", Value::Int64(bound_step::parent_mode_to_i64(match bound.mode {
+            Mode::Lending => bound_step::ParentModeTag::Lending,
+            Mode::Exact => bound_step::ParentModeTag::Exact,
+        }))),
     ]))
+}
+
+fn read_binary_blocks(row: &Row, column: &str) -> Option<std::collections::BTreeMap<u64, u64>> {
+    match row.columns.get(column) {
+        Some(Value::Binary(bytes)) => decode_blocks(bytes),
+        _ => None,
+    }
+}
+
+fn decode_parent_mode(row: &Row) -> Option<(Mode, bound_step::ParentModeTag)> {
+    let Some(Value::Int64(raw)) = row.columns.get("mode") else { return None };
+    match bound_step::parent_mode_from_i64(*raw)? {
+        bound_step::ParentModeTag::Lending => Some((Mode::Lending, bound_step::ParentModeTag::Lending)),
+        bound_step::ParentModeTag::Exact => Some((Mode::Exact, bound_step::ParentModeTag::Exact)),
+    }
 }
 
 /// The parent a stored row holds, `None` for a row that is not one.
 pub fn read_parent(row: &Row) -> Option<BoundRow> {
-    let blocks = match row.columns.get("blocks") {
-        Some(Value::Binary(bytes)) => decode_blocks(bytes)?,
-        _ => return None,
-    };
-    let Some(Value::Binary(bytes)) = row.columns.get("credits") else { return None };
-    let credits = decode_blocks(bytes)?;
-    if credits.values().any(|&credit| credit > i64::MIN.unsigned_abs()) { return None; }
-    let mode = match row.columns.get("mode") {
-        Some(Value::Int64(0)) => Mode::Lending,
-        Some(Value::Int64(1)) => Mode::Exact,
-        _ => return None,
-    };
-    if mode == Mode::Exact && credits.keys().any(|owner| blocks.contains_key(owner)) { return None; }
+    let blocks = read_binary_blocks(row, "blocks")?;
+    let credits = read_binary_blocks(row, "credits")?;
+    if !credits.values().all(|&credit| bound_step::parent_credit_within_limit(credit)) { return None; }
+    let (mode, tag) = decode_parent_mode(row)?;
+    let overlap = credits.keys().any(|owner| blocks.contains_key(owner));
     let key = read_parent_key(row)?;
-    if row.key() != key.parent_key() || block_bound(row) != Some(key.id()) { return None; }
+    if !bound_step::parent_exact_disjoint_ok(tag, overlap)
+        || !bound_step::bound_row_identity_matches(row.key() == key.parent_key(), block_bound(row) == Some(key.id()))
+    {
+        return None;
+    }
     let parent = BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, credits, blocks };
     parent.accounts()?.conserved().then_some(parent)
 }
@@ -472,7 +489,9 @@ pub fn time_row(key: &LedgerKey, place: timeline::Place, node: &timeline::Node) 
 /// The node of `key`'s timeline a stored row holds at `place`, `None` for a row that is not it.
 pub fn read_time(key: &LedgerKey, place: timeline::Place, row: &Row) -> Option<timeline::Node> {
     let Some(Value::Binary(bytes)) = row.columns.get("node") else { return None };
-    if row.key() != key.time_key(place) || block_bound(row) != Some(key.id()) { return None; }
+    if !bound_step::bound_row_identity_matches(row.key() == key.time_key(place), block_bound(row) == Some(key.id())) {
+        return None;
+    }
     timeline::Node::decode(place, bytes)
 }
 
@@ -500,7 +519,9 @@ pub struct SeedRow {
 
 impl SeedRow {
     /// Whether the ledger counts the row at storage key `key`.
-    pub fn counts(&self, key: &[u8]) -> bool { self.whole || self.reached.as_deref().is_some_and(|reached| key <= reached) }
+    pub fn counts(&self, key: &[u8]) -> bool {
+        bound_step::seed_counts_key(self.whole, self.reached.is_some(), self.reached.as_deref().is_some_and(|r| key <= r))
+    }
 
     pub fn key(&self) -> Vec<u8> { seed_key(&self.table, &self.index, self.generation) }
 
@@ -525,7 +546,7 @@ impl SeedRow {
         let seed = Self {
             table: TableName::try_from(table.clone()).ok()?, index: index.clone(), generation: read_int(row, "generation")?,
             reached: (!reached.is_empty()).then(|| reached.clone()),
-            whole: match read_int(row, "whole")? { 0 => false, 1 => true, _ => return None },
+            whole: bound_step::seed_whole_from_u64(read_int(row, "whole")?)?,
         };
         (row.key() == seed.key()).then_some(seed)
     }

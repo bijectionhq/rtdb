@@ -2,6 +2,7 @@
 
 use super::*;
 use super::erase_turn::EraseTurn;
+use super::submissions_step;
 use rtdb_typed::generation_floor::GenerationLease;
 
 impl MemoryDatabase {
@@ -44,8 +45,12 @@ impl MemoryDatabase {
         &mut self, previous: AfterConflict,
         now: Timestamp, deadline: Timestamp,
     ) -> Result<reservation::Grant, reservation::Refusal> {
-        if self.member.is_none() { return Err(reservation::Refusal::InvalidTicket); }
-        let limits = self.reservation_limits.ok_or(reservation::Refusal::Disabled)?;
+        match submissions_step::reserve_member_admitted(self.member.is_some(), self.reservation_limits.is_some()) {
+            submissions_step::ReserveGateVerdict::InvalidTicket => return Err(reservation::Refusal::InvalidTicket),
+            submissions_step::ReserveGateVerdict::Disabled => return Err(reservation::Refusal::Disabled),
+            submissions_step::ReserveGateVerdict::Allowed => {}
+        }
+        let limits = self.reservation_limits.expect("checked reservation limits");
         let footprint = previous.footprint()?;
         if footprint.iter().any(|entry| {
             let predicate = entry.predicate();
@@ -59,7 +64,9 @@ impl MemoryDatabase {
     fn reservation_footprint(&self, submit: &Submit, failed: usize, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
         use reservation::{Footprint, Refusal::InvalidFootprint};
         let invalid = |_| InvalidFootprint;
-        if submit.all_guards().count() > rtdb_typed::submit::SUBMIT_ENVELOPE.max_guards as usize {
+        if !submissions_step::guard_count_within_envelope(
+            submit.all_guards().count(), rtdb_typed::submit::SUBMIT_ENVELOPE.max_guards as usize,
+        ) {
             return Err(InvalidFootprint);
         }
         submit.conflict_guards(failed).map(|guard| match guard {
@@ -182,7 +189,9 @@ impl MemoryDatabase {
         }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
         let head = self.head_at(self.head, self.state.time);
-        if request.database_id != head.cut.log.bytes() { return Err(Refusal::HistoryRegressed { head }); }
+        if !submissions_step::submit_database_matches(request.database_id == head.cut.log.bytes()) {
+            return Err(Refusal::HistoryRegressed { head });
+        }
         Ok(())
     }
 
@@ -230,6 +239,14 @@ impl MemoryDatabase {
     /// An alternative or recorded refusal frees its placements. A definite refusal with no receipt also fences its key, so no later
     /// attempt under it applies while a freed placement would still hold. A fenced key is refused fresh. A deferral, or
     /// an unrecorded refusal that leaves prior use of the key unknown, settles nothing.
+    fn classify_pin_settlement(decided: &Result<OrderedDecision, Refusal>) -> submissions_step::PinSettlementAction {
+        let is_decided = matches!(decided, Ok(OrderedDecision::Decided(_)));
+        let is_primary = matches!(decided, Ok(OrderedDecision::Decided(d)) if d.branch() == Some(rtdb_typed::submit::Branch::Primary));
+        let is_deferred = matches!(decided, Ok(OrderedDecision::Deferred { .. }));
+        let prior_unknown = matches!(decided, Ok(OrderedDecision::Settled(e)) if e.prior_use_unknown());
+        submissions_step::pin_settlement_outcome(is_decided, is_primary, is_deferred, prior_unknown)
+    }
+
     fn decide_ordered(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
@@ -239,13 +256,11 @@ impl MemoryDatabase {
         }
         self.check_pin_fence(&principal, &request.retry_key, request.within)?;
         let decided = self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
-        match &decided {
-            Ok(OrderedDecision::Decided(decided)) =>
-                self.settle_pins(&principal, &request.retry_key, decided.branch() == Some(rtdb_typed::submit::Branch::Primary)),
-            Ok(OrderedDecision::Settled(evidence)) if evidence.prior_use_unknown() => {}
-            Ok(OrderedDecision::Settled(_)) | Err(_) =>
-                self.refuse_pin_request(&principal, &request.retry_key),
-            Ok(OrderedDecision::Deferred { .. }) => {}
+        match Self::classify_pin_settlement(&decided) {
+            submissions_step::PinSettlementAction::SettlePrimary => self.settle_pins(&principal, &request.retry_key, true),
+            submissions_step::PinSettlementAction::SettleNonPrimary => self.settle_pins(&principal, &request.retry_key, false),
+            submissions_step::PinSettlementAction::RefuseRequest => self.refuse_pin_request(&principal, &request.retry_key),
+            submissions_step::PinSettlementAction::NoOp => {}
         }
         decided
     }
@@ -262,7 +277,7 @@ impl MemoryDatabase {
         if request.has_reaction_edits() {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
-        if !request.admits_unlabelled_writes(visibility) { return Err(Refusal::Unauthorized); }
+        if !submissions_step::unlabelled_write_admitted(request.admits_unlabelled_writes(visibility)) { return Err(Refusal::Unauthorized); }
         let normalized = Self::normalized_submit(request);
         let request = normalized.as_ref().unwrap_or(request);
         let family = Arc::clone(&self.erasures);
@@ -345,7 +360,7 @@ impl MemoryDatabase {
     }
 
     pub(super) fn next_cut(&self, time: Timestamp) -> Result<u64> {
-        self.head.checked_add(1).filter(|_| self.state.time.is_none_or(|last| time > last)).ok_or_else(|| {
+        submissions_step::next_cut_position(self.head, self.state.time.map(|t| t.0), time.0).ok_or_else(|| {
             let kind = Kind::Incorrect(IncorrectKind::Invalid);
             Anomaly::from_code(kind.code(), "The new memory cut must advance both position and time")
         })
@@ -395,7 +410,9 @@ impl MemoryDatabase {
         &mut self, registry: &rtdb_typed::procedure::Registry, call: rtdb_typed::procedure::ExecProcedure,
         principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
     ) -> Result<Result<Evidence, Refusal>, rtdb_typed::procedure::Refusal> {
-        if call.epoch != self.procedure_epoch() { return Err(rtdb_typed::procedure::Refusal::Epoch); }
+        if !submissions_step::procedure_epoch_matches(call.epoch, self.procedure_epoch()) {
+            return Err(rtdb_typed::procedure::Refusal::Epoch);
+        }
         let submit = registry.bind(call)?;
         Ok(self.submit(&submit, principal, visibility, time))
     }

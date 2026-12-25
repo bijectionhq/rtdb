@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// Find the birth of this database.
@@ -47,7 +47,7 @@ pub struct BirthsRun {
 type End<E> = Result<bool, Refusal<E>>;
 type Step<E> = Next<Ask, BirthsRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// A signed birth says that `child` took its history from `source`. It has no definition, so whatever is proved holds for
@@ -116,16 +116,16 @@ impl<E> Law<Ask, Told<E>, End<E>> for BirthsRun {
 
 /// `ancestors` is how many ancestors the head lists. The source of a regional replacement can be missing there, so the way
 /// may have one birth more.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, BirthsRun>(out, (child, issuer)),
 ))]
 pub fn begin<E>(child: u128, issuer: u128, ancestors: usize) -> Step<E> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { stays(child); }
     Next::Ask(Ask { of: child }, BirthsRun { child, issuer, at: child, more: ancestors })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for BirthsRun {
     #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the difference in range.")]
     fn step(self, answer: Told<E>) -> Step<E> {
@@ -136,7 +136,7 @@ impl<E> Plan<Ask, Told<E>, End<E>> for BirthsRun {
             Told::Birth(Some(birth)) => birth,
         };
         if birth.child != at { return Next::Done(Err(Refusal::Foreign)); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { if reached(child, at) && born(at, birth.source) { goes_on(child, at, birth.source); } }
         if birth.source == issuer { return Next::Done(Ok(true)); }
         if more == 0 { return Next::Done(Ok(false)); }

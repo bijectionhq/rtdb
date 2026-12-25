@@ -916,6 +916,7 @@ pub struct CollectionRecords<'a> {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod create_doubt;
 use create_doubt::{CREATES, CreateDoubt, Next};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod demand_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -949,6 +950,7 @@ mod late_claim;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late_key;
 mod late_writes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_edit_run;
 pub use late_writes::LateWrites;
 mod loss_holds;
@@ -958,9 +960,11 @@ mod loss_step;
 mod object_names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release_row_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retirement;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_drop_run;
 mod staged_payload;
 pub use retirement::{SegmentExtent, SegmentRetirementState, SweepStep, settles_before_barrier, sweep_step};

@@ -59,6 +59,8 @@
     "proof::laws::a_recorded_range_hides_no_row": "verification/verus/iid_bounds/laws.rs",
     "proof::page_walk::a_visit_loses_no_leaf": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::below": "rust/crates/format/src/page_walk.rs",
+    "proof::file_choice::current_may_need": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+    "proof::file_choice::wanted_may_need": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
     "proof::file_choice::kept": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
     "proof::page_walk::leaves_out": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::walk": "rust/crates/format/src/page_walk.rs",
@@ -284,7 +286,7 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/page_walk.rs",
-          "find": "            out matches Some(child) ==> child < node,\n",
+          "find": "            &&& out matches Some(child) ==> child < node\n",
           "replace": ""
         }
       ],
@@ -301,8 +303,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
-          "find": "        if choice.may_need(file) {\n",
-          "replace": "        if !choice.may_need(file) {\n"
+          "find": "        if may_need(file) {\n",
+          "replace": "        if !may_need(file) {\n"
         }
       ],
       "expect": [
@@ -325,7 +327,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
-          "function": "may_need",
+          "function": "wanted_may_need",
           "category": "postcondition not satisfied"
         }
       ]
@@ -335,14 +337,14 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
-          "find": "if !file.stands_past(floor) { return false; }",
-          "replace": "if file.stands_past(floor) { return false; }"
+          "find": "if !stands_past(file, floor) { return false; }",
+          "replace": "if stands_past(file, floor) { return false; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
-          "function": "may_need",
+          "function": "current_may_need",
           "category": "postcondition not satisfied"
         }
       ]
@@ -352,8 +354,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/page_walk.rs",
-          "find": "        if file.may_hold(&few[at]) { return false; }\n",
-          "replace": "        if file.may_hold(&few[at]) { return false; }\n        if at == 0 { return true; }\n"
+          "find": "        if may_hold(&few[at]) { return false; }\n",
+          "replace": "        if may_hold(&few[at]) { return false; }\n        if at == 0 { return true; }\n"
         }
       ],
       "expect": [

@@ -1,0 +1,606 @@
+{
+  "summary": "Pure verified admission, work-budget accounting, WKB sizing, JSON escaping/number sizing, and arc/ring index/parity step decisions for rtdb-geometry.",
+  "caller_sources": [
+    "rust/crates/geometry/src/lib.rs",
+    "rust/crates/geometry/src/arcs.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "admission_step",
+    "--verify-module",
+    "arc_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::admission_step::work_remaining": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::work_take": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::work_release": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::work_peak": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::work_clamp_limit": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::declaration_within": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::wkb_max_bytes": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::tier_bound_limit": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::kind_depth": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::kind_member_code": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::admit_depth_ok": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::object_members_ok": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::position_arity": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::line_min_positions": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::collection_step": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::json_char_escaped_len": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::json_number_body_len": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::ground_line_collapses": "rust/crates/geometry/src/admission_step.rs",
+    "proof::arc_step::triage_ulps_code": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::shift_clamp": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::ortho_axis_slot": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::ring_next_vertex": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::ring_edges_adjacent": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::ring_has_area": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::ring_reference_slot": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::ring_pole_covers": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::arc_box_spans_world": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::arc_index_is_aliased": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::geometries_box_capacity": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::covering_gap_next": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::sort3_parity": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::arc_step::is_dyadic_denom": "rust/crates/geometry/src/arcs/arc_step.rs",
+    "proof::laws::take_then_release_conserves_bytes": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::multipart_depth_exceeds_member_by_one": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::wkb_3d_exceeds_2d": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::declaration_within_preorder": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::ortho_and_clamp_laws": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::consecutive_ring_edges_are_adjacent": "verification/verus/w7_geometry_steps/laws.rs"
+  },
+  "controls": {
+    "work_remaining_returns_zero": {
+      "defect": "`work_remaining` reports zero even when budget remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if used <= limit { limit - used } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "work_remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_take_ignores_limit": {
+      "defect": "`work_take` accepts a debit even when `amount` exceeds `limit - used`.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if used > limit || amount > limit - used {",
+          "replace": "if used > limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "work_take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_release_forgets_observed_cap": {
+      "defect": "`work_release` releases zero from `observed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "let rel_obs = if bytes <= observed { bytes } else { observed };",
+          "replace": "let rel_obs = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "work_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_peak_ignores_allocated": {
+      "defect": "`work_peak` keeps the old peak even when `allocated` exceeds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if allocated > peak { allocated } else { peak }",
+          "replace": "peak"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "work_peak",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_clamp_ignores_ceiling": {
+      "defect": "`work_clamp_limit` returns `requested` even above `max_limit`.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if requested < max_limit { requested } else { max_limit }",
+          "replace": "requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "work_clamp_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "declaration_within_ignores_tier": {
+      "defect": "`declaration_within` allows a large declaration inside a standard one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    same_space && (!self_large || other_large)\n}",
+          "replace": "    same_space\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "declaration_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wkb_max_bytes_ignores_z": {
+      "defect": "`wkb_max_bytes` uses 2D stride even when heights are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "let stride: usize = if z { 24 } else { 16 };",
+          "replace": "let stride: usize = 16;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "wkb_max_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tier_bound_limit_wrong_depth": {
+      "defect": "`tier_bound_limit` reports depth ceiling 8 instead of 16.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "} else if tag == 7 {\n        16",
+          "replace": "} else if tag == 7 {\n        8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "tier_bound_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kind_depth_forgets_multipolygon": {
+      "defect": "`kind_depth` reports depth 3 for MultiPolygon instead of 4.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "} else if code == 6 {\n        4",
+          "replace": "} else if code == 6 {\n        3"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "kind_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kind_member_code_drops_multipolygon": {
+      "defect": "`kind_member_code` returns None for MultiPolygon.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "} else if code == 6 {\n        Some(3)",
+          "replace": "} else if code == 6 {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "kind_member_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_depth_ok_strict": {
+      "defect": "`admit_depth_ok` rejects the exact ceiling depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    depth <= max_depth\n}",
+          "replace": "    depth < max_depth\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "admit_depth_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "object_members_ok_allows_unsupported": {
+      "defect": "`object_members_ok` admits unknown GeoJSON object members.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    if has_unsupported {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "object_members_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_arity_ignores_heights": {
+      "defect": "`position_arity` returns 2 even with heights.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if has_heights { 3 } else { 2 }",
+          "replace": "2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "position_arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "line_min_positions_ignores_ring": {
+      "defect": "`line_min_positions` returns 2 for a closed ring.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if is_ring { 4 } else { 2 }",
+          "replace": "2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "line_min_positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collection_step_skips_ring_bound": {
+      "defect": "`collection_step` admits a collection over its ring limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    if nr > max_rings {\n        return Err(2);\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "collection_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "json_char_escaped_len_wrong_control": {
+      "defect": "`json_char_escaped_len` counts control escapes as 2 bytes instead of 6.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "} else if code < 0x20 {\n        6",
+          "replace": "} else if code < 0x20 {\n        2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "json_char_escaped_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "json_number_body_len_drops_fraction_prefix": {
+      "defect": "`json_number_body_len` drops the leading `0.` for small negative exponents.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "        2 + (-point) as usize + count\n",
+          "replace": "        (-point) as usize + count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "json_number_body_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ground_line_collapses_on_two": {
+      "defect": "`ground_line_collapses` collapses a two-point line.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    deduped_len == 1\n}",
+          "replace": "    deduped_len <= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "ground_line_collapses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "triage_ulps_code_ignores_constructed": {
+      "defect": "`triage_ulps_code` uses 8 ulps even for constructed points.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if all_vertices { 8 } else { 24 }",
+          "replace": "8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "triage_ulps_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shift_clamp_drops_upper_bound": {
+      "defect": "`shift_clamp` fails to clamp shifts above 4000.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "} else if diff > 4000 {\n        4000",
+          "replace": "} else if diff > 4000 {\n        diff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "shift_clamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ortho_axis_slot_picks_largest": {
+      "defect": "`ortho_axis_slot` picks the largest axis itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    (largest + 2) % 3\n}",
+          "replace": "    largest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "ortho_axis_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ring_next_vertex_misses_wrap": {
+      "defect": "`ring_next_vertex` returns `i` instead of wrapping to 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if i + 1 == n { 0 } else { i + 1 }",
+          "replace": "if i + 1 == n { i } else { i + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "ring_next_vertex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ring_edges_adjacent_forgets_wrap": {
+      "defect": "`ring_edges_adjacent` forgets that edges 0 and n-1 share vertex 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    j == i + 1 || (i == 0 && j == n - 1)\n}",
+          "replace": "    j == i + 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "ring_edges_adjacent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ring_has_area_allows_two": {
+      "defect": "`ring_has_area` accepts a two-vertex degenerate ring.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    vertex_count >= 3\n}",
+          "replace": "    vertex_count >= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "ring_has_area",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ring_reference_slot_ignores_south": {
+      "defect": "`ring_reference_slot` always chooses the north pole slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if geographic && !north_hemisphere { 1 } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "ring_reference_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ring_pole_covers_ignores_geographic": {
+      "defect": "`ring_pole_covers` marks poles covered for Cartesian rings.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "(geographic && left_north == want_left, geographic && left_south == want_left)",
+          "replace": "(left_north == want_left, left_south == want_left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "ring_pole_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arc_box_spans_world_ignores_full_turn": {
+      "defect": "`arc_box_spans_world` misses a 360-degree span.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    north_pole || south_pole || full_turn\n}",
+          "replace": "    north_pole || south_pole\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "arc_box_spans_world",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arc_index_is_aliased_allows_equal": {
+      "defect": "`arc_index_is_aliased` treats equal owner and box counts as aliased.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    owners_len > boxes_len\n}",
+          "replace": "    owners_len >= boxes_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "arc_index_is_aliased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "geometries_box_capacity_drops_factor_of_two": {
+      "defect": "`geometries_box_capacity` forgets the factor of 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    if sum > usize::MAX / 2 { usize::MAX } else { sum * 2 }\n}",
+          "replace": "    sum\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "geometries_box_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "covering_gap_next_misses_wrap": {
+      "defect": "`covering_gap_next` fails to wrap to 0 at the last span.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if k + 1 < n { k + 1 } else { 0 }",
+          "replace": "if k + 1 < n { k + 1 } else { k }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "covering_gap_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sort3_parity_ignores_third_swap": {
+      "defect": "`sort3_parity` ignores the third swap in the 3-element sorting network.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    if lt01_after { parity = -parity; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "sort3_parity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_dyadic_denom_accepts_zero_bits": {
+      "defect": "`is_dyadic_denom` returns true when `trailing_zeros` is None.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "function": "is_dyadic_denom",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

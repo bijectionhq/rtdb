@@ -85,6 +85,10 @@ pub mod trace;
 pub mod join_filters;
 
 pub mod batch_join;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_join_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_keys_step;
 mod vectorized_join;
 pub mod batches;
 pub mod unnest;

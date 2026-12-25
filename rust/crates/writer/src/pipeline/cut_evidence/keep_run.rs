@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -62,7 +62,7 @@ pub struct KeepRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, KeepRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the segment. They have no definition, so whatever is proved holds for every history.
@@ -150,14 +150,14 @@ impl<E> Law<Ask, Told<E>, End<E>> for KeepRun {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, KeepRun>(out, (base, through)),
 ))]
 pub fn begin<E>(base: u64, through: u64) -> Step<E> {
     Next::Ask(Ask::Owes { missing: Some(base) }, KeepRun { base, through, stage: Stage::Unasked })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for KeepRun {
     #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sum in range.")]
     fn step(self, answer: Told<E>) -> Step<E> {
@@ -166,7 +166,7 @@ impl<E> Plan<Ask, Told<E>, End<E>> for KeepRun {
             (_, Told::Failed(why)) => return Next::Done(Err(Refusal::Failed(why))),
             (Stage::Unasked, Told::Owes(true)) => (Ask::Find { base, through }, Stage::Find),
             (Stage::Unasked, Told::Owes(false)) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(named_before(base, through, Some(base)));
                     if settled(Some(base)) { assert(true_of::<E>((base, through), Ok(()))); }
@@ -175,7 +175,7 @@ impl<E> Plan<Ask, Told<E>, End<E>> for KeepRun {
             }
             (Stage::Find, Told::Missing(missing)) => (Ask::Owes { missing }, Stage::Owes { missing }),
             (Stage::Owes { missing }, Told::Owes(false)) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     if settled(missing) && named_before(base, through, missing) {
                         assert(true_of::<E>((base, through), Ok(())));

@@ -31,6 +31,7 @@ pub(crate) mod publication_step;
 mod publication_told;
 mod publish_run;
 mod abandon_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_run;
 pub(super) mod record_sections;
 mod recovery;
@@ -40,6 +41,7 @@ mod route_step;
 mod stages;
 mod submission;
 mod submission_time;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turns;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod upkeep_step;

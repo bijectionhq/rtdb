@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -83,7 +83,7 @@ pub struct ParkedDropRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, ParkedDropRun, End<E>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the segment. They have no definition, so whatever is proved holds for every history.
@@ -187,12 +187,12 @@ impl<E> Law<Ask, Told<E>, End<E>> for ParkedDropRun {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, ParkedDropRun>(out, ()),
 ))]
 pub fn begin<E>() -> Step<E> { Next::Ask(Ask::Probe, ParkedDropRun { stage: Stage::Probe }) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ParkedDropRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self.stage, answer) {

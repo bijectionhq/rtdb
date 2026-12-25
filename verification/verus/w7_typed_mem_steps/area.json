@@ -1,0 +1,1644 @@
+{
+  "summary": "Pure decision, validation, evolution, bound-ledger, lane-partition, reaction-gating, retention, source-budget, submission, and decided-install steps carved from typed and typed-memory.",
+  "caller_sources": [
+    "rust/crates/typed/src/model.rs",
+    "rust/crates/typed/src/bound.rs",
+    "rust/crates/typed/src/fence.rs",
+    "rust/crates/typed/src/workspace.rs",
+    "rust/crates/typed/src/changes/lanes.rs",
+    "rust/crates/typed/src/submit/reaction.rs",
+    "rust/crates/typed-memory/src/memory/retention.rs",
+    "rust/crates/typed-memory/src/memory/ended_rows.rs",
+    "rust/crates/typed-memory/src/memory/place_census.rs",
+    "rust/crates/typed-memory/src/memory/source.rs",
+    "rust/crates/typed-memory/src/memory/submissions.rs",
+    "rust/crates/typed-memory/src/memory/decided.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::model_step::valid_mode_from_i32": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::valid_mode_from_bool": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::geometry_bytes_within_limit": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::vector_dims_valid": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::column_has_stored_label_key": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::row_times_verdict": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::table_evolution_header_verdict": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::kept_column_evolution_verdict": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::added_column_evolution_ok": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::instant_series_schema_valid": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::table_bounds_within_limits": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::total_index_policy_verdict": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::column_predates_version": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::row_key_sizes_valid": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::row_unit_len_valid": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::row_column_admission_verdict": "rust/crates/typed/src/model/model_step.rs",
+    "proof::model_step::struct_field_fits": "rust/crates/typed/src/model/model_step.rs",
+    "proof::bound_step::parent_mode_from_i64": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::parent_mode_to_i64": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::parent_exact_disjoint_ok": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::parent_credit_within_limit": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::ledger_end_key_length": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::ledger_end_key_valid": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::seed_whole_from_u64": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::seed_counts_key": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::scope_value_admitted": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::bound_step::bound_row_identity_matches": "rust/crates/typed/src/bound/bound_step.rs",
+    "proof::fence_step::seal_receipt_advances": "rust/crates/typed/src/fence/fence_step.rs",
+    "proof::fence_step::enrollment_update_needed": "rust/crates/typed/src/fence/fence_step.rs",
+    "proof::fence_step::register_is_empty": "rust/crates/typed/src/fence/fence_step.rs",
+    "proof::fence_step::confirm_changes_register": "rust/crates/typed/src/fence/fence_step.rs",
+    "proof::fence_step::issuer_record_changes": "rust/crates/typed/src/fence/fence_step.rs",
+    "proof::workspace_step::hierarchy_walk_noop": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::workspace_step::hold_set_action": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::workspace_step::checked_add_u64": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::workspace_step::checked_mul_u64": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::workspace_step::try_absorb_checked": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::workspace_step::is_over_limit": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::workspace_step::should_propagate_release": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::workspace_step::should_drop_release": "rust/crates/typed/src/workspace/workspace_step.rs",
+    "proof::lanes_step::frontier_segment_valid": "rust/crates/typed/src/changes/lanes_step.rs",
+    "proof::lanes_step::revision_override_valid": "rust/crates/typed/src/changes/lanes_step.rs",
+    "proof::lanes_step::retire_header_valid": "rust/crates/typed/src/changes/lanes_step.rs",
+    "proof::lanes_step::retire_source_valid": "rust/crates/typed/src/changes/lanes_step.rs",
+    "proof::lanes_step::successor_event_needs_tweak": "rust/crates/typed/src/changes/lanes_step.rs",
+    "proof::lanes_step::member_sealed_valid": "rust/crates/typed/src/changes/lanes_step.rs",
+    "proof::lanes_step::member_consume_after": "rust/crates/typed/src/changes/lanes_step.rs",
+    "proof::reaction_step::read_scope_is_unrestricted": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::retry_conflict_kind": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::interest_check_verdict": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::place_len_valid": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::family_len_valid": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::repartition_mutation_valid": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::lane_mutation_valid": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::arm_is_gated": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::reaction_step::event_bytes_need_tweak": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::retention_step::retained_floor_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::sealed_bounds_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::sealed_complete_cut": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::cursor_pin_ordinal_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::release_pin_action": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::pin_feed_refused_check": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::reclaim_requested_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::snapshot_pin_in_bounds": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::tells_no_more_reaction": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::should_end_floor_commit": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::census_scope_admitted": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::source_step::budget_checked_total": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::budget_release_keep": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::budget_headroom": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::restore_intervenes": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::empty_range_history_admitted": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::row_admit_precheck": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::place_keys_at_limit": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::section_mask_needed": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::submissions_step::next_cut_position": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::submissions_step::reserve_member_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::submissions_step::guard_count_within_envelope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::submissions_step::pin_settlement_outcome": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::submissions_step::procedure_epoch_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::submissions_step::submit_database_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::decided_step::applied_payload_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
+    "proof::decided_step::decided_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
+    "proof::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
+    "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs",
+    "proof::decided_step::should_apply_reactions": "rust/crates/typed-memory/src/memory/decided_step.rs"
+  },
+  "controls": {
+    "w7_model_valid_mode_i32_accepts_unknown": {
+      "defect": "Decodes unknown valid-time mode tag as None variant instead of Option::None.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "        2 => Some(ValidModeTag::Instant),\n        _ => None,",
+          "replace": "        2 => Some(ValidModeTag::Instant),\n        _ => Some(ValidModeTag::None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "valid_mode_from_i32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_valid_mode_bool_flips": {
+      "defect": "Maps legacy boolean period flag to ValidModeTag::None.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "    if period {\n        ValidModeTag::Period\n    } else {",
+          "replace": "    if period {\n        ValidModeTag::None\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "valid_mode_from_bool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_geometry_limit_off_by_one": {
+      "defect": "Rejects geometry exactly at MAX_GEOMETRY_BYTES.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len <= MAX_GEOMETRY_BYTES\n}",
+          "replace": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len < MAX_GEOMETRY_BYTES\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "geometry_bytes_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_vector_dims_allows_zero": {
+      "defect": "Allows zero-dimensional vector columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn vector_dims_valid(dims: u16) -> bool {\n    dims >= 1 && dims <= MAX_VECTOR_DIMS\n}",
+          "replace": "pub fn vector_dims_valid(dims: u16) -> bool {\n    dims <= MAX_VECTOR_DIMS\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "vector_dims_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_label_key_ignores_backfill": {
+      "defect": "Allows non-null backfilled column as stored visibility label key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn column_has_stored_label_key(is_binary_or_id: bool, backfill_is_none_or_null: bool) -> bool {\n    is_binary_or_id && backfill_is_none_or_null\n}",
+          "replace": "pub fn column_has_stored_label_key(is_binary_or_id: bool, backfill_is_none_or_null: bool) -> bool {\n    is_binary_or_id\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "column_has_stored_label_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_row_times_ignores_lifetime": {
+      "defect": "Allows row expiry on a table without lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::NoLifetime\n    }",
+          "replace": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::Ok\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "row_times_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_evolution_allows_dropping_lifetime": {
+      "defect": "Allows schema evolution to drop table lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "    } else if current_expires && !next_expires {\n        EvolutionHeaderVerdict::LifetimeRemoved\n    }",
+          "replace": "    } else if current_expires && !next_expires {\n        EvolutionHeaderVerdict::Ok\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "table_evolution_header_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_kept_col_allows_required": {
+      "defect": "Allows nullable column to become required during evolution.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "    } else if current_nullable && !next_nullable {\n        KeptColumnVerdict::BecameRequired\n    }",
+          "replace": "    } else if current_nullable && !next_nullable {\n        KeptColumnVerdict::Ok\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "kept_column_evolution_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_added_col_ignores_backfill": {
+      "defect": "Requires both nullability and backfill on added column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn added_column_evolution_ok(nullable: bool, has_non_null_backfill: bool) -> bool {\n    nullable || has_non_null_backfill\n}",
+          "replace": "pub fn added_column_evolution_ok(nullable: bool, has_non_null_backfill: bool) -> bool {\n    nullable && has_non_null_backfill\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "added_column_evolution_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_instant_series_allows_domain": {
+      "defect": "Allows instant-series table to declare a dependency domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty\n        && !has_domain",
+          "replace": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "instant_series_schema_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_table_bounds_ignores_indexes": {
+      "defect": "Ignores MAX_INDEXES table limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn table_bounds_within_limits(columns_len: usize, indexes_len: usize) -> bool {\n    columns_len <= MAX_COLUMNS && indexes_len <= MAX_INDEXES\n}",
+          "replace": "pub fn table_bounds_within_limits(columns_len: usize, indexes_len: usize) -> bool {\n    columns_len <= MAX_COLUMNS\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "table_bounds_within_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_total_policy_allows_grouped_bound": {
+      "defect": "Allows capacity bound on grouped kept total.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "    } else if (keeps_erased || on_expire_fold) && has_group_or_sum && has_bound {\n        TotalIndexPolicyVerdict::GroupedKeptTotalCannotBind\n    }",
+          "replace": "    } else if (keeps_erased || on_expire_fold) && has_group_or_sum && has_bound {\n        TotalIndexPolicyVerdict::Ok\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "total_index_policy_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_predates_includes_defining_version": {
+      "defect": "Treats version written at the defining position as predating the column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> bool {\n    match added_at {\n        Some(a) => match written {\n            Some(w) => w < a,",
+          "replace": "pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> bool {\n    match added_at {\n        Some(a) => match written {\n            Some(w) => w <= a,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "column_predates_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_row_keys_allows_empty_id": {
+      "defect": "Allows empty row id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn row_key_sizes_valid(id_len: usize, place_len: usize) -> bool {\n    id_len > 0 && id_len <= MAX_KEY_BYTES && place_len > 0 && place_len <= MAX_KEY_BYTES\n}",
+          "replace": "pub fn row_key_sizes_valid(id_len: usize, place_len: usize) -> bool {\n    id_len <= MAX_KEY_BYTES && place_len > 0 && place_len <= MAX_KEY_BYTES\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "row_key_sizes_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_row_unit_allows_empty": {
+      "defect": "Allows empty row unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len > 0 && len <= MAX_KEY_BYTES\n}",
+          "replace": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len <= MAX_KEY_BYTES\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "row_unit_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_row_col_allows_null_nonnull": {
+      "defect": "Admits null for non-nullable column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::NullNotAllowed\n        }",
+          "replace": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::Ok\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "row_column_admission_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_model_struct_field_allows_explicit_null": {
+      "defect": "Allows explicit Value::Null inside struct field.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "find": "    } else if is_null {\n        false\n    } else {\n        inner_fits\n    }",
+          "replace": "    } else if is_null {\n        nullable\n    } else {\n        inner_fits\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_step.rs",
+          "function": "struct_field_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_parent_mode_accepts_unknown": {
+      "defect": "Decodes unknown parent mode as Exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "        1 => Some(ParentModeTag::Exact),\n        _ => None,",
+          "replace": "        1 => Some(ParentModeTag::Exact),\n        _ => Some(ParentModeTag::Exact),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "parent_mode_from_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_parent_mode_encodes_same": {
+      "defect": "Encodes Exact mode as 0 instead of 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "        ParentModeTag::Lending => 0,\n        ParentModeTag::Exact => 1,",
+          "replace": "        ParentModeTag::Lending => 0,\n        ParentModeTag::Exact => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "parent_mode_to_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_exact_allows_overlap": {
+      "defect": "Allows credit/block overlap in Exact mode.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "        ParentModeTag::Exact => !has_credit_block_overlap,\n        ParentModeTag::Lending => true,",
+          "replace": "        ParentModeTag::Exact => true,\n        ParentModeTag::Lending => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "parent_exact_disjoint_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_credit_limit_off_by_one": {
+      "defect": "Rejects credit equal to MAX_CREDIT_MAGNITUDE.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "pub fn parent_credit_within_limit(credit: u64) -> bool {\n    credit <= MAX_CREDIT_MAGNITUDE\n}",
+          "replace": "pub fn parent_credit_within_limit(credit: u64) -> bool {\n    credit < MAX_CREDIT_MAGNITUDE\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "parent_credit_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_times_key_len_wrong": {
+      "defect": "Returns 48 instead of 57 for Times ledger key length.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "        LedgerTableKind::Times => TIME_ID_LEN,",
+          "replace": "        LedgerTableKind::Times => BOUND_ID_LEN,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "ledger_end_key_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_end_key_ignores_id_len": {
+      "defect": "Ignores identity byte length when validating ledger end key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "    placed && id_len == ledger_end_key_length(kind)\n}",
+          "replace": "    placed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "ledger_end_key_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_seed_whole_accepts_two": {
+      "defect": "Decodes raw whole flag 2 as Some(true).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "        1 => Some(true),\n        _ => None,",
+          "replace": "        1 => Some(true),\n        _ => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "seed_whole_from_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_seed_counts_ignores_has_reached": {
+      "defect": "Treats key as counted even when reached is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "pub fn seed_counts_key(whole: bool, has_reached: bool, key_le_reached: bool) -> bool {\n    whole || (has_reached && key_le_reached)\n}",
+          "replace": "pub fn seed_counts_key(whole: bool, has_reached: bool, key_le_reached: bool) -> bool {\n    whole || key_le_reached\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "seed_counts_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_scope_allows_null_nonnull": {
+      "defect": "Allows null scope value on non-nullable column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "pub fn scope_value_admitted(ty_admits: bool, nullable: bool, is_null: bool) -> bool {\n    ty_admits || (nullable && is_null)\n}",
+          "replace": "pub fn scope_value_admitted(ty_admits: bool, nullable: bool, is_null: bool) -> bool {\n    ty_admits || is_null\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "scope_value_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_bound_identity_ignores_block_bound": {
+      "defect": "Ignores block_bound match when validating ledger row identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "find": "pub fn bound_row_identity_matches(row_key_matches: bool, block_bound_matches: bool) -> bool {\n    row_key_matches && block_bound_matches\n}",
+          "replace": "pub fn bound_row_identity_matches(row_key_matches: bool, block_bound_matches: bool) -> bool {\n    row_key_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/bound_step.rs",
+          "function": "bound_row_identity_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_fence_seal_advances_on_equal": {
+      "defect": "Replaces seal receipt even when incoming version equals sealed_at.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "find": "pub fn seal_receipt_advances(at: u64, sealed_at: u64) -> bool {\n    at > sealed_at\n}",
+          "replace": "pub fn seal_receipt_advances(at: u64, sealed_at: u64) -> bool {\n    at >= sealed_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "function": "seal_receipt_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_fence_enrollment_update_ignores_active": {
+      "defect": "Skips enrollment update when active flag flips.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "find": "pub fn enrollment_update_needed(keeps: bool, current_active: bool, next_active: bool) -> bool {\n    !(keeps && current_active == next_active)\n}",
+          "replace": "pub fn enrollment_update_needed(keeps: bool, current_active: bool, next_active: bool) -> bool {\n    !keeps\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "function": "enrollment_update_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_fence_register_empty_ignores_authorities": {
+      "defect": "Ignores non-empty authorities when checking register emptiness.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "find": "pub fn register_is_empty(ledgers_empty: bool, authorities_empty: bool) -> bool {\n    ledgers_empty && authorities_empty\n}",
+          "replace": "pub fn register_is_empty(ledgers_empty: bool, authorities_empty: bool) -> bool {\n    ledgers_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "function": "register_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_fence_confirm_always_changes": {
+      "defect": "Reports register change even when lineage is already confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "find": "pub fn confirm_changes_register(already_confirms: bool) -> bool {\n    !already_confirms\n}",
+          "replace": "pub fn confirm_changes_register(already_confirms: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "function": "confirm_changes_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_fence_issuer_always_changes": {
+      "defect": "Reports authority change even when authority is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "find": "pub fn issuer_record_changes(same_as_current: bool) -> bool {\n    !same_as_current\n}",
+          "replace": "pub fn issuer_record_changes(same_as_current: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/fence_step.rs",
+          "function": "issuer_record_changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_walk_ignores_stop": {
+      "defect": "Ignores stop-node LCA when short-circuiting hierarchy walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "pub fn hierarchy_walk_noop(bytes: u64, at_stop: bool) -> bool {\n    bytes == 0 || at_stop\n}",
+          "replace": "pub fn hierarchy_walk_noop(bytes: u64, at_stop: bool) -> bool {\n    bytes == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "hierarchy_walk_noop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_hold_set_shrink_zero": {
+      "defect": "Returns Shrink(0) instead of Shrink(held - actual).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "    if actual <= held {\n        HoldSetAction::Shrink(held - actual)\n    }",
+          "replace": "    if actual <= held {\n        HoldSetAction::Shrink(0)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "hold_set_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_checked_add_returns_none": {
+      "defect": "Returns None even when a + b fits in u64.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "    if a <= u64::MAX - b {\n        Some(a + b)\n    }",
+          "replace": "    if a < u64::MAX - b {\n        Some(a + b)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "checked_add_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_checked_mul_returns_zero_on_overflow": {
+      "defect": "Returns Some(0) on multiplication overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "    match a.checked_mul(b) {\n        Some(v) => Some(v),\n        None => None,\n    }",
+          "replace": "    match a.checked_mul(b) {\n        Some(v) => Some(v),\n        None => Some(0),\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "checked_mul_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_absorb_allows_different_account": {
+      "defect": "Merges holds belonging to different accounts.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "    if !same_account {\n        None\n    } else {\n        checked_add_u64(current, incoming)\n    }",
+          "replace": "    checked_add_u64(current, incoming)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "try_absorb_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_over_limit_includes_zero": {
+      "defect": "Treats zero excess as over limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "pub fn is_over_limit(excess: u64) -> bool {\n    excess > 0\n}",
+          "replace": "pub fn is_over_limit(excess: u64) -> bool {\n    excess >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "is_over_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_propagate_zero_release": {
+      "defect": "Propagates zero-byte release to parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "pub fn should_propagate_release(released: u64, has_parent: bool) -> bool {\n    released > 0 && has_parent\n}",
+          "replace": "pub fn should_propagate_release(released: u64, has_parent: bool) -> bool {\n    has_parent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "should_propagate_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_workspace_drop_releases_zero": {
+      "defect": "Always releases on drop even when bytes == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "find": "pub fn should_drop_release(bytes: u64) -> bool {\n    bytes > 0\n}",
+          "replace": "pub fn should_drop_release(bytes: u64) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/workspace_step.rs",
+          "function": "should_drop_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_lanes_frontier_ignores_grid_align": {
+      "defect": "Ignores GRID_WIDTH alignment in frontier validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "find": "        && end % GRID_WIDTH == 0\n        && cursor_ver <= at",
+          "replace": "        && cursor_ver <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "function": "frontier_segment_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_lanes_revision_allows_equal_layout_gen": {
+      "defect": "Allows revision override at layout generation instead of strictly after.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "find": "    in_layout && rev_at > layout_gen && rev_at <= at\n}",
+          "replace": "    in_layout && rev_at >= layout_gen && rev_at <= at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "function": "revision_override_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_lanes_retire_allows_empty": {
+      "defect": "Allows empty retirement source set.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "find": "pub fn retire_header_valid(sources_empty: bool, revised_at: u64, at: u64) -> bool {\n    !sources_empty && revised_at < at\n}",
+          "replace": "pub fn retire_header_valid(sources_empty: bool, revised_at: u64, at: u64) -> bool {\n    revised_at < at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "function": "retire_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_lanes_retire_source_ignores_owed": {
+      "defect": "Allows retiring a source that is not owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "find": "    is_event && cursor_ver < at && in_range && owed\n}",
+          "replace": "    is_event && cursor_ver < at && in_range\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "function": "retire_source_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_lanes_successor_ignores_zero": {
+      "defect": "Does not tweak all-zero successor event id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "find": "pub fn successor_event_needs_tweak(is_zero: bool, same_as_firing: bool) -> bool {\n    is_zero || same_as_firing\n}",
+          "replace": "pub fn successor_event_needs_tweak(is_zero: bool, same_as_firing: bool) -> bool {\n    same_as_firing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "function": "successor_event_needs_tweak",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_lanes_member_sealed_allows_empty": {
+      "defect": "Allows non-advancing member firing cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "find": "pub fn member_sealed_valid(after: u64, through: u64) -> bool {\n    through > after\n}",
+          "replace": "pub fn member_sealed_valid(after: u64, through: u64) -> bool {\n    through >= after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "function": "member_sealed_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_lanes_member_consume_regresses": {
+      "defect": "Returns min instead of max on member consume.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "find": "pub fn member_consume_after(after: u64, through: u64) -> u64 {\n    if after >= through { after } else { through }\n}",
+          "replace": "pub fn member_consume_after(after: u64, through: u64) -> u64 {\n    if after <= through { after } else { through }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lanes_step.rs",
+          "function": "member_consume_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_scope_always_allowed": {
+      "defect": "Permits reaction operations under restricted read scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "pub fn read_scope_is_unrestricted(is_unrestricted: bool) -> bool {\n    is_unrestricted\n}",
+          "replace": "pub fn read_scope_is_unrestricted(is_unrestricted: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "read_scope_is_unrestricted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_retry_hides_repartition": {
+      "defect": "Classifies keyed lane-count mismatch as Matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "    } else if same_keyed_identity {\n        RetryConflictKind::UseRepartition\n    }",
+          "replace": "    } else if same_keyed_identity {\n        RetryConflictKind::Matches\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "retry_conflict_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_interest_allows_range_and_keyed": {
+      "defect": "Allows an interest with both range and keyed layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "    } else if has_keyed && has_range {\n        InterestCheckVerdict::RangeAndKeyed\n    }",
+          "replace": "    } else if has_keyed && has_range {\n        InterestCheckVerdict::Ok\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "interest_check_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_place_allows_empty": {
+      "defect": "Allows empty member selector place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "pub fn place_len_valid(len: usize, max_bytes: usize) -> bool {\n    len > 0 && len <= max_bytes\n}",
+          "replace": "pub fn place_len_valid(len: usize, max_bytes: usize) -> bool {\n    len <= max_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "place_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_family_off_by_one": {
+      "defect": "Rejects family prefix at exact max_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "pub fn family_len_valid(len: usize, max_bytes: usize) -> bool {\n    len <= max_bytes\n}",
+          "replace": "pub fn family_len_valid(len: usize, max_bytes: usize) -> bool {\n    len < max_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "family_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_repartition_allows_zero_gen": {
+      "defect": "Accepts zero expected_gen in repartition mutation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "pub fn repartition_mutation_valid(id_not_nil: bool, expected_gen: u64) -> bool {\n    id_not_nil && expected_gen != 0\n}",
+          "replace": "pub fn repartition_mutation_valid(id_not_nil: bool, expected_gen: u64) -> bool {\n    id_not_nil\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "repartition_mutation_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_lane_mut_ignores_revised_order": {
+      "defect": "Allows revised_at earlier than layout_gen.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "        && layout_gen != 0\n        && revised_at >= layout_gen\n        && firing_not_nil",
+          "replace": "        && layout_gen != 0\n        && firing_not_nil"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "lane_mutation_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_arm_gated_without_effects": {
+      "defect": "Gates a bare consume arm without effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "pub fn arm_is_gated(has_effects: bool, consumes_len: usize) -> bool {\n    has_effects && consumes_len > 0\n}",
+          "replace": "pub fn arm_is_gated(has_effects: bool, consumes_len: usize) -> bool {\n    consumes_len > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "arm_is_gated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_reaction_event_bytes_ignores_same_prev": {
+      "defect": "Allows regenerated event id equal to previous.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "find": "pub fn event_bytes_need_tweak(is_zero: bool, same_as_prev: bool) -> bool {\n    is_zero || same_as_prev\n}",
+          "replace": "pub fn event_bytes_need_tweak(is_zero: bool, same_as_prev: bool) -> bool {\n    is_zero\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+          "function": "event_bytes_need_tweak",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_floor_can_regress": {
+      "defect": "Returns clamped floor even when below old.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    if old >= clamped { old } else { clamped }\n}",
+          "replace": "    clamped\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "retained_floor_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_sealed_bounds_ignores_head": {
+      "defect": "Accepts sealed page bound past head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "pub fn sealed_bounds_valid(after: u64, through: u64, head: u64) -> bool {\n    after <= through && through <= head\n}",
+          "replace": "pub fn sealed_bounds_valid(after: u64, through: u64, head: u64) -> bool {\n    after <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "sealed_bounds_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_sealed_complete_allows_no_progress": {
+      "defect": "Returns Some(partial - 1) even when equal to after.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    if partial > 0 && partial - 1 > after {\n        Some(partial - 1)\n    }",
+          "replace": "    if partial > 0 && partial - 1 >= after {\n        Some(partial - 1)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "sealed_complete_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_stand_marks_when_partial": {
+      "defect": "Clears done marker even when cursor is whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    } else if cursor_is_whole {\n        StandTransition::MarkDone\n    } else {\n        StandTransition::ClearDone\n    }",
+          "replace": "    } else if cursor_is_whole {\n        StandTransition::ClearDone\n    } else {\n        StandTransition::ClearDone\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "cursor_stand_transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_ordinal_allows_out_of_bounds": {
+      "defect": "Accepts event ordinal past feed_len.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "pub fn cursor_pin_ordinal_valid(ordinal: Option<u64>, feed_len: usize) -> bool {\n    match ordinal {\n        Some(ord) => ord <= feed_len as u64,\n        None => true,\n    }\n}",
+          "replace": "pub fn cursor_pin_ordinal_valid(ordinal: Option<u64>, feed_len: usize) -> bool {\n    match ordinal {\n        Some(_) => true,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "cursor_pin_ordinal_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_release_skips_tombstone": {
+      "defect": "Skips recording closed tombstone on absent unclosed pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    } else if is_closed {\n        ReleasePinAction::NoOp\n    } else {\n        ReleasePinAction::CloseTombstone\n    }",
+          "replace": "    } else if is_closed {\n        ReleasePinAction::NoOp\n    } else {\n        ReleasePinAction::NoOp\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "release_pin_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_pin_refused_ignores_on_refusal": {
+      "defect": "Refuses pins settled on commit when request_refused is true.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    settles_on_refusal && request_refused\n}",
+          "replace": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    request_refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "pin_feed_refused_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_reclaim_allows_past_head": {
+      "defect": "Allows raising floor past head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "pub fn reclaim_requested_valid(requested: u64, head: u64) -> bool {\n    requested <= head\n}",
+          "replace": "pub fn reclaim_requested_valid(requested: u64, head: u64) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "reclaim_requested_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_snapshot_pin_ignores_at": {
+      "defect": "Ignores pin.at > head when decoding snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    after_ok && at_ok\n}",
+          "replace": "    after_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "snapshot_pin_in_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_tells_no_more_ignores_ordinal": {
+      "defect": "Treats reaction standing inside floor commit as done.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    match reaction_ver {\n        Some(v) => v != floor || !reaction_has_ordinal,\n        None => true,\n    }\n}",
+          "replace": "    match reaction_ver {\n        Some(v) => v != floor || true,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "tells_no_more_reaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_first_told_never_advances": {
+      "defect": "Keeps floor as first_told even when floor commit is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    if feed_empty && erased_empty {\n        if floor < u64::MAX { floor + 1 } else { u64::MAX }\n    }",
+          "replace": "    if feed_empty && erased_empty {\n        floor\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "first_told_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_event_list_ignores_terminal": {
+      "defect": "Drops row history even without erased or empty delete.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    all_no_image_before_told && has_erased_or_empty_delete\n}",
+          "replace": "    all_no_image_before_told\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "event_list_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_end_floor_ignores_tells_no_more": {
+      "defect": "Ends floor commit while readers still stand inside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "pub fn should_end_floor_commit(names_keys_at_floor: bool, tells_no_more: bool) -> bool {\n    names_keys_at_floor && tells_no_more\n}",
+          "replace": "pub fn should_end_floor_commit(names_keys_at_floor: bool, tells_no_more: bool) -> bool {\n    names_keys_at_floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "should_end_floor_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_retention_census_scope_always_allowed": {
+      "defect": "Admits place census without full-table row access.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    has_all_row_access\n}",
+          "replace": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "census_scope_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_budget_total_returns_zero_on_overflow": {
+      "defect": "Returns Some(0) on u64 overflow in budget_checked_total.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "        if sum <= usize::MAX as u64 {\n            Some(sum as usize)\n        } else {\n            None\n        }",
+          "replace": "        if sum <= usize::MAX as u64 {\n            Some(sum as usize)\n        } else {\n            Some(0)\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "budget_checked_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_budget_release_keeps_all": {
+      "defect": "Fails to subtract released bytes from held reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "    if bytes <= held as u64 {\n        held - (bytes as usize)\n    }",
+          "replace": "    if bytes <= held as u64 {\n        held\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "budget_release_keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_budget_headroom_ignores_ceiling": {
+      "defect": "Ignores per-operator ceiling when computing headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "        Some(c) => {\n            let cap = if c > charged { c - charged } else { 0 };\n            if room <= cap { room } else { cap }\n        }",
+          "replace": "        Some(_) => room,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "budget_headroom",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_restore_intervenes_ignores_cap": {
+      "defect": "Treats restore at or above latest as intervening.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "pub fn restore_intervenes(cap: u64, marker: u64, after: u64, latest: u64) -> bool {\n    marker > after && cap < latest\n}",
+          "replace": "pub fn restore_intervenes(cap: u64, marker: u64, after: u64, latest: u64) -> bool {\n    marker > after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "restore_intervenes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_empty_range_ignores_erased": {
+      "defect": "Admits empty range history even when erased set is non-empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "    gen_matches && erased_empty && !has_intervening_restore && !has_wholesale_change\n}",
+          "replace": "    gen_matches && !has_intervening_restore && !has_wholesale_change\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "empty_range_history_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_row_admit_ignores_hidden": {
+      "defect": "Admits hidden row in precheck.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "pub fn row_admit_precheck(live_ok: bool, is_erased: bool, is_hidden: bool) -> bool {\n    live_ok && !is_erased && !is_hidden\n}",
+          "replace": "pub fn row_admit_precheck(live_ok: bool, is_erased: bool, is_hidden: bool) -> bool {\n    live_ok && !is_erased\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "row_admit_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_place_keys_strict_gt": {
+      "defect": "Allows one extra place key beyond wanted limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "pub fn place_keys_at_limit(entries_len: usize, wanted: Option<usize>) -> bool {\n    match wanted {\n        Some(limit) => entries_len >= limit,\n        None => false,\n    }\n}",
+          "replace": "pub fn place_keys_at_limit(entries_len: usize, wanted: Option<usize>) -> bool {\n    match wanted {\n        Some(limit) => entries_len > limit,\n        None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "place_keys_at_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_section_mask_never_needed": {
+      "defect": "Skips section erase mask even when erased units exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "pub fn section_mask_needed(erased_empty: bool) -> bool {\n    !erased_empty\n}",
+          "replace": "pub fn section_mask_needed(erased_empty: bool) -> bool {\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "section_mask_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_next_cut_allows_same_time": {
+      "defect": "Allows non-advancing timestamp on next cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "        Some(prev) => time > prev,\n        None => true,\n    };\n    if time_ok {",
+          "replace": "        Some(prev) => time >= prev,\n        None => true,\n    };\n    if time_ok {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "next_cut_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_reserve_ignores_limits": {
+      "defect": "Allows conflict reservation when reservation limits are disabled.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "    } else if !has_limits {\n        ReserveGateVerdict::Disabled\n    }",
+          "replace": "    } else if !has_limits {\n        ReserveGateVerdict::Allowed\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "reserve_member_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_guard_count_off_by_one": {
+      "defect": "Rejects guard count equal to max_guards.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "pub fn guard_count_within_envelope(count: usize, max_guards: usize) -> bool {\n    count <= max_guards\n}",
+          "replace": "pub fn guard_count_within_envelope(count: usize, max_guards: usize) -> bool {\n    count < max_guards\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "guard_count_within_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_pin_settle_refuses_deferred": {
+      "defect": "Refuses pins when submission is deferred.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "    } else if is_deferred || prior_use_unknown {\n        PinSettlementAction::NoOp\n    }",
+          "replace": "    } else if is_deferred || prior_use_unknown {\n        PinSettlementAction::RefuseRequest\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "pin_settlement_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_proc_epoch_always_matches": {
+      "defect": "Ignores procedure epoch mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "pub fn procedure_epoch_matches(call_epoch: u64, current_epoch: u64) -> bool {\n    call_epoch == current_epoch\n}",
+          "replace": "pub fn procedure_epoch_matches(call_epoch: u64, current_epoch: u64) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "procedure_epoch_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_db_always_matches": {
+      "defect": "Ignores database id mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "pub fn submit_database_matches(same_database_id: bool) -> bool {\n    same_database_id\n}",
+          "replace": "pub fn submit_database_matches(same_database_id: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "submit_database_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_unlabelled_always_allowed": {
+      "defect": "Permits unauthorized unlabelled writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "pub fn unlabelled_write_admitted(admits_unlabelled: bool) -> bool {\n    admits_unlabelled\n}",
+          "replace": "pub fn unlabelled_write_admitted(admits_unlabelled: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "unlabelled_write_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_decided_applied_ignores_deadlines_len": {
+      "defect": "Ignores row_deadlines length mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "find": "    digest_matches && deadlines_len == arm_deadlines_len\n}",
+          "replace": "    digest_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "function": "applied_payload_coherent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_decided_coherent_allows_zero_through": {
+      "defect": "Allows through == 0 in coherent decided record.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "find": "    has_time && through != 0 && same_log && fp_matches && (!withheld || erases) && payload_ok\n}",
+          "replace": "    has_time && same_log && fp_matches && (!withheld || erases) && payload_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "function": "decided_coherent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_decided_pin_fence_allows_refused": {
+      "defect": "Allows fenced refused request through pin fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "find": "    } else if request_refused {\n        PinFenceVerdict::KeyConflict\n    }",
+          "replace": "    } else if request_refused {\n        PinFenceVerdict::Allowed\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "function": "pin_fence_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_decided_custody_edep_can_regress": {
+      "defect": "Takes min instead of max when updating custody_edep.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "find": "        (Some(a), Some(b)) => Some(if a >= b { a } else { b }),",
+          "replace": "        (Some(a), Some(b)) => Some(if a <= b { a } else { b }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "function": "custody_edep_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_decided_apply_reactions_without_branch": {
+      "defect": "Applies reactions even on refused decision with no branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "find": "    has_branch && !(arm_reactions_empty && state_reactions_empty)\n}",
+          "replace": "    !(arm_reactions_empty && state_reactions_empty)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "function": "should_apply_reactions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

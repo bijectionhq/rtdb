@@ -19,7 +19,7 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/io_region/shared.rs",
-          "find": "if !is_held(&out, &more[read]) {",
+          "find": "if !is_held(&out, &more[read], &same) {",
           "replace": "if true {"
         }
       ],
@@ -53,8 +53,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/io_region/shared.rs",
-          "find": "if list[read].same(one) { return true; }",
-          "replace": "if list[0].same(one) { return true; }"
+          "find": "if same(&list[read], one) { return true; }",
+          "replace": "if same(&list[0], one) { return true; }"
         }
       ],
       "expect": [
@@ -70,8 +70,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/io_region/shared.rs",
-          "find": "    once_each(kept@) ==> once_each(out@),\n    kept@.len() <= out@.len(),\n    forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],\n))]",
-          "replace": "    kept@.len() <= out@.len(),\n    forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],\n))]"
+          "find": "        once_each(kept@) ==> once_each(out@),\n        kept@.len() <= out@.len(),\n        forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],\n))]",
+          "replace": "        kept@.len() <= out@.len(),\n        forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],\n))]"
         }
       ],
       "expect": [

@@ -174,15 +174,15 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
-          "find": "let start = batches.at(first).0;",
-          "replace": "let start = batches.at(count - 1).0;"
+          "find": "let start = tail[0].0;",
+          "replace": "let start = tail[taken - 1].0;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "pack_tail",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -191,8 +191,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
-          "find": "    batches.add((start, joined));\n    starts.add(start);\n",
-          "replace": "    batches.add((start, joined));\n"
+          "find": "    batches = (store.push)(batches, (start, joined));\n    starts.push(start);\n",
+          "replace": "    batches = (store.push)(batches, (start, joined));\n"
         }
       ],
       "expect": [
@@ -354,8 +354,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
-          "find": "Some((incoming, end))\n}",
-          "replace": "None\n}"
+          "find": "(batches, Some((incoming, end)))\n}",
+          "replace": "(batches, None)\n}"
         }
       ],
       "expect": [

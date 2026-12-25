@@ -319,6 +319,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "beside_ignores_different_first_hashes": {
+      "defect": "Joining two parts with different first hashes forgets that hashes now vary.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "varied: self.varied || other.varied || first != theirs",
+          "replace": "varied: self.varied || other.varied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

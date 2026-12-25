@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What the run asks for. `F` is the publication that stands in the family's fence.
@@ -67,7 +67,7 @@ pub struct OwedRun<F> {
 
 type Step<F, E> = Next<Ask<F>, OwedRun<F>, Result<u64, Refusal<E>>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub ghost struct Goal {
@@ -177,14 +177,14 @@ pub proof fn a_publication_stands_until_the_mark<F>(run: OwedRun<F>, publication
 }
 
 /// Starts with the entry, whatever an earlier run left behind.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>, OwedRun<F>>(out, Goal { at, watched }),
 ))]
 pub fn begin<F, E>(at: u64, watched: bool) -> Step<F, E> {
     Next::Ask(Ask::Enter { at }, OwedRun { at, watched, stage: Stage::Entering })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F, E> Plan<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>> for OwedRun<F> {
     fn step(self, answer: Told<F, E>) -> Step<F, E> {
         let OwedRun { at, watched, stage } = self;

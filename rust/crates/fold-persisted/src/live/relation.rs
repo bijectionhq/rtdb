@@ -1,9 +1,9 @@
 //! The rows of a live table as a sequence of batches: every row has one address, its place in that sequence, and neither
 //! an append nor the joining of small batches moves, drops or repeats one.
 //!
-//! [`append`] is the only edit of a `LiveRelation`, and [`add_group`] does its work. It works on two stacks, the batches with their first addresses
-//! and those addresses alone, which a lookup searches. Production gives a persistent vector for the one and a shared
-//! vector for the other, and [`Stack`] is what is asked of them.
+//! [`append`] is the only edit of a `LiveRelation`, and [`add_group`] does its work. It works on the batches with their
+//! first addresses (through [`BatchStore`]) and those addresses alone (`Vec<u32>`), which a lookup searches. Production gives
+//! a persistent vector for the one and a shared vector for the other.
 //!
 //! What a batch holds is `rows_of`, which no proof here reads. A joined batch holds the rows of its inputs in order: that
 //! is the contract of the Arrow concatenation behind `join`.
@@ -30,38 +30,57 @@ pub const FAN_IN: usize = 8;
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub const MAX_PACKED_BYTES: usize = 256 * 1024;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Contents<T> {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<T, S> Contents<T> for S {}
+/// How a relation reads and edits its end of `(start, batch)` entries.
+#[derive(Clone, Copy)]
+pub struct BatchStore<Len, WeighAt, GetAt, Push, Pop> {
+    pub len: Len,
+    pub weigh_at: WeighAt,
+    pub get_at: GetAt,
+    pub push: Push,
+    pub pop: Pop,
+}
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
-    pub trait Contents<T> {
-        spec fn contents(&self) -> Seq<T>;
+    pub(super) open spec fn store_callable<
+        B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
+        GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
+    >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>) -> bool {
+        exists|contents: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, contents)
     }
-}
 
-/// A sequence that is edited at its end.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Stack<T>: Contents<T> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.contents().len()))]
-    fn count(&self) -> usize;
+    pub(super) open spec fn store_ready<
+        B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
+        GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
+    >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>, contents: spec_fn(T) -> Seq<(u32, B)>) -> bool {
+        &&& forall|t: &T| #[trigger] store.len.requires((t,))
+        &&& forall|t: &T, out: usize| #[trigger] store.len.ensures((t,), out) ==> out == contents(*t).len()
+        &&& forall|t: &T, i: usize| i < contents(*t).len() ==> #[trigger] store.weigh_at.requires((t, i))
+        &&& forall|t: &T, i: usize, a: (usize, u8), b: (usize, u8)|
+            i < contents(*t).len() && #[trigger] store.weigh_at.ensures((t, i), a)
+            && #[trigger] store.weigh_at.ensures((t, i), b) ==> a.0 == b.0
+        &&& forall|t: &T, i: usize| i < contents(*t).len() ==> #[trigger] store.get_at.requires((t, i))
+        &&& forall|t: &T, i: usize, out: (u32, B)|
+            i < contents(*t).len() && #[trigger] store.get_at.ensures((t, i), out) ==> out.0 == contents(*t)[i as int].0
+        &&& forall|t: T, item: (u32, B)| #[trigger] store.push.requires((t, item))
+        &&& forall|t: T, item: (u32, B), out: T|
+            #[trigger] store.push.ensures((t, item), out) ==> contents(out) == contents(t).push(item)
+        &&& forall|t: T| contents(t).len() > 0 ==> #[trigger] store.pop.requires((t,))
+        &&& forall|t: T, out: T|
+            contents(t).len() > 0 && #[trigger] store.pop.ensures((t,), out) ==> contents(out) == contents(t).drop_last()
+    }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        requires index < self.contents().len(),
-        ensures *out == self.contents()[index as int],
-    ))]
-    fn at(&self, index: usize) -> &T;
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(self).contents() == old(self).contents().push(item)))]
-    fn add(&mut self, item: T);
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        requires old(self).contents().len() > 0,
-        ensures final(self).contents() == old(self).contents().drop_last(),
-    ))]
-    fn remove(&mut self);
+    pub open spec fn store_rows<
+        B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
+        GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
+    >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>, contents: spec_fn(T) -> Seq<(u32, B)>, rows_of: RowsOf<B>) -> bool {
+        &&& forall|t: &T, i: usize, out: (usize, u8)|
+            i < contents(*t).len() && #[trigger] store.weigh_at.ensures((t, i), out)
+                ==> out.0 == rows_of(contents(*t)[i as int].1).len()
+        &&& forall|t: &T, i: usize, out: (u32, B)|
+            i < contents(*t).len() && #[trigger] store.get_at.ensures((t, i), out)
+                ==> rows_of(out.1) == rows_of(contents(*t)[i as int].1)
+    }
 }
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -393,29 +412,38 @@ pub fn joined_level(parts: &[Part]) -> Option<u8> {
 /// and hold at least twice the rows of the largest, so a row is copied a bounded number of times over its life.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
-        forall|batch: &B| #[trigger] weigh.requires((batch,)),
-        forall|batch: &B, a: (usize, u8), b: (usize, u8)|
-            #[trigger] weigh.ensures((batch,), a) && #[trigger] weigh.ensures((batch,), b) ==> a.0 == b.0,
-    ensures out matches Some(taken) ==> 2 <= taken <= batches.contents().len(),
+        forall|t: &T| #[trigger] len.requires((t,)),
+        forall|t: &T, n: usize, i: usize|
+            #[trigger] len.ensures((t,), n) && i < n ==> #[trigger] weigh_at.requires((t, i)),
+        forall|t: &T, i: usize, a: (usize, u8), b: (usize, u8)|
+            #[trigger] weigh_at.ensures((t, i), a)
+            && #[trigger] weigh_at.ensures((t, i), b) ==> a.0 == b.0,
+    ensures
+        out matches Some(taken) ==> 2 <= taken
+            && forall|contents: spec_fn(T) -> Seq<(u32, B)>|
+                (forall|t: &T, n: usize| #[trigger] len.ensures((t,), n) ==> n == contents(*t).len())
+                ==> taken <= contents(*batches).len(),
 ))]
-fn joinable<B, T: Stack<(u32, B)>, Weigh: Copy + Fn(&B) -> (usize, u8)>(
-    batches: &T, weigh: Weigh,
+fn joinable<B, T, Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> (usize, u8)>(
+    batches: &T, len: Len, weigh_at: WeighAt,
 ) -> Option<usize> {
-    let count = batches.count();
+    let count = len(batches);
     if count == 0 { return None; }
-    let (last, level) = weigh(&batches.at(count - 1).1);
+    let (last, level) = weigh_at(batches, count - 1);
     if last == 0 || last > MAX_PACKED_ROWS / 2 { return None; }
     let mut rows = 0usize;
     let mut largest = 0usize;
     let mut taken = 0usize;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
-            forall|batch: &B| #[trigger] weigh.requires((batch,)),
-            forall|batch: &B, a: (usize, u8), b: (usize, u8)|
-                #[trigger] weigh.ensures((batch,), a) && #[trigger] weigh.ensures((batch,), b) ==> a.0 == b.0,
-            count == batches.contents().len(), 0 < count,
+            len.ensures((batches,), count), 0 < count,
+            forall|t: &T, n: usize, i: usize|
+                #[trigger] len.ensures((t,), n) && i < n ==> #[trigger] weigh_at.requires((t, i)),
+            forall|t: &T, i: usize, a: (usize, u8), b: (usize, u8)|
+                #[trigger] weigh_at.ensures((t, i), a)
+                && #[trigger] weigh_at.ensures((t, i), b) ==> a.0 == b.0,
             0 < last,
-            forall|out: (usize, u8)| #[trigger] weigh.ensures((&batches.contents()[count - 1].1,), out) ==> out.0 == last,
+            forall|out: (usize, u8)| #[trigger] weigh_at.ensures((batches, (count - 1) as usize), out) ==> out.0 == last,
             taken <= count, taken <= FAN_IN,
             largest <= rows <= MAX_PACKED_ROWS,
             taken == 0 ==> rows == 0,
@@ -424,7 +452,7 @@ fn joinable<B, T: Stack<(u32, B)>, Weigh: Copy + Fn(&B) -> (usize, u8)>(
         decreases count - taken,
     ))]
     while taken < FAN_IN && taken < count {
-        let (held, held_level) = weigh(&batches.at(count - 1 - taken).1);
+        let (held, held_level) = weigh_at(batches, count - 1 - taken);
         if held_level != level || held > MAX_PACKED_ROWS - rows { return None; }
         rows += held;
         if held > largest { largest = held; }
@@ -437,102 +465,125 @@ fn joinable<B, T: Stack<(u32, B)>, Weigh: Copy + Fn(&B) -> (usize, u8)>(
 }
 
 /// Joins the last batches of one level into one, when enough small ones stand there. The rows and their addresses stay as
-/// they were. Returns whether it joined, after which fewer batches are left.
+/// they were. Returns the updated store and whether it joined, after which fewer batches are left.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
-        old(batches).contents().len() == old(starts).contents().len(),
-        forall|batch: &B| #[trigger] weigh.requires((batch,)),
-        forall|batch: &B, a: (usize, u8), b: (usize, u8)|
-            #[trigger] weigh.ensures((batch,), a) && #[trigger] weigh.ensures((batch,), b) ==> a.0 == b.0,
+        store_callable(store),
         forall|run: &[(u32, B)]| run@.len() > 0 ==> #[trigger] join.requires((run,)),
-        forall|batch: &B| #[trigger] share.requires((batch,)),
     ensures
-        final(batches).contents().len() == final(starts).contents().len(),
-        out ==> final(batches).contents().len() < old(batches).contents().len(),
-        !out ==> final(batches).contents() == old(batches).contents() && final(starts).contents() == old(starts).contents(),
-        forall|rows_of: RowsOf<B>|
-            #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
-            && weighs(weigh, rows_of) && joins(join, rows_of) && shares(share, rows_of) ==> {
-            &&& placed(final(batches).contents(), final(starts).contents(), rows_of)
-            &&& table_rows(final(batches).contents(), rows_of) == table_rows(old(batches).contents(), rows_of)
+        forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) ==> {
+            &&& (contents(batches).len() == old(starts)@.len() ==> contents(out.0).len() == final(starts)@.len())
+            &&& (out.1 ==> contents(out.0).len() < contents(batches).len())
+            &&& (!out.1 ==> contents(out.0) == contents(batches) && final(starts)@ == old(starts)@)
+            &&& forall|rows_of: RowsOf<B>|
+                #[trigger] placed(contents(batches), old(starts)@, rows_of)
+                && store_rows(store, contents, rows_of) && joins(join, rows_of) ==> {
+                &&& placed(contents(out.0), final(starts)@, rows_of)
+                &&& table_rows(contents(out.0), rows_of) == table_rows(contents(batches), rows_of)
+            }
         },
 ))]
 fn pack_tail<
-    B, T: Stack<(u32, B)>, S: Stack<u32>, Weigh: Copy + Fn(&B) -> (usize, u8),
-    Join: Copy + Fn(&[(u32, B)]) -> Option<B>, Share: Copy + Fn(&B) -> B,
->(batches: &mut T, starts: &mut S, weigh: Weigh, join: Join, share: Share) -> bool {
-    let taken = joinable(&*batches, weigh);
-    let Some(taken) = taken else { return false; };
-    let count = batches.count();
+    B, T, Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> (usize, u8),
+    GetAt: Copy + Fn(&T, usize) -> (u32, B), Push: Copy + Fn(T, (u32, B)) -> T, Pop: Copy + Fn(T) -> T,
+    Join: Copy + Fn(&[(u32, B)]) -> Option<B>,
+>(
+    mut batches: T, starts: &mut Vec<u32>, store: BatchStore<Len, WeighAt, GetAt, Push, Pop>, join: Join,
+) -> (T, bool) {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost witness = choose|c: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, c); }
+    let taken = joinable(&batches, store.len, store.weigh_at);
+    let Some(taken) = taken else { return (batches, false); };
+    let count = (store.len)(&batches);
     let first = count - taken;
     let mut tail: Vec<(u32, B)> = Vec::with_capacity(taken);
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
-            forall|batch: &B| #[trigger] share.requires((batch,)),
-            first + taken == count, count == batches.contents().len(),
+            store_ready(store, witness),
+            first + taken == count, count == witness(batches).len(),
             tail@.len() <= taken,
             forall|i: int| 0 <= i < tail@.len() ==>
-                #[trigger] share.ensures((&batches.contents()[first + i].1,), tail@[i].1),
+                #[trigger] store.get_at.ensures((&batches, (first + i) as usize), tail@[i]),
         decreases taken - tail@.len(),
     ))]
     while tail.len() < taken {
-        let (start, batch) = batches.at(first + tail.len());
-        tail.push((*start, share(batch)));
+        tail.push((store.get_at)(&batches, first + tail.len()));
     }
-    let Some(joined) = join(tail.as_slice()) else { return false; };
-    let start = batches.at(first).0;
+    let Some(joined) = join(tail.as_slice()) else { return (batches, false); };
+    let start = tail[0].0;
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
-        let ghost before = batches.contents();
-        let ghost addresses = starts.contents();
+        let ghost before_store = batches;
+        let ghost addresses = starts@;
     }
     let mut left = count;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
-            first <= left <= count, count == before.len(), count == addresses.len(),
-            batches.contents() == before.take(left as int),
-            starts.contents() == addresses.take(left as int),
+            store_ready(store, witness),
+            first <= left <= count, count == witness(before_store).len(),
+            forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents)
+                ==> contents(before_store).len() == count && contents(batches) == contents(before_store).take(left as int),
+            count == addresses.len() ==> starts@ == addresses.take(left as int),
         decreases left - first,
     ))]
     while left > first {
-        batches.remove();
-        starts.remove();
+        batches = (store.pop)(batches);
+        let _ = starts.pop();
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
-            assert(before.take(left as int).drop_last() =~= before.take(left - 1));
-            assert(addresses.take(left as int).drop_last() =~= addresses.take(left - 1));
+            assert forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents)
+                implies contents(batches) == contents(before_store).take(left - 1) by {
+                assert(contents(before_store).take(left as int).drop_last() =~= contents(before_store).take(left - 1));
+            }
+            if count == addresses.len() {
+                assert(addresses.take(left as int).drop_last() =~= addresses.take(left - 1));
+            }
         }
         left -= 1;
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost joined_val = joined; }
-    batches.add((start, joined));
-    starts.add(start);
+    batches = (store.push)(batches, (start, joined));
+    starts.push(start);
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        assert forall|rows_of: RowsOf<B>|
-            #[trigger] placed(before, addresses, rows_of)
-            && weighs(weigh, rows_of) && joins(join, rows_of) && shares(share, rows_of) implies {
-            &&& placed(batches.contents(), starts.contents(), rows_of)
-            &&& table_rows(batches.contents(), rows_of) == table_rows(before, rows_of)
-        } by {
-            follows_at(before, 0, rows_of, first as int);
-            assert(before.take(first as int) + before.skip(first as int) =~= before);
-            rows_join(before.take(first as int), before.skip(first as int), rows_of);
-            assert forall|i: int| 0 <= i < tail@.len() implies
-                rows_of((#[trigger] tail@[i]).1) == rows_of(before.skip(first as int)[i].1) by {
-                assert(share.ensures((&before[first + i].1,), tail@[i].1));
+        assert(store.get_at.ensures((&before_store, first), tail@[0]));
+        assert forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) implies {
+            &&& (contents(before_store).len() == addresses.len() ==> contents(batches).len() == starts@.len())
+            &&& contents(batches).len() < contents(before_store).len()
+            &&& forall|rows_of: RowsOf<B>|
+                #[trigger] placed(contents(before_store), addresses, rows_of)
+                && store_rows(store, contents, rows_of) && joins(join, rows_of) ==> {
+                &&& placed(contents(batches), starts@, rows_of)
+                &&& table_rows(contents(batches), rows_of) == table_rows(contents(before_store), rows_of)
             }
-            rows_alike(tail@, before.skip(first as int), rows_of);
-            placed_take(before, addresses, first as int, rows_of);
-            assert(before.take(count as int) =~= before);
-            assert(addresses.take(count as int) =~= addresses);
-            assert(rows_of(joined_val) == table_rows(tail@, rows_of));
-            placed_push(before.take(first as int), addresses.take(first as int), (start, joined_val), rows_of);
-            rows_push(before.take(first as int), (start, joined_val), rows_of);
+        } by {
+            let before = contents(before_store);
+            assert(start == before[first as int].0);
+            assert forall|rows_of: RowsOf<B>|
+                #[trigger] placed(before, addresses, rows_of)
+                && store_rows(store, contents, rows_of) && joins(join, rows_of) implies {
+                &&& placed(contents(batches), starts@, rows_of)
+                &&& table_rows(contents(batches), rows_of) == table_rows(before, rows_of)
+            } by {
+                follows_at(before, 0, rows_of, first as int);
+                assert(before.take(first as int) + before.skip(first as int) =~= before);
+                rows_join(before.take(first as int), before.skip(first as int), rows_of);
+                assert forall|i: int| 0 <= i < tail@.len() implies
+                    rows_of((#[trigger] tail@[i]).1) == rows_of(before.skip(first as int)[i].1) by {
+                    assert(store.get_at.ensures((&before_store, (first + i) as usize), tail@[i]));
+                }
+                rows_alike(tail@, before.skip(first as int), rows_of);
+                placed_take(before, addresses, first as int, rows_of);
+                assert(before.take(count as int) =~= before);
+                assert(addresses.take(count as int) =~= addresses);
+                assert(rows_of(joined_val) == table_rows(tail@, rows_of));
+                placed_push(before.take(first as int), addresses.take(first as int), (start, joined_val), rows_of);
+                rows_push(before.take(first as int), (start, joined_val), rows_of);
+            }
         }
     }
-    true
+    (batches, true)
 }
 
 /// How [`add_group`] reads and joins batches.
@@ -647,57 +698,75 @@ fn run_end<
 
 /// Puts `incoming` after every row of the table, in order. With `pack` small neighbours are joined, new ones first among
 /// themselves. The table then holds the rows it had and after them the rows of every incoming batch.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
-        old(batches).contents().len() == old(starts).contents().len(),
         packing_ready(packing),
+        store_callable(store),
     ensures
-        final(batches).contents().len() == final(starts).contents().len(),
-        forall|rows_of: RowsOf<B>|
-            #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
-            && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
-            && packs(packing, rows_of) ==> {
-            &&& placed(final(batches).contents(), final(starts).contents(), rows_of)
-            &&& table_rows(final(batches).contents(), rows_of)
-                == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@, rows_of)
+        forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) ==> {
+            &&& (contents(batches).len() == old(starts)@.len() ==> contents(out).len() == final(starts)@.len())
+            &&& forall|rows_of: RowsOf<B>|
+                #[trigger] placed(contents(batches), old(starts)@, rows_of)
+                && follows_on(incoming@, table_rows(contents(batches), rows_of).len() as int, rows_of)
+                && packs(packing, rows_of)
+                && store_rows(store, contents, rows_of) ==> {
+                &&& placed(contents(out), final(starts)@, rows_of)
+                &&& table_rows(contents(out), rows_of)
+                    == table_rows(contents(batches), rows_of) + table_rows(incoming@, rows_of)
+            }
         },
 ))]
 pub fn add_group<
-    B, T: Stack<(u32, B)>, S: Stack<u32>, Weigh: Copy + Fn(&B) -> (usize, u8), Bytes: Copy + Fn(&B) -> usize,
+    B, T, Weigh: Copy + Fn(&B) -> (usize, u8), Bytes: Copy + Fn(&B) -> usize,
     Alike: Copy + Fn(&B, &B) -> bool, Join: Copy + Fn(&[(u32, B)]) -> Option<B>, Share: Copy + Fn(&B) -> B,
+    Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> (usize, u8),
+    GetAt: Copy + Fn(&T, usize) -> (u32, B), Push: Copy + Fn(T, (u32, B)) -> T, Pop: Copy + Fn(T) -> T,
 >(
-    batches: &mut T, starts: &mut S, incoming: &[(u32, B)], pack: bool,
+    mut batches: T, starts: &mut Vec<u32>, incoming: &[(u32, B)], pack: bool,
     packing: Packing<Weigh, Bytes, Alike, Join, Share>,
-) {
+    store: BatchStore<Len, WeighAt, GetAt, Push, Pop>,
+) -> T {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! {
+        let ghost witness = choose|c: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, c);
+        let ghost init_store = batches;
+    }
     let Packing { weigh, bytes, alike, join, share } = packing;
     let mut cursor = 0usize;
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(incoming@.take(0) =~= Seq::<(u32, B)>::empty());
-        assert forall|rows_of: RowsOf<B>|
-            #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
-            && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
-            && packs(packing, rows_of) implies
-            table_rows(batches.contents(), rows_of)
-                == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(0), rows_of) by {
-            let held = table_rows(old(batches).contents(), rows_of);
+        assert forall|contents: spec_fn(T) -> Seq<(u32, B)>, rows_of: RowsOf<B>|
+            #[trigger] store_ready(store, contents)
+            && #[trigger] placed(contents(init_store), old(starts)@, rows_of)
+            && follows_on(incoming@, table_rows(contents(init_store), rows_of).len() as int, rows_of)
+            && packs(packing, rows_of)
+            && store_rows(store, contents, rows_of) implies
+            table_rows(contents(batches), rows_of)
+                == table_rows(contents(init_store), rows_of) + table_rows(incoming@.take(0), rows_of) by {
+            let held = table_rows(contents(init_store), rows_of);
             assert(held + table_rows(incoming@.take(0), rows_of) =~= held);
         }
     }
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             cursor <= incoming@.len(),
-            batches.contents().len() == starts.contents().len(),
             packing_ready(packing),
+            store_callable(store),
+            store_ready(store, witness),
             weigh == packing.weigh, bytes == packing.bytes, alike == packing.alike,
             join == packing.join, share == packing.share,
-            forall|rows_of: RowsOf<B>|
-                #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
-                && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
-                && packs(packing, rows_of) ==> {
-                &&& placed(batches.contents(), starts.contents(), rows_of)
-                &&& table_rows(batches.contents(), rows_of)
-                    == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(cursor as int), rows_of)
+            forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) ==> {
+                &&& (contents(init_store).len() == old(starts)@.len() ==> contents(batches).len() == starts@.len())
+                &&& forall|rows_of: RowsOf<B>|
+                    #[trigger] placed(contents(init_store), old(starts)@, rows_of)
+                    && follows_on(incoming@, table_rows(contents(init_store), rows_of).len() as int, rows_of)
+                    && packs(packing, rows_of)
+                    && store_rows(store, contents, rows_of) ==> {
+                    &&& placed(contents(batches), starts@, rows_of)
+                    &&& table_rows(contents(batches), rows_of)
+                        == table_rows(contents(init_store), rows_of) + table_rows(incoming@.take(cursor as int), rows_of)
+                }
             },
         decreases incoming@.len() - cursor,
     ))]
@@ -721,121 +790,151 @@ pub fn add_group<
         };
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
-            let ghost prev_batches = batches.contents();
-            let ghost prev_starts = starts.contents();
+            let ghost prev_store = batches;
+            let ghost prev_starts = starts@;
             let ghost added_batch = batch;
         }
-        batches.add((start, batch));
-        starts.add(start);
+        batches = (store.push)(batches, (start, batch));
+        starts.push(start);
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
-            assert forall|rows_of: RowsOf<B>|
-                #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
-                && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
-                && packs(packing, rows_of) implies {
-                &&& placed(batches.contents(), starts.contents(), rows_of)
-                &&& table_rows(batches.contents(), rows_of)
-                    == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(end as int), rows_of)
-            } by {
-                let held = table_rows(old(batches).contents(), rows_of);
-                let from = cursor as int;
-                let part = incoming@.subrange(from, end as int);
-                if single {
-                    assert(part =~= Seq::<(u32, B)>::empty().push(incoming@[from]));
-                    rows_push(Seq::<(u32, B)>::empty(), incoming@[from], rows_of);
-                    assert(table_rows(part, rows_of) =~= rows_of(incoming@[from].1));
+            assert forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) implies {
+                &&& (contents(init_store).len() == old(starts)@.len() ==> contents(batches).len() == starts@.len())
+                &&& forall|rows_of: RowsOf<B>|
+                    #[trigger] placed(contents(init_store), old(starts)@, rows_of)
+                    && follows_on(incoming@, table_rows(contents(init_store), rows_of).len() as int, rows_of)
+                    && packs(packing, rows_of)
+                    && store_rows(store, contents, rows_of) ==> {
+                    &&& placed(contents(batches), starts@, rows_of)
+                    &&& table_rows(contents(batches), rows_of)
+                        == table_rows(contents(init_store), rows_of) + table_rows(incoming@.take(end as int), rows_of)
                 }
-                assert(rows_of(added_batch) == table_rows(part, rows_of));
-                assert(incoming@.take(from) + part =~= incoming@.take(end as int));
-                rows_join(incoming@.take(from), part, rows_of);
-                follows_at(incoming@, held.len() as int, rows_of, from);
-                assert(start == held.len() + table_rows(incoming@.take(from), rows_of).len());
-                let prev_rows = table_rows(incoming@.take(from), rows_of);
-                let added_rows = table_rows(part, rows_of);
-                assert((held + prev_rows) + added_rows =~= held + (prev_rows + added_rows));
-                placed_push(prev_batches, prev_starts, (start, added_batch), rows_of);
-                rows_push(prev_batches, (start, added_batch), rows_of);
+            } by {
+                let prev_batches = contents(prev_store);
+                assert forall|rows_of: RowsOf<B>|
+                    #[trigger] placed(contents(init_store), old(starts)@, rows_of)
+                    && follows_on(incoming@, table_rows(contents(init_store), rows_of).len() as int, rows_of)
+                    && packs(packing, rows_of)
+                    && store_rows(store, contents, rows_of) implies {
+                    &&& placed(contents(batches), starts@, rows_of)
+                    &&& table_rows(contents(batches), rows_of)
+                        == table_rows(contents(init_store), rows_of) + table_rows(incoming@.take(end as int), rows_of)
+                } by {
+                    let held = table_rows(contents(init_store), rows_of);
+                    let from = cursor as int;
+                    let part = incoming@.subrange(from, end as int);
+                    if single {
+                        assert(part =~= Seq::<(u32, B)>::empty().push(incoming@[from]));
+                        rows_push(Seq::<(u32, B)>::empty(), incoming@[from], rows_of);
+                        assert(table_rows(part, rows_of) =~= rows_of(incoming@[from].1));
+                    }
+                    assert(rows_of(added_batch) == table_rows(part, rows_of));
+                    assert(incoming@.take(from) + part =~= incoming@.take(end as int));
+                    rows_join(incoming@.take(from), part, rows_of);
+                    follows_at(incoming@, held.len() as int, rows_of, from);
+                    assert(start == held.len() + table_rows(incoming@.take(from), rows_of).len());
+                    let prev_rows = table_rows(incoming@.take(from), rows_of);
+                    let added_rows = table_rows(part, rows_of);
+                    assert((held + prev_rows) + added_rows =~= held + (prev_rows + added_rows));
+                    placed_push(prev_batches, prev_starts, (start, added_batch), rows_of);
+                    rows_push(prev_batches, (start, added_batch), rows_of);
+                }
             }
         }
         let mut packing_loop = pack;
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
-                batches.contents().len() == starts.contents().len(),
                 packing_ready(packing),
+                store_callable(store),
+                store_ready(store, witness),
                 weigh == packing.weigh, join == packing.join, share == packing.share,
-                forall|rows_of: RowsOf<B>|
-                    #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
-                    && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
-                    && packs(packing, rows_of) ==> {
-                    &&& placed(batches.contents(), starts.contents(), rows_of)
-                    &&& table_rows(batches.contents(), rows_of)
-                        == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(end as int), rows_of)
+                forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) ==> {
+                    &&& (contents(init_store).len() == old(starts)@.len() ==> contents(batches).len() == starts@.len())
+                    &&& forall|rows_of: RowsOf<B>|
+                        #[trigger] placed(contents(init_store), old(starts)@, rows_of)
+                        && follows_on(incoming@, table_rows(contents(init_store), rows_of).len() as int, rows_of)
+                        && packs(packing, rows_of)
+                        && store_rows(store, contents, rows_of) ==> {
+                        &&& placed(contents(batches), starts@, rows_of)
+                        &&& table_rows(contents(batches), rows_of)
+                            == table_rows(contents(init_store), rows_of) + table_rows(incoming@.take(end as int), rows_of)
+                    }
                 },
-            decreases batches.contents().len() + if packing_loop { 1int } else { 0int },
+            decreases witness(batches).len() + if packing_loop { 1int } else { 0int },
         ))]
         while packing_loop {
-            let joined = pack_tail(batches, starts, weigh, join, share);
+            let (next_batches, joined) = pack_tail(batches, starts, store, join);
+            batches = next_batches;
             packing_loop = joined;
         }
         cursor = end;
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(incoming@.take(cursor as int) =~= incoming@); }
+    batches
 }
 
 /// Puts the batches of `writes` after every row of the table, whose row count is `count`: the rows it had, at the
-/// addresses they had, and then every row of the writes in order. Gives the batches with their addresses and the new row
-/// count, or nothing when the addresses run out, before any edit. A write with no row adds none.
+/// addresses they had, and then every row of the writes in order. Gives the updated store, the batches with their addresses
+/// and the new row count, or nothing when the addresses run out, before any edit. A write with no row adds none.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
-        old(batches).contents().len() == old(starts).contents().len(),
         total_batch(batch),
         packing_ready(packing),
+        store_callable(store),
     ensures
-        final(batches).contents().len() == final(starts).contents().len(),
-        out is None ==> final(batches).contents() == old(batches).contents(),
-        forall|rows_of: RowsOf<B>|
-            #[trigger] packs(packing, rows_of)
-            && counted(model_of(batch), rows_of)
-            && placed(old(batches).contents(), old(starts).contents(), rows_of)
-            && count == table_rows(old(batches).contents(), rows_of).len() ==> {
-            &&& placed(final(batches).contents(), final(starts).contents(), rows_of)
-            &&& match out {
-                Some((incoming, end)) => {
-                    let before = table_rows(old(batches).contents(), rows_of);
-                    let after = table_rows(final(batches).contents(), rows_of);
-                    &&& after == before + flat(writes@, write_rows(model_of(batch), rows_of))
-                    &&& end == after.len()
-                    &&& forall|row: int| 0 <= row < before.len() ==> #[trigger] after[row] == before[row]
-                    &&& table_rows(incoming@, rows_of) == flat(writes@, write_rows(model_of(batch), rows_of))
-                },
-                None => final(batches).contents() == old(batches).contents(),
+        forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) ==> {
+            &&& (contents(batches).len() == old(starts)@.len() ==> contents(out.0).len() == final(starts)@.len())
+            &&& (out.1 is None ==> contents(out.0) == contents(batches))
+            &&& forall|rows_of: RowsOf<B>|
+                #[trigger] packs(packing, rows_of)
+                && store_rows(store, contents, rows_of)
+                && counted(model_of(batch), rows_of)
+                && placed(contents(batches), old(starts)@, rows_of)
+                && count == table_rows(contents(batches), rows_of).len() ==> {
+                &&& placed(contents(out.0), final(starts)@, rows_of)
+                &&& match out.1 {
+                    Some((incoming, end)) => {
+                        let before = table_rows(contents(batches), rows_of);
+                        let after = table_rows(contents(out.0), rows_of);
+                        &&& after == before + flat(writes@, write_rows(model_of(batch), rows_of))
+                        &&& end == after.len()
+                        &&& forall|row: int| 0 <= row < before.len() ==> #[trigger] after[row] == before[row]
+                        &&& table_rows(incoming@, rows_of) == flat(writes@, write_rows(model_of(batch), rows_of))
+                    },
+                    None => contents(out.0) == contents(batches),
+                }
             }
         },
 ))]
 pub fn append<
-    W, B, Batch: Fn(&W) -> Option<(usize, B)>, T: Stack<(u32, B)>, S: Stack<u32>,
+    W, B, T, Batch: Fn(&W) -> Option<(usize, B)>,
     Weigh: Copy + Fn(&B) -> (usize, u8), Bytes: Copy + Fn(&B) -> usize, Alike: Copy + Fn(&B, &B) -> bool,
     Join: Copy + Fn(&[(u32, B)]) -> Option<B>, Share: Copy + Fn(&B) -> B,
+    Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> (usize, u8),
+    GetAt: Copy + Fn(&T, usize) -> (u32, B), Push: Copy + Fn(T, (u32, B)) -> T, Pop: Copy + Fn(T) -> T,
 >(
-    batches: &mut T, starts: &mut S, count: u32, writes: &[W], batch: Batch, pack: bool,
+    batches: T, starts: &mut Vec<u32>, count: u32, writes: &[W], batch: Batch, pack: bool,
     packing: Packing<Weigh, Bytes, Alike, Join, Share>,
-) -> Option<(Vec<(u32, B)>, u32)> {
+    store: BatchStore<Len, WeighAt, GetAt, Push, Pop>,
+) -> (T, Option<(Vec<(u32, B)>, u32)>) {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost model = model_of(batch); }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { total_batch_projects(batch); }
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(model)))]
     let placing = super::install::laid(writes, count, batch);
-    let Some((incoming, end)) = placing else { return None; };
+    let Some((incoming, end)) = placing else { return (batches, None); };
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        assert forall|rows_of: RowsOf<B>|
-            #[trigger] packs(packing, rows_of)
+        assert forall|contents: spec_fn(T) -> Seq<(u32, B)>, rows_of: RowsOf<B>|
+            #[trigger] store_ready(store, contents)
+            && #[trigger] packs(packing, rows_of)
+            && store_rows(store, contents, rows_of)
             && counted(model, rows_of)
-            && placed(batches.contents(), starts.contents(), rows_of)
-            && count == table_rows(batches.contents(), rows_of).len() implies
-            follows_on(incoming@, table_rows(batches.contents(), rows_of).len() as int, rows_of)
+            && placed(contents(batches), starts@, rows_of)
+            && count == table_rows(contents(batches), rows_of).len() implies
+            follows_on(incoming@, table_rows(contents(batches), rows_of).len() as int, rows_of)
                 && table_rows(incoming@, rows_of) == flat(writes@, write_rows(model, rows_of))
                 && end == count + table_rows(incoming@, rows_of).len() by {
             laid_follows_on(writes@, incoming@, count, end, model, rows_of);
@@ -845,8 +944,8 @@ pub fn append<
             assert(incoming@.take(incoming@.len() as int) =~= incoming@);
         }
     }
-    add_group(batches, starts, incoming.as_slice(), pack, packing);
-    Some((incoming, end))
+    let batches = add_group(batches, starts, incoming.as_slice(), pack, packing, store);
+    (batches, Some((incoming, end)))
 }
 
 /// The last batch that starts at or before `row`, and how far `row` lies past its start. In a placed table that is the
@@ -903,14 +1002,7 @@ pub fn first_from(starts: &[u32], row: u32, end: u64) -> usize {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{MAX_PACKED_BYTES, MAX_PACKED_ROWS, Packing, Part, Stack, add_group, joined_level, locate};
-
-    impl<T> Stack<T> for Vec<T> {
-        fn count(&self) -> usize { self.len() }
-        fn at(&self, index: usize) -> &T { &self[index] }
-        fn add(&mut self, item: T) { self.push(item); }
-        fn remove(&mut self) { self.pop(); }
-    }
+    use super::{BatchStore, MAX_PACKED_BYTES, MAX_PACKED_ROWS, Packing, Part, add_group, joined_level, locate};
 
     #[derive(Clone)]
     struct Batch { rows: Vec<u32>, level: u8 }
@@ -935,6 +1027,13 @@ mod tests {
 
     #[test]
     fn every_row_keeps_its_address_while_small_batches_join() {
+        let store = BatchStore {
+            len: |b: &Vec<(u32, Batch)>| b.len(),
+            weigh_at: |b: &Vec<(u32, Batch)>, i: usize| (b[i].1.rows.len(), b[i].1.level),
+            get_at: |b: &Vec<(u32, Batch)>, i: usize| b[i].clone(),
+            push: |mut b: Vec<(u32, Batch)>, item: (u32, Batch)| { b.push(item); b },
+            pop: |mut b: Vec<(u32, Batch)>| { b.pop(); b },
+        };
         for (pack, alike) in [(false, true), (true, false), (true, true)] {
             let (mut batches, mut starts, mut rows) = (Vec::<(u32, Batch)>::new(), Vec::<u32>::new(), 0u32);
             for group in [1usize, 9, 1, 1, 20, 3, 1, 1, 1, 1, 1, 1, 1, 1] {
@@ -943,13 +1042,13 @@ mod tests {
                     incoming.push((rows, Batch { rows: (rows..rows + size).collect(), level: 0 }));
                     rows += size;
                 }
-                add_group(&mut batches, &mut starts, &incoming, pack, Packing {
+                batches = add_group(batches, &mut starts, &incoming, pack, Packing {
                     weigh: |batch: &Batch| (batch.rows.len(), batch.level),
                     bytes: |batch: &Batch| batch.rows.len() * 4,
                     alike: |_: &Batch, _: &Batch| alike,
                     join: |run: &[(u32, Batch)]| Some(joined(run)),
                     share: |batch: &Batch| batch.clone(),
-                });
+                }, store);
                 assert_eq!(starts, batches.iter().map(|(start, _)| *start).collect::<Vec<_>>());
                 for row in 0..rows {
                     let (index, offset) = locate(&starts, row).unwrap();

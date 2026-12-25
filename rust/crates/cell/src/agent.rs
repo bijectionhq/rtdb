@@ -12,6 +12,8 @@ pub mod pool_acts;
 mod queue_step;
 pub mod residency;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod residency_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod wait_step;
 
 use std::sync::{

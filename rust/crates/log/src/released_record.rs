@@ -7,7 +7,7 @@ use logkeeper_contract::{DbRef, Lsn};
 use rtdb_log_release::TrimCut;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::trim_cut::TrimCut;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The permission to destroy the key of the one record at a position that a [`TrimCut`] covers.
@@ -33,19 +33,20 @@ use vstd::prelude::*;
 /// ```
 #[must_use]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReleasedRecord { at: Lsn }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 impl ReleasedRecord {
     pub closed spec fn position(self) -> Lsn { self.at }
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReleasedRecord {
     /// Lets the record of `db` at `at` go, if `cut` covers it.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == (cut.named().db.database() == db.database() && at.0 <= cut.end()),
         out matches Some(released) ==> released.position() == at,
     ))]
@@ -53,7 +54,7 @@ impl ReleasedRecord {
         if cut.covers(db, at) { Some(Self { at }) } else { None }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.position()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.position()))]
     pub fn at(&self) -> Lsn { self.at }
 
     /// A release with no cut, for tests of the record itself.

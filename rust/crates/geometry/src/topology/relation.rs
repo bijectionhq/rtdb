@@ -6,7 +6,7 @@ use num_traits::{
 };
 
 pub use super::matrix::Predicate;
-use super::{matrix::{apart_cells, beside_points, boundary_of, evaluate_matrix, note, note_outside, place, point_cells, symbol, turned_matrix, way, Walk, Way}, regions::{merged, rising}, sectors::{Basis, Flat, Keeps, headings}, *};
+use super::{matrix::{apart_cells, beside_points, boundary_of, evaluate_matrix, note, note_outside, place, point_cells, symbol, turned_matrix, way, Walk, Way}, regions::{merged, rising}, sectors::{Basis, ExactOps, Flat, Keeps, headings}, *};
 use crate::{
     arcs::Exact,
     boxes::{joined, meet_round, up_to_the_pole},
@@ -93,29 +93,25 @@ fn refs<'a>(vectors: &[&'a Exact]) -> Vec<&'a Rational> {
     vectors.iter().flat_map(|v| v.iter()).collect()
 }
 
-/// The arithmetic of rational numbers, which is exact.
-struct Numbers;
-
-/// Verus does not read this type. So this stands for the number that a rational is, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl super::sectors::Values<Rational> for Numbers {
-    fn value(_: Rational) -> vstd::prelude::real { unimplemented!() }
-}
-
-impl super::sectors::Exact<Rational> for Numbers {
-    fn plus(&self, a: &Rational, b: &Rational) -> Rational { a + b }
-
-    fn minus(&self, a: &Rational, b: &Rational) -> Rational { a - b }
-
-    fn times(&self, a: &Rational, b: &Rational) -> Rational { a * b }
-
-    fn over(&self, a: &Rational, b: &Rational) -> Rational { a / b }
-
-    fn opposite(&self, a: &Rational) -> Rational { -a }
-
-    fn copied(&self, a: &Rational) -> Rational { a.clone() }
-
-    fn sign(&self, a: &Rational) -> i8 { i8::from(a.is_positive()) - i8::from(a.is_negative()) }
+/// The exact arithmetic operations on rational numbers.
+fn rational_ops() -> ExactOps<
+    impl Fn(&Rational, &Rational) -> Rational,
+    impl Fn(&Rational, &Rational) -> Rational,
+    impl Fn(&Rational, &Rational) -> Rational,
+    impl Fn(&Rational, &Rational) -> Rational,
+    impl Fn(&Rational) -> Rational,
+    impl Fn(&Rational) -> Rational,
+    impl Fn(&Rational) -> i8,
+> {
+    ExactOps {
+        plus: |a: &Rational, b: &Rational| a + b,
+        minus: |a: &Rational, b: &Rational| a - b,
+        times: |a: &Rational, b: &Rational| a * b,
+        over: |a: &Rational, b: &Rational| a / b,
+        opposite: |a: &Rational| -a,
+        copied: |a: &Rational| a.clone(),
+        sign: |a: &Rational| i8::from(a.is_positive()) - i8::from(a.is_negative()),
+    }
 }
 
 impl Keeps<Rational, GeometryRefusal> for GeometryWork {
@@ -374,13 +370,14 @@ impl PreparedTopology {
                 [-first[1].clone(), first[0].clone(), Rational::zero()]
             }
         })?;
+        let by = rational_ops();
         let basis = crate::exact::arithmetic(work, &refs(&[&first, &quarter]), || {
-            Basis::new(first.clone(), quarter.clone(), &Numbers)
+            Basis::new(first.clone(), quarter.clone(), &by)
         })?;
         let mut flat = Vec::with_capacity(rays.len());
         for ray in &rays {
             let values = refs(&[&first, &quarter, ray]);
-            let parts = crate::exact::arithmetic(work, &values, || basis.flattened(ray, &Numbers))?;
+            let parts = crate::exact::arithmetic(work, &values, || basis.flattened(ray, &by))?;
             work.allocate(crate::exact::bytes(&parts.x) + crate::exact::bytes(&parts.y))?;
             flat.push(parts);
         }
@@ -399,12 +396,12 @@ impl PreparedTopology {
                 .saturating_mul(words)
                 .saturating_mul(32),
         )?;
-        let inside = headings(flat, &Numbers, work)?;
+        let inside = headings(flat, &by, work)?;
         let mut result = Vec::with_capacity(inside.len());
         for parts in &inside {
             let mut values = refs(&[&first, &quarter]);
             values.extend([&parts.x, &parts.y]);
-            let heading = crate::exact::arithmetic(work, &values, || basis.raised(parts, &Numbers))?;
+            let heading = crate::exact::arithmetic(work, &values, || basis.raised(parts, &by))?;
             work.allocate(heading.iter().map(crate::exact::bytes).sum())?;
             result.push(heading);
         }

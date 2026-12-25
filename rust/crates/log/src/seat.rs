@@ -36,6 +36,7 @@ mod owned;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settle_claims;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settlement;

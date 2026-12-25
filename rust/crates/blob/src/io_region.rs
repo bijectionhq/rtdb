@@ -195,7 +195,7 @@ impl ReadContextSource {
     }
 
     pub fn overlay(&self, other: &Self) -> Self {
-        Self { base: self.base.merged_with(&other.base), slots: shared::joined(self.slots.clone(), &other.slots) }
+        Self { base: self.base.merged_with(&other.base), slots: shared::joined(self.slots.clone(), &other.slots, Arc::ptr_eq, Arc::clone) }
     }
 }
 
@@ -242,7 +242,7 @@ impl HeldView {
     }
 
     fn nested(parent: Arc<Self>, view: Arc<Self>) -> Arc<Self> {
-        let roots = shared::joined(parent.roots.to_vec(), &view.roots);
+        let roots = shared::joined(parent.roots.to_vec(), &view.roots, Arc::ptr_eq, Arc::clone);
         Arc::new(Self {
             _owners: Arc::from([parent as Arc<dyn Send + Sync>, view]),
             roots: roots.into(),

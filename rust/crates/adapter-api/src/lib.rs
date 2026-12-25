@@ -281,6 +281,8 @@ pub mod pool_relay;
 pub mod requirement;
 pub mod status;
 pub mod typed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod typed_step;
 pub mod whole_stream;
 
 pub use rtdb_wire::told;

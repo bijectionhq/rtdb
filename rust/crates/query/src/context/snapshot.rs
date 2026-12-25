@@ -1,4 +1,5 @@
 use super::{Arc, BTreeMap, BTreeSet, BufferPool, MemoryBudget, MemoryReservation, Result, SystemProviders, Timestamp, invalid};
+use crate::snapshot_step::{self, BindingMode, OidStep};
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -86,8 +87,13 @@ impl DatabaseSnapshot {
     /// Whether the typed table `table` is defined for the first time after the statement's cut, so that it is no table there.
     fn awaits_definition(&self, table: &TableRef) -> bool {
         let cap = self.time_cap();
-        let mut reached = self.definitions.iter().flat_map(|read| read.iter()).filter_map(|read| read.reaches_definition(table, cap));
-        reached.next().is_some_and(|first| !first && !reached.any(|reached| reached))
+        let (mut seen, mut reached) = (false, false);
+        for read in self.definitions.iter().flat_map(|read| read.iter()) {
+            if let Some(now) = read.reaches_definition(table, cap) {
+                (seen, reached) = snapshot_step::awaits_definition_step(seen, reached, now);
+            }
+        }
+        snapshot_step::awaits_definition_verdict(seen, reached)
     }
 
     /// The columns of the typed table `table` at this database's cut, lowered to the time that the statement reads at.
@@ -144,13 +150,13 @@ impl DatabaseSnapshot {
         if let Some(built_in) = rtdb_catalog::built_in_schema(schema) { return Ok(built_in.oid() as i32); }
         let mut held = None;
         for oid in self.snapshots().filter_map(|snapshot| snapshot.table_catalog().schema_oid(schema)) {
-            if self.is_shared() { return Ok(oid as i32); }
-            if held.is_some_and(|previous| previous != oid) {
-                return Err(Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, "Partition catalogs disagree on schema OID"));
+            match snapshot_step::merge_partition_oid(held, oid as i32, self.is_shared()) {
+                OidStep::ReturnImmediate(found) => return Ok(found),
+                OidStep::Accept(found) => held = Some(found),
+                OidStep::Conflict => return Err(Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, "Partition catalogs disagree on schema OID")),
             }
-            held = Some(oid);
         }
-        held.map(|oid| oid as i32).ok_or_else(|| {
+        held.ok_or_else(|| {
             Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, format!("No partition catalog gives schema {schema} an OID"))
         })
     }
@@ -371,9 +377,8 @@ impl CatalogSnapshot {
     /// Lists visible table identities in schema and table order under a name-only reservation.
     pub fn table_names_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableRef>> {
         let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table identities exceed addressable memory");
-        let bytes = self.table_name_sources(database)?.try_fold(4096usize, |bytes, (schema, table)| {
-            bytes.checked_add(schema.len()).and_then(|n| n.checked_add(table.len()))
-                .and_then(|n| n.checked_add(512)).ok_or_else(overflow)
+        let bytes = self.table_name_sources(database)?.try_fold(snapshot_step::TABLE_NAME_BASE_BYTES, |bytes, (schema, table)| {
+            snapshot_step::table_name_entry_bytes(bytes, schema.len(), table.len()).ok_or_else(overflow)
         })?;
         let reservation = memory.reserve(bytes)?;
         let names = self.table_name_sources(database)?.collect::<BTreeSet<_>>();
@@ -402,37 +407,31 @@ impl CatalogSnapshot {
     pub(crate) fn binding_reserved(&self, database: &str, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<(TableBinding, Arc<MemoryReservation>)>> {
         let snapshot = self.database(database)?;
         let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
-        let base = [database.len(), table.schema.len(), table.table.len()]
-            .into_iter().try_fold(4096usize, |bytes, len| bytes.checked_add(len).ok_or_else(overflow))?;
+        let base = snapshot_step::binding_base_bytes(database.len(), table.schema.len(), table.table.len()).ok_or_else(overflow)?;
         let system_catalog = SystemCatalog::rtdb();
         let bytes = if let Some(spec) = system_catalog.lookup(table) {
             self.require_system_relation(spec.id)?;
             base.checked_add(spec.allocation_bound(database)?).ok_or_else(overflow)?
         } else {
-            let declarations_only = self.declared_schema_only(snapshot, table);
-            snapshot.snapshots().filter(|part| part.contains_table(table))
-                .try_fold(base, |bytes, part| {
-                    let schema = if declarations_only {
-                        part.declared_table_schema_allocation_bound(database, table)?
-                    } else {
-                        part.table_schema_allocation_bound(database, table)?
-                    };
-                    bytes.checked_add(schema).ok_or_else(overflow)
-                }).and_then(|bytes| {
-                    if declarations_only { return Ok(bytes); }
-                    let defined = snapshot.defined_columns(table)?;
-                    let bytes = defined.types.iter().try_fold(bytes, |bytes, (name, ty)| {
-                        bytes.checked_add(1024).and_then(|bytes| bytes.checked_add(name.len().checked_mul(4)?))
-                            .and_then(|bytes| bytes.checked_add(ty.retained_bytes().ok()?.checked_mul(8)?)).ok_or_else(overflow)
-                    })?;
-                    defined.backfills.iter().try_fold(bytes, |bytes, (name, backfill)| {
-                        bytes.checked_add(4096).and_then(|bytes| bytes.checked_add(name.len().checked_mul(4)?))
-                            .and_then(|bytes| bytes.checked_add(backfill.value.retained_bytes().ok()?.checked_mul(4)?)).ok_or_else(overflow)
-                    })
-                })?
+            self.stored_binding_bytes(snapshot, database, table, base)?
         };
         let reservation = memory.reserve(bytes)?;
         Ok(self.binding(database, table)?.map(|binding| (binding, reservation)))
+    }
+
+    fn stored_binding_bytes(&self, snapshot: &DatabaseSnapshot, database: &str, table: &TableRef, base: usize) -> Result<usize> {
+        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
+        let declarations_only = self.declared_schema_only(snapshot, table);
+        let bytes = snapshot.snapshots().filter(|part| part.contains_table(table)).try_fold(base, |bytes, part| {
+            let schema = if declarations_only {
+                part.declared_table_schema_allocation_bound(database, table)?
+            } else {
+                part.table_schema_allocation_bound(database, table)?
+            };
+            bytes.checked_add(schema).ok_or_else(overflow)
+        })?;
+        if declarations_only { return Ok(bytes); }
+        defined_columns_bytes(&snapshot.defined_columns(table)?, bytes)
     }
 
     pub(crate) fn catalog_table_oid(&self, database: &str, table: &TableRef) -> Result<Option<i32>> {
@@ -452,12 +451,14 @@ impl CatalogSnapshot {
     }
 
     fn declared_schema_only(&self, database: &DatabaseSnapshot, table: &TableRef) -> bool {
-        self.restricts_schema && database.snapshots().any(|snapshot| snapshot.label_column(table).is_some())
+        let has_label = database.snapshots().any(|snapshot| snapshot.label_column(table).is_some());
+        snapshot_step::declared_schema_restricted(self.restricts_schema, has_label)
     }
 
     /// A restricted reader's catalog relations project only what it can bind; inventories derived from stored rows stay closed.
     fn permits_system_family(&self, family: SystemRelationFamily) -> bool {
-        !self.restricts_schema || !matches!(family, SystemRelationFamily::StorageInventory | SystemRelationFamily::LiveInventory)
+        let is_inventory = matches!(family, SystemRelationFamily::StorageInventory | SystemRelationFamily::LiveInventory);
+        snapshot_step::system_family_permitted(self.restricts_schema, is_inventory)
     }
 
     /// Whether relation discovery discloses `table`'s identity: a restricted reader is never shown a governed table.
@@ -485,31 +486,25 @@ impl CatalogSnapshot {
     fn binding(&self, database: &str, table: &TableRef) -> Result<Option<TableBinding>> {
         let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
         if !self.permits_table(&name) { return Ok(None); }
-        let snapshots = self.database(database)?.snapshots();
         let mut binding = TableBinding::new(name, None, Default::default());
         if let Some(id) = binding.source().system_id() {
             self.require_system_relation(id)?;
             return Ok(Some(SystemCatalog::rtdb().binding(database, id)));
         }
-        if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) || self.database(database)?.awaits_definition(table) { return Ok(None); }
-        let mut columns: Option<StructFields<LogicalType>> = None;
-        let oid = self.database(database)?.table_oid(table)?;
-        let declarations_only = self.declared_schema_only(self.database(database)?, table);
-        for snapshot in snapshots {
-            if !snapshot.contains_table(table) { continue; }
-            if declarations_only {
-                rtdb_format::relation_types::add_declarations(columns.get_or_insert_with(StructFields::new), &snapshot.declared_columns(table));
-                continue;
-            }
-            let next = snapshot.column_types(table);
-            columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
-        }
-        let columns = columns.unwrap_or_default();
-        binding.oid = oid;
-        binding.columns = columns;
+        let snapshot = self.database(database)?;
+        let contains = snapshot.snapshots().any(|part| part.contains_table(table));
+        let mode = snapshot_step::stored_binding_mode(contains, snapshot.awaits_definition(table), self.declared_schema_only(snapshot, table));
+        self.bind_stored(snapshot, table, binding, mode)
+    }
+
+    fn bind_stored(&self, snapshot: &DatabaseSnapshot, table: &TableRef, mut binding: TableBinding, mode: BindingMode) -> Result<Option<TableBinding>> {
+        if mode == BindingMode::Absent { return Ok(None); }
+        let declarations_only = mode == BindingMode::DeclarationsOnly;
+        binding.oid = snapshot.table_oid(table)?;
+        binding.columns = merged_snapshot_columns(snapshot, table, declarations_only);
         // A reader who may see only the declarations sees none of the table's values.
         if declarations_only { return Ok(Some(binding)); }
-        let defined = self.database(database)?.defined_columns(table)?;
+        let defined = snapshot.defined_columns(table)?;
         binding.columns = columns_at(binding.columns, &defined.types);
         let dropped = DroppedTable { before: defined.generation, retyped: defined.retyped.clone() };
         Ok(Some(binding.with_backfills(&defined.backfills).following(dropped)))
@@ -529,13 +524,37 @@ impl Catalog for CatalogSnapshot {
     fn transaction_scoped(&self) -> bool { self.transaction_scoped }
 }
 
+fn defined_columns_bytes(defined: &DefinedColumns, mut bytes: usize) -> Result<usize> {
+    let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
+    for (name, ty) in &defined.types {
+        bytes = snapshot_step::defined_type_entry_bytes(bytes, name.len(), ty.retained_bytes()?).ok_or_else(overflow)?;
+    }
+    for (name, backfill) in &defined.backfills {
+        bytes = snapshot_step::defined_backfill_entry_bytes(bytes, name.len(), backfill.value.retained_bytes()?).ok_or_else(overflow)?;
+    }
+    Ok(bytes)
+}
+
+fn merged_snapshot_columns(database: &DatabaseSnapshot, table: &TableRef, declarations_only: bool) -> StructFields<LogicalType> {
+    let mut columns: Option<StructFields<LogicalType>> = None;
+    for snapshot in database.snapshots().filter(|snapshot| snapshot.contains_table(table)) {
+        if declarations_only {
+            rtdb_format::relation_types::add_declarations(columns.get_or_insert_with(StructFields::new), &snapshot.declared_columns(table));
+        } else {
+            let next = snapshot.column_types(table);
+            columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
+        }
+    }
+    columns.unwrap_or_default()
+}
+
 /// The columns of a table whose definition at the read's cut gives the types `defined`, where the head has stored `stored`.
 /// A required column is not nullable, also where a later definition let a row leave it out.
 /// A column that only a later definition has is left out, so the answer at a cut stays the same. A name that an earlier
 /// table stored with another type keeps both types. A table without a definition has the columns that were stored.
 fn columns_at(mut stored: StructFields<LogicalType>, defined: &StructFields<LogicalType>) -> StructFields<LogicalType> {
     if defined.is_empty() { return stored; }
-    stored.retain(|name, _| defined.contains_key(name) || rtdb_format::SystemColumn::from_name(name).is_some());
+    stored.retain(|name, _| snapshot_step::column_retained_at_cut(defined.contains_key(name), rtdb_format::SystemColumn::from_name(name).is_some()));
     for (name, ty) in defined {
         let held = stored.get(name).map_or_else(|| ty.clone(), |held| ty.join(held));
         let ty = if ty.nullable() { held } else { rtdb_lang::types::coalesce_type([held, ty.clone()]) };
@@ -565,8 +584,11 @@ fn a_definition_leaves_out_later_columns_and_fixes_the_types_of_its_own() {
 }
 
 fn permits_stored_relation(table: &TableRef) -> bool {
-    !TableRef::retired_owned_schema(&table.schema) && !rtdb_index::generation::is_router_table(table)
-        && !(table.schema == "xt" && table.table == "role_membership")
+    snapshot_step::stored_relation_permitted(
+        TableRef::retired_owned_schema(&table.schema),
+        rtdb_index::generation::is_router_table(table),
+        table.schema == "xt" && table.table == "role_membership",
+    )
 }
 
 fn authorization_catalog_is_available(id: SystemRelationId) -> bool {
@@ -590,11 +612,10 @@ fn router_internal_rows_are_outside_the_sql_relation_catalog() {
 
 fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRef) -> Result<()> {
     if let Some(entry) = snapshot.table_entry(table) {
-        let next = entry.oid as i32;
-        if oid.is_some_and(|previous| previous != next) {
-            return Err(Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, "Partition catalogs disagree on table OID"));
+        match snapshot_step::merge_partition_oid(*oid, entry.oid as i32, false) {
+            OidStep::Accept(next) | OidStep::ReturnImmediate(next) => *oid = Some(next),
+            OidStep::Conflict => return Err(Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, "Partition catalogs disagree on table OID")),
         }
-        *oid = Some(next);
     }
     Ok(())
 }
@@ -606,9 +627,15 @@ impl CatalogSnapshot {
     /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         match SystemCatalog::rtdb().lookup(table) {
-            Some(spec) => self.permits_system_family(spec.family) && authorization_catalog_is_available(spec.id),
-            None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table) && !snapshot.awaits_definition(table)
-                && snapshot.snapshots().any(|partition| partition.contains_table(table)),
+            Some(spec) => snapshot_step::relation_listed_decision(
+                true, self.permits_system_family(spec.family), authorization_catalog_is_available(spec.id),
+                false, false, false, false,
+            ),
+            None => snapshot_step::relation_listed_decision(
+                false, false, false,
+                permits_stored_relation(table), self.declared_schema_only(snapshot, table),
+                snapshot.awaits_definition(table), snapshot.snapshots().any(|partition| partition.contains_table(table)),
+            ),
         }
     }
 
@@ -650,7 +677,7 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
 
     fn relation_oid(&self, schema: Option<&str>, table: &str, allocation: &rtdb_budget::allocation::AllocationScope) -> Result<Option<i32>> {
         let find = |schema: &str| -> Result<Option<i32>> {
-            allocation.reserve(schema.len().saturating_add(table.len()).saturating_add(256))?;
+            allocation.reserve(snapshot_step::relation_oid_lookup_bytes(schema.len(), table.len()))?;
             let table = TableRef::new(schema, table);
             let mut found = None;
             for (database, snapshot) in self.database_snapshots() {
@@ -670,7 +697,9 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
             for (schema, table) in self.table_name_sources(database)? {
                 let table = TableRef::new(schema, table);
                 if Self::relation_oid_in(snapshot, &table)? == oid {
-                    found = Some(self.writes_in(database) && SystemCatalog::rtdb().lookup(&table).is_none() && rtdb_catalog::untyped_may_write(&table));
+                    found = Some(snapshot_step::relation_writable(
+                        self.writes_in(database), SystemCatalog::rtdb().lookup(&table).is_some(), rtdb_catalog::untyped_may_write(&table),
+                    ));
                 }
             }
         }
@@ -689,7 +718,9 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
                     rtdb_lang::SchemaName::Oid(oid) => snapshot.schema_oid(name)? == oid,
                 };
                 if asked {
-                    found = Some(self.writes_in(database) && !system.contains(name) && rtdb_catalog::untyped_may_write(&TableRef::new(name, "")));
+                    found = Some(snapshot_step::relation_writable(
+                        self.writes_in(database), system.contains(name), rtdb_catalog::untyped_may_write(&TableRef::new(name, "")),
+                    ));
                 }
             }
         }

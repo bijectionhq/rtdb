@@ -31,8 +31,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
-          "find": " || book.redeemed(sequence) { return false; }",
-          "replace": " { return false; }"
+          "find": " || (ops.redeemed)(&book, sequence) { return (book, false); }",
+          "replace": " { return (book, false); }"
         }
       ],
       "expect": [
@@ -48,7 +48,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
-          "find": "            book.forget(closed);\n",
+          "find": "            book = (ops.forget)(book, closed);\n",
           "replace": ""
         }
       ],
@@ -82,7 +82,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
-          "find": "        if live { book.charge(sequence, receipt.lease_micros); }\n",
+          "find": "        if live { book = (ops.charge)(book, sequence, receipt.lease_micros); }\n",
           "replace": "        let _ = live;\n"
         }
       ],
@@ -99,7 +99,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
-          "find": "        book.record(conflict, receipt);\n",
+          "find": "        book = (ops.record)(book, conflict, receipt);\n",
           "replace": ""
         }
       ],

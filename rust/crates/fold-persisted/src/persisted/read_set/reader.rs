@@ -3,9 +3,9 @@ use crate::snapshot::read_caps::{Change, ReadCaps};
 use crate::persisted::{first_ids::FirstIds, last_below::{LastBelow, Parts}, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
-use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids, page_walk::{Bounds, Selection}};
+use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids};
 use rtdb_value::coord::Version;
-use super::file_choice::{Placed, Wanted, Written, kept, reaches};
+use super::file_choice::{reaches, wanted_may_need};
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
 /// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
@@ -14,16 +14,6 @@ fn batch_upper_bound(target: Iid, first: Option<Version>, through: Version, cap:
     let through = cap.map_or(through.0, |cap| cap.last_version(through.0));
     let first = first.map(|first| number(batch_iid(first.0)));
     page_choice::last_shown(number(target), first, number(batch_iid(through))).map(|upper| Iid(upper.to_be_bytes()))
-}
-
-impl Selection for EventSelection<'_> {
-    fn may_want(&self, lower: &Iid, upper: &Iid) -> bool { self.meets(*lower, *upper) }
-}
-
-impl Placed for CatalogTrie {
-    fn stands_past(&self, floor: i64) -> bool { self.may_hold_at(Timestamp(floor)) }
-
-    fn has_room_for(&self, id: &Iid) -> bool { path_contains(self.key.part(), *id) }
 }
 
 /// A file as a read of selected ids judges it.
@@ -36,19 +26,50 @@ pub(super) struct SeenFile<'a> {
     pub(super) files: Option<crate::persisted::point_routes::Files>,
 }
 
+pub(super) trait Placed {
+    fn stands_past(&self, floor: i64) -> bool;
+    fn has_room_for(&self, id: &Iid) -> bool;
+}
+
+trait Written {
+    fn last_commit(&self) -> Option<u64>;
+}
+
+pub(super) trait Bounds {
+    fn partition(&self) -> Option<(Iid, Iid)>;
+    fn recorded(&self) -> Option<(Iid, Iid)>;
+    fn may_hold(&self, id: &Iid) -> bool;
+}
+
+impl Placed for CatalogTrie {
+    fn stands_past(&self, floor: i64) -> bool { self.may_hold_at(Timestamp(floor)) }
+    fn has_room_for(&self, id: &Iid) -> bool { path_contains(self.key.part(), *id) }
+}
+
+impl Written for SeenFile<'_> {
+    fn last_commit(&self) -> Option<u64> { self.trie.written_through().map(|last| last.0) }
+}
+
 impl Bounds for SeenFile<'_> {
     fn partition(&self) -> Option<(Iid, Iid)> { self.partition }
-
     fn recorded(&self) -> Option<(Iid, Iid)> { self.trie.iids.map(|prefixes| prefixes.bounds()) }
-
     fn may_hold(&self, id: &Iid) -> bool {
         self.trie.has_room_for(id)
             && !self.files.is_some_and(|files| self.evidence.excludes(self.pool, files, *id))
     }
 }
 
-impl Written for SeenFile<'_> {
-    fn last_commit(&self) -> Option<u64> { self.trie.written_through().map(|last| last.0) }
+struct Wanted<'a> {
+    read: &'a EventSelection<'a>,
+    points: Option<&'a [Iid]>,
+    after: Option<Version>,
+}
+
+fn kept<'a>(files: Vec<SeenFile<'a>>, wanted: &Wanted<'a>) -> Vec<SeenFile<'a>> {
+    super::file_choice::kept(files, |file: SeenFile<'a>| wanted_may_need(
+        file, wanted.after.map(|after| after.0), file.last_commit(), file.partition(), file.recorded(),
+        |id| file.may_hold(id), |lower, upper| wanted.read.meets(*lower, *upper), wanted.points,
+    ))
 }
 
 /// Reads raw events of the snapshot's live index and current files at one cut.

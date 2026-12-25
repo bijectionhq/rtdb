@@ -80,6 +80,7 @@ pub use history_floor::HistoryWriter;
 mod erase_retirement;
 mod disposed_log;
 mod last_word;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_plan;

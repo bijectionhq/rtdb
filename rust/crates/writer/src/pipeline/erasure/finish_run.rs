@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -48,7 +48,7 @@ pub struct FinishRun {
 
 type Step<E> = Next<Ask, FinishRun, Result<bool, Refusal<E>>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -118,14 +118,14 @@ pub proof fn the_log_is_judged_after_the_last_append(run: FinishRun)
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, Result<bool, Refusal<E>>, FinishRun>(out, ()),
 ))]
 pub fn begin<E>() -> Step<E> {
     Next::Ask(Ask::Settle, FinishRun { stage: Stage::Settling })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, Result<bool, Refusal<E>>> for FinishRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self.stage, answer) {

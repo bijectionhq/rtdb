@@ -9,17 +9,19 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One of the node's two logs.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Which { Served, Probe }
 
 /// One request about the logs of an ended node.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Act {
     /// Read where the log stands.
     Look { log: Which },
@@ -56,6 +58,7 @@ pub enum Told {
 /// Why the row stays.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Stays {
     Waiting,
     Undecided,
@@ -84,7 +87,7 @@ pub struct SettleNode {
 
 pub type Turn = Next<Act, SettleNode, Result<(), Stays>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the node. They have no definition, so whatever is proved holds for every history.
@@ -213,7 +216,7 @@ impl Law<Act, Told, Result<(), Stays>> for SettleNode {
 }
 
 /// The first request. The caller knows that the node has ended, and passes `given_up` only with an operator's record.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires gone(), given_up ==> stated(),
     ensures
         leads::<Act, Told, Result<(), Stays>, SettleNode>(out, ()),
@@ -223,10 +226,10 @@ pub fn begin(given_up: bool) -> Turn {
     ask(Act::Look { log: Which::Served }, Stage::Looking { log: Which::Served }, given_up)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == next(act, stage, given_up)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == next(act, stage, given_up)))]
 fn ask(act: Act, stage: Stage, given_up: bool) -> Turn { Next::Ask(act, SettleNode { stage, given_up }) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == onward(log, given_up)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == onward(log, given_up)))]
 fn go_on(log: Which, given_up: bool) -> Turn {
     match log {
         Which::Served => ask(Act::Look { log: Which::Probe }, Stage::Looking { log: Which::Probe }, given_up),
@@ -234,7 +237,7 @@ fn go_on(log: Which, given_up: bool) -> Turn {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == close(log, given_up)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == close(log, given_up)))]
 fn begin_close(log: Which, given_up: bool) -> Turn {
     match log {
         Which::Served => ask(Act::Settle, Stage::Settling, given_up),
@@ -242,15 +245,15 @@ fn begin_close(log: Which, given_up: bool) -> Turn {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == passed_over(log, given_up, why)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == passed_over(log, given_up, why)))]
 fn pass_over(log: Which, given_up: bool, why: Stays) -> Turn {
     if given_up { go_on(log, given_up) } else { Next::Done(Err(why)) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SettleNode {
     /// The next request after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told, Result<(), Stays>, SettleNode>(out, ()),
@@ -301,14 +304,14 @@ impl SettleNode {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == next(Act::End { log: Which::Served, given_up }, Stage::Ending { log: Which::Served }, given_up),
 ))]
 fn end_served(given_up: bool) -> Turn {
     ask(Act::End { log: Which::Served, given_up }, Stage::Ending { log: Which::Served }, given_up)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Plan<Act, Told, Result<(), Stays>> for SettleNode {
     fn step(self, answer: Told) -> Turn {
         self.on(answer)

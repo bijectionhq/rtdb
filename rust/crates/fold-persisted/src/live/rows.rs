@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
 use rtdb_value::byte_sum::ByteSum;
-use super::relation::{self, Packing, Part, Stack};
+use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
@@ -392,25 +392,34 @@ struct Batches {
     retained_bytes: u64,
 }
 
-impl Stack<(u32, Arc<IndexBatch>)> for Batches {
-    fn count(&self) -> usize { self.held.len() }
-    #[allow(clippy::indexing_slicing, reason = "The contract of `Stack::at` requires an index below `count`.")]
-    fn at(&self, index: usize) -> &(u32, Arc<IndexBatch>) { &self.held[index] }
-    fn add(&mut self, item: (u32, Arc<IndexBatch>)) {
-        self.retained_bytes += item.1.retained_bytes();
-        self.held.push_back(item);
+#[allow(clippy::indexing_slicing, reason = "The contract of `BatchStore` requires an index below `len`.")]
+fn batch_store() -> BatchStore<
+    impl Copy + Fn(&Batches) -> usize,
+    impl Copy + Fn(&Batches, usize) -> (usize, u8),
+    impl Copy + Fn(&Batches, usize) -> (u32, Arc<IndexBatch>),
+    impl Copy + Fn(Batches, (u32, Arc<IndexBatch>)) -> Batches,
+    impl Copy + Fn(Batches) -> Batches,
+> {
+    BatchStore {
+        len: |b: &Batches| b.held.len(),
+        weigh_at: |b: &Batches, index: usize| {
+            let batch = &b.held[index].1;
+            (batch.len(), batch.packing_level)
+        },
+        get_at: |b: &Batches, index: usize| {
+            let (start, batch) = &b.held[index];
+            (*start, Arc::clone(batch))
+        },
+        push: |mut b: Batches, item: (u32, Arc<IndexBatch>)| {
+            b.retained_bytes += item.1.retained_bytes();
+            b.held.push_back(item);
+            b
+        },
+        pop: |mut b: Batches| {
+            if let Some((_, batch)) = b.held.pop_back() { b.retained_bytes -= batch.retained_bytes(); }
+            b
+        },
     }
-    fn remove(&mut self) {
-        if let Some((_, batch)) = self.held.pop_back() { self.retained_bytes -= batch.retained_bytes(); }
-    }
-}
-
-impl Stack<u32> for Arc<Vec<u32>> {
-    fn count(&self) -> usize { self.len() }
-    #[allow(clippy::indexing_slicing, reason = "The contract of `Stack::at` requires an index below `count`.")]
-    fn at(&self, index: usize) -> &u32 { &self[index] }
-    fn add(&mut self, item: u32) { Arc::make_mut(self).push(item); }
-    fn remove(&mut self) { Arc::make_mut(self).pop(); }
 }
 
 /// How the relation reads and joins its batches.
@@ -461,7 +470,12 @@ impl LiveRelation {
     pub(super) fn append<W>(
         &mut self, count: u32, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,
     ) -> Option<(Vec<(u32, Arc<IndexBatch>)>, u32)> {
-        relation::append(&mut self.batches, &mut self.starts, count, writes, batch, pack, packing())
+        let batches = std::mem::take(&mut self.batches);
+        let (batches, out) = relation::append(
+            batches, Arc::make_mut(&mut self.starts), count, writes, batch, pack, packing(), batch_store(),
+        );
+        self.batches = batches;
+        out
     }
 }
 

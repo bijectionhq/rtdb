@@ -13,12 +13,13 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Where an erase stands.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PurgeStanding {
     /// A line of this storage domain is pending, or settled with no recorded time.
     Owed,
@@ -27,7 +28,7 @@ pub(super) enum PurgeStanding {
     Purged,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // lean-link: source_region = RTDB.Erase.ReplacedRegion.purges
@@ -39,7 +40,7 @@ pub open spec fn purges(settled_here: bool, region_outstanding: bool) -> bool {
 
 /// `settled_here` says that every line of the receipt settled in this storage domain, and `region_outstanding`
 /// that some lost region the issuer's family was imported from is not stated destroyed.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Purged <==> purges(settled_here, region_outstanding),
         out is SourceOutstanding <==> settled_here && region_outstanding,

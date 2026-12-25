@@ -19,6 +19,7 @@ use rtdb_value::{
     whole_part::nearest_whole,
 };
 
+use crate::arithmetic_step::{self, RangeVerdict, RoundScalePlan, TickScale};
 use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::common_type::Number;
@@ -71,15 +72,28 @@ fn faulted(fault: Fault) -> Anomaly {
 /// what the other took.
 fn stored(computed: Computed) -> Value {
     match computed {
-        Computed::Integer { width: Width::W8, value } => Value::I8(value as i8),
-        Computed::Integer { width: Width::W16, value } => Value::I16(value as i16),
-        Computed::Integer { width: Width::W32, value } => Value::I32(value as i32),
-        Computed::Integer { width: Width::W64, value } => Value::I64(value),
+        Computed::Integer { width, value } => stored_integer(width, value),
+        other => stored_temporal(other),
+    }
+}
+
+fn stored_integer(width: Width, value: i64) -> Value {
+    match width {
+        Width::W8 => Value::I8(value as i8),
+        Width::W16 => Value::I16(value as i16),
+        Width::W32 => Value::I32(value as i32),
+        Width::W64 => Value::I64(value),
+    }
+}
+
+fn stored_temporal(computed: Computed) -> Value {
+    match computed {
         Computed::Duration { value, unit } => Value::Duration { value, unit },
         Computed::Months(months) => Value::IntervalYearMonth(months),
         Computed::Days { days, millis } => Value::IntervalDayTime { days, milliseconds: millis },
         Computed::Micro { months, days, nanos } => Value::IntervalMonthDayMicro { months, days, nanoseconds: nanos },
         Computed::Nano { months, days, nanos } => Value::IntervalMonthDayNano { months, days, nanoseconds: nanos },
+        Computed::Integer { width, value } => stored_integer(width, value),
     }
 }
 
@@ -87,10 +101,13 @@ fn stored(computed: Computed) -> Value {
 fn operate(op: Arithmetic, args: &[Value]) -> Result<Value> {
     let [left, right] = args else { return Err(type_mismatch("Binary arithmetic expects 2 arguments")); };
     if is_null(left) || is_null(right) { return Ok(Value::Null); }
-    let (by, gives) = match operator_row::compute(op, left.held(), right.held()).map_err(faulted)? {
-        Outcome::Done(computed) => return Ok(stored(computed)),
-        Outcome::Elsewhere { by, gives } => (by, gives),
-    };
+    match operator_row::compute(op, left.held(), right.held()).map_err(faulted)? {
+        Outcome::Done(computed) => Ok(stored(computed)),
+        Outcome::Elsewhere { by, gives } => operate_elsewhere(op, by, left, right, gives),
+    }
+}
+
+fn operate_elsewhere(op: Arithmetic, by: Elsewhere, left: &Value, right: &Value, gives: crate::operator_type::Kind) -> Result<Value> {
     let zone = [left, right].into_iter().find_map(|side| match side {
         Value::Timestamp { timezone, .. } => timezone.as_deref(),
         _ => None,
@@ -121,11 +138,18 @@ fn scalar_operand(ty: &LogicalType) -> Option<ScalarType> {
     }
 }
 
+fn tick_scale(unit: TimeUnit) -> TickScale {
+    match unit {
+        TimeUnit::Second => TickScale::Second,
+        TimeUnit::Millisecond => TickScale::Millisecond,
+        TimeUnit::Microsecond => TickScale::Microsecond,
+        TimeUnit::Nanosecond => TickScale::Nanosecond,
+    }
+}
+
 fn calendar_shift(value: i64, unit: TimeUnit, timezone: Option<&str>, months: i64, days: i64) -> Result<i128> {
     let zone = timezone.map_or_else(|| Ok(rtdb_value::zone::ZoneId::utc()), super::temporal::truncation_zone)?;
-    let ticks_per_second = unit.units_per_second();
-    let seconds = value.div_euclid(ticks_per_second);
-    let subsecond = value.rem_euclid(ticks_per_second) * (1_000_000_000 / ticks_per_second);
+    let (seconds, subsecond) = arithmetic_step::calendar_shift_subsecond_nanos(value, tick_scale(unit));
     Ok(i128::from(zone.moved(seconds, months, days)?) * 1_000_000_000 + i128::from(subsecond))
 }
 
@@ -134,6 +158,15 @@ fn moved_ticks(value: &Value) -> Result<Option<(i64, TimeUnit)>> {
     if let Value::Timestamp { value, unit, .. } = value { return Ok(Some((*value, *unit))); }
     let Some(day) = value.date_days() else { return Ok(None); };
     Ok(Some((TimeUnit::Microsecond.midnight_ticks(day)?, TimeUnit::Microsecond)))
+}
+
+fn shift_offset_parts(offset: &Value) -> Result<(i32, i32, i64, TimeUnit)> {
+    if let Value::Duration { value, unit } = offset {
+        return Ok((0, 0, *value, *unit));
+    }
+    let (months, days, subday) = interval_parts(offset)
+        .ok_or_else(|| type_mismatch("Timestamp offset must be a duration or interval"))?;
+    Ok((months, days, subday, TimeUnit::Nanosecond))
 }
 
 /// A timestamp, or the midnight of a date, moved by a duration or an interval, as the timestamp `gives`.
@@ -147,18 +180,12 @@ fn shift_timestamp(op: Arithmetic, left: &Value, right: &Value, gives: ScalarTyp
         _ => return Err(type_mismatch("Timestamp arithmetic requires one timestamp or date")),
     };
     let back = op == Arithmetic::Subtract;
-    let (months, days, length, length_unit) = if let Value::Duration { value, unit } = offset {
-        (0, 0, *value, *unit)
-    } else {
-        let (months, days, subday) = interval_parts(offset)
-            .ok_or_else(|| type_mismatch("Timestamp offset must be a duration or interval"))?;
-        (months, days, subday, TimeUnit::Nanosecond)
-    };
+    let (months, days, length, length_unit) = shift_offset_parts(offset)?;
     // Without months each day has 24 hours where no zone is. Else the calendar and the zone say which day and hour it is.
-    let ticks = if months == 0 && (days == 0 || timezone.is_none()) {
+    let ticks = if arithmetic_step::timestamp_shift_uses_fixed_day(months, days, timezone.is_some()) {
         date_shift::moved(value, unit, days, length, length_unit, back, output)
     } else {
-        let direction = if back { -1 } else { 1 };
+        let direction = arithmetic_step::shift_direction_sign(back);
         let base = calendar_shift(value, unit, timezone.as_deref(), i64::from(months) * direction, i64::from(days) * direction)?;
         date_shift::tick_of(base + nanos(length, length_unit) * i128::from(direction), output)
     };
@@ -210,6 +237,81 @@ fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { operate(A
 
 fn eval_mod(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { operate(Arithmetic::Remainder, args) }
 
+fn numeric_input_number(input: &NumericInput<'_>) -> Number {
+    match input {
+        NumericInput::Integer(input) => Number::Signed(input.width()),
+        NumericInput::F32(_) => Number::Real,
+        NumericInput::F64(_) => Number::Double,
+    }
+}
+
+fn division_typed_narrow<T>(
+    left: &SignedInput<'_>,
+    right: &SignedInput<'_>,
+    len: usize,
+    ctx: &EvalContext<'_>,
+    modulo: bool,
+    min_val: i64,
+    integers: fn(i128, i128) -> Result<i128>,
+    narrow: fn(i128) -> Result<T::Native>,
+) -> Result<Option<ChargedColumn>>
+where
+    T: arrow_array::ArrowPrimitiveType,
+    T::Native: Send + Sync + std::panic::RefUnwindSafe + 'static,
+{
+    for row in 0..len {
+        check_row(row, ctx)?;
+        if let Some((a, b)) = left.get(row).zip(right.get(row))
+            && arithmetic_step::min_div_neg_one_widens(modulo, a, b, min_val)
+        {
+            return Ok(None);
+        }
+    }
+    primitive_column::<T>(len, ctx, |row| {
+        left.get(row).zip(right.get(row))
+            .map(|(a, b)| integers(i128::from(a), i128::from(b)).and_then(narrow))
+            .transpose()
+    }).map(Some)
+}
+
+fn division_int_column(
+    column: ColumnKind,
+    left: &SignedInput<'_>,
+    right: &SignedInput<'_>,
+    len: usize,
+    ctx: &EvalContext<'_>,
+    modulo: bool,
+    integers: fn(i128, i128) -> Result<i128>,
+) -> Result<Option<ChargedColumn>> {
+    match column {
+        ColumnKind::Int8 => division_typed_narrow::<Int8Type>(left, right, len, ctx, modulo, i64::from(i8::MIN), integers, |v| i8::try_from(v).map_err(|_| overflow())),
+        ColumnKind::Int16 => division_typed_narrow::<Int16Type>(left, right, len, ctx, modulo, i64::from(i16::MIN), integers, |v| i16::try_from(v).map_err(|_| overflow())),
+        ColumnKind::Int32 => division_typed_narrow::<Int32Type>(left, right, len, ctx, modulo, i64::from(i32::MIN), integers, |v| i32::try_from(v).map_err(|_| overflow())),
+        ColumnKind::Int64 => primitive_column::<Int64Type>(len, ctx, |row| {
+            left.get(row).zip(right.get(row))
+                .map(|(a, b)| integers(i128::from(a), i128::from(b)).and_then(|v| i64::try_from(v).map_err(|_| overflow())))
+                .transpose()
+        }).map(Some),
+        _ => Ok(None),
+    }
+}
+
+fn division_float_column(
+    column: ColumnKind,
+    a: &NumericInput<'_>,
+    b: &NumericInput<'_>,
+    len: usize,
+    ctx: &EvalContext<'_>,
+    floats: fn(f64, f64) -> Result<f64>,
+) -> Result<Option<ChargedColumn>> {
+    let evaluate = |row| a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose();
+    match column {
+        ColumnKind::Float32 => primitive_column::<Float32Type>(len, ctx, |row| Ok(evaluate(row)?.map(|v| v as f32))).map(Some),
+        ColumnKind::Float64 => primitive_column::<Float64Type>(len, ctx, evaluate).map(Some),
+        _ => Ok(None),
+    }
+}
+
 fn division_column(
     args: &[Operand<'_>],
     len: usize,
@@ -217,58 +319,20 @@ fn division_column(
     modulo: bool,
     result_type: &LogicalType,
 ) -> Result<ChargedColumn> {
-    let (integers, floats, fallback): (_, _, RowFn) = if modulo {
-        (integer_mod as fn(_, _) -> _, float_mod as fn(_, _) -> _, eval_mod)
+    let (integers, floats, fallback): (fn(i128, i128) -> Result<i128>, fn(f64, f64) -> Result<f64>, RowFn) = if modulo {
+        (integer_mod, float_mod, eval_mod)
     } else {
-        (integer_div as fn(_, _) -> _, float_div as fn(_, _) -> _, eval_div)
+        (integer_div, float_div, eval_div)
     };
-    if let [a, b] = args
-        && let (Some(a), Some(b)) = (NumericInput::new(*a), NumericInput::new(*b))
-    {
-        let number = |input: &NumericInput<'_>| match input {
-            NumericInput::Integer(input) => Number::Signed(input.width()),
-            NumericInput::F32(_) => Number::Real,
-            NumericInput::F64(_) => Number::Double,
-        };
+    if let [a, b] = args && let (Some(a), Some(b)) = (NumericInput::new(*a), NumericInput::new(*b)) {
         let planned = scalar_operand(result_type).as_ref().and_then(number_of);
-        let column = operator_row::quotient_column(number(&a), number(&b), planned);
-        if let (NumericInput::Integer(left), NumericInput::Integer(right)) = (&a, &b) {
-            let at = |row| left.get(row).zip(right.get(row));
-            let evaluate = |row| at(row).map(|(a, b)| integers(i128::from(a), i128::from(b))).transpose();
-            // A quotient is past the common type only where the least number of that type is divided by -1. Such a column
-            // goes by rows, which widen one by one.
-            macro_rules! typed {
-                ($ty:ty, $native:ty) => {{
-                    for row in 0..len {
-                        check_row(row, ctx)?;
-                        if !modulo && at(row) == Some((i64::from(<$native>::MIN), -1)) {
-                            return crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx);
-                        }
-                    }
-                    return primitive_column::<$ty>(len, ctx, |row| {
-                        evaluate(row)?.map(|value| <$native>::try_from(value).map_err(|_| overflow())).transpose()
-                    });
-                }};
-            }
-            match column {
-                ColumnKind::Int8 => typed!(Int8Type, i8),
-                ColumnKind::Int16 => typed!(Int16Type, i16),
-                ColumnKind::Int32 => typed!(Int32Type, i32),
-                ColumnKind::Int64 => return primitive_column::<Int64Type>(len, ctx, |row| {
-                    evaluate(row)?.map(|value| i64::try_from(value).map_err(|_| overflow())).transpose()
-                }),
-                _ => {}
-            }
-        } else {
-            let evaluate = |row| a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose();
-            match column {
-                ColumnKind::Float32 => return primitive_column::<Float32Type>(len, ctx, |row| {
-                    Ok(evaluate(row)?.map(|value| value as f32))
-                }),
-                ColumnKind::Float64 => return primitive_column::<Float64Type>(len, ctx, evaluate),
-                _ => {}
-            }
-        }
+        let column = operator_row::quotient_column(numeric_input_number(&a), numeric_input_number(&b), planned);
+        let fast = match (&a, &b) {
+            (NumericInput::Integer(left), NumericInput::Integer(right)) =>
+                division_int_column(column, left, right, len, ctx, modulo, integers)?,
+            _ => division_float_column(column, &a, &b, len, ctx, floats)?,
+        };
+        if let Some(charged) = fast { return Ok(charged); }
     }
     crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx)
 }
@@ -281,53 +345,83 @@ fn mod_column(args: &[Operand<'_>], len: usize, result_type: &LogicalType, ctx: 
     division_column(args, len, ctx, true, result_type)
 }
 
-/// The sign bit of a half float, which a value holds as its bits.
-const HALF_SIGN: u16 = 0x8000;
+fn sign_change_integer(a: &Value, abs: bool) -> Option<Result<Value>> {
+    Some(match a {
+        Value::I8(v) => sign_changed((*v).into(), Width::W8, abs).map(|v| Value::I8(v as i8)).ok_or_else(overflow),
+        Value::I16(v) => sign_changed((*v).into(), Width::W16, abs).map(|v| Value::I16(v as i16)).ok_or_else(overflow),
+        Value::I32(v) => sign_changed((*v).into(), Width::W32, abs).map(|v| Value::I32(v as i32)).ok_or_else(overflow),
+        Value::I64(v) => sign_changed(*v, Width::W64, abs).map(Value::I64).ok_or_else(overflow),
+        _ => return None,
+    })
+}
 
-fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else {
-        return Err(type_mismatch("Negation expects 1 argument"));
-    };
-    if is_null(a) {
-        return Ok(Value::Null);
-    }
+fn sign_change_other(a: &Value, abs: bool, err_msg: &str) -> Result<Value> {
     match a {
-        Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
-        | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. } => operator_row::scale(a.held(), -1).map(stored).map_err(faulted),
-        Value::I8(v) => sign_changed((*v).into(), Width::W8, false).map(|v| Value::I8(v as i8)).ok_or_else(overflow),
-        Value::I16(v) => sign_changed((*v).into(), Width::W16, false).map(|v| Value::I16(v as i16)).ok_or_else(overflow),
-        Value::I32(v) => sign_changed((*v).into(), Width::W32, false).map(|v| Value::I32(v as i32)).ok_or_else(overflow),
-        Value::I64(v) => sign_changed(*v, Width::W64, false).map(Value::I64).ok_or_else(overflow),
-        Value::F16(bits) => Ok(Value::F16(bits ^ HALF_SIGN)),
-        Value::F32(v) => Ok(Value::F32(-v)),
-        Value::F64(v) => Ok(Value::F64(-v)),
-        Value::Decimal(v) => crate::value_ops::decimal_sign(v, false).map(Value::Decimal),
+        Value::F16(bits) => Ok(Value::F16(arithmetic_step::half_float_sign_bits(*bits, abs))),
+        Value::F32(v) => Ok(Value::F32(if abs { v.abs() } else { -v })),
+        Value::F64(v) => Ok(Value::F64(if abs { v.abs() } else { -v })),
+        Value::Decimal(v) => crate::value_ops::decimal_sign(v, abs).map(Value::Decimal),
         _ => number(a)
-            .map(|n| Value::F64(-n))
-            .ok_or_else(|| type_mismatch("Negation requires numeric operand")),
+            .map(|n| Value::F64(if abs { n.abs() } else { -n }))
+            .ok_or_else(|| type_mismatch(err_msg)),
     }
 }
 
+fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(type_mismatch("Negation expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    if matches!(a, Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
+        | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. })
+    {
+        return operator_row::scale(a.held(), -1).map(stored).map_err(faulted);
+    }
+    if let Some(res) = sign_change_integer(a, false) { return res; }
+    sign_change_other(a, false, "Negation requires numeric operand")
+}
+
 fn eval_abs(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else {
-        return Err(type_mismatch("ABS expects 1 argument"));
-    };
-    if is_null(a) {
-        return Ok(Value::Null);
+    let [a] = args else { return Err(type_mismatch("ABS expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    if let Some(res) = sign_change_integer(a, true) { return res; }
+    sign_change_other(a, true, "ABS requires numeric operand")
+}
+
+fn is_null_only_operand(input: Operand<'_>) -> bool {
+    matches!(input, Operand::Null | Operand::Constant(Value::Null | Value::Undefined))
+        || matches!(input, Operand::Column { array, .. } if array.data_type() == &arrow_schema::DataType::Null)
+}
+
+fn sign_int_column(input: Operand<'_>, len: usize, ctx: &EvalContext<'_>, abs: bool) -> Result<Option<ChargedColumn>> {
+    macro_rules! signed {
+        ($arrow:ty, $value:ident, $native:ty, $width:ident) => {
+            if let Some(input) = primitive::<$arrow>(input, |v| match v { Value::$value(v) => Some(*v), _ => None }) {
+                return primitive_column::<$arrow>(len, ctx, |row| {
+                    input.get(row, PrimitiveArray::value)
+                        .map(|v: $native| sign_changed(v.into(), Width::$width, abs).map(|v| v as $native).ok_or_else(overflow))
+                        .transpose()
+                }).map(Some);
+            }
+        };
     }
-    match a {
-        Value::I8(v) => sign_changed((*v).into(), Width::W8, true).map(|v| Value::I8(v as i8)).ok_or_else(overflow),
-        Value::I16(v) => sign_changed((*v).into(), Width::W16, true).map(|v| Value::I16(v as i16)).ok_or_else(overflow),
-        Value::I32(v) => sign_changed((*v).into(), Width::W32, true).map(|v| Value::I32(v as i32)).ok_or_else(overflow),
-        Value::I64(v) => sign_changed(*v, Width::W64, true).map(Value::I64).ok_or_else(overflow),
-        Value::F16(bits) => Ok(Value::F16(bits & !HALF_SIGN)),
-        Value::F32(v) => Ok(Value::F32(v.abs())),
-        Value::F64(v) => Ok(Value::F64(v.abs())),
-        Value::Decimal(v) => crate::value_ops::decimal_sign(v, true).map(Value::Decimal),
-        _ => number(a)
-            .map(|n| Value::F64(n.abs()))
-            .ok_or_else(|| type_mismatch("ABS requires numeric operand")),
+    signed!(Int8Type, I8, i8, W8);
+    signed!(Int16Type, I16, i16, W16);
+    signed!(Int32Type, I32, i32, W32);
+    signed!(Int64Type, I64, i64, W64);
+    Ok(None)
+}
+
+fn sign_float_column(input: Operand<'_>, len: usize, ctx: &EvalContext<'_>, abs: bool) -> Result<Option<ChargedColumn>> {
+    if let Some(input) = primitive::<Float32Type>(input, |v| match v { Value::F32(v) => Some(*v), _ => None }) {
+        return primitive_column::<Float32Type>(len, ctx, |row| {
+            Ok(input.get(row, PrimitiveArray::value).map(|v: f32| if abs { v.abs() } else { -v }))
+        }).map(Some);
     }
+    if let Some(input) = primitive::<Float64Type>(input, |v| match v { Value::F64(v) => Some(*v), _ => None }) {
+        return primitive_column::<Float64Type>(len, ctx, |row| {
+            Ok(input.get(row, PrimitiveArray::value).map(|v: f64| if abs { v.abs() } else { -v }))
+        }).map(Some);
+    }
+    Ok(None)
 }
 
 fn sign_column(
@@ -337,37 +431,9 @@ fn sign_column(
     ctx: &EvalContext<'_>,
     abs: bool,
 ) -> Result<ChargedColumn> {
-    if let [input] = args {
-        macro_rules! apply {
-            ($arrow:ty, $value:ident, $change:expr) => {
-                if let Some(input) = primitive::<$arrow>(*input, |v| match v {
-                    Value::$value(v) => Some(*v),
-                    _ => None,
-                }) {
-                    return primitive_column::<$arrow>(len, ctx, |row| {
-                        input.get(row, PrimitiveArray::value).map($change).transpose()
-                    });
-                }
-            };
-        }
-        macro_rules! signed {
-            ($arrow:ty, $value:ident, $native:ty, $width:ident) => {
-                apply!($arrow, $value, |v: $native| {
-                    sign_changed(v.into(), Width::$width, abs).map(|v| v as $native).ok_or_else(overflow)
-                });
-            };
-        }
-        // Without a physical primitive type, the fallback retains a null-only result.
-        if !matches!(input, Operand::Null | Operand::Constant(Value::Null | Value::Undefined))
-            && !matches!(input, Operand::Column { array, .. } if array.data_type() == &arrow_schema::DataType::Null)
-        {
-            signed!(Int8Type, I8, i8, W8);
-            signed!(Int16Type, I16, i16, W16);
-            signed!(Int32Type, I32, i32, W32);
-            signed!(Int64Type, I64, i64, W64);
-            apply!(Float32Type, F32, |v: f32| Ok(if abs { v.abs() } else { -v }));
-            apply!(Float64Type, F64, |v: f64| Ok(if abs { v.abs() } else { -v }));
-        }
+    if let [input] = args && !is_null_only_operand(*input) {
+        if let Some(col) = sign_int_column(*input, len, ctx, abs)? { return Ok(col); }
+        if let Some(col) = sign_float_column(*input, len, ctx, abs)? { return Ok(col); }
     }
     let fallback = if abs { eval_abs } else { eval_negate };
     let ty = if *ty == LogicalType::Null { ty } else { &LogicalType::Nothing };
@@ -461,30 +527,33 @@ fn eval_floor(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     whole_number(args, Toward::Below, f64::floor)
 }
 
+fn round_shortest_decimal(value: f64, scale: i128) -> f64 {
+    let Some((digits, places)) = crate::cast::shortest_decimal(value) else { return value; };
+    let Some(diff) = arithmetic_step::round_decimal_places_diff(places, scale) else { return value; };
+    nearest_whole(digits, diff)
+        .and_then(|whole| format!("{whole}e-{scale}").parse::<f64>().ok())
+        .map_or(value, |rounded| rounded.copysign(value))
+}
+
 fn round_scaled(value: f64, scale: i128) -> f64 {
     // Below this the product is less than a sixteenth away from the scaled decimal.
     const NEAR: f64 = (1u64 << 48) as f64;
     // From here on the place is finer than the spacing of doubles at the value.
     const FINER: f64 = (1u64 << 55) as f64;
 
-    if scale < -308 {
+    let RoundScalePlan::Scaled { exp1, exp2, non_positive, within_near_scale } = arithmetic_step::round_scale_plan(scale) else {
         return value * 0.0;
-    }
-    let factor = 10f64.powi(scale.clamp(-308, 308) as i32);
+    };
+    let factor = 10f64.powi(exp1);
     // No double holds a power of ten past 10^308.
-    let scaled = value * factor * 10f64.powi(scale.saturating_sub(308).clamp(0, 308) as i32);
-    if scale <= 0 || scale <= 22 && scaled.abs() < NEAR {
+    let scaled = value * factor * 10f64.powi(exp2);
+    if arithmetic_step::round_takes_direct_path(non_positive, within_near_scale, scaled.abs() < NEAR) {
         return scaled.round() / factor;
     }
-    if value == 0.0 || !scaled.is_finite() || scaled.abs() >= FINER {
+    if arithmetic_step::round_returns_unchanged(value == 0.0, scaled.is_finite(), scaled.abs() >= FINER) {
         return value;
     }
-    match crate::cast::shortest_decimal(value) {
-        Some((digits, places)) if i128::from(places) > scale => nearest_whole(digits, places - scale as i32)
-            .and_then(|whole| format!("{whole}e-{scale}").parse::<f64>().ok())
-            .map_or(value, |rounded| rounded.copysign(value)),
-        _ => value,
-    }
+    round_shortest_decimal(value, scale)
 }
 
 /// `value` rounded to `scale` places, a half away from zero. A NaN and an infinity stay as they are.
@@ -494,9 +563,9 @@ fn round_places(value: f64, scale: i128) -> f64 {
 
 /// `ROUND` of SQL: a DOUBLE rounded to a whole number takes a half to the even one, and a null scale gives null for every value.
 fn eval_sql_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    match args {
-        [_] => whole_number(args, Toward::Nearest, f64::round_ties_even),
-        [value, scale] => {
+    match (arithmetic_step::arity_one_or_two(args.len()), args) {
+        (arithmetic_step::ArityOneOrTwo::One, [_]) => whole_number(args, Toward::Nearest, f64::round_ties_even),
+        (arithmetic_step::ArityOneOrTwo::Two, [value, scale]) => {
             if is_null(value) || is_null(scale) {
                 return Ok(Value::Null);
             }
@@ -596,13 +665,11 @@ fn in_range(args: &[Value], answer: Result<Value>) -> Result<Value> {
     let answer = answer?;
     let Value::F64(value) = &answer else { return Ok(answer) };
     let any = |test: fn(f64) -> bool| args.iter().filter_map(number).any(test);
-    if value.is_nan() && !any(f64::is_nan) {
-        return Err(out_of_domain());
+    match arithmetic_step::float_range_verdict(value.is_nan(), any(f64::is_nan), value.is_infinite(), any(f64::is_infinite)) {
+        RangeVerdict::OutOfDomain => Err(out_of_domain()),
+        RangeVerdict::Overflow => Err(overflow()),
+        RangeVerdict::Ok => Ok(answer),
     }
-    if value.is_infinite() && !any(f64::is_infinite) {
-        return Err(overflow());
-    }
-    Ok(answer)
 }
 
 /// `in_range`, and a zero that stands for a smaller number than a double holds is refused too.
@@ -610,7 +677,7 @@ fn in_range_nonzero(args: &[Value], answer: Result<Value>) -> Result<Value> {
     let answer = in_range(args, answer)?;
     let finite = args.iter().filter_map(number).all(f64::is_finite);
     let zero_base = args.first().and_then(number) == Some(0.0);
-    if matches!(answer, Value::F64(value) if value == 0.0) && finite && !zero_base {
+    if arithmetic_step::nonzero_underflow_refused(matches!(answer, Value::F64(value) if value == 0.0), finite, zero_base) {
         return Err(overflow());
     }
     Ok(answer)
@@ -618,8 +685,10 @@ fn in_range_nonzero(args: &[Value], answer: Result<Value>) -> Result<Value> {
 
 fn eval_sql_power(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if let [base, exponent] = args
-        && number(base) == Some(0.0)
-        && number(exponent).is_some_and(|exponent| exponent < 0.0)
+        && arithmetic_step::sql_power_zero_neg_domain_error(
+            number(base) == Some(0.0),
+            number(exponent).is_some_and(|exponent| exponent < 0.0),
+        )
     {
         return Err(out_of_domain());
     }
@@ -807,7 +876,19 @@ fn round_def(id: ScalarId, names: Nameable, kernel: Kernel, row: RowFn) -> Funct
     }
 }
 
-pub fn defs() -> Vec<FunctionDef> {
+fn eval_double(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(type_mismatch("double expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    number(a).map(Value::F64).ok_or_else(|| type_mismatch("double requires numeric operand"))
+}
+
+fn eval_meta_double(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a] = args else { return Err(type_mismatch("_meta_double expects 1 argument")); };
+    if is_null(a) { return Ok(Value::Null); }
+    Ok(number(a).map_or(Value::Null, Value::F64))
+}
+
+fn operator_and_sign_defs() -> Vec<FunctionDef> {
     vec![
         arithmetic_def(ScalarId::Add, vec![operator_overload(Arithmetic::Add, Kernel::Elementwise(eval_add))]),
         arithmetic_def(ScalarId::Sub, vec![operator_overload(Arithmetic::Subtract, Kernel::Elementwise(eval_sub))]),
@@ -835,12 +916,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 } else {
                     Kernel::Elementwise(eval_negate)
                 };
-                ComputeOverload {
-                    params: Params::fixed([operand]),
-                    result: ResultRule::SameAsArg(0),
-                    kernel,
-                    volatility: Volatility::Immutable,
-                }
+                ComputeOverload { params: Params::fixed([operand]), result: ResultRule::SameAsArg(0), kernel, volatility: Volatility::Immutable }
             }).collect()),
         },
         float_def(ScalarId::RealAsDouble, |args| with_float(args, ScalarType::F32, ScalarType::F64), eval_real_as_double),
@@ -859,6 +935,11 @@ pub fn defs() -> Vec<FunctionDef> {
         whole_def(ScalarId::Floor, Nameable::named("floor"), Kernel::column(floor_column, eval_floor), eval_floor),
         round_def(ScalarId::Round, Nameable::named("round"), Kernel::column(round_column, eval_round), eval_round),
         round_def(ScalarId::SqlRound, Nameable::SyntaxOnly, Kernel::column(sql_round_column, eval_sql_round), eval_sql_round),
+    ]
+}
+
+fn math_and_trig_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Power,
             names: Nameable::with_aliases("power", &["pow"]),
@@ -888,6 +969,15 @@ pub fn defs() -> Vec<FunctionDef> {
         unary_math_def(ScalarId::Tan, Nameable::named("tan"), Kernel::Elementwise(eval_tan)),
         unary_math_def(ScalarId::Asin, Nameable::named("asin"), Kernel::Elementwise(eval_asin)),
         unary_math_def(ScalarId::Acos, Nameable::named("acos"), Kernel::Elementwise(eval_acos)),
+        unary_math_def(ScalarId::Atan, Nameable::named("atan"), Kernel::Elementwise(eval_atan)),
+        unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), Kernel::Elementwise(eval_sinh)),
+        unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), Kernel::Elementwise(eval_cosh)),
+        unary_math_def(ScalarId::Tanh, Nameable::named("tanh"), Kernel::Elementwise(eval_tanh)),
+    ]
+}
+
+fn sql_math_and_extremum_defs() -> Vec<FunctionDef> {
+    vec![
         sql_math_def(ScalarId::SqlSqrt, |args, ctx| in_range(args, eval_sqrt(args, ctx))),
         sql_math_def(ScalarId::SqlExp, |args, ctx| in_range_nonzero(args, eval_exp(args, ctx))),
         sql_math_def(ScalarId::SqlLn, |args, ctx| in_range(args, eval_ln(args, ctx))),
@@ -899,21 +989,13 @@ pub fn defs() -> Vec<FunctionDef> {
         sql_math_def(ScalarId::SqlAcos, |args, ctx| in_range(args, eval_acos(args, ctx))),
         sql_math_pair_def(ScalarId::SqlPower, eval_sql_power),
         sql_math_pair_def(ScalarId::SqlLog, eval_sql_log),
-        unary_math_def(ScalarId::Atan, Nameable::named("atan"), Kernel::Elementwise(eval_atan)),
-        unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), Kernel::Elementwise(eval_sinh)),
-        unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), Kernel::Elementwise(eval_cosh)),
-        unary_math_def(ScalarId::Tanh, Nameable::named("tanh"), Kernel::Elementwise(eval_tanh)),
         FunctionDef {
             id: ScalarId::Double,
             names: Nameable::named("double"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any]),
                 result: f64_rule(),
-                kernel: Kernel::Elementwise(|args, _| {
-                    let [a] = args else { return Err(type_mismatch("double expects 1 argument")); };
-                    if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
-                    number(a).map(Value::F64).ok_or_else(|| type_mismatch("double requires numeric operand"))
-                }),
+                kernel: Kernel::Elementwise(eval_double),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -923,11 +1005,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any]),
                 result: ResultRule::Derived(meta_double_type),
-                kernel: Kernel::Elementwise(|args, _| {
-                    let [a] = args else { return Err(type_mismatch("_meta_double expects 1 argument")); };
-                    if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
-                    Ok(number(a).map_or(Value::Null, Value::F64))
-                }),
+                kernel: Kernel::Elementwise(eval_meta_double),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -952,6 +1030,13 @@ pub fn defs() -> Vec<FunctionDef> {
             }]),
         },
     ]
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    let mut out = operator_and_sign_defs();
+    out.extend(math_and_trig_defs());
+    out.extend(sql_math_and_extremum_defs());
+    out
 }
 
 /// (Unrun.)

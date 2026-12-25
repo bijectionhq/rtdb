@@ -11,6 +11,10 @@ mod backfill;
 mod backfill_span;
 mod can_fail;
 mod catalog;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod catalog_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decorrelate_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lookup_replay;

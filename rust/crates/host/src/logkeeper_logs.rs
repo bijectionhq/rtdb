@@ -38,10 +38,13 @@ use settling::{Settling, SettlingAct, SettlingNews, SettlingSource};
 
 mod advance_reads;
 mod ended_nodes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod give_up;
 mod leaving;
 mod served_watch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settle_node;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settling;
 
 pub(crate) use ended_nodes::EndedNodes;

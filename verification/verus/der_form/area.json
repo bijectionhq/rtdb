@@ -218,6 +218,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "version_tag_is_skipped": {
+      "defect": "A certificate version tag is left unparsed as the body.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "if input.is_empty() || input[0] != VERSION {",
+          "replace": "if input.is_empty() || input[0] == VERSION {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "behind_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -26,7 +26,7 @@ use rtdb_typed::{
 };
 use rtdb_value::labels::ReaderScope;
 
-use super::{MemoryDatabase, Result, Shared, ended_rows::EndedRows};
+use super::{MemoryDatabase, Result, Shared, ended_rows::EndedRows, retention_step};
 
 #[derive(Debug)]
 pub enum IndexedSealedChanges {
@@ -137,8 +137,11 @@ impl Retention {
 
     /// Notes where in its commit the holder of the cursor pin `name` stands.
     fn stand(&mut self, name: &str, cursor: ChangeCursor) {
-        if cursor.ordinal().is_none() == self.done.contains(name) { return; }
-        if cursor.ordinal().is_none() { self.done.insert(name.to_owned()); } else { self.done.remove(name); }
+        match retention_step::cursor_stand_transition(cursor.ordinal().is_none(), self.done.contains(name)) {
+            retention_step::StandTransition::NoOp => {}
+            retention_step::StandTransition::MarkDone => { self.done.insert(name.to_owned()); }
+            retention_step::StandTransition::ClearDone => { self.done.remove(name); }
+        }
     }
 
     fn remove(&mut self, name: &str) {
@@ -241,8 +244,13 @@ impl Retention {
 fn tells_no_more(
     floor: u64, holds: &BTreeMap<String, HistoryPinState>, done: &BTreeSet<String>, reaction: Option<ChangeCursor>,
 ) -> bool {
-    !holds.iter().any(|(name, pin)| pin.cursor_started.is_some() && pin.after == Some(floor) && !done.contains(name))
-        && reaction.is_none_or(|after| after.version().0 != floor || after.ordinal().is_none())
+    let no_cursor_inside = !holds.iter().any(|(name, pin)| pin.cursor_started.is_some() && pin.after == Some(floor) && !done.contains(name));
+    let reaction_ok = retention_step::tells_no_more_reaction(
+        reaction.map(|after| after.version().0),
+        reaction.is_some_and(|after| after.ordinal().is_some()),
+        floor,
+    );
+    no_cursor_inside && reaction_ok
 }
 
 /// Both collectors use the captured positions without taking a new expiry witness.
@@ -251,59 +259,60 @@ fn retained_floor(
     old: u64, requested: u64, holds: impl Iterator<Item = u64>, forks: impl Iterator<Item = u64>,
     reaction: Option<Version>,
 ) -> u64 {
-    let limit = reaction.map_or(requested, |after| requested.min(after.0));
-    old.max(holds.chain(forks).fold(limit, u64::min))
+    let min_blocker = holds.chain(forks).fold(u64::MAX, u64::min);
+    retention_step::retained_floor_step(old, requested, min_blocker, reaction.map(|after| after.0))
 }
 
 impl MemoryDatabase {
-    /// Read a complete page of an indexed window over a terminally sealed memory database.
-    pub async fn sealed_indexed_changes(
-        &self, after: u64, through: Option<u64>, limits: ChangeLimits, interest: (u64, &IndexedSelection),
-        scope: &ReaderScope, budget: usize, expected: Option<Digest>,
-    ) -> Result<IndexedSealedChanges> {
-        self.require_live()?;
+    fn sealed_closed_units(&self) -> Result<BTreeSet<UnitDigest>> {
         let id = DatabaseId(self.id);
-        let erased = {
-            let family = self.erasures.lock().expect("memory erase ledger");
-            if family.open(id) {
-                return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The memory database is not sealed"));
-            }
-            family.closed_units(id)
-        };
-        let through = through.unwrap_or(self.head);
-        if after > through || through > self.head {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
-        }
-        let expired = |why| Ok(IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), scope, why)));
-        if self.is_feed_expired(after) { return expired(WhyEnded::Unread { readable: self.retention.floor }); }
-        let through = match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
-            FeedWindow::Restored(&restore) => {
-                let Some(past) = self.past_restore(after, restore, after == 0, None, None, scope) else { return expired(WhyEnded::Erased); };
-                let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
-                return Ok(IndexedSealedChanges::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
-            }
-            FeedWindow::Through(through) => through,
-        };
-        let mut history = EmbeddedRegistryHistory { database: self, scope, interest, erased: &erased, budget: super::source::Budget::new(budget) };
-        let window = indexed_change_window(after, through, expected, &mut history).await?;
-        let page = self.change_page(ChangeCursor::Commit(Version(after)), Some(window.through.basis.position()),
-            limits, window.opening.rows(interest.0), ValidSelect::All, scope)?;
-        let (mut through, cursor, mut groups, range_completeness) = match page {
-            Changes::Page { through, cursor, groups, range_completeness } => (through, cursor, groups, range_completeness),
-            Changes::Expired(ended) => return Ok(IndexedSealedChanges::Expired(ended)),
-            Changes::Restored { .. } => return Err(DerivedReadToken::invalid()),
-        };
-        if cursor.ordinal().is_some() {
-            let partial = through.basis.version();
-            groups.retain(|group| group.at < partial);
-            let complete = partial.0 - 1;
-            if complete <= after {
-                return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A sealed change commit exceeds the page limit"));
-            }
-            through = self.timed_cut(complete, self.retained(complete)?);
-        }
         let family = self.erasures.lock().expect("memory erase ledger");
-        if family.closed_units(id) != erased {
+        if family.open(id) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The memory database is not sealed"));
+        }
+        Ok(family.closed_units(id))
+    }
+
+    fn resolve_sealed_through(&self, after: u64, through: u64, scope: &ReaderScope) -> std::result::Result<u64, IndexedSealedChanges> {
+        if self.is_feed_expired(after) {
+            return Err(IndexedSealedChanges::Expired(self.expired_feed(
+                ChangeCursor::Commit(Version(after)), scope, WhyEnded::Unread { readable: self.retention.floor },
+            )));
+        }
+        match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
+            FeedWindow::Restored(&restore) => Err(self.sealed_restore_response(after, restore, scope)),
+            FeedWindow::Through(through) => Ok(through),
+        }
+    }
+
+    fn sealed_restore_response(&self, after: u64, restore: (u64, u64), scope: &ReaderScope) -> IndexedSealedChanges {
+        let Some(past) = self.past_restore(after, restore, after == 0, None, None, scope) else {
+            return IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), scope, WhyEnded::Erased));
+        };
+        let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
+        IndexedSealedChanges::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time }
+    }
+
+    fn trim_sealed_partial_page(
+        &self, after: u64, through: TimedCut, cursor: ChangeCursor, groups: &mut Vec<rtdb_typed::changes::ChangeGroup>,
+    ) -> Result<TimedCut> {
+        if cursor.ordinal().is_none() {
+            return Ok(through);
+        }
+        let partial = through.basis.version();
+        groups.retain(|group| group.at < partial);
+        let complete = retention_step::sealed_complete_cut(partial.0, after)
+            .ok_or_else(|| Anomaly::overloaded(Overload::ChangeFeedBytes, "A sealed change commit exceeds the page limit"))?;
+        Ok(self.timed_cut(complete, self.retained(complete)?))
+    }
+
+    fn finalize_sealed_page(
+        &self, erased: &BTreeSet<UnitDigest>, window: rtdb_typed::interest::IndexedChangeWindow,
+        through: TimedCut, groups: Vec<rtdb_typed::changes::ChangeGroup>,
+        range_completeness: Vec<rtdb_typed::changes::RangeCompleteness>,
+    ) -> Result<IndexedSealedChanges> {
+        let family = self.erasures.lock().expect("memory erase ledger");
+        if family.closed_units(DatabaseId(self.id)) != *erased {
             return Err(DerivedReadToken::invalid());
         }
         let (registry_frontier, changed) = window.frontier(through).ok_or_else(DerivedReadToken::invalid)?;
@@ -312,6 +321,42 @@ impl MemoryDatabase {
             Some(registry_pin) => IndexedSealedChanges::RegistryChanged { prefix: changes, registry_frontier, registry_pin },
             None => IndexedSealedChanges::Page { changes, registry_frontier },
         })
+    }
+
+    fn resolve_sealed_bounds(&self, after: u64, through: Option<u64>) -> Result<u64> {
+        let through = match through {
+            Some(bound) => bound,
+            None => self.head,
+        };
+        if !retention_step::sealed_bounds_valid(after, through, self.head) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
+        }
+        Ok(through)
+    }
+
+    /// Read a complete page of an indexed window over a terminally sealed memory database.
+    pub async fn sealed_indexed_changes(
+        &self, after: u64, through: Option<u64>, limits: ChangeLimits, interest: (u64, &IndexedSelection),
+        scope: &ReaderScope, budget: usize, expected: Option<Digest>,
+    ) -> Result<IndexedSealedChanges> {
+        self.require_live()?;
+        let erased = self.sealed_closed_units()?;
+        let through = self.resolve_sealed_bounds(after, through)?;
+        let through = match self.resolve_sealed_through(after, through, scope) {
+            Ok(through) => through,
+            Err(early) => return Ok(early),
+        };
+        let mut history = EmbeddedRegistryHistory { database: self, scope, interest, erased: &erased, budget: super::source::Budget::new(budget) };
+        let window = indexed_change_window(after, through, expected, &mut history).await?;
+        let page = self.change_page(ChangeCursor::Commit(Version(after)), Some(window.through.basis.position()),
+            limits, window.opening.rows(interest.0), ValidSelect::All, scope)?;
+        let (through, cursor, mut groups, range_completeness) = match page {
+            Changes::Page { through, cursor, groups, range_completeness } => (through, cursor, groups, range_completeness),
+            Changes::Expired(ended) => return Ok(IndexedSealedChanges::Expired(ended)),
+            Changes::Restored { .. } => return Err(DerivedReadToken::invalid()),
+        };
+        let through = self.trim_sealed_partial_page(after, through, cursor, &mut groups)?;
+        self.finalize_sealed_page(&erased, window, through, groups, range_completeness)
     }
 
     /// Folds the caller's keeper-time lower bound. Commit timestamps cannot expire holds.
@@ -332,36 +377,25 @@ impl MemoryDatabase {
         PinRegister::read(DEFAULT_PIN_LIMITS, self.retention.holds.iter(), asked, self.retention.lapse_bound())
     }
 
-    /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62), charged to
-    /// `account` when the holder names one: a reader composes its enrollments inside the read class as a quota account,
-    /// refused by its own quota before the class (`Budget.quotas_compose`).
-    pub fn enroll_cursor(
-        &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp, account: Option<PinAccount>,
+    fn try_replay_cursor_pin(
+        &mut self, name: &str, cursor: ChangeCursor, started: Timestamp, account: Option<PinAccount>,
+    ) -> Result<std::result::Result<CursorPin, Option<PinAccount>>> {
+        let Some(live) = self.retention.live_pin(name) else { return Ok(Err(account)); };
+        rtdb_history::history_pin::require_same_account(name, live, account)?;
+        if let Some(grant) = rtdb_history::history_pin::CursorPinGrant::replay(&live, cursor.version(), WitnessedUpper::from_decided(started)) {
+            self.cursor_pin_cut(cursor)?;
+            self.retention.stand(name, cursor);
+            return Ok(Ok(CursorPin {
+                database: DatabaseId(self.id), name: name.to_owned(), opened_at: grant.enrollment.0, cursor, window: grant.window,
+            }));
+        }
+        Ok(Err(live.account))
+    }
+
+    fn install_cursor_pin(
+        &mut self, name: String, cursor: ChangeCursor, started: Timestamp, time: Timestamp,
+        cut_time: Option<Timestamp>, account: Option<PinAccount>,
     ) -> Result<CursorPin> {
-        if rtdb_effects::buggify!("typed_memory.retention.eager_expire_pins", 150_000) {
-            self.retention.expire();
-        }
-        let name = format!("cursor:{}", feed_pin_name(principal, client_id));
-        if self.retention.is_closed(&name) {
-            return Err(closed_refusal(&name));
-        }
-        let started = time.max(self.retention.witnessed_time());
-        let account = if let Some(live) = self.retention.live_pin(&name) {
-            rtdb_history::history_pin::require_same_account(&name, live, account)?;
-            if let Some(grant) = rtdb_history::history_pin::CursorPinGrant::replay(&live, cursor.version(), WitnessedUpper::from_decided(started)) {
-                self.cursor_pin_cut(cursor)?;
-                self.retention.stand(&name, cursor);
-                return Ok(CursorPin {
-                    database: DatabaseId(self.id), name, opened_at: grant.enrollment.0, cursor, window: grant.window,
-                });
-            }
-            live.account
-        } else { account };
-        let cut_time = self.cursor_pin_cut(cursor)?;
-        if rtdb_effects::buggify!("typed_memory.retention.recheck_cursor_cut", 150_000) {
-            let recheck = self.cursor_pin_cut(cursor)?;
-            debug_assert_eq!(cut_time, recheck);
-        }
         let window = CursorPinWindow::starting(started, cut_time)?;
         let opened_at = self.next_cut(time)?;
         let held = HistoryPinState {
@@ -376,6 +410,32 @@ impl MemoryDatabase {
         self.retention.stand(&name, cursor);
         self.publish_control(opened_at, time);
         Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })
+    }
+
+    /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62), charged to
+    /// `account` when the holder names one: a reader composes its enrollments inside the read class as a quota account,
+    /// refused by its own quota before the class (`Budget.quotas_compose`).
+    pub fn enroll_cursor(
+        &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp, account: Option<PinAccount>,
+    ) -> Result<CursorPin> {
+        if rtdb_effects::buggify!("typed_memory.retention.eager_expire_pins", 150_000) {
+            self.retention.expire();
+        }
+        let name = format!("cursor:{}", feed_pin_name(principal, client_id));
+        if self.retention.is_closed(&name) {
+            return Err(closed_refusal(&name));
+        }
+        let started = time.max(self.retention.witnessed_time());
+        let account = match self.try_replay_cursor_pin(&name, cursor, started, account)? {
+            Ok(pin) => return Ok(pin),
+            Err(account) => account,
+        };
+        let cut_time = self.cursor_pin_cut(cursor)?;
+        if rtdb_effects::buggify!("typed_memory.retention.recheck_cursor_cut", 150_000) {
+            let recheck = self.cursor_pin_cut(cursor)?;
+            debug_assert_eq!(cut_time, recheck);
+        }
+        self.install_cursor_pin(name, cursor, started, time, cut_time, account)
     }
 
     /// Move the retained floor forward only when the consumer acknowledges progress.
@@ -447,7 +507,7 @@ impl MemoryDatabase {
         if self.is_told_no_more(cursor) {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The commit of the cursor is told no more"));
         }
-        if cursor.ordinal().is_some_and(|ordinal| ordinal.get() > self.history[&version].feed.len() as u64) {
+        if !retention_step::cursor_pin_ordinal_valid(cursor.ordinal().map(std::num::NonZeroU64::get), self.history[&version].feed.len()) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The cursor names no event in its commit"));
         }
@@ -478,40 +538,31 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    /// Records a named hold under the caller's stable principal identity.
-    /// A repeat returns the original hold's cut, including when it extends the expiry.
-    /// `terms` arm the submission whose answer settles the hold and name the quota account it is charged to, as the
-    /// hosted register takes them. A renewal keeps the account and the first outstanding arming.
-    pub fn pin_feed(
-        &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp,
-    ) -> Result<TimedCut> {
-        self.require_live()?;
+    fn check_pin_feed_request(&mut self, request: &FeedPinRequest, name: &str, terms: PinTerms) -> Result<()> {
         if request.database != DatabaseId(self.id) {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "The hold names another database"));
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The hold names another database"));
         }
         check_arm(terms.settling, self.retention.lapse_bound())?;
-        let name = feed_pin_name(principal, request.client_id);
-        if self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound()) {
-            return Err(closed_refusal(&name));
-        }
         if let Some(settling) = terms.settling
-            && settling.on == SettlesOn::Refusal
-            && self.retention.is_request_refused(&settling.request)
+            && retention_step::pin_feed_refused_check(settling.on == SettlesOn::Refusal, self.retention.is_request_refused(&settling.request))
         {
             self.retention.extend_refused(settling.request, request.until);
-            return Err(refused_request_refusal(&name));
+            return Err(refused_request_refusal(name));
         }
+        Ok(())
+    }
+
+    fn resolve_pin_feed_basis(
+        &self, name: &str, held: Option<HistoryPinState>, request: &FeedPinRequest, terms: PinTerms,
+    ) -> Result<std::result::Result<Timestamp, TimedCut>> {
         let after = request.after.0;
-        let held = self.live_feed_pin(principal, request.client_id);
-        rtdb_history::history_pin::require_feed_owner(&name, held, terms)?;
-        let basis_time = match held {
+        match held {
             Some(held) => {
-                if feed_renewal(&name, held, after, request.until, request.class, terms)?.is_none() {
+                if feed_renewal(name, held, after, request.until, request.class, terms)?.is_none() {
                     let at = held.at.expect("a logged hold has a position");
-                    return Ok(self.timed_cut(at, &self.history[&at].state));
+                    return Ok(Err(self.timed_cut(at, &self.history[&at].state)));
                 }
-                held.time
+                Ok(Ok(held.time))
             }
             None => {
                 let state = self.retained(after).map_err(|error| {
@@ -521,13 +572,34 @@ impl MemoryDatabase {
                         error
                     }
                 })?;
-                self.timed_cut(after, state).system_time
+                Ok(Ok(self.timed_cut(after, state).system_time))
             }
+        }
+    }
+
+    /// Records a named hold under the caller's stable principal identity.
+    /// A repeat returns the original hold's cut, including when it extends the expiry.
+    /// `terms` arm the submission whose answer settles the hold and name the quota account it is charged to, as the
+    /// hosted register takes them. A renewal keeps the account and the first outstanding arming.
+    pub fn pin_feed(
+        &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp,
+    ) -> Result<TimedCut> {
+        self.require_live()?;
+        let name = feed_pin_name(principal, request.client_id);
+        if self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound()) {
+            return Err(closed_refusal(&name));
+        }
+        self.check_pin_feed_request(&request, &name, terms)?;
+        let held = self.live_feed_pin(principal, request.client_id);
+        rtdb_history::history_pin::require_feed_owner(&name, held, terms)?;
+        let basis_time = match self.resolve_pin_feed_basis(&name, held, &request, terms)? {
+            Ok(basis_time) => basis_time,
+            Err(existing) => return Ok(existing),
         };
         let at = self.next_cut(time)?;
         let pin = HistoryPinState {
-            time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
-            settling: terms.settling, account: terms.account,
+            time: basis_time, expires: request.until, at: Some(at), after: Some(request.after.0), cursor_started: None,
+            class: request.class, settling: terms.settling, account: terms.account,
         };
         check_window(pin, self.retention.lapse_bound())?;
         let pin = fold_pin(&name, pin, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, self.retention.lapse_bound())?;
@@ -572,11 +644,14 @@ impl MemoryDatabase {
     pub fn release_feed_pin(&mut self, client_id: u64, principal: &[u8], time: Timestamp) -> Result<()> {
         self.require_live()?;
         let name = feed_pin_name(principal, client_id);
-        let was_live = self.retention.live_pin(&name).is_some();
-        if !was_live && self.retention.is_closed(&name) { return Ok(()); }
+        let action = retention_step::release_pin_action(
+            self.retention.live_pin(&name).is_some(),
+            self.retention.is_closed(&name),
+        );
+        if action == retention_step::ReleasePinAction::NoOp { return Ok(()); }
         let at = self.next_cut(time)?;
         self.retention.remove(&name);
-        if !was_live {
+        if action == retention_step::ReleasePinAction::CloseTombstone {
             self.retention.closed.close(&name, self.retention.lapse_bound());
         }
         self.publish_control(at, time);
@@ -595,7 +670,7 @@ impl MemoryDatabase {
         if rtdb_effects::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }
-        if requested.0 > self.head {
+        if !retention_step::reclaim_requested_valid(requested.0, self.head) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A history floor is raised to a batch at or below the head"));
         }
@@ -662,7 +737,7 @@ impl Retention {
             ..Self::default()
         };
         for (name, pin) in holds {
-            if pin.after.is_some_and(|at| !(floor..=head).contains(&at)) || pin.at.is_some_and(|at| at > head) {
+            if !retention_step::snapshot_pin_in_bounds(pin.after, pin.at, floor, head) {
                 return Err(super::snapshot::invalid());
             }
             pins.install(name, pin);

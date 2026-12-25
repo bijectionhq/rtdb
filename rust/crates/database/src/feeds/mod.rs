@@ -9,6 +9,8 @@ mod adapter_read_step;
 pub use adapter_read::engine_equivalence;
 mod adapter_changes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_changes_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clear_history;
 mod definitions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

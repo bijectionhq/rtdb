@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// How long a break lasts before the node looks for the way out. An operator is told at the same time.
@@ -52,6 +52,7 @@ pub enum Told {
 /// Why the node stays.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Stays {
     /// The break has not lasted yet.
     TooSoon,
@@ -79,7 +80,7 @@ pub struct GiveUp {
 
 pub type Turn = Next<Act, GiveUp, Result<(), Stays>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the pool. They have no definition, so whatever is proved holds for every history.
@@ -165,7 +166,7 @@ impl Law<Act, Told, Result<(), Stays>> for GiveUp {
 }
 
 /// The first request of a node whose break has lasted for `failing` milliseconds.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires failing >= GIVE_UP_AFTER_MILLIS ==> lasted(),
     ensures
         leads::<Act, Told, Result<(), Stays>, GiveUp>(out, ()),
@@ -183,10 +184,10 @@ pub fn begin(failing: u64) -> Turn {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl GiveUp {
     /// The next request after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: Act| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act, Told, Result<(), Stays>, GiveUp>(out, ()),
@@ -229,7 +230,7 @@ impl GiveUp {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Plan<Act, Told, Result<(), Stays>> for GiveUp {
     fn step(self, answer: Told) -> Turn {
         self.on(answer)

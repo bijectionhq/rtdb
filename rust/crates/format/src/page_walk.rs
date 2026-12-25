@@ -29,89 +29,125 @@ pub enum Kind {
     Dates,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Shape {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<T> Shape for T {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Selects {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<T> Selects for T {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Stores {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<T> Stores for T {}
+/// Operations for inspecting the tree of a page index.
+#[derive(Clone, Copy)]
+pub struct IndexOps<K, F, C> {
+    pub kind: K,
+    pub fan: F,
+    pub child: C,
+}
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
-/// The tree of an index.
-pub trait Shape {
-    spec fn kind_of(&self, node: usize) -> Kind;
-    spec fn fan_of(&self, node: usize) -> int;
-    spec fn child_of(&self, node: usize, slot: int) -> Option<usize>;
+/// The tree of an index as a specification value.
+pub ghost struct TreeShape {
+    pub kind_of: spec_fn(usize) -> Kind,
+    pub fan_of: spec_fn(usize) -> int,
+    pub child_of: spec_fn(usize, int) -> Option<usize>,
 }
 
-pub trait Selects {
-    /// The read wants the rows of this id.
-    spec fn wants(&self, id: Seq<u8>) -> bool;
+pub open spec fn index_callable<K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: Fn(usize, usize) -> Option<usize>>(
+    index: IndexOps<K, F, C>,
+) -> bool {
+    &&& forall|node: usize| #[trigger] (index.kind).requires((node,))
+    &&& forall|node: usize| #[trigger] (index.fan).requires((node,))
+    &&& forall|node: usize, n: usize, slot: usize|
+        #[trigger] (index.fan).ensures((node,), n) && slot < n ==> #[trigger] (index.child).requires((node, slot))
+    &&& forall|node: usize, slot: usize, child: usize|
+        #[trigger] (index.child).ensures((node, slot), Some(child)) ==> child < node
 }
 
-pub trait Stores {
-    /// The file may hold a row of this id.
-    spec fn holds(&self, id: Seq<u8>) -> bool;
+pub open spec fn tree_shape_of<K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: Fn(usize, usize) -> Option<usize>>(
+    index: IndexOps<K, F, C>,
+) -> TreeShape {
+    TreeShape {
+        kind_of: |node: usize| choose|k: Kind| (index.kind).ensures((node,), k),
+        fan_of: |node: usize| (choose|n: usize| (index.fan).ensures((node,), n)) as int,
+        child_of: |node: usize, slot: int| choose|c: Option<usize>| (index.child).ensures((node, slot as usize), c),
+    }
+}
+
+pub open spec fn index_ops<K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: Fn(usize, usize) -> Option<usize>>(
+    index: IndexOps<K, F, C>, shape: TreeShape,
+) -> bool {
+    &&& forall|node: usize| #[trigger] (index.kind).requires((node,))
+    &&& forall|node: usize, out: Kind| #[trigger] (index.kind).ensures((node,), out) ==> out == (shape.kind_of)(node)
+    &&& forall|node: usize| #[trigger] (index.fan).requires((node,))
+    &&& forall|node: usize, out: usize| #[trigger] (index.fan).ensures((node,), out) ==> out == (shape.fan_of)(node)
+    &&& forall|node: usize, slot: usize| slot < (shape.fan_of)(node) ==> #[trigger] (index.child).requires((node, slot))
+    &&& forall|node: usize, slot: usize, out: Option<usize>| slot < (shape.fan_of)(node)
+        && #[trigger] (index.child).ensures((node, slot), out) ==> {
+            &&& out == (shape.child_of)(node, slot as int)
+            &&& out matches Some(child) ==> child < node
+        }
+}
+
+pub open spec fn selects<W: Fn(&Iid, &Iid) -> bool>(may_want: W, wants: spec_fn(Seq<u8>) -> bool) -> bool {
+    &&& forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper))
+    &&& forall|lower: &Iid, upper: &Iid, out: bool| #[trigger] may_want.ensures((lower, upper), out)
+        ==> (!out ==> forall|id: Seq<u8>| #[trigger] wants(id) && id.len() == 16 ==> !between(lower.0@, id, upper.0@))
+}
+
+pub open spec fn holds_bounds<M: Fn(&Iid) -> bool>(
+    partition: Option<(Iid, Iid)>, recorded: Option<(Iid, Iid)>, may_hold: M, holds: spec_fn(Seq<u8>) -> bool,
+) -> bool {
+    &&& partition matches Some(ends) ==> forall|id: Seq<u8>| #[trigger] holds(id) ==> id.len() == 16 && between(ends.0.0@, id, ends.1.0@)
+    &&& recorded matches Some(ends) ==> forall|id: Seq<u8>| #[trigger] holds(id) ==> id.len() == 16 && between(ends.0.0@, id, ends.1.0@)
+    &&& forall|id: &Iid| #[trigger] may_hold.requires((id,))
+    &&& forall|id: &Iid, out: bool| #[trigger] may_hold.ensures((id,), out) ==> (!out ==> !holds(id.0@))
 }
 
 /// The digits of `id` from `depth` on lead from `node` to `leaf`, through any dates.
-pub open spec fn leads<N: Shape>(index: N, node: usize, id: Seq<u8>, depth: int, leaf: usize, steps: nat) -> bool
+pub open spec fn leads(shape: TreeShape, node: usize, id: Seq<u8>, depth: int, leaf: usize, steps: nat) -> bool
     decreases steps,
 {
-    steps > 0 && match index.kind_of(node) {
+    steps > 0 && match (shape.kind_of)(node) {
         Kind::Nil => false,
         Kind::Leaf => node == leaf,
         Kind::Digits => {
             let digit = iid_digit(id, depth);
-            0 <= digit < 4 && digit < index.fan_of(node) && index.child_of(node, digit) is Some
-                && leads(index, index.child_of(node, digit)->Some_0, id, depth + 1, leaf, (steps - 1) as nat)
+            0 <= digit < 4 && digit < (shape.fan_of)(node) && (shape.child_of)(node, digit) is Some
+                && leads(shape, (shape.child_of)(node, digit)->Some_0, id, depth + 1, leaf, (steps - 1) as nat)
         },
-        Kind::Dates => exists|slot: int| 0 <= slot < index.fan_of(node) && (#[trigger] index.child_of(node, slot)) is Some
-            && leads(index, index.child_of(node, slot)->Some_0, id, depth, leaf, (steps - 1) as nat),
+        Kind::Dates => exists|slot: int| 0 <= slot < (shape.fan_of)(node) && (#[trigger] (shape.child_of)(node, slot)) is Some
+            && leads(shape, (shape.child_of)(node, slot)->Some_0, id, depth, leaf, (steps - 1) as nat),
     }
 }
 
 /// `leaf` may hold rows of `id`: its digits lead there from `root`.
-pub open spec fn reaches<N: Shape>(index: N, root: usize, id: Seq<u8>, leaf: usize) -> bool {
-    exists|steps: nat| #[trigger] leads(index, root, id, 0, leaf, steps)
+pub open spec fn reaches(shape: TreeShape, root: usize, id: Seq<u8>, leaf: usize) -> bool {
+    exists|steps: nat| #[trigger] leads(shape, root, id, 0, leaf, steps)
 }
 
 /// How many visits `node` costs, with all that lies below it.
-pub open spec fn visits<N: Shape>(index: N, node: usize) -> nat
+pub open spec fn visits(shape: TreeShape, node: usize) -> nat
     decreases node, 1int, 0int,
 {
-    1 + visits_below(index, node, index.fan_of(node) as nat)
+    1 + visits_below(shape, node, (shape.fan_of)(node) as nat)
 }
 
 /// How many visits the children of `node` before `end` cost.
-pub open spec fn visits_below<N: Shape>(index: N, node: usize, end: nat) -> nat
+pub open spec fn visits_below(shape: TreeShape, node: usize, end: nat) -> nat
     decreases node, 0int, end as int,
 {
     if end == 0 {
         0
     } else {
-        let child = index.child_of(node, end - 1);
-        visits_below(index, node, (end - 1) as nat)
-            + (if child is Some && child->Some_0 < node { visits(index, child->Some_0) } else { 0nat })
+        let child = (shape.child_of)(node, end - 1);
+        visits_below(shape, node, (end - 1) as nat)
+            + (if child is Some && child->Some_0 < node { visits(shape, child->Some_0) } else { 0nat })
     }
 }
 
 /// How many visits are left.
-pub open spec fn visits_left<N: Shape>(index: N, pending: Seq<(usize, Vec<u8>)>) -> nat
+pub open spec fn visits_left(shape: TreeShape, pending: Seq<(usize, Vec<u8>)>) -> nat
     decreases pending.len(),
 {
     if pending.len() == 0 {
         0
     } else {
-        visits_left(index, pending.drop_last()) + visits(index, pending.last().0)
+        visits_left(shape, pending.drop_last()) + visits(shape, pending.last().0)
     }
 }
 
@@ -120,9 +156,9 @@ pub open spec fn listed(leaves: Seq<(usize, (Iid, Iid))>, leaf: usize) -> bool {
 }
 
 /// A node that is still to be visited leads to `leaf`.
-pub open spec fn waits<N: Shape>(index: N, pending: Seq<(usize, Vec<u8>)>, id: Seq<u8>, leaf: usize) -> bool {
+pub open spec fn waits(shape: TreeShape, pending: Seq<(usize, Vec<u8>)>, id: Seq<u8>, leaf: usize) -> bool {
     exists|p: int, steps: nat| 0 <= p < pending.len() && follows(id, pending[p].1@)
-        && #[trigger] leads(index, pending[p].0, id, pending[p].1@.len() as int, leaf, steps)
+        && #[trigger] leads(shape, pending[p].0, id, pending[p].1@.len() as int, leaf, steps)
 }
 
 pub open spec fn added(pending: Seq<(usize, Vec<u8>)>, from: int, node: usize, path: Seq<u8>) -> bool {
@@ -130,110 +166,70 @@ pub open spec fn added(pending: Seq<(usize, Vec<u8>)>, from: int, node: usize, p
 }
 
 /// Every child of `node` before `end` is among the nodes that were added from `from` on.
-pub open spec fn spread<N: Shape>(
-    index: N, node: usize, path: Seq<u8>, digits: bool, pending: Seq<(usize, Vec<u8>)>, from: int, end: int,
+pub open spec fn spread(
+    shape: TreeShape, node: usize, path: Seq<u8>, digits: bool, pending: Seq<(usize, Vec<u8>)>, from: int, end: int,
 ) -> bool {
-    forall|slot: int| 0 <= slot < end && (#[trigger] index.child_of(node, slot)) is Some
-        ==> added(pending, from, index.child_of(node, slot)->Some_0, if digits { path.push(slot as u8) } else { path })
+    forall|slot: int| 0 <= slot < end && (#[trigger] (shape.child_of)(node, slot)) is Some
+        ==> added(pending, from, (shape.child_of)(node, slot)->Some_0, if digits { path.push(slot as u8) } else { path })
 }
 
 /// A visit of the last node loses no leaf: its children wait in its place, or it is the leaf, or no id of its path is asked for.
-proof fn a_visit_loses_no_leaf<N: Shape>(
-    index: N, before: Seq<(usize, Vec<u8>)>, after: Seq<(usize, Vec<u8>)>, id: Seq<u8>, leaf: usize,
+proof fn a_visit_loses_no_leaf(
+    shape: TreeShape, before: Seq<(usize, Vec<u8>)>, after: Seq<(usize, Vec<u8>)>, id: Seq<u8>, leaf: usize,
 )
     requires
         before.len() > 0, before.len() - 1 <= after.len(),
         forall|p: int| 0 <= p < before.len() - 1 ==> #[trigger] after[p] == before[p],
-        waits(index, before, id, leaf),
-        follows(id, before.last().1@) ==> match index.kind_of(before.last().0) {
+        waits(shape, before, id, leaf),
+        follows(id, before.last().1@) ==> match (shape.kind_of)(before.last().0) {
             Kind::Nil => true,
             Kind::Leaf => true,
-            Kind::Digits => spread(index, before.last().0, before.last().1@, true, after, before.len() - 1,
-                index.fan_of(before.last().0)),
-            Kind::Dates => spread(index, before.last().0, before.last().1@, false, after, before.len() - 1,
-                index.fan_of(before.last().0)),
+            Kind::Digits => spread(shape, before.last().0, before.last().1@, true, after, before.len() - 1,
+                (shape.fan_of)(before.last().0)),
+            Kind::Dates => spread(shape, before.last().0, before.last().1@, false, after, before.len() - 1,
+                (shape.fan_of)(before.last().0)),
         },
     ensures
-        waits(index, after, id, leaf)
-            || (follows(id, before.last().1@) && index.kind_of(before.last().0) is Leaf && before.last().0 == leaf),
+        waits(shape, after, id, leaf)
+            || (follows(id, before.last().1@) && (shape.kind_of)(before.last().0) is Leaf && before.last().0 == leaf),
 {
     let (p, steps) = choose|p: int, steps: nat| 0 <= p < before.len() && follows(id, before[p].1@)
-        && #[trigger] leads(index, before[p].0, id, before[p].1@.len() as int, leaf, steps);
+        && #[trigger] leads(shape, before[p].0, id, before[p].1@.len() as int, leaf, steps);
     if p < before.len() - 1 {
         assert(after[p] == before[p]);
-        assert(leads(index, after[p].0, id, after[p].1@.len() as int, leaf, steps));
+        assert(leads(shape, after[p].0, id, after[p].1@.len() as int, leaf, steps));
     } else {
         let node = before.last().0;
         let path = before.last().1@;
         let from = before.len() - 1;
         assert(before[p] == before.last());
-        match index.kind_of(node) {
+        match (shape.kind_of)(node) {
             Kind::Nil => {},
             Kind::Leaf => {},
             Kind::Digits => {
                 let digit = iid_digit(id, path.len() as int);
-                assert(index.child_of(node, digit) is Some);
-                let next = index.child_of(node, digit)->Some_0;
+                assert((shape.child_of)(node, digit) is Some);
+                let next = (shape.child_of)(node, digit)->Some_0;
                 let longer = path.push(digit as u8);
                 assert(added(after, from, next, longer));
                 let q = choose|q: int| from <= q < after.len() && (#[trigger] after[q]).0 == next && after[q].1@ == longer;
                 assert forall|i: int| 0 <= i < longer.len() implies #[trigger] iid_digit(id, i) == longer[i] as int by {
                     if i < path.len() { assert(longer[i] == path[i]); }
                 }
-                assert(leads(index, after[q].0, id, after[q].1@.len() as int, leaf, (steps - 1) as nat));
+                assert(leads(shape, after[q].0, id, after[q].1@.len() as int, leaf, (steps - 1) as nat));
             },
             Kind::Dates => {
-                let slot = choose|slot: int| 0 <= slot < index.fan_of(node) && (#[trigger] index.child_of(node, slot)) is Some
-                    && leads(index, index.child_of(node, slot)->Some_0, id, path.len() as int, leaf, (steps - 1) as nat);
-                let next = index.child_of(node, slot)->Some_0;
+                let slot = choose|slot: int| 0 <= slot < (shape.fan_of)(node) && (#[trigger] (shape.child_of)(node, slot)) is Some
+                    && leads(shape, (shape.child_of)(node, slot)->Some_0, id, path.len() as int, leaf, (steps - 1) as nat);
+                let next = (shape.child_of)(node, slot)->Some_0;
                 assert(added(after, from, next, path));
                 let q = choose|q: int| from <= q < after.len() && (#[trigger] after[q]).0 == next && after[q].1@ == path;
-                assert(leads(index, after[q].0, id, after[q].1@.len() as int, leaf, (steps - 1) as nat));
+                assert(leads(shape, after[q].0, id, after[q].1@.len() as int, leaf, (steps - 1) as nat));
             },
         }
     }
 }
 
-}
-
-/// The page index of a file.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Nodes: Shape {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.kind_of(node)))]
-    fn kind(&self, node: usize) -> Kind;
-
-    /// How many places for children the node has.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.fan_of(node)))]
-    fn fan(&self, node: usize) -> usize;
-
-    /// The child of `node` at `slot`, which comes before `node` in the file.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        requires slot < self.fan_of(node),
-        ensures
-            out == self.child_of(node, slot as int),
-            out matches Some(child) ==> child < node,
-    ))]
-    fn child(&self, node: usize, slot: usize) -> Option<usize>;
-}
-
-/// The ids that a read wants.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Selection: Selects {
-    /// Whether an id between `lower` and `upper` may be one that the read wants.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        !out ==> forall|id: Seq<u8>| #[trigger] self.wants(id) && id.len() == 16 ==> !between(lower.0@, id, upper.0@),
-    ))]
-    fn may_want(&self, lower: &Iid, upper: &Iid) -> bool;
-}
-
-/// A read that walks an index.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Walker<E>: Selection {
-    /// Ends the walk when the read was cancelled.
-    fn check(&self) -> Result<(), E>;
-
-    /// The refusal of a path that is longer than an id.
-    fn no_path(&self) -> E;
 }
 
 /// The leaves that a walk reached, each with the ends of its path, and the depth of the deepest branch over ids.
@@ -257,16 +253,29 @@ fn below(path: &[u8], digit: Option<u8>) -> Vec<u8> {
     out
 }
 
-/// Every leaf of the tree under `root` that may hold rows of an id that `read` wants. An id with the first `depth` digits of
-/// a wanted one has no other leaf.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out matches Ok(reached) ==> forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16
-        && #[trigger] reaches(*index, root, id, leaf) ==> listed(reached.leaves@, leaf),
-    out matches Ok(reached) ==> forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16
-        && other.len() == 16 && #[trigger] alike(id, other, reached.depth as int) && #[trigger] reaches(*index, root, other, leaf)
-        ==> listed(reached.leaves@, leaf),
+/// Every leaf of the tree under `root` that may hold rows of an id that `may_want` selects. An id with the first `depth`
+/// digits of a wanted one has no other leaf.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires
+        index_callable(index),
+        forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
+        check.requires(()),
+        no_path.requires(()),
+    ensures
+        out matches Ok(reached) ==> forall|shape: TreeShape, wants: spec_fn(Seq<u8>) -> bool|
+            #[trigger] index_ops(index, shape) && #[trigger] selects(may_want, wants) ==> {
+            &&& forall|id: Seq<u8>, leaf: usize| wants(id) && id.len() == 16
+                && #[trigger] reaches(shape, root, id, leaf) ==> listed(reached.leaves@, leaf)
+            &&& forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| wants(id) && id.len() == 16
+                && other.len() == 16 && #[trigger] alike(id, other, reached.depth as int) && #[trigger] reaches(shape, root, other, leaf)
+                ==> listed(reached.leaves@, leaf)
+        },
 ))]
-pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Result<Reached, E> {
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::exec_allows_no_decreases_clause)]
+pub fn walk<
+    K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: Fn(usize, usize) -> Option<usize>,
+    W: Fn(&Iid, &Iid) -> bool, Ch: Fn() -> Result<(), E>, Np: Fn() -> E, E,
+>(index: IndexOps<K, F, C>, root: usize, may_want: W, check: Ch, no_path: Np) -> Result<Reached, E> {
     let mut leaves: Vec<(usize, (Iid, Iid))> = Vec::new();
     let mut depth: usize = 0;
     let mut pending: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -274,23 +283,28 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
     pending.push((root, start));
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        assert forall|other: Seq<u8>, leaf: usize| #[trigger] reaches(*index, root, other, leaf)
-            implies waits(*index, pending@, other, leaf) by {
-            let steps = choose|steps: nat| #[trigger] leads(*index, root, other, 0, leaf, steps);
+        assert forall|shape: TreeShape, other: Seq<u8>, leaf: usize|
+            #[trigger] index_ops(index, shape) && #[trigger] reaches(shape, root, other, leaf)
+            implies waits(shape, pending@, other, leaf) by {
+            let steps = choose|steps: nat| #[trigger] leads(shape, root, other, 0, leaf, steps);
             assert(pending@[0].0 == root && pending@[0].1@.len() == 0);
             assert(follows(other, pending@[0].1@));
-            assert(leads(*index, pending@[0].0, other, pending@[0].1@.len() as int, leaf, steps));
+            assert(leads(shape, pending@[0].0, other, pending@[0].1@.len() as int, leaf, steps));
         }
         assert(pending@[0].1@.len() == 0);
     }
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
+            index_callable(index),
+            forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
+            check.requires(()), no_path.requires(()),
             forall|p: int| 0 <= p < pending@.len() ==> (#[trigger] pending@[p]).1@.len() <= depth,
-            forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && other.len() == 16
-                && #[trigger] alike(id, other, depth as int) && #[trigger] reaches(*index, root, other, leaf)
-                ==> listed(leaves@, leaf) || waits(*index, pending@, other, leaf),
+            forall|shape: TreeShape, wants: spec_fn(Seq<u8>) -> bool|
+                #[trigger] index_ops(index, shape) && #[trigger] selects(may_want, wants) ==>
+                forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| wants(id) && id.len() == 16 && other.len() == 16
+                    && #[trigger] alike(id, other, depth as int) && #[trigger] reaches(shape, root, other, leaf)
+                    ==> listed(leaves@, leaf) || waits(shape, pending@, other, leaf),
         ensures pending@.len() == 0,
-        decreases visits_left(*index, pending@),
     ))]
     loop {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -308,15 +322,14 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
                 assert(pending@[p] == before[p]);
             }
             assert(pending@ =~= before.drop_last());
-            assert(visits_left(*index, before) == visits_left(*index, before.drop_last()) + visits(*index, node));
         }
-        read.check()?;
-        let Some((lower, upper)) = path_bounds(path.as_slice()) else { return Err(read.no_path()) };
+        check()?;
+        let Some((lower, upper)) = path_bounds(path.as_slice()) else { return Err(no_path()) };
         let (lower, upper) = (Iid(lower), Iid(upper));
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost ends = (lower.0@, upper.0@); }
-        if read.may_want(&lower, &upper) {
-            let digits = match index.kind(node) {
+        if may_want(&lower, &upper) {
+            let digits = match (index.kind)(node) {
                 Kind::Nil => None,
                 Kind::Leaf => {
                     leaves.push((node, (lower, upper)));
@@ -329,24 +342,25 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
                 Kind::Dates => Some(false),
             };
             if let Some(digits) = digits {
-                let fan = index.fan(node);
+                let fan = (index.fan)(node);
                 let mut slot: usize = 0;
                 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
                     invariant
-                        slot <= fan, fan == index.fan_of(node), path@.len() <= 64,
+                        index_callable(index),
+                        (index.fan).ensures((node,), fan),
+                        slot <= fan, path@.len() <= 64,
                         deep <= depth, path@.len() <= deep, digits ==> path@.len() < depth,
                         forall|p: int| 0 <= p < pending@.len() ==> (#[trigger] pending@[p]).1@.len() <= depth,
                         0 < before.len(), before.len() - 1 <= pending@.len(),
                         forall|p: int| 0 <= p < before.len() - 1 ==> #[trigger] pending@[p] == before[p],
-                        spread(*index, node, path@, digits, pending@, before.len() - 1, slot as int),
-                        visits_left(*index, pending@)
-                            == visits_left(*index, before.drop_last()) + visits_below(*index, node, slot as nat),
+                        forall|shape: TreeShape| #[trigger] index_ops(index, shape) ==>
+                            spread(shape, node, path@, digits, pending@, before.len() - 1, slot as int),
                     decreases fan - slot,
                 ))]
                 while slot < fan {
                     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof_decl! { let ghost earlier = pending@; }
-                    if let Some(child) = index.child(node, slot) {
+                    if let Some(child) = (index.child)(node, slot) {
                         let next = below(path.as_slice(), if digits { Some(slot as u8) } else { None });
                         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                         proof_decl! { let ghost at = next@; }
@@ -364,20 +378,19 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
                     }
                     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
-                        assert(visits_below(*index, node, (slot + 1) as nat) == visits_below(*index, node, slot as nat)
-                            + (if index.child_of(node, slot as int) is Some {
-                                visits(*index, index.child_of(node, slot as int)->Some_0)
-                            } else { 0nat }));
-                        assert forall|s: int| 0 <= s < slot + 1 && (#[trigger] index.child_of(node, s)) is Some implies
-                            added(pending@, before.len() - 1, index.child_of(node, s)->Some_0,
-                                if digits { path@.push(s as u8) } else { path@ }) by {
-                            if s < slot {
-                                let to = if digits { path@.push(s as u8) } else { path@ };
-                                let child = index.child_of(node, s)->Some_0;
-                                assert(added(earlier, before.len() - 1, child, to));
-                                let p = choose|p: int| before.len() - 1 <= p < earlier.len()
-                                    && (#[trigger] earlier[p]).0 == child && earlier[p].1@ == to;
-                                assert(pending@[p] == earlier[p]);
+                        assert forall|shape: TreeShape| #[trigger] index_ops(index, shape) implies
+                            spread(shape, node, path@, digits, pending@, before.len() - 1, (slot + 1) as int) by {
+                            assert forall|s: int| 0 <= s < slot + 1 && (#[trigger] (shape.child_of)(node, s)) is Some implies
+                                added(pending@, before.len() - 1, (shape.child_of)(node, s)->Some_0,
+                                    if digits { path@.push(s as u8) } else { path@ }) by {
+                                if s < slot {
+                                    let to = if digits { path@.push(s as u8) } else { path@ };
+                                    let child = (shape.child_of)(node, s)->Some_0;
+                                    assert(added(earlier, before.len() - 1, child, to));
+                                    let p = choose|p: int| before.len() - 1 <= p < earlier.len()
+                                        && (#[trigger] earlier[p]).0 == child && earlier[p].1@ == to;
+                                    assert(pending@[p] == earlier[p]);
+                                }
                             }
                         }
                     }
@@ -387,81 +400,82 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
         }
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
-            assert forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && other.len() == 16
-                && #[trigger] alike(id, other, depth as int) && #[trigger] reaches(*index, root, other, leaf)
-                implies listed(leaves@, leaf) || waits(*index, pending@, other, leaf) by {
-                assert(alike(id, other, deep as int));
-                if listed(found, leaf) {
-                    let k = choose|k: int| 0 <= k < found.len() && (#[trigger] found[k]).0 == leaf;
-                    assert(leaves@[k] == found[k]);
-                } else {
-                    if follows(other, path@) {
-                        assert forall|i: int| 0 <= i < path@.len() implies #[trigger] iid_digit(id, i) == path@[i] as int by {
-                            assert(iid_digit(id, i) == iid_digit(other, i));
-                            assert(iid_digit(other, i) == path@[i] as int);
+            assert forall|shape: TreeShape, wants: spec_fn(Seq<u8>) -> bool|
+                #[trigger] index_ops(index, shape) && #[trigger] selects(may_want, wants) implies
+                forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| wants(id) && id.len() == 16 && other.len() == 16
+                    && #[trigger] alike(id, other, depth as int) && #[trigger] reaches(shape, root, other, leaf)
+                    ==> listed(leaves@, leaf) || waits(shape, pending@, other, leaf) by {
+                assert forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| wants(id) && id.len() == 16 && other.len() == 16
+                    && #[trigger] alike(id, other, depth as int) && #[trigger] reaches(shape, root, other, leaf)
+                    implies listed(leaves@, leaf) || waits(shape, pending@, other, leaf) by {
+                    assert(alike(id, other, deep as int));
+                    if listed(found, leaf) {
+                        let k = choose|k: int| 0 <= k < found.len() && (#[trigger] found[k]).0 == leaf;
+                        assert(leaves@[k] == found[k]);
+                    } else {
+                        if follows(other, path@) {
+                            assert forall|i: int| 0 <= i < path@.len() implies #[trigger] iid_digit(id, i) == path@[i] as int by {
+                                assert(iid_digit(id, i) == iid_digit(other, i));
+                                assert(iid_digit(other, i) == path@[i] as int);
+                            }
+                            a_path_encloses(path@, id, ends.0, ends.1);
                         }
-                        a_path_encloses(path@, id, ends.0, ends.1);
+                        a_visit_loses_no_leaf(shape, before, pending@, other, leaf);
+                        if !waits(shape, pending@, other, leaf) { assert(leaves@[found.len() as int].0 == leaf); }
                     }
-                    a_visit_loses_no_leaf(*index, before, pending@, other, leaf);
-                    if !waits(*index, pending@, other, leaf) { assert(leaves@[found.len() as int].0 == leaf); }
                 }
             }
         }
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        assert forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && #[trigger] reaches(*index, root, id, leaf)
-            implies listed(leaves@, leaf) by {
-            assert(alike(id, id, depth as int));
+        assert forall|shape: TreeShape, wants: spec_fn(Seq<u8>) -> bool|
+            #[trigger] index_ops(index, shape) && #[trigger] selects(may_want, wants) implies
+            forall|id: Seq<u8>, leaf: usize| wants(id) && id.len() == 16 && #[trigger] reaches(shape, root, id, leaf)
+                ==> listed(leaves@, leaf) by {
+            assert forall|id: Seq<u8>, leaf: usize| wants(id) && id.len() == 16 && #[trigger] reaches(shape, root, id, leaf)
+                implies listed(leaves@, leaf) by {
+                assert(alike(id, id, depth as int));
+            }
         }
     }
     Ok(Reached { leaves, depth })
 }
 
-/// What a file says of the ids of its rows.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Bounds: Stores {
-    /// The ends of its partition, if the read asks for them.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out matches Some(ends) ==> forall|id: Seq<u8>| #[trigger] self.holds(id) ==> id.len() == 16
-            && between(ends.0.0@, id, ends.1.0@),
-    ))]
-    fn partition(&self) -> Option<(Iid, Iid)>;
-
-    /// The least and the greatest id that its summary records, if it records them.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out matches Some(ends) ==> forall|id: Seq<u8>| #[trigger] self.holds(id) ==> id.len() == 16
-            && between(ends.0.0@, id, ends.1.0@),
-    ))]
-    fn recorded(&self) -> Option<(Iid, Iid)>;
-
-    /// Whether the file may hold a row of `id`, by its partition and by what earlier reads found.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures !out ==> !self.holds(id.0@)))]
-    fn may_hold(&self, id: &Iid) -> bool;
-}
-
-/// Whether a read leaves out `file`, which it does only where the file holds no row that it wants. `points` are the ids that
+/// Whether a read leaves out a file, which it does only where the file holds no row that it wants. `points` are the ids that
 /// the read wants, if they are few.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires points matches Some(few) ==> forall|id: Seq<u8>| #[trigger] read.wants(id)
-        ==> exists|j: int| 0 <= j < few@.len() && (#[trigger] few@[j]).0@ == id,
-    ensures out ==> forall|id: Seq<u8>| #[trigger] read.wants(id) ==> !file.holds(id),
+    requires
+        forall|id: &Iid| #[trigger] may_hold.requires((id,)),
+        forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
+    ensures
+        out ==> forall|holds: spec_fn(Seq<u8>) -> bool, wants: spec_fn(Seq<u8>) -> bool|
+            #[trigger] holds_bounds(partition, recorded, may_hold, holds)
+            && #[trigger] selects(may_want, wants)
+            && (points matches Some(few) ==> forall|id: Seq<u8>| #[trigger] wants(id)
+                ==> exists|j: int| 0 <= j < few@.len() && (#[trigger] few@[j]).0@ == id)
+            ==> forall|id: Seq<u8>| #[trigger] wants(id) ==> !holds(id),
 ))]
-pub fn leaves_out<F: Bounds, R: Selection>(file: &F, read: &R, points: Option<&[Iid]>) -> bool {
-    if let Some((lower, upper)) = file.partition() {
-        if !read.may_want(&lower, &upper) { return true; }
+pub fn leaves_out<M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
+    partition: Option<(Iid, Iid)>, recorded: Option<(Iid, Iid)>, may_hold: M, may_want: W, points: Option<&[Iid]>,
+) -> bool {
+    if let Some((lower, upper)) = partition {
+        if !may_want(&lower, &upper) { return true; }
     }
-    if let Some((lower, upper)) = file.recorded() {
-        if !read.may_want(&lower, &upper) { return true; }
+    if let Some((lower, upper)) = recorded {
+        if !may_want(&lower, &upper) { return true; }
     }
     let Some(few) = points else { return false };
     let mut at: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant at <= few@.len(), forall|j: int| 0 <= j < at ==> !file.holds((#[trigger] few@[j]).0@),
+        invariant
+            forall|id: &Iid| #[trigger] may_hold.requires((id,)),
+            at <= few@.len(),
+            forall|j: int| 0 <= j < at ==> #[trigger] may_hold.ensures((&few@[j],), false),
         decreases few@.len() - at,
     ))]
     while at < few.len() {
-        if file.may_hold(&few[at]) { return false; }
+        if may_hold(&few[at]) { return false; }
         at += 1;
     }
     true

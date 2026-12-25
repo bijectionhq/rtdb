@@ -8,7 +8,7 @@
 
 use rtdb_log::WitnessedDeadline;
 use rtdb_reclaim_ledger::collection::{SegmentRetirement, SegmentRetirementState};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::extent::{self, Evidence};
@@ -16,6 +16,7 @@ use super::extent::{self, Evidence};
 /// What holds a frame that the journal does not show destroyed.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Held {
     /// A drop was sent, and the regions have not both acknowledged the key's tombstone.
     Tombstone,
@@ -25,7 +26,7 @@ pub(super) enum Held {
     Undropped,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// Whether a lease deadline is over.
@@ -68,7 +69,7 @@ pub(super) open spec fn explains<I>(
 
 /// Judges the frames at or below `through`, where the journal `rows` shows each frame below `frontier` destroyed. `expired` says
 /// whether a lease is over.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|until: WitnessedDeadline| #[trigger] call_requires(expired, (until,)),
     ensures
@@ -82,7 +83,7 @@ pub(super) fn judge<I: Copy, P: Fn(WitnessedDeadline) -> bool>(
     if extent::destroyed(Evidence::Dropped { through, standing: frontier }).is_ok() { return Ok(()); }
     let mut held = Held::Undropped;
     let mut read = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             read <= rows@.len(),
             frontier <= through,
@@ -93,7 +94,7 @@ pub(super) fn judge<I: Copy, P: Fn(WitnessedDeadline) -> bool>(
     ))]
     while read < rows.len() {
         let row = rows[read].1;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(rows@[read as int].1 == row); }
         if row.extent.base <= through {
             if row.state.pending() { return Err(Held::Tombstone); }
