@@ -104,13 +104,13 @@ async fn malformed_timestamp_casts_report_the_accepted_prefix() {
 }
 
 #[tokio::test]
-async fn duration_literals_execute_at_microsecond_precision() {
+async fn duration_literals_keep_every_digit_and_casts_keep_microseconds() {
     for (source, micros) in [
         ("SELECT DURATION 'P1D' as duration", 86_400_000_000),
         ("SELECT DURATION 'PT1H' as duration", 3_600_000_000),
         ("SELECT DURATION 'P1DT2H' as duration", 93_600_000_000),
         ("SELECT DURATION 'P-1DT2H' as duration", -79_200_000_000),
-        ("SELECT DURATION 'PT-0.123456789S'", -123_456),
+        ("SELECT 'PT-0.123456789S'::DURATION", -123_456),
         ("SELECT CAST(2.01 AS DURATION)", 2_010_000),
         ("SELECT CAST(-4.02 AS DURATION)", -4_020_000),
         ("SELECT CAST(8396932.406053 AS DURATION)", 8_396_932_406_053),
@@ -119,6 +119,9 @@ async fn duration_literals_execute_at_microsecond_precision() {
         let value = V::Duration { value: micros, unit: U::Microsecond };
         assert_eq!(query(source, "UTC").await.unwrap(), (value.logical_type(), value), "{source}");
     }
+    let value = V::Duration { value: -123_456_789, unit: U::Nanosecond };
+    assert_eq!(query("SELECT DURATION 'PT-0.123456789S'", "UTC").await.unwrap(), (value.logical_type(), value));
+    assert!(query("SELECT DURATION 'P200000DT0.000000001S'", "UTC").await.is_err());
 }
 
 #[tokio::test]

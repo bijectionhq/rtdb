@@ -16,8 +16,7 @@ use rtdb_plan::{
 };
 use rtdb_value::{
     error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
-    logical::{LogicalType, ScalarType, TimeUnit},
+    logical::{LogicalType, ScalarType},
     value::Value,
 };
 
@@ -617,17 +616,11 @@ impl<'a> ProgramBinder<'a> {
             )),
 
             Expr::DurationLiteral(lit) => {
-                let micros = i64::try_from(lit.nanoseconds() / 1_000).map_err(|_| {
-                    Anomaly::from_code(OVERFLOW_ERROR, "Duration literal exceeds microsecond range")
-                })?;
-                let value = Value::Duration {
-                    value: micros,
-                    unit: TimeUnit::Microsecond,
-                };
+                let (value, unit) = lit.ticks()?;
                 Ok((
                     ProgramNode::Lowered(LoweredNode::Literal {
-                        data_type: LogicalType::Scalar(ScalarType::Duration(TimeUnit::Microsecond)),
-                        value,
+                        data_type: LogicalType::Scalar(ScalarType::Duration(unit)),
+                        value: Value::Duration { value, unit },
                     }),
                     NodeFacts {
                         has_column_ref: false,

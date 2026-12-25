@@ -354,8 +354,8 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
     let statement = PreparedSql::prepare(
-        "SELECT $1 + DURATION 'P1DT0.0000019S' AS later, DURATION 'P1DT0.0000019S' + $1 AS also_later, \
-         $1 - DURATION 'P1DT0.0000019S' AS earlier, $1 + INTERVAL '1' DAY AS calendar_later",
+        "SELECT $1 + DURATION 'P1DT0.000001S' AS later, DURATION 'P1DT0.000001S' + $1 AS also_later, \
+         $1 - DURATION 'P1DT0.000001S' AS earlier, $1 + INTERVAL '1' DAY AS calendar_later",
         &context, PrepareOptions::default(),
     ).unwrap();
     let timezone = "America/New_York";

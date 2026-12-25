@@ -233,6 +233,17 @@ impl DurationLiteral {
         i128::from(self.seconds) * NANOS_PER_SECOND + i128::from(self.nanosecond)
     }
 
+    /// Microseconds, or nanoseconds where the text names a part of a microsecond. A whole second decides nothing here.
+    pub fn unit(self) -> TimeUnit {
+        crate::exact_ticks::exact_ticks(self.nanosecond.into()).map_or(TimeUnit::Microsecond, |(_, unit)| unit)
+    }
+
+    /// The exact ticks of [`Self::unit`], or an overflow where 64 bits do not hold them.
+    pub fn ticks(self) -> Result<(i64, TimeUnit)> {
+        crate::exact_ticks::exact_ticks(self.nanoseconds())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Duration exceeds a 64-bit count of its precision"))
+    }
+
     #[allow(clippy::expect_used, reason = "A `String` takes every write, and `write_iso_duration` fails for nothing else.")]
     pub fn to_iso_string(self) -> String {
         let mut text = String::with_capacity(Self::MAX_TEXT_LEN);
@@ -767,6 +778,11 @@ mod tests {
     #[test]
     fn duration_literals_round_trip_and_refuse_invalid_forms() {
         let duration = DurationLiteral::parse("-PT9223372037.000000001S").unwrap();
+        assert_eq!((duration.unit(), duration.ticks().is_err()), (TimeUnit::Nanosecond, true));
+        for (text, ticks) in [("-PT0.0000015S", (-1_500, TimeUnit::Nanosecond)), ("-PT0.000001S", (-1, TimeUnit::Microsecond)), ("P1D", (86_400_000_000, TimeUnit::Microsecond))] {
+            let duration = DurationLiteral::parse(text).unwrap();
+            assert_eq!((duration.unit(), duration.ticks().unwrap()), (ticks.1, ticks), "{text}");
+        }
         assert_eq!(duration.nanoseconds(), -9_223_372_037_000_000_001);
         assert_eq!(duration.to_string(), "PT-2562047H-47M-17.000000001S");
         assert_eq!(DurationLiteral::parse("p2dt3h4m5,5s").unwrap().nanoseconds(), ((2 * 86400 + 3 * 3600 + 4 * 60 + 5) as i128) * NANOS_PER_SECOND + 500_000_000);

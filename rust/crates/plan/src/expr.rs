@@ -389,7 +389,7 @@ impl Expr {
         use UnaryOp as U;
         match self {
             Self::Literal(value) => value.logical_type(),
-            Self::DurationLiteral(_) => LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Microsecond)),
+            Self::DurationLiteral(duration) => LogicalType::Scalar(ScalarType::Duration(duration.unit())),
             Self::Column { data_type, .. } | Self::Parameter { data_type, .. }
             | Self::Correlated { data_type, .. }
             | Self::Field { data_type, .. } => data_type.clone(),

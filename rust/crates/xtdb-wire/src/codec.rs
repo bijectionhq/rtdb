@@ -23,9 +23,9 @@ use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
 use rtdb_value::numeric::cast_number;
 use rtdb_value::ordered::StructFields;
 use rtdb_value::period_relation::Period;
-use rtdb_value::sql_time::{parse_sql_timestamp_micros, parse_timestamp};
+use rtdb_value::sql_time::{parse_sql_timestamp_literal, parse_timestamp};
 use rtdb_value::temporal_text::{
-    TextDialect, date as date_text, format_iso_duration, interval as interval_text, interval_parts,
+    DurationLiteral, TextDialect, date as date_text, format_iso_duration, interval as interval_text, interval_parts,
     nanos, time_text, timestamp_with_dialect as timestamp_text,
 };
 use rtdb_value::timestamp::Timestamp;
@@ -435,17 +435,23 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
             Value::instant(micros, TimeUnit::Microsecond, "UTC")
         }
         "time/instant" => {
-            let (value, _) = parse_zoned_timestamp(string()?)?;
-            Value::instant(value, TimeUnit::Microsecond, "UTC")
+            let (value, unit, _) = parse_zoned_timestamp(string()?)?;
+            Value::instant(value, unit, "UTC")
         }
         "time/zoned-date-time" | "time/offset-date-time" => {
-            let (value, zone) = parse_zoned_timestamp(string()?)?;
-            Value::instant(value, TimeUnit::Microsecond, zone)
+            let (value, unit, zone) = parse_zoned_timestamp(string()?)?;
+            Value::instant(value, unit, zone)
         }
-        "time/date-time" => rtdb_pg_codec::read_text(1114, string()?)?,
+        "time/date-time" => match parse_sql_timestamp_literal(string()?)? {
+            (value, unit, None) => Value::timestamp(value, unit, None)?,
+            _ => return Err(malformed("Local timestamp takes no offset or region")),
+        },
         "time/date" => rtdb_pg_codec::read_text(1082, string()?)?,
         "time/time" => rtdb_pg_codec::read_text(1083, string()?)?,
-        "time/duration" => rtdb_pg_codec::read_text(11112, string()?)?,
+        "time/duration" => {
+            let (value, unit) = DurationLiteral::parse(string()?).map_err(malformed)?.ticks()?;
+            Value::Duration { value, unit }
+        }
         "xtdb/interval" => {
             let text = string()?;
             if matches_interval(text) {
@@ -530,10 +536,11 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
     })
 }
 
-fn parse_zoned_timestamp(text: &str) -> Result<(i64, String), TransitRefusal> {
-    let (value, zone) = parse_sql_timestamp_micros(text)?;
+/// The exact ticks of an instant, in microseconds, or in nanoseconds where the text names a part of a microsecond.
+fn parse_zoned_timestamp(text: &str) -> Result<(i64, TimeUnit, String), TransitRefusal> {
+    let (value, unit, zone) = parse_sql_timestamp_literal(text)?;
     let zone = zone.ok_or_else(|| malformed("Zoned timestamp requires an offset or region"))?;
-    Ok((value, ZoneId::parse(&zone)?.to_string()))
+    Ok((value, unit, ZoneId::parse(&zone)?.to_string()))
 }
 
 fn parse_uuid(text: &str) -> Result<[u8; 16], TransitRefusal> {
@@ -1018,6 +1025,23 @@ mod tests {
 
         let msgpack = TransitCodec::encode_msgpack(&doc).unwrap();
         assert_eq!(TransitCodec::decode_msgpack(&msgpack).unwrap(), doc);
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_time_keeps_each_nanosecond_that_it_names() {
+        for (tag, text, value) in [
+            ("instant", "1970-01-01T00:00:01.000000001Z", Value::instant(1_000_000_001, TimeUnit::Nanosecond, "UTC")),
+            ("instant", "1970-01-01T00:00:01.000001Z", Value::instant(1_000_001, TimeUnit::Microsecond, "UTC")),
+            ("zoned-date-time", "1970-01-01T01:00:00.0000019+01:00", Value::instant(1_900, TimeUnit::Nanosecond, "+01:00")),
+            ("date-time", "1970-01-01T00:00:00.0000019", Value::timestamp(1_900, TimeUnit::Nanosecond, None).unwrap()),
+            ("duration", "PT-0.0000015S", Value::Duration { value: -1_500, unit: TimeUnit::Nanosecond }),
+            ("duration", "P1D", Value::Duration { value: 86_400_000_000, unit: TimeUnit::Microsecond }),
+        ] {
+            assert_eq!(decoded(format!("[\"~#time/{tag}\",\"{text}\"]").as_bytes()).unwrap(), value, "{text}");
+        }
+        assert!(decoded(br#"["~#time/instant","2300-01-01T00:00:00.000000001Z"]"#).is_err());
+        assert!(decoded(br#"["~#time/date-time","1970-01-01T00:00:00Z"]"#).is_err());
     }
 
     #[test]
