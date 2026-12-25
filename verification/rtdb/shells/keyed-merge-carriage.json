@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
       "require": {
-        "only placed routed receipts may be ahead of the receiver's transaction head": "(?s)let past_head = \\*version > cut\\.version\\(\\) && \\(\\*version >= placement \\|\\| record\\.local_slots\\(\\)\\.is_some\\(\\)\\);\\s*\\*version < floor \\|\\| !self\\.covers\\(\\*version\\) \\|\\| past_head\\s*\\|\\| record\\.database\\(\\) != self\\.signer\\(\\*version, cut\\.database_id\\(\\)\\)"
+        "only placed routed receipts may be ahead of the receiver's transaction head": "!signers::on_line\\(\\*version, floor, cut\\.version\\(\\), placement, record\\.local_slots\\(\\)\\.is_some\\(\\)\\)\\s*\\|\\| !self\\.covers\\(\\*version\\) \\|\\| record\\.database\\(\\) != self\\.signer\\(\\*version, cut\\.database_id\\(\\)\\)"
       }
     }
   ]

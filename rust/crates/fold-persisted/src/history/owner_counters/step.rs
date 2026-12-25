@@ -80,9 +80,76 @@ pub(super) fn retried(attempt: u32, next: u32, at: i64, delay: u64) -> Option<i6
     Some(at + delay as i64)
 }
 
+/// The amount that an add to a counter that closes at `close_at` finds. `standing` says when the counter closes that has the
+/// address, and what it holds while it is owed. An add changes no counter that was tried, parked or retired, for its receiver
+/// can have it already, and none that closes at another time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    standing is None ==> out == Some(0u128),
+    standing matches Some((closes, owed)) ==> (out is Some <==> closes == close_at && owed is Some && owed->Some_0.1 == 0),
+    standing is Some && out is Some ==> out->Some_0 == standing->Some_0.1->Some_0.0,
+))]
+pub(super) fn found(standing: Option<(i64, Option<(u128, u32)>)>, close_at: i64) -> Option<u128> {
+    let Some((closes, owed)) = standing else { return Some(0) };
+    match owed {
+        Some((amount, attempt)) => if closes == close_at && attempt == 0 { Some(amount) } else { None },
+        None => None,
+    }
+}
+
+/// A counter that is still owed.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Owed {
+    /// It was opened in another tenure than the one that settles.
+    pub(super) other_tenure: bool,
+    pub(super) revision: u64,
+    pub(super) due_micros: i64,
+    pub(super) attempt: u32,
+}
+
+/// What a settlement does to the counter.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Settled {
+    /// It was made for another image of the counter.
+    OtherRevision,
+    /// The counter is still open, or the retry is not its next one.
+    Refused,
+    /// The counter is owed no more.
+    Ends,
+    /// The counter is tried again.
+    Waits { due_micros: i64, attempt: u32 },
+}
+
+/// Judges a settlement of the image `named` at `at`, under the witness `floor`. `retry` is the attempt and the delay that it asks
+/// for, and none ends the counter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is OtherRevision <==> owed.revision != named,
+    // No counter settles while an add can still come.
+    out is Ends || out is Waits ==> owed.due_micros <= floor || (owed.other_tenure && (retry is None || owed.attempt == 0)),
+    out is Ends ==> retry is None,
+    out matches Settled::Waits { due_micros, attempt } ==> retry matches Some(retry)
+        && attempt == retry.0 && attempt == owed.attempt + 1 && due_micros == at + retry.1,
+    // What a page gives as closed at this floor, a settlement ends.
+    owed.revision == named && retry is None
+        && (owed.due_micros <= floor || (owed.other_tenure && owed.attempt == 0)) ==> out is Ends,
+))]
+pub(super) fn settled(owed: Owed, named: u64, retry: Option<(u32, u64)>, floor: i64, at: i64) -> Settled {
+    if owed.revision != named { return Settled::OtherRevision; }
+    let from = settles_from(retry.is_none(), owed.other_tenure, owed.due_micros, owed.attempt);
+    if !closed(from, floor) { return Settled::Refused; }
+    match retry {
+        None => Settled::Ends,
+        Some((next, delay)) => match retried(owed.attempt, next, at, delay) {
+            Some(due_micros) => Settled::Waits { due_micros, attempt: next },
+            None => Settled::Refused,
+        },
+    }
+}
+
 /// Whether an actor that holds `held` counters may open `opened` more. Adds to counters that stand are never refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> opened == 0 || held + opened <= most))]
-pub(super) fn has_room(held: usize, opened: usize, most: usize) -> bool {
+pub(super) fn has_room(held: u64, opened: u64, most: u64) -> bool {
     opened == 0 || (opened <= most && held <= most - opened)
 }
 

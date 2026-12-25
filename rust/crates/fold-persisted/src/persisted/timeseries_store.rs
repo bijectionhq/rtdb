@@ -2360,15 +2360,8 @@ impl InstantSeriesDelta {
     pub fn admit(
         &self, admitted: &rtdb_history::admission::AdmittedSchemas, inventory: &rtdb_history::admission::SchemaInventory,
     ) -> Result<rtdb_history::admission::AdmittedSchemas> {
-        let mut next = admitted.clone();
-        for (family, id) in [(Self::NAME, Self::ID), (InstantSeriesManifest::NAME, InstantSeriesManifest::ID),
-            (crate::sections::TxBatch::NAME, crate::sections::TxBatch::ID)]
-        {
-            if !next.schemas().any(|entry| entry == (family, id)) {
-                next = next.apply(rtdb_history::admission::SchemaAdmitted::from_single(family, id), inventory)?;
-            }
-        }
-        Ok(next)
+        admitted.including([(Self::NAME, Self::ID), (InstantSeriesManifest::NAME, InstantSeriesManifest::ID),
+            (crate::sections::TxBatch::NAME, crate::sections::TxBatch::ID)], inventory)
     }
 }
 mod sample_retention;

@@ -87,3 +87,19 @@ pub(super) fn coverage(from: Option<u64>, unsigned: Option<u64>, first: u64) -> 
 pub(super) fn possible(from: u64, head: u64, birth: u64, floor: u64) -> bool {
     from > 0 && from - 1 <= later(later(head, birth), floor)
 }
+
+/// Whether a stored line says rightly from where it signs: one that `admitted` the schema of the addresses names a start that a
+/// step of the line could have set, and any other one names none and holds nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> (from is Some <==> admitted),
+    out && from is None ==> empty,
+    out && from is Some ==> 0 < from->Some_0 && from->Some_0 - 1 <= latest(latest(head, birth), floor),
+    from is None && !admitted && empty ==> out,
+    admitted && from is Some && 0 < from->Some_0 && from->Some_0 - 1 <= latest(latest(head, birth), floor) ==> out,
+))]
+pub(super) fn started(from: Option<u64>, admitted: bool, empty: bool, head: u64, birth: u64, floor: u64) -> bool {
+    match from {
+        Some(from) => admitted && possible(from, head, birth, floor),
+        None => !admitted && empty,
+    }
+}

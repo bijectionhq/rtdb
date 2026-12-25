@@ -3724,7 +3724,7 @@ class HistoryShellTests(ShellCase):
         shell = "keyed-merge-carriage"
         self.check_rejected_replacements(shell,
             "only placed routed receipts may be ahead of the receiver's transaction head",
-            "(*version >= placement || record.local_slots().is_some())", ("false",))
+            "placement, record.local_slots().is_some())", ("placement, false)",))
 
     def test_keyed_firing_cursor_mutants(self):
         for law, original, mutant in (

@@ -10,7 +10,7 @@
       "paths": ["rust/crates/fold-persisted/src/history/pins.rs"],
       "require": {
         "both folded placements absorb closed names before admission": "(?s)fn apply_cursor_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);\\s+\\}\\s+let pin = fold_cursor_pin\\(.*?fn apply_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);",
-        "a placement that its own record's witness has passed is not held, and stops no replay": "if !self\\.pins\\.contains_key\\(&name\\) \\{\\s+if !pin\\.holds\\(witnessed_lo\\) \\{ return Ok\\(\\(\\)\\); \\}"
+        "a placement that its own record's witness has passed is not held, and stops no replay": "self\\.expire_pins\\(witnessed_lo\\);(?:(?!\\bfn )[\\s\\S])*?match judge\\(pin, self\\.pins\\.get\\(&name\\)\\.copied\\(\\), refused, witnessed_lo\\) \\{(?:(?!\\bfn )[\\s\\S])*?Placing::Nothing => return Ok\\(\\(\\)\\),"
       }
     },
     {

@@ -92,6 +92,14 @@ impl HistoryPinState {
     }
 }
 
+/// A record that renews a feed hold, or releases it, comes from the request that the hold is armed on. A release needs a hold.
+pub open spec fn owned(held: Option<HistoryPinState>, asked: Option<PinSettling>) -> bool {
+    asked matches Some(asked) ==> match held {
+        None => asked.on is Refusal,
+        Some(held) => held.settling is None || held.settling == Some(asked),
+    }
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -322,8 +330,12 @@ impl HistoryPinState {
     pub fn covers_acknowledgement(&self, requested: Version) -> bool {
         self.after.is_some_and(|current| requested.0 <= current)
     }
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl HistoryPinState {
     /// Whether the pin still holds: it lapses only by [`rtdb_value::lapse::lapsed`] at its expiry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.expires.passed(witnessed_lo)))]
     pub fn holds(&self, witnessed_lo: Option<WitnessedLower>) -> bool {
         !rtdb_value::lapse::lapsed(self.expires, witnessed_lo)
     }
@@ -388,22 +400,38 @@ pub struct PinSettling {
     pub fence: Timestamp,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PinSettling {
     /// Whether this arming frees its pin on the refusal of `request`: a placement that request would record.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.request@ == request@ && self.on is Refusal)))]
     pub fn places_for(self, request: &[u8; 32]) -> bool {
-        self.request == *request && self.on == SettlesOn::Refusal
+        self.names(request) && matches!(self.on, SettlesOn::Refusal)
     }
 
     /// Whether this arming names `request`, on either receipt.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.request@ == request@)))]
     pub fn names(self, request: &[u8; 32]) -> bool {
-        self.request == *request
+        let same = self.request == *request;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(same == (self.request@ =~= request@)); }
+        same
     }
+}
+
+/// Whether two armings are one: the same request, the same answer and the same fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
+fn same_arming(left: PinSettling, right: PinSettling) -> bool {
+    let named = left.names(&right.request);
+    #[cfg(verus_keep_ghost)]
+    proof! { if named { assert(left.request =~= right.request); } }
+    named && left.on.number() == right.on.number() && left.fence.0 == right.fence.0
 }
 
 /// Whether an armed request is past its fence at the folded keeper-witnessed lower bound `witnessed_lo`: no grant orders
 /// it any more, so the register settles it as refused (`PinFenceSettlement`). Judged only at a folded bound: a bound a
 /// caller fetched may pass the fence while a grant below it is still unfolded. It is the end's half of the lease armed at
 /// the fence ([`rtdb_value::lapse::lapsed`], `logkeeper_law::Lease::expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settling.fence.passed(witnessed_lo)))]
 pub fn past_fence(settling: PinSettling, witnessed_lo: Option<WitnessedLower>) -> bool {
     rtdb_value::lapse::lapsed(settling.fence, witnessed_lo)
 }
@@ -586,19 +614,25 @@ pub fn require_same_account(name: &str, held: HistoryPinState, asked: Option<Pin
     Ok(())
 }
 
+/// Whether a request armed as `asked` owns the live hold `held` of the name that it asks for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == owned(held, asked)))]
+pub fn owns_hold(held: Option<HistoryPinState>, asked: Option<PinSettling>) -> bool {
+    let Some(asked) = asked else { return true };
+    match held {
+        None => matches!(asked.on, SettlesOn::Refusal),
+        Some(held) => match held.settling {
+            None => true,
+            Some(first) => same_arming(first, asked),
+        },
+    }
+}
+
 /// A release is a renewal of a live record. Never recreate the predecessor
 /// on a delayed retry after the deciding receipt already removed it.
 pub fn require_feed_owner(name: &str, held: Option<HistoryPinState>, terms: PinTerms) -> Result<()> {
-    if let Some(asked) = terms.settling {
-        match held {
-            None if asked.on == SettlesOn::Commit => (),
-            Some(pin) if pin.settling.is_some_and(|first| first != asked) => (),
-            _ => return Ok(()),
-        }
-        return Err(Anomaly::from_code(CONFLICT, "The settling request does not own this hold")
-            .with_context("pin", name.into()));
-    }
-    Ok(())
+    if owns_hold(held, terms.settling) { return Ok(()); }
+    Err(Anomaly::from_code(CONFLICT, "The settling request does not own this hold")
+        .with_context("pin", name.into()))
 }
 
 /// A live feed hold keeps its original cut, class and account. Record only a longer hold or a new arming.

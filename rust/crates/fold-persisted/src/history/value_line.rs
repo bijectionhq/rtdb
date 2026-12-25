@@ -477,6 +477,21 @@ impl<T> ValueLine<T> {
         last
     }
 
+    /// Whether [`Self::trim_below`] would drop an entry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(),
+        ensures !out ==> kept(self.view(), floor.0) == self.view(),
+    ))]
+    pub fn trims(&self, floor: Version) -> bool {
+        let count = self.reaching(floor);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            kept_from(self.view(), floor.0, count as int);
+            assert(self.view().skip(0) =~= self.view());
+        }
+        count > 1
+    }
+
     /// Drops every entry that no cut from `floor` on reads. The one in force at the floor stays.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).wf(),

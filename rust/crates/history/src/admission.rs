@@ -228,6 +228,16 @@ impl AdmittedSchemas {
     /// The admitted schemas as their snapshot section.
     pub fn section(&self) -> Result<Section> { Ok(Framed::encode(self.0.as_ref())?) }
 
+    /// This set and each of `families` that it lacks.
+    pub fn including(
+        &self, families: impl IntoIterator<Item = (&'static str, SchemaId)>, inventory: &SchemaInventory,
+    ) -> Result<Self> {
+        let lacking: BTreeMap<_, _> = families.into_iter().filter(|family| !self.schemas().any(|held| held == *family))
+            .map(|(family, id)| (family.to_owned(), id)).collect();
+        if lacking.is_empty() { return Ok(self.clone()); }
+        self.apply(SchemaAdmitted(lacking), inventory)
+    }
+
     pub fn apply(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         inventory.require_reads(&self.0)?;
         inventory.require_reads(&admission)?;

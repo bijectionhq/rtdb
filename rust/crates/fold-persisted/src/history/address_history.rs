@@ -1,4 +1,4 @@
-use std::{ops::{Bound, RangeInclusive}, sync::Arc};
+use std::{ops::{Bound, RangeBounds, RangeInclusive}, sync::Arc};
 
 use prost::Message;
 use rtdb_history::change_positions::HashRangeIndex;
@@ -15,17 +15,10 @@ use crate::{
     sections::{KeyedRowAddress, RowAddresses},
 };
 
-use super::signed_line;
+use super::{signed_line, signers::{self, Continuation}};
 
 type Position = (Version, [u8; 32]);
 type PlacePostings = Map<Iid, HashRangeIndex<Position>>;
-
-/// A database that signed the addresses through a version. A regional replacement continues its line under another id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Continuation {
-    database: [u8; 16],
-    through: Version,
-}
 
 /// Signed addresses on this owner's version line, independent of its row images and retained log entries.
 #[derive(Clone, Debug, Default)]
@@ -60,7 +53,7 @@ impl RowAddressHistory {
             return Err(super::invalid("The continued line signs from a version past its cut"));
         }
         // A replacement that committed nothing signed nothing.
-        if self.signed_from.is_some() && self.continued.last().is_none_or(|last| last.through < cut) {
+        if self.signed_from.is_some() && signers::takes_turn(&self.continued, cut) {
             self.continued.push(Continuation { database: previous, through: cut });
         }
         Ok(())
@@ -76,7 +69,7 @@ impl RowAddressHistory {
 
     /// The database whose log signed the commit at `version` of the line that `current` holds now.
     fn signer(&self, version: Version, current: [u8; 16]) -> [u8; 16] {
-        self.continued.iter().find(|held| version <= held.through).map_or(current, |held| held.database)
+        signers::signer(&self.continued, version, current)
     }
 
     pub(crate) fn record(&mut self, addresses: RowAddresses) {
@@ -183,17 +176,18 @@ impl RowAddressHistory {
     pub(crate) fn trim_below(&mut self, floor: Version) {
         self.signed_from = self.signed_from.map(|from| Version(signed_line::trimmed(from.0, floor.0)));
         self.continued.retain(|held| held.through >= floor);
-        while let Some((version, _)) = self.commits.get_min() {
-            if *version >= floor { break; }
-            self.remove(*version);
-        }
+        self.remove_all(..floor);
     }
 
     /// Drops what a restore to `cap` undid. The start stays: the versions between the cap and the marker have no commit.
     pub(crate) fn rewind(&mut self, cap: Version) {
-        while let Some((version, _)) = self.commits.get_max() {
-            if *version <= cap { break; }
-            self.remove(*version);
+        self.remove_all((Bound::Excluded(cap), Bound::Unbounded));
+    }
+
+    fn remove_all(&mut self, versions: impl RangeBounds<Version>) {
+        let gone: Vec<_> = self.commits.range(versions).map(|(version, _)| *version).collect();
+        for version in gone {
+            self.remove(version);
         }
     }
 
@@ -203,23 +197,16 @@ impl RowAddressHistory {
     pub(crate) fn validate(
         &self, cut: Cut, birth: Version, floor: Version, placement: Version, admitted: bool,
     ) -> Result<()> {
-        let started = match self.signed_from {
-            Some(from) => admitted && signed_line::possible(from.0, cut.version().0, birth.0, floor.0),
-            None => !admitted && self.commits.is_empty() && self.continued.is_empty(),
-        };
-        if !started {
+        let empty = self.commits.is_empty() && self.continued.is_empty();
+        if !signed_line::started(self.signed_from.map(|from| from.0), admitted, empty, cut.version().0, birth.0, floor.0) {
             return Err(super::invalid("The row address checkpoint does not say from which version the line is signed"));
         }
-        if !self.continued.is_sorted_by(|left, right| left.through < right.through)
-            || self.continued.iter().any(|held| held.through < floor || held.through > cut.version())
-        {
+        if !signers::turns_within(&self.continued, floor, cut.version()) {
             return Err(super::invalid("The row address checkpoint continues a line past its own cut"));
         }
         if self.commits.iter().any(|(version, record)| {
-            // A merge can carry a routed receipt later than the receiver's last transaction but below its Place.
-            let past_head = *version > cut.version() && (*version >= placement || record.local_slots().is_some());
-            *version < floor || !self.covers(*version) || past_head
-                || record.database() != self.signer(*version, cut.database_id())
+            !signers::on_line(*version, floor, cut.version(), placement, record.local_slots().is_some())
+                || !self.covers(*version) || record.database() != self.signer(*version, cut.database_id())
         }) {
             return Err(super::invalid("The row address checkpoint lies outside its retained version line"));
         }

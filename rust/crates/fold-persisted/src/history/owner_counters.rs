@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
+use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_typed::{
     fence::FenceActor,
     owner_counter::{Add, Address, MAX_ACTOR_COUNTERS, MAX_RETRY_DELAY_MICROS, Outcome, PAGE_SIZE, Settlement, Tenure},
@@ -15,6 +15,7 @@ use rtdb_value::{
     coord::Version,
     error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result},
     schema::Schema,
+    tally,
     timestamp::Timestamp,
 };
 
@@ -51,17 +52,11 @@ impl OwnerCounterEdit {
         admitted: &AdmittedSchemas,
         inventory: &SchemaInventory,
     ) -> Result<AdmittedSchemas> {
-        let mut next = admitted.clone();
-        for (family, id) in [
+        admitted.including([
             (Self::NAME, Self::ID),
             (OwnerCounterSnapshot::NAME, OwnerCounterSnapshot::ID),
             (crate::sections::TxBatch::NAME, crate::sections::TxBatch::ID),
-        ] {
-            if !next.schemas().any(|entry| entry == (family, id)) {
-                next = next.apply(SchemaAdmitted::from_single(family, id), inventory)?;
-            }
-        }
-        Ok(next)
+        ], inventory)
     }
 }
 
@@ -77,6 +72,16 @@ enum Image {
         cause: String,
     },
     Retired,
+}
+
+impl Image {
+    /// The amount, the due time and the attempts of a counter that is still owed.
+    fn pending(&self) -> Option<(u128, i64, u32)> {
+        match self {
+            Self::Pending { amount, due_micros, attempt } => Some((*amount, *due_micros, *attempt)),
+            Self::Parked { .. } | Self::Retired => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -108,37 +113,27 @@ struct Counters {
     histories: BTreeMap<Address, History>,
     pending: BTreeSet<(i64, Address)>,
     /// How many of the pending counters each actor holds.
-    held: BTreeMap<FenceActor, usize>,
+    held: BTreeMap<FenceActor, u64>,
     first_attempt: BTreeSet<Address>,
 }
 
 impl Counters {
     fn index_image(&mut self, address: &Address, image: &Image) {
-        if let Image::Pending {
-            due_micros,
-            attempt,
-            ..
-        } = image
-        {
-            if self.pending.insert((*due_micros, address.clone())) {
-                *self.held.entry(address.actor).or_default() += 1;
-            }
-            if *attempt == 0 {
-                self.first_attempt.insert(address.clone());
-            }
+        let Some((_, due_micros, attempt)) = image.pending() else { return };
+        if self.pending.insert((due_micros, address.clone())) {
+            tally::give(&mut self.held, address.actor, 1);
+        }
+        if attempt == 0 {
+            self.first_attempt.insert(address.clone());
         }
     }
 
+    /// The pending image of `address` that was due at `due_micros` stands no more.
     fn end_pending(&mut self, address: &Address, due_micros: i64) {
-        if !self.pending.remove(&(due_micros, address.clone())) {
-            return;
+        if self.pending.remove(&(due_micros, address.clone())) {
+            tally::take(&mut self.held, address.actor, 1);
         }
-        if let Some(held) = self.held.get_mut(&address.actor) {
-            *held -= 1;
-            if *held == 0 {
-                self.held.remove(&address.actor);
-            }
-        }
+        self.first_attempt.remove(address);
     }
 
     fn from_histories(histories: BTreeMap<Address, History>) -> Self {
@@ -169,120 +164,69 @@ impl OwnerCounterSnapshot {
         self.0.histories.is_empty()
     }
 
-    fn plan(
-        &self,
-        edit: &OwnerCounterEdit,
-        at: Timestamp,
-    ) -> Result<BTreeMap<Address, (i64, Image)>> {
-        let mut planned = BTreeMap::new();
+    fn plan(&self, edit: &OwnerCounterEdit, at: Timestamp) -> Result<BTreeMap<Address, (i64, Image)>> {
         match &edit.decision {
-            CounterDecision::Add { actor, adds } => {
-                for add in adds {
-                    if !add.valid() || at.0 >= add.key.window_end_micros {
-                        return Err(moved());
-                    }
-                    let address = Address {
-                        tenure: edit.tenure,
-                        actor: *actor,
-                        key: add.key.clone(),
-                    };
-                    let prior = self.0.histories.get(&address).and_then(|history| {
-                        history
-                            .images
-                            .last()
-                            .map(|(_, image)| (history.close_at_micros, image))
-                    });
-                    let previous = match prior {
-                        Some((
-                            close_at,
-                            Image::Pending {
-                                amount, attempt: 0, ..
-                            },
-                        )) if close_at == add.close_at_micros => *amount,
-                        None => 0,
-                        Some(_) => return Err(moved()),
-                    };
-                    let (_, image) = planned.entry(address).or_insert((
-                        add.close_at_micros,
-                        Image::Pending {
-                            amount: previous,
-                            due_micros: add.close_at_micros,
-                            attempt: 0,
-                        },
-                    ));
-                    let Image::Pending {
-                        amount, due_micros, ..
-                    } = image
-                    else {
-                        return Err(moved());
-                    };
-                    if *due_micros != add.close_at_micros {
-                        return Err(moved());
-                    }
-                    *amount = amount
-                        .checked_add(u128::from(add.amount))
-                        .ok_or_else(Anomaly::capacity_exceeded)?;
-                }
-            }
-            CounterDecision::Settle {
-                settlement,
-                witnessed_lo,
-            } => {
-                if !settlement.valid() || settlement.serving_owner != edit.tenure.owner {
-                    return Err(moved());
-                }
-                let history = self
-                    .0
-                    .histories
-                    .get(&settlement.address)
-                    .ok_or_else(moved)?;
-                let Some((
-                    revision,
-                    Image::Pending {
-                        amount,
-                        due_micros,
-                        attempt,
-                    },
-                )) = history.images.last()
-                else {
-                    return Err(moved());
-                };
-                if *revision != settlement.revision {
-                    return Err(Anomaly::from_code(
-                        Kind::Incorrect(IncorrectKind::Invalid).code(),
-                        "A settlement must name the exact pending owner counter revision",
-                    ));
-                }
-                let ends = match settlement.outcome {
-                    Outcome::Retire | Outcome::Park { .. } => true,
-                    Outcome::Retry { .. } => false,
-                };
-                let from = step::settles_from(ends, settlement.address.tenure != edit.tenure, *due_micros, *attempt);
-                if !step::closed(from, witnessed_lo.0) {
-                    return Err(moved());
-                }
-                let image = match &settlement.outcome {
-                    Outcome::Retire => Image::Retired,
-                    Outcome::Park { cause } => Image::Parked {
-                        amount: *amount,
-                        cause: cause.clone(),
-                    },
-                    Outcome::Retry {
-                        delay_micros,
-                        attempt: next,
-                    } => {
-                        let due = step::retried(*attempt, *next, at.0, *delay_micros).ok_or_else(moved)?;
-                        Image::Pending {
-                            amount: *amount,
-                            due_micros: due,
-                            attempt: *next,
-                        }
-                    }
-                };
-                planned.insert(settlement.address.clone(), (history.close_at_micros, image));
+            CounterDecision::Add { actor, adds } => self.plan_adds(edit.tenure, *actor, adds, at),
+            CounterDecision::Settle { settlement, witnessed_lo } => {
+                self.plan_settlement(edit.tenure, settlement, *witnessed_lo, at)
             }
         }
-        Ok(planned)
+    }
+
+    fn plan_adds(&self, tenure: Tenure, actor: FenceActor, adds: &[Add], at: Timestamp) -> Result<BTreeMap<Address, (i64, Image)>> {
+        let mut planned: BTreeMap<Address, (i64, u128)> = BTreeMap::new();
+        for add in adds {
+            if !add.valid() || at.0 >= add.key.window_end_micros {
+                return Err(moved());
+            }
+            let address = Address { tenure, actor, key: add.key.clone() };
+            // A second add of the same batch finds what the first one leaves.
+            let standing = planned.get(&address).map(|(closes, amount)| (*closes, Some((*amount, 0))))
+                .or_else(|| self.standing(&address));
+            let amount = step::found(standing, add.close_at_micros).ok_or_else(moved)?
+                .checked_add(u128::from(add.amount)).ok_or_else(Anomaly::capacity_exceeded)?;
+            planned.insert(address, (add.close_at_micros, amount));
+        }
+        Ok(planned.into_iter().map(|(address, (closes, amount))| {
+            (address, (closes, Image::Pending { amount, due_micros: closes, attempt: 0 }))
+        }).collect())
+    }
+
+    /// When the counter closes, and the amount and the attempts if it is still owed.
+    fn standing(&self, address: &Address) -> Option<(i64, Option<(u128, u32)>)> {
+        let history = self.0.histories.get(address)?;
+        let (_, image) = history.images.last()?;
+        Some((history.close_at_micros, image.pending().map(|(amount, _, attempt)| (amount, attempt))))
+    }
+
+    fn plan_settlement(
+        &self, tenure: Tenure, settlement: &Settlement, witnessed_lo: Timestamp, at: Timestamp,
+    ) -> Result<BTreeMap<Address, (i64, Image)>> {
+        if !settlement.valid() || settlement.serving_owner != tenure.owner {
+            return Err(moved());
+        }
+        let history = self.0.histories.get(&settlement.address).ok_or_else(moved)?;
+        let (revision, image) = history.images.last().ok_or_else(moved)?;
+        let (amount, due_micros, attempt) = image.pending().ok_or_else(moved)?;
+        let retry = match settlement.outcome {
+            Outcome::Retry { delay_micros, attempt } => Some((attempt, delay_micros)),
+            Outcome::Retire | Outcome::Park { .. } => None,
+        };
+        let settled = step::settled(
+            step::Owed { other_tenure: settlement.address.tenure != tenure, revision: revision.0, due_micros, attempt },
+            settlement.revision.0, retry, witnessed_lo.0, at.0,
+        );
+        let image = match (settled, &settlement.outcome) {
+            (step::Settled::OtherRevision, _) => return Err(Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A settlement must name the exact pending owner counter revision",
+            )),
+            (step::Settled::Ends, Outcome::Retire) => Image::Retired,
+            (step::Settled::Ends, Outcome::Park { cause }) => Image::Parked { amount, cause: cause.clone() },
+            (step::Settled::Waits { due_micros, attempt }, Outcome::Retry { .. }) => Image::Pending { amount, due_micros, attempt },
+            (step::Settled::Refused | step::Settled::Ends | step::Settled::Waits { .. }, _) => return Err(moved()),
+        };
+        Ok(BTreeMap::from([(settlement.address.clone(), (history.close_at_micros, image))]))
     }
 
     fn page(
@@ -304,26 +248,13 @@ impl OwnerCounterSnapshot {
         let mut next_due_micros = None;
         for (address, history) in rows.by_ref().take(PAGE_SIZE) {
             last = Some(address);
-            if let Some((
-                revision,
-                Image::Pending {
-                    amount,
-                    due_micros,
-                    attempt,
-                },
-            )) = history.images.entry_at(through)
-            {
-                let due = step::due(address.tenure != serving, *due_micros, *attempt);
-                match step::stand(due, floor.0, due_through.0) {
-                    step::Stand::Closed => counters.push(ClosedCounter {
-                        address: address.clone(),
-                        revision: *revision,
-                        amount: *amount,
-                        attempt: *attempt,
-                    }),
-                    step::Stand::Waits => next_due_micros = Some(step::earliest(next_due_micros, due)),
-                    step::Stand::Later => {}
-                }
+            let Some((revision, image)) = history.images.entry_at(through) else { continue };
+            let Some((amount, due_micros, attempt)) = image.pending() else { continue };
+            let due = step::due(address.tenure != serving, due_micros, attempt);
+            match step::stand(due, floor.0, due_through.0) {
+                step::Stand::Closed => counters.push(ClosedCounter { address: address.clone(), revision: *revision, amount, attempt }),
+                step::Stand::Waits => next_due_micros = Some(step::earliest(next_due_micros, due)),
+                step::Stand::Later => {}
             }
         }
         let next = if rows.peek().is_some() {
@@ -363,23 +294,10 @@ impl OwnerCounterSnapshot {
                     close_at_micros,
                     images: ValueLine::new(),
                 });
-            let ended = match history.images.last() {
-                Some((
-                    _,
-                    Image::Pending {
-                        due_micros,
-                        attempt,
-                        ..
-                    },
-                )) => Some((*due_micros, *attempt)),
-                _ => None,
-            };
+            let ended = history.images.last().and_then(|(_, image)| image.pending());
             history.images.enter(version, image.clone());
-            if let Some((due_micros, attempt)) = ended {
+            if let Some((_, due_micros, _)) = ended {
                 counters.end_pending(&address, due_micros);
-                if attempt == 0 {
-                    counters.first_attempt.remove(&address);
-                }
             }
             counters.index_image(&address, &image);
         }
@@ -460,8 +378,7 @@ impl DbHead {
             .filter(|address| !counters.histories.contains_key(address))
             .collect::<BTreeSet<_>>()
             .len();
-        let held = counters.held.get(actor).copied().unwrap_or_default();
-        if !step::has_room(held, opened, MAX_ACTOR_COUNTERS) {
+        if !step::has_room(tally::held_at(&counters.held, actor), opened as u64, MAX_ACTOR_COUNTERS as u64) {
             return Err(Anomaly::from_code(
                 Kind::Busy(BusyKind::Busy).code(),
                 "The owner counter quota of this actor is full",

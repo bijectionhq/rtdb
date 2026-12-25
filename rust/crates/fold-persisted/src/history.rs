@@ -61,6 +61,8 @@ pub mod settlement;
 mod scoped_hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod signed_line;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod signers;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_admission;

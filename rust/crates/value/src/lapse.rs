@@ -28,7 +28,12 @@
 //! The two do not convert into each other and have no order between them, and a bare [`Timestamp`] is neither. A
 //! [`Duration`] is a span of one host's own clock ([`held_for`]) and is judged against no deadline here.
 
+#![allow(unexpected_cfgs)]
+
 use std::time::Duration;
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadline;
@@ -91,7 +96,24 @@ impl RawSignedLower {
 /// No method exists to subtract `max_ahead_us` a second time, making double
 /// error margins unrepresentable by construction (Phase 8 Lane 05, C15-07).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct WitnessedLower(Timestamp);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl WitnessedLower {
+    pub closed spec fn at(self) -> Timestamp { self.0 }
+}
+
+impl Timestamp {
+    /// The witness has reached this instant. Silence has reached none.
+    pub open spec fn passed(self, witnessed: Option<WitnessedLower>) -> bool {
+        witnessed matches Some(lo) && self.0 <= lo.at().0
+    }
+}
+
+}
 
 impl WitnessedLower {
     pub const fn from_safe_lower(bound: SafeLowerBound) -> Self {
@@ -108,12 +130,16 @@ impl WitnessedLower {
         Self(widened)
     }
 
-    pub const fn as_timestamp(self) -> Timestamp {
-        self.0
-    }
-
     pub const fn as_micros(self) -> i64 {
         self.0.0
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl WitnessedLower {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
+    pub const fn as_timestamp(self) -> Timestamp {
+        self.0
     }
 }
 
@@ -167,8 +193,13 @@ impl WitnessedUpper {
 ///
 /// The judgement is Logkeeper's "past" at the floor (`logkeeper_law::witness_passed`, Lean
 /// `Logkeeper.WitnessedTime.Witness.passed`, laws `PassedSound` and `PassedComplete`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == deadline.passed(witnessed_lo)))]
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<WitnessedLower>) -> bool {
-    deadline::lapsed(deadline, witnessed_lo.map(WitnessedLower::as_timestamp))
+    let floor = match witnessed_lo {
+        Some(witnessed) => Some(witnessed.as_timestamp()),
+        None => None,
+    };
+    deadline::lapsed(deadline, floor)
 }
 
 /// Whether a holder may still act under `deadline`: the [`WitnessedUpper`] of a fresh round lies strictly before it.

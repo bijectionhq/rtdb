@@ -1041,6 +1041,14 @@ rust/crates/fold-persisted/src/history.rs	witnessed	shell	makes the same change 
 rust/crates/fold-persisted/src/history/address_history.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/address_history.rs	keyed	shell	gives back what `keyed_windows`, `commit` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/address_history.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
+rust/crates/fold-persisted/src/history/address_history.rs	begun	shell	hands on `signed_line::begun` and names its refusal
+rust/crates/fold-persisted/src/history/address_history.rs	born	shell	begins at the birth when the parent signs; no address is carried
+rust/crates/fold-persisted/src/history/address_history.rs	signer	shell	hands its line to `signers::signer`
+rust/crates/fold-persisted/src/history/address_history.rs	continued_after	shell	refuses by `signed_line::possible` and adds a turn by `signers::takes_turn`
+rust/crates/fold-persisted/src/history/address_history.rs	validate	shell	refuses by `signed_line::started`, `signers::turns_within`, `signers::on_line` and `signers::signer`, each over every element
+rust/crates/fold-persisted/src/history/address_history.rs	trim_below	shell	moves the start by `signed_line::trimmed` and removes each commit below the floor
+rust/crates/fold-persisted/src/history/address_history.rs	rewind	shell	removes each commit above the cap
+rust/crates/fold-persisted/src/history/address_history.rs	remove_all	shell	removes each commit that the range names
 rust/crates/fold-persisted/src/history/addresses.rs	registered	shell	gives back what `oid` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/addresses.rs	table	shell	gives back what `table_of` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/cold_archive.rs	manifest_keys	shell	gives back what `manifest_keys` answers for its own arguments and fields
@@ -1086,6 +1094,12 @@ rust/crates/fold-persisted/src/history/owner_counters.rs	reindex	shell	gives bac
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_address	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/pins.rs	is_closed	shell	gives back what `holds` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/pins.rs	pin_request_refused	shell	gives back what `request_refused`, `settling_key` answer for its own arguments and fields
+rust/crates/fold-persisted/src/history/pins.rs	apply_pin	shell	refuses a window with `check_window`, expires the register, and has one arm for each answer of `judge`; `fold_pin` judges the rest
+rust/crates/fold-persisted/src/history/pins.rs	apply_cursor_pin	shell	expires the register, leaves a closed name out as `rejects` says, and enters what `fold_cursor_pin` answers
+rust/crates/fold-persisted/src/history/pins.rs	settle_past_fence	shell	drops the fences that `lapsed` names and settles each request that `past_fence` names
+rust/crates/fold-persisted/src/history/pins.rs	expire_pins	shell	drops each pin that `holds` does not name, then prunes the closed names and settles the passed fences
+rust/crates/fold-persisted/src/history/pins.rs	settle_refused	shell	reads the latest end by `latest_freed` before `settle_pins` frees the pins, and fences the request until then
+rust/crates/fold-persisted/src/history/pins.rs	fence	shell	enters what `fenced_until` answers for the fence that stands
 rust/crates/fold-persisted/src/history/principal_revocations.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/principal_revocations.rs	fold	shell	gives back what `extend`, `rows` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/principal_revocations.rs	get	shell	gives back what `get` answers for its own arguments and fields
@@ -2540,6 +2554,16 @@ rust/crates/fold-persisted/src/history.rs	foreign_basis	shell	puts one fixed err
 rust/crates/fold-persisted/src/history.rs	invalid_origin	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/custody_edep.rs	past_cut	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/custody_edep.rs	require_through	shell	gives back what `ends_by` answers for its own arguments and fields
+rust/crates/fold-persisted/src/history/custody_edep.rs	entry	shell	encodes the two sections of a stamped restore side by side
+rust/crates/fold-persisted/src/history/custody_edep.rs	read	shell	hands on the section and requires the dependency beside it
+rust/crates/fold-persisted/src/history/custody_edep.rs	refusal	shell	gives each refusal of `enters` its text
+rust/crates/fold-persisted/src/history/custody_edep.rs	join_at	shell	enters a stamp exactly when `enters` says so
+rust/crates/fold-persisted/src/history/custody_edep.rs	rewind	shell	rewinds a line that `ends_by` refuses; a line that ends by the cap stays as it is
+rust/crates/fold-persisted/src/history/custody_edep.rs	trim_below	shell	trims a line that `trims` names; its contract says that the other lines keep every entry
+rust/crates/fold-persisted/src/history/custody_edep.rs	admitted	shell	names the two families; `including` adds the ones that lack
+rust/crates/fold-persisted/src/history/custody_edep.rs	with_custody_edep	shell	makes the change of `fold_custody_edep` on a copy
+rust/crates/fold-persisted/src/history/custody_edep.rs	with_edep_at	shell	makes the change of `join_edep_at` on a copy, and none without a stamp
+rust/crates/fold-persisted/src/history/custody_edep.rs	with_edep_at_birth	shell	has one arm for each answer of `at_birth`
 rust/crates/fold-persisted/src/history/erasure.rs	kept_count_overflow	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_depth_overflow	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/global_generations.rs	out_of_order	shell	puts one fixed error code and its text together; its caller has already refused
@@ -2547,6 +2571,17 @@ rust/crates/fold-persisted/src/history/group_counts.rs	out_of_range	shell	puts o
 rust/crates/fold-persisted/src/history/held_copies.rs	false_record	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/missing_key.rs	unit_unreadable	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/owner_counters.rs	moved	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/owner_counters.rs	admit	shell	names the three families; `including` adds the ones that lack
+rust/crates/fold-persisted/src/history/owner_counters.rs	pending	shell	gives the three fields of a pending image, and nothing for any other one
+rust/crates/fold-persisted/src/history/owner_counters.rs	standing	shell	gives the close time and the pending fields of the last image
+rust/crates/fold-persisted/src/history/owner_counters.rs	plan	shell	hands each decision to its own plan
+rust/crates/fold-persisted/src/history/owner_counters.rs	plan_adds	shell	walks the adds in order; `found` says what each one finds, and the sum is refused where it does not fit
+rust/crates/fold-persisted/src/history/owner_counters.rs	plan_settlement	shell	has one image for each answer of `step::settled`
+rust/crates/fold-persisted/src/history/owner_counters.rs	page	shell	walks one page of addresses with `step::due`, `step::stand` and `step::earliest`
+rust/crates/fold-persisted/src/history/owner_counters.rs	from_histories	shell	indexes the last image of every history
+rust/crates/fold-persisted/src/history/owner_counters.rs	require_owner_counter_room	shell	counts the new addresses and refuses by `step::has_room`
+rust/crates/fold-persisted/src/history/owner_counters.rs	require_owner_counter_retry_bound	shell	names the refusal of `waits_within_bound`
+rust/crates/fold-persisted/src/history/owner_counters.rs	with_owner_counter_edit	shell	admits the families and folds the edit on a copy
 rust/crates/fold-persisted/src/history/principal_revocations.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/retention.rs	floor_lowered	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/scoped_hold.rs	unavailable	shell	puts one fixed error code and its text together; its caller has already refused

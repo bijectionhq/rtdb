@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use prost::Message;
-use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
+use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_typed::submit::GlobalRef;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, hash::Digest, id::TableRef, schema::{Schema, SchemaId}};
 
@@ -15,18 +15,11 @@ pub struct SetGlobals(pub BTreeMap<Vec<u8>, Digest>);
 
 impl SetGlobals {
     pub fn admit(&self, admitted: &AdmittedSchemas, inventory: &SchemaInventory) -> Result<AdmittedSchemas> {
-        let mut next = admitted.clone();
-        let families = [
+        admitted.including([
             (Self::NAME, Self::ID),
             (GlobalGenerations::NAME, GlobalGenerations::ID),
             (crate::sections::TxBatch::NAME, crate::sections::TxBatch::ID),
-        ];
-        for (family, id) in families {
-            if !next.schemas().any(|entry| entry == (family, id)) {
-                next = next.apply(SchemaAdmitted::from_single(family, id), inventory)?;
-            }
-        }
-        Ok(next)
+        ], inventory)
     }
 }
 

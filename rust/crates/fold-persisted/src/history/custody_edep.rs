@@ -11,7 +11,7 @@ use rtdb_value::{
 
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 
-use super::{DbHead, IndexHead, snapshots::{invalid, malformed}, value_line::{PastCut, Rise, ValueLine}};
+use super::{DbHead, IndexHead, snapshots::{invalid, malformed}, value_line::{PastCut, ValueLine}};
 use crate::{
     proto,
     schemas::{
@@ -19,6 +19,10 @@ use crate::{
         CUSTODY_EDEP_NAME,
     },
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stamp;
+use stamp::{AtBirth, Refused, at_birth, enters};
 
 /// The admitted dependency carried alongside an authenticated owner record.
 /// Decode only after authenticating the owner entry containing this section.
@@ -87,6 +91,13 @@ impl EdepHeadRestore {
 #[derive(Clone, Debug, Default)]
 pub struct CustodyEdepHistory(Arc<ValueLine<u64>>);
 
+fn refusal(refused: Refused) -> Anomaly {
+    invalid(match refused {
+        Refused::Twice => "An erasure dependency increase requires a new owner version",
+        Refused::Late => "An erasure dependency stamp requires a current owner version",
+    })
+}
+
 fn past_cut(_: PastCut) -> Anomaly { invalid("An erasure dependency snapshot exceeds its cut") }
 
 impl CustodyEdepHistory {
@@ -97,12 +108,7 @@ impl CustodyEdepHistory {
     /// Join the contribution at its owner cut. An unchanged value at the same cut is a retry.
     /// A change from several contributors at one cut is folded as one stamp by the caller.
     pub fn join_at(&mut self, version: Version, stamp: u64) -> Result<bool> {
-        match self.0.rise(version, stamp) {
-            Rise::Higher => Ok(Arc::make_mut(&mut self.0).enter(version, stamp)),
-            Rise::Held => Ok(false),
-            Rise::Twice => Err(invalid("An erasure dependency increase requires a new owner version")),
-            Rise::Late => Err(invalid("An erasure dependency stamp requires a current owner version")),
-        }
+        Ok(enters(&self.0, version, stamp).map_err(refusal)? && Arc::make_mut(&mut self.0).enter(version, stamp))
     }
 
     pub fn rewind(&mut self, cap: Version) {
@@ -116,7 +122,7 @@ impl CustodyEdepHistory {
     }
 
     pub fn trim_below(&mut self, floor: Version) {
-        if self.0.reaching(floor) > 1 { Arc::make_mut(&mut self.0).trim_below(floor); }
+        if self.0.trims(floor) { Arc::make_mut(&mut self.0).trim_below(floor); }
     }
 
     pub fn require_through(&self, cut: Version) -> Result<()> { self.0.ends_by(cut).map_err(past_cut) }
@@ -144,12 +150,9 @@ impl Schema for CustodyEdepHistory {
             let version = Version(increase.at_version);
             let stamp = increase.dependency
                 .ok_or_else(|| invalid("A custody dependency increase requires a value"))?;
-            match increases.rise(version, stamp) {
-                Rise::Higher => increases.enter(version, stamp),
-                Rise::Held | Rise::Twice | Rise::Late => {
-                    return Err(invalid("An erasure dependency snapshot requires strict increases"));
-                }
-            };
+            if !(matches!(enters(&increases, version, stamp), Ok(true)) && increases.enter(version, stamp)) {
+                return Err(invalid("An erasure dependency snapshot requires strict increases"));
+            }
         }
         if increases.is_empty() {
             return Err(invalid("A custody dependency history requires a first observation"));
@@ -181,16 +184,10 @@ impl IndexHead {
 
 impl CustodyEdep {
     pub fn admitted(predecessor: &AdmittedSchemas, inventory: &SchemaInventory) -> Result<AdmittedSchemas> {
-        let mut admitted = predecessor.clone();
-        for (family, id) in [
+        predecessor.including([
             (CustodyEdep::NAME, CustodyEdep::ID),
             (CustodyEdepHistory::NAME, CustodyEdepHistory::ID),
-        ] {
-            if !admitted.schemas().any(|entry| entry == (family, id)) {
-                admitted = admitted.apply(SchemaAdmitted::from_single(family, id), inventory)?;
-            }
-        }
-        Ok(admitted)
+        ], inventory)
     }
 }
 
@@ -229,13 +226,11 @@ impl DbHead {
     }
 
     fn with_edep_at_birth(&self, at: Version, stamp: u64) -> Result<Self> {
-        let held = &self.index().custody_edep.0;
-        if held.last_version() != Some(at) {
-            return self.with_edep_at(at, Some(stamp));
-        }
         let mut next = self.clone();
-        if held.rise(at, stamp) == Rise::Twice {
-            Arc::make_mut(&mut next.index_mut().custody_edep.0).restate_last(stamp);
+        match at_birth(&self.index().custody_edep.0, at, stamp) {
+            AtBirth::Joins => return self.with_edep_at(at, Some(stamp)),
+            AtBirth::Raises => Arc::make_mut(&mut next.index_mut().custody_edep.0).restate_last(stamp),
+            AtBirth::Covered => {}
         }
         Ok(next)
     }
