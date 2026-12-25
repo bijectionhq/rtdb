@@ -35,6 +35,7 @@ use crate::{funded::{FundedAllocation, FundedColumn, builder_overflow}, page::Pa
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod bit_run;
+mod row_ends;
 use bit_run::Filled;
 
 /// Common interface implemented by RTDB-owned funded Arrow column builders.
@@ -493,10 +494,10 @@ where
     /// Appends one cell assembled from borrowed pieces.
     pub fn append_value_parts<const N: usize>(&mut self, parts: [&T::Native; N]) -> Result<()> {
         let parts: [&[u8]; N] = parts.map(|part| part.as_ref());
-        let next_len = parts.iter().try_fold(self.values.len(), |len, part| {
-            len.checked_add(part.len()).ok_or_else(builder_overflow)
+        let end = parts.iter().try_fold(self.values.len(), |end, part| {
+            row_ends::grown(end, part.len(), T::Offset::MAX_OFFSET).ok_or_else(builder_overflow)
         })?;
-        let next_offset = T::Offset::from_usize(next_len).ok_or_else(builder_overflow)?;
+        let next_offset = T::Offset::usize_as(end);
         self.ensure_initial_offset()?;
         for part in parts {
             try_extend_from_slice(&mut self.values, part)?;
@@ -682,7 +683,8 @@ where
     }
 
     pub fn append(&mut self, is_valid: bool) -> Result<()> {
-        let next_offset = O::from_usize(self.values.len()).ok_or_else(builder_overflow)?;
+        let before = self.offsets.last().map_or(0, |end| end.as_usize());
+        let next_offset = O::usize_as(row_ends::reached(before, self.values.len(), O::MAX_OFFSET).ok_or_else(builder_overflow)?);
         self.ensure_initial_offset()?;
         try_push(&mut self.offsets, next_offset)?;
         self.nulls.append(is_valid)
@@ -778,7 +780,8 @@ impl<K: FundedColumnBuilder, V: FundedColumnBuilder> FundedMapBuilder<K, V> {
         if self.keys.len() != self.values.len() {
             return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Map keys and values builders must have equal length"));
         }
-        let next_offset = i32::try_from(self.keys.len()).map_err(|_| builder_overflow())?;
+        let before = self.offsets.last().map_or(0, |&end| end as usize);
+        let next_offset = row_ends::reached(before, self.keys.len(), i32::MAX as usize).ok_or_else(builder_overflow)? as i32;
         self.ensure_initial_offset()?;
         try_push(&mut self.offsets, next_offset)?;
         self.nulls.append(is_valid)

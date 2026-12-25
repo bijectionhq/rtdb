@@ -8,7 +8,6 @@ use arrow_array::{
 use arrow_buffer::Buffer;
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, SchemaRef};
-use arrow_select::filter::{FilterBuilder, FilterPredicate};
 use rtdb_budget::{
     credit::Credit,
     memory::{MemoryBudget, MemoryReservation},
@@ -239,7 +238,7 @@ pub fn take_array_bound(array: &dyn Array, indices: &[u32]) -> Result<usize> {
 }
 
 /// Computes a pre-call allocation bound for `arrow_select::take::take_record_batch`.
-pub fn take_batch_bound(batch: &RecordBatch, indices: &[u32]) -> Result<usize> {
+fn take_batch_bound(batch: &RecordBatch, indices: &[u32]) -> Result<usize> {
     let mut bound = 0usize;
     for col in batch.columns() {
         bound = sum_bound(bound, take_array_bound(col.as_ref(), indices)?)?;
@@ -259,18 +258,6 @@ pub fn gather_columns(batch: &RecordBatch, indices: &UInt32Array) -> Result<Vec<
         }
         arrow_select::take::take(column.as_ref(), indices, None).map_err(super::arrow_error)
     }).collect()
-}
-
-/// Bounded wrapper around `arrow_select::take::take`.
-pub fn take(
-    column: &FundedColumn,
-    indices: &UInt32Array,
-    budget: &Arc<MemoryBudget>,
-) -> Result<FundedColumn> {
-    let bound = take_array_bound(column.array().as_ref(), indices.values())?;
-    run_bounded_array(&[column], bound, budget, || {
-        arrow_select::take::take(column.array().as_ref(), indices, None).map_err(super::arrow_error)
-    })
 }
 
 /// Takes non-null indices from a borrowed Arrow array at a boundary without funded input columns.
@@ -366,7 +353,7 @@ pub fn take_from_any_indices(
 }
 
 /// Bounded wrapper around `arrow_select::take::take_record_batch`.
-pub fn take_batch(
+fn take_batch(
     batch: &FundedBatch,
     indices: &UInt32Array,
     budget: &Arc<MemoryBudget>,
@@ -588,19 +575,6 @@ pub fn interleave_from_arrays(
     })
 }
 
-/// Bounded wrapper around `arrow_select::interleave::interleave`.
-pub fn interleave(
-    columns: &[&FundedColumn],
-    indices: &[(usize, usize)],
-    budget: &Arc<MemoryBudget>,
-) -> Result<FundedColumn> {
-    let refs = columns.iter().map(|c| c.array().as_ref()).collect::<Vec<_>>();
-    let bound = interleave_arrays_bound(&refs, indices)?;
-    run_bounded_array(columns, bound, budget, || {
-        arrow_select::interleave::interleave(&refs, indices).map_err(super::arrow_error)
-    })
-}
-
 /// Bounded wrapper around `arrow_select::interleave::interleave_record_batch`.
 pub fn interleave_batches(
     batches: &[&FundedBatch],
@@ -630,24 +604,6 @@ pub fn prep_null_mask_filter_bound(mask: &BooleanArray) -> Result<usize> {
     mul_bound(sum_bound(mask.len().div_ceil(8), 64)?, 2)
 }
 
-/// Bounded wrapper around `arrow_select::filter::prep_null_mask_filter`.
-pub fn prep_null_mask_filter(
-    mask: &FundedColumn,
-    budget: &Arc<MemoryBudget>,
-) -> Result<FundedColumn> {
-    let bools = mask
-        .array()
-        .as_any()
-        .downcast_ref::<BooleanArray>()
-        .ok_or_else(|| {
-            Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Null mask filter requires a BooleanArray")
-        })?;
-    let bound = prep_null_mask_filter_bound(bools)?;
-    run_bounded_array(&[mask], bound, budget, || {
-        Ok(Arc::new(arrow_select::filter::prep_null_mask_filter(bools)) as ArrayRef)
-    })
-}
-
 /// Bounded wrapper around `arrow_select::filter::prep_null_mask_filter` for a borrowed mask.
 pub fn prep_null_mask_filter_from_array(
     mask: &BooleanArray,
@@ -656,160 +612,6 @@ pub fn prep_null_mask_filter_from_array(
     let bound = sum_bound(prep_null_mask_filter_bound(mask)?, mask.get_buffer_memory_size())?;
     run_bounded_array(&[], bound, budget, || {
         Ok(Arc::new(arrow_select::filter::prep_null_mask_filter(mask)) as ArrayRef)
-    })
-}
-
-/// Computes a pre-call allocation bound for `arrow_select::filter::filter` / `FilterPredicate::filter`.
-/// A filter retains at most a subset of the input rows; all-true filters pass through input buffers
-/// with zero new bytes. Transient working memory: none beyond the bounded predicate table.
-pub fn filter_array_bound(array: &dyn Array) -> Result<usize> {
-    let data = array.to_data();
-    let slice_bytes = data.get_slice_memory_size().map_err(super::arrow_error)?;
-    let buf_bytes = array.get_buffer_memory_size();
-    let overhead = buffer_alignment_overhead(&data)?;
-    let bitmap_slack = sum_bound(array.len().div_ceil(8), 64)?;
-    let offset_slack = sum_bound(
-        sum_bound(array.len(), 1)?.checked_mul(std::mem::size_of::<i64>()).ok_or_else(builder_overflow)?,
-        64,
-    )?;
-    mul_bound(
-        sum_bound(sum_bound(slice_bytes.max(buf_bytes), overhead)?, sum_bound(bitmap_slack, offset_slack)?)?,
-        2,
-    )
-}
-
-/// Computes a pre-call allocation bound for `arrow_select::filter::filter_record_batch`.
-pub fn filter_batch_bound(batch: &RecordBatch) -> Result<usize> {
-    let mut bound = 0usize;
-    for col in batch.columns() {
-        bound = sum_bound(bound, filter_array_bound(col.as_ref())?)?;
-    }
-    Ok(bound)
-}
-
-/// Bounded wrapper around `arrow_select::filter::FilterBuilder` / `FilterPredicate`.
-/// Charges the predicate's precomputed index/slice table upfront when `optimize` is enabled.
-pub struct FundedFilterPredicate {
-    predicate: FilterPredicate,
-    _reservation: Arc<MemoryReservation>,
-}
-
-impl FundedFilterPredicate {
-    /// Builds a [`FundedFilterPredicate`] from `mask`, charging its working index table when `optimize` is true.
-    pub fn new(mask: &BooleanArray, optimize: bool, budget: &Arc<MemoryBudget>) -> Result<Self> {
-        let table_bound = if optimize {
-            mask.len()
-                .checked_mul(std::mem::size_of::<(usize, usize)>())
-                .ok_or_else(builder_overflow)?
-        } else {
-            0
-        };
-        let reservation = budget.reserve(table_bound)?;
-        let builder = FilterBuilder::new(mask);
-        let predicate = if optimize {
-            builder.optimize().build()
-        } else {
-            builder.build()
-        };
-        Ok(Self {
-            predicate,
-            _reservation: reservation,
-        })
-    }
-
-    pub fn count(&self) -> usize {
-        self.predicate.count()
-    }
-
-    /// Bounded wrapper around `FilterPredicate::filter`.
-    pub fn filter(
-        &self,
-        column: &FundedColumn,
-        budget: &Arc<MemoryBudget>,
-    ) -> Result<FundedColumn> {
-        let bound = filter_array_bound(column.array().as_ref())?;
-        run_bounded_array(&[column], bound, budget, || {
-            self.predicate
-                .filter(column.array().as_ref())
-                .map_err(super::arrow_error)
-        })
-    }
-
-    /// Bounded wrapper around `FilterPredicate::filter` for a borrowed Arrow array.
-    #[cfg(test)]
-    pub fn filter_from_array(
-        &self,
-        array: &dyn Array,
-        budget: &Arc<MemoryBudget>,
-    ) -> Result<FundedColumn> {
-        let bound = sum_bound(filter_array_bound(array)?, array.get_buffer_memory_size())?;
-        run_bounded_array(&[], bound, budget, || {
-            self.predicate.filter(array).map_err(super::arrow_error)
-        })
-    }
-
-    pub(crate) fn filter_pre_reserved(&self, array: &dyn Array) -> Result<ArrayRef> {
-        self.predicate.filter(array).map_err(super::arrow_error)
-    }
-
-    /// Bounded wrapper around `FilterPredicate::filter_record_batch`.
-    pub fn filter_batch(
-        &self,
-        batch: &FundedBatch,
-        budget: &Arc<MemoryBudget>,
-    ) -> Result<FundedBatch> {
-        if batch.num_columns() == 0 {
-            return FundedBatch::zero_columns(Arc::clone(batch.schema()), self.predicate.count());
-        }
-        let bound = filter_batch_bound(batch.as_record_batch())?;
-        run_bounded_batch(&[batch], bound, budget, || {
-            self.predicate
-                .filter_record_batch(batch.as_record_batch())
-                .map_err(super::arrow_error)
-        })
-    }
-}
-
-/// Bounded wrapper around `arrow_select::filter::filter`.
-pub fn filter(
-    column: &FundedColumn,
-    mask: &BooleanArray,
-    budget: &Arc<MemoryBudget>,
-) -> Result<FundedColumn> {
-    let bound = filter_array_bound(column.array().as_ref())?;
-    run_bounded_array(&[column], bound, budget, || {
-        arrow_select::filter::filter(column.array().as_ref(), mask).map_err(super::arrow_error)
-    })
-}
-
-/// Filters a borrowed Arrow array at a boundary without funded input columns.
-/// Any backing shared with the input is admitted as part of this call's retained output.
-#[cfg(test)]
-pub fn filter_from_array(
-    array: &dyn Array,
-    mask: &BooleanArray,
-    budget: &Arc<MemoryBudget>,
-) -> Result<FundedColumn> {
-    let bound = sum_bound(filter_array_bound(array)?, array.get_buffer_memory_size())?;
-    run_bounded_array(&[], bound, budget, || {
-        arrow_select::filter::filter(array, mask).map_err(super::arrow_error)
-    })
-}
-
-/// Bounded wrapper around `arrow_select::filter::filter_record_batch`.
-pub fn filter_batch(
-    batch: &FundedBatch,
-    mask: &BooleanArray,
-    budget: &Arc<MemoryBudget>,
-) -> Result<FundedBatch> {
-    if batch.num_columns() == 0 {
-        let kept = mask.iter().filter(|v| *v == Some(true)).count();
-        return FundedBatch::zero_columns(Arc::clone(batch.schema()), kept);
-    }
-    let bound = filter_batch_bound(batch.as_record_batch())?;
-    run_bounded_batch(&[batch], bound, budget, || {
-        arrow_select::filter::filter_record_batch(batch.as_record_batch(), mask)
-            .map_err(super::arrow_error)
     })
 }
 
@@ -907,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn borrowed_nullable_take_and_filter_charge_and_release_on_drop() {
+    fn borrowed_nullable_take_and_mask_charge_and_release_on_drop() {
         let input = Int32Array::from(vec![10, 20, 30]);
         let indices = Int32Array::from(vec![Some(2), None, Some(0)]);
         let budget = MemoryBudget::new(1 << 20);
@@ -921,23 +723,12 @@ mod tests {
         drop(taken);
         assert_eq!(budget.used_bytes(), 0);
 
-        let mask = BooleanArray::from(vec![true, false, true]);
-        let filtered = filter_from_array(&input, &mask, &budget).unwrap();
-        let filtered_arr = filtered.array().as_any().downcast_ref::<Int32Array>().unwrap();
-        assert_eq!(filtered_arr.values().as_ref(), &[10, 30]);
-        assert_eq!(budget.used_bytes(), filtered.retained_bytes());
-        drop(filtered);
-        assert_eq!(budget.used_bytes(), 0);
-
         let nullable_mask = BooleanArray::from(vec![Some(true), None, Some(false)]);
         let prepared = prep_null_mask_filter_from_array(&nullable_mask, &budget).unwrap();
         let prepared_bools = prepared.array().as_any().downcast_ref::<BooleanArray>().unwrap();
         assert_eq!(prepared_bools.null_count(), 0);
         assert_eq!(prepared_bools.iter().collect::<Vec<_>>(), vec![Some(true), Some(false), Some(false)]);
-        let pred = FundedFilterPredicate::new(prepared_bools, false, &budget).unwrap();
-        let pred_filtered = pred.filter_from_array(&input, &budget).unwrap();
-        assert_eq!(pred_filtered.array().as_any().downcast_ref::<Int32Array>().unwrap().values().as_ref(), &[10]);
-        drop((pred_filtered, pred, prepared));
+        drop(prepared);
         assert_eq!(budget.used_bytes(), 0);
     }
 }

@@ -4188,6 +4188,16 @@ verification/verus/row_window/laws.rs	-	verus	keep	r-w4-query	A page over a part
 verification/verus/row_window/laws.rs	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
 verification/verus/row_window/proof.rs	-	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
 verification/verus/row_window/proof.rs	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
+rust/crates/columnar/src/builders/row_ends.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+rust/crates/columnar/src/builders/bit_run.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+rust/crates/columnar/src/page.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+rust/crates/columnar/src/builders.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	inferred	active
+verification/verus/built_rows/area.json	-	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+verification/verus/built_rows/area.json	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+verification/verus/built_rows/laws.rs	-	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+verification/verus/built_rows/laws.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+verification/verus/built_rows/proof.rs	-	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+verification/verus/built_rows/proof.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/batch.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active

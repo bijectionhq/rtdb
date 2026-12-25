@@ -1,0 +1,137 @@
+{
+  "summary": "Where the children of a row end that a builder of rtdb_columnar appends: behind those of the row before it, and where an offset of the column can name it. What is appended passes the check of a page and reads back as it was given.",
+  "caller_sources": [
+    "rust/crates/columnar/src/builders.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_ends::grown": "rust/crates/columnar/src/builders/row_ends.rs",
+    "proof::row_ends::reached": "rust/crates/columnar/src/builders/row_ends.rs",
+    "proof::laws::append": "verification/verus/built_rows/laws.rs",
+    "proof::laws::appended_texts_read_back": "verification/verus/built_rows/laws.rs",
+    "proof::laws::a_list_holds_what_was_appended": "verification/verus/built_rows/laws.rs"
+  },
+  "controls": {
+    "the_last_offset_is_refused": {
+      "defect": "A row that ends at the last offset is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "find": "more > most - before {",
+          "replace": "more >= most - before {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_ends_with_its_own_length": {
+      "defect": "A row ends at its own length and not behind the row before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "find": "Some(before + more)",
+          "replace": "Some(more)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_falling_end_is_mended": {
+      "defect": "A list that would end before the last one is taken as an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "find": "if children < before { return None; }",
+          "replace": "if children < before { return Some(before); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_appended_byte_is_repeated": {
+      "defect": "A text is appended as its first byte again and again.",
+      "mutate": [
+        {
+          "file": "verification/verus/built_rows/laws.rs",
+          "find": "bytes.push(more[at]);",
+          "replace": "bytes.push(more[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/built_rows/laws.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_begins_at_its_end": {
+      "defect": "A list begins where it ends.",
+      "mutate": [
+        {
+          "file": "verification/verus/built_rows/laws.rs",
+          "find": "Some(end) => Some((before, end)), None",
+          "replace": "Some(end) => Some((end, end)), None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/built_rows/laws.rs",
+          "function": "a_list_holds_what_was_appended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_past_the_offsets_is_cut": {
+      "defect": "A row that ends past the last offset is cut at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "find": "more > most - before { return None; }",
+          "replace": "more > most - before { return Some(most); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_text_is_skipped": {
+      "defect": "The first text is skipped.",
+      "mutate": [
+        {
+          "file": "verification/verus/built_rows/laws.rs",
+          "find": "    let mut row = 0usize;\n",
+          "replace": "    let mut row = 1usize;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/built_rows/laws.rs",
+          "function": "appended_texts_read_back",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

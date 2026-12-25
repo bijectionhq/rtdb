@@ -1937,10 +1937,10 @@ impl ColumnBatch {
         let picks = compact.checked_mul(selected).and_then(|cells| cells.checked_mul(size_of::<(usize, usize)>())).ok_or_else(size_error)?;
         let bytes = distinct_charges(self.page_charges(), memory)?;
         let reservation = memory.reserve(bytes.saturating_add(picks))?;
-        let predicate = crate::kernel::FundedFilterPredicate::new(selection.mask(), false, memory)?;
+        let predicate = arrow_select::filter::FilterBuilder::new(selection.mask()).build();
         let columns = self.columns.into_iter().map(|column| Ok(match column {
             Column::Arrow { array, field, logical } => Column::Arrow {
-                array: predicate.filter_pre_reserved(array.as_ref()).map_err(|error| invalid(crate::errors::COLUMN_FILTER, error.to_string()))?, field, logical,
+                array: predicate.filter(array.as_ref()).map_err(|error| invalid(crate::errors::COLUMN_FILTER, crate::arrow_error(error).to_string()))?, field, logical,
             },
             Column::Selected(column) => Column::Selected(column.select(selection, span.as_ref())),
         })).collect::<Result<Vec<_>>>()?;
