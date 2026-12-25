@@ -1,0 +1,217 @@
+{
+  "summary": "When a staged index and a learned router may be asked, and how much of a router a page opens. A stage ends at its deadline. A router is activated only after its stage and with every row of its place covered, and one that lost a row which trained it never serves again. A page opens the fewest cells in which each measured probe found the part of its nearest rows that the page asks for.",
+  "caller_sources": [
+    "rust/crates/index/src/generation.rs",
+    "rust/crates/index/src/lifecycle.rs",
+    "rust/crates/index/src/router.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::router_rules::more_cells_find_more": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::all_cells_find_all": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::before_deadline": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::activated": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::tainted": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::retired": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::in_order": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::activation": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::hits": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::found_in": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::cells_with": "rust/crates/index/src/router_rules.rs",
+    "proof::laws::an_ended_stage_stays_ended": "verification/verus/router_rules/laws.rs",
+    "proof::laws::a_tainted_router_never_serves": "verification/verus/router_rules/laws.rs",
+    "proof::laws::a_page_opens_enough_cells": "verification/verus/router_rules/laws.rs",
+    "proof::laws::wanted_is_no_more": "verification/verus/router_rules/laws.rs"
+  },
+  "controls": {
+    "a_stage_lives_at_its_deadline": {
+      "defect": "A stage may still be used at its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "-> bool { now < deadline }\n\n/// Activates",
+          "replace": "-> bool { now <= deadline }\n\n/// Activates"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "before_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncovered_router_is_activated": {
+      "defect": "A router is activated although a segment of its place lacks its section, so a page misses the rows of that segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "    if !covered { return Err(NotActivated::Uncovered); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "activated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tainted_router_is_activated": {
+      "defect": "A router that lost a row which trained it is activated.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "if !staged || at.0 <= staged_at.0 {",
+          "replace": "if at.0 <= staged_at.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "activated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_taint_moves": {
+      "defect": "A second erase moves the version at which a router was ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "if tainted_at.0 <= at.0 { Some(state) } else { None }",
+          "replace": "if tainted_at.0 <= at.0 { Some(RouterGenerationState::Tainted { tainted_at: at }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "tainted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_active_router_is_retired": {
+      "defect": "A router is retired at the version that ended it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "if tainted_at.0 < at.0 { Some(",
+          "replace": "if tainted_at.0 <= at.0 { Some("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_with_an_early_stamp_is_read": {
+      "defect": "A committed row that names an activation at its own stage is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "RouterGenerationState::Active { activated_at } => staged_at.0 < activated_at.0,\n        RouterGenerationState::Tainted { tainted_at } => staged_at.0 <",
+          "replace": "RouterGenerationState::Active { activated_at } => staged_at.0 <= activated_at.0,\n        RouterGenerationState::Tainted { tainted_at } => staged_at.0 <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_router_serves": {
+      "defect": "An active router names no version from which it serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "RouterGenerationState::Active { activated_at } => Some(activated_at),",
+          "replace": "RouterGenerationState::Active { activated_at } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "activation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_remainder_is_hidden": {
+      "defect": "A part that is no whole number of rows is rounded down.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "    1 + whole as usize",
+          "replace": "    if whole > 0 { whole as usize } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "hits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_neighbour_in_the_last_cell_is_missed": {
+      "defect": "A neighbour in the last cell that is opened does not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "if trial[at] <= cells {",
+          "replace": "if trial[at] < cells {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "found_in",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "one_cell_too_few": {
+      "defect": "A page opens one cell less than it needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "            low = middle + 1;\n        }\n    }\n    low\n}",
+          "replace": "            low = middle + 1;\n        }\n    }\n    if low > 0 { low - 1 } else { low }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "cells_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stage_revives": {
+      "defect": "The law speaks of an instant before the deadline.",
+      "mutate": [
+        {
+          "file": "verification/verus/router_rules/laws.rs",
+          "find": "requires now <= later, now >= deadline,",
+          "replace": "requires now >= later, now >= deadline,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/router_rules/laws.rs",
+          "function": "an_ended_stage_stays_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

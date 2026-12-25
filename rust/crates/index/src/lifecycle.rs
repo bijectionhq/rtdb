@@ -2,12 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::activation_step;
+use crate::{activation_step, router_rules};
 pub use crate::activation_step::Preparation;
 
 /// Whether a preparation is before its exclusive deadline in history time.
 pub fn stage_live_at(decision_time: i64, expires_at_micros: i64) -> bool {
-    decision_time < expires_at_micros
+    router_rules::before_deadline(decision_time, expires_at_micros)
 }
 
 /// The label and exclusive deadline supplied when preparing an index.

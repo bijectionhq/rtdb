@@ -10033,3 +10033,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **Every decision about a live pin has a contract (`history/src/history_pin.rs`, 2026-12-25).** Owes the in-place proof of `rust/crates/history` with 14 more functions and 16 new controls, a build of `rtdb-history`, its `history_pin` tests, and the shell plants of `change-feed`, `cursor-hold` and `capacity-refusal`.
 - The opening of a writer: `seat/opening_step.rs` says what is read above the root.
   Owes area `opening_step` (new, 5 controls), shell `multi-replay`, the build and the tests of `rtdb-writer`.
+- When a stage and a learned router may be asked, and how many cells a page opens (index, area `router_rules`).
+  `router_rules.rs` holds the deadline of a stage, the phases of a router, the exact number of hits that a recall asks for and the fewest cells in which a measured probe found them. The laws: a router that lost a row which trained it never serves again, and a page opens enough cells for each measured probe. The recall of the probes that were not measured is a measured promise and no proof.
+  Read, not proved: the distances and the bound of a half space (`split_distance`, `cosine_distance`) are binary64 arithmetic, for which Verus has no rounding. `Node::route` and `Node::probe` compare the same two numbers in the same way.
+  Owes the area with its 11 controls, `section_activation`, the shell tests of `section-coverage`, and the build and tests of `rtdb-index` and `rtdb-tx`.

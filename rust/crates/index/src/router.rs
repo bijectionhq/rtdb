@@ -5,8 +5,9 @@ use std::{cmp::Ordering, collections::{BTreeMap, BinaryHeap}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, field::array as take, order::TotalF64};
 
 use super::{
-    generation::{RouterGeneration, RouterGenerationState},
+    generation::RouterGeneration,
     projection::{MAX_DIMENSIONS, VectorRouting},
+    router_rules,
     section::SectionKey,
 };
 
@@ -95,21 +96,11 @@ impl RouterModel {
     pub fn leaves(&self) -> usize { self.root.leaves() }
 }
 
-/// Least number of hits meeting the encoded binary64 target. Both the
-/// trial and page windows have at most 128 slots. A rounded product can
-/// hide a positive remainder (for example 10 times binary64 0.1).
+/// Least number of hits meeting the encoded binary64 target. Every other target asks for all of them.
 pub fn recall_hits(limit: usize, recall: f64) -> usize {
     if limit == 0 { return 0; }
     if !(0.0 < recall && recall < 1.0) { return limit; }
-    let bits = recall.to_bits();
-    let exponent = bits >> 52;
-    // Subnormals, and any smaller-than-one product with a denominator
-    // wider than u128, need exactly one hit even at usize::MAX.
-    let shift = 1075 - exponent;
-    if shift >= 128 { return 1; }
-    let significand = (1_u64 << 52) | (bits & ((1_u64 << 52) - 1));
-    let numerator = u128::from(significand) * limit as u128;
-    1 + ((numerator - 1) >> shift) as usize
+    router_rules::hits(limit, recall.to_bits())
 }
 
 /// Exact neighbour ranks on a bounded sample at one generation's activation cut.
@@ -154,10 +145,8 @@ impl RouterCalibration {
             return leaves;
         }
         self.trials.iter().map(|trial| {
-            let mut cells: Vec<_> = trial.iter().copied().take(limit).collect();
-            let required = recall_hits(cells.len(), recall);
-            let (_, result, _) = cells.select_nth_unstable(required - 1);
-            usize::from(*result)
+            let (nearest, _) = trial.split_at(limit.min(trial.len()));
+            usize::from(router_rules::cells_with(nearest, recall_hits(nearest.len(), recall)))
         }).max().unwrap_or(leaves)
     }
 
@@ -443,12 +432,7 @@ impl CommittedRouter {
         self.calibration.is_some() && self.calibrated_in.is_none_or(|measured| measured == database)
     }
 
-    pub fn activation(&self) -> Option<Version> {
-        match self.generation.state() {
-            RouterGenerationState::Active { activated_at } => Some(activated_at),
-            RouterGenerationState::Staged | RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => None,
-        }
-    }
+    pub fn activation(&self) -> Option<Version> { router_rules::activation(self.generation.state()) }
 
     /// Whether this router is active and was activated at or below `cut`.
     pub fn serves_at(&self, cut: Version) -> bool {

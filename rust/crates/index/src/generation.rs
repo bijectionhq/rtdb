@@ -8,7 +8,8 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{lifecycle::SectionCoverage, projection::Kind};
+use super::{lifecycle::SectionCoverage, projection::Kind, router_rules::{self, NotActivated}};
+pub use super::router_rules::RouterGenerationState;
 
 const ROUTER_SCHEMA: &str = "xt";
 const ROUTER_GENERATIONS: &str = "index_router_generations";
@@ -45,15 +46,6 @@ pub struct RouterGenerationId {
     pub staged_at: Version,
 }
 
-/// One phase of a committed place router's lifetime.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RouterGenerationState {
-    Staged,
-    Active { activated_at: Version },
-    Tainted { tainted_at: Version },
-    Retired { retired_at: Version },
-}
-
 /// A place router's committed lifecycle record.
 /// A tainted router cannot serve, and a retirement marker carries no learned state.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,46 +74,29 @@ impl RouterGeneration {
 
     /// Activate this staged router once its owner has proved coverage at the decision cut.
     pub fn activate(self, at: Version, coverage: SectionCoverage) -> Result<Self> {
-        if self.state != RouterGenerationState::Staged || at <= self.id.staged_at {
-            return Err(Anomaly::from_code(crate::errors::NO_STAGED_INDEX, "The router has no stage eligible for activation"));
-        }
-        if !coverage.complete() {
-            return Err(Anomaly::from_code(crate::errors::STAGED_INDEX_UNCOVERED, "The router does not cover every retained segment at its place"));
-        }
-        Ok(Self { state: RouterGenerationState::Active { activated_at: at }, ..self })
+        let state = router_rules::activated(self.state, self.id.staged_at, at, coverage.complete()).map_err(|refused| match refused {
+            NotActivated::NoStage => Anomaly::from_code(crate::errors::NO_STAGED_INDEX, "The router has no stage eligible for activation"),
+            NotActivated::Uncovered => Anomaly::from_code(
+                crate::errors::STAGED_INDEX_UNCOVERED, "The router does not cover every retained segment at its place"),
+        })?;
+        Ok(Self { state, ..self })
     }
 
     /// Fence a generation as soon as one of its training units is closed.
     pub fn taint(self, at: Version) -> Result<Self> {
-        let last = match self.state {
-            RouterGenerationState::Staged => self.id.staged_at,
-            RouterGenerationState::Active { activated_at } => activated_at,
-            RouterGenerationState::Tainted { tainted_at } if at >= tainted_at => return Ok(self),
-            RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => return Err(invalid_router_transition()),
-        };
-        if at <= last { return Err(invalid_router_transition()); }
-        Ok(Self { state: RouterGenerationState::Tainted { tainted_at: at }, ..self })
+        let state = router_rules::tainted(self.state, self.id.staged_at, at).ok_or_else(invalid_router_transition)?;
+        Ok(Self { state, ..self })
     }
 
     /// Record the retirement of a tainted generation after the owner has removed all learned state and routed sections.
     pub fn retire(self, at: Version) -> Result<Self> {
-        match self.state {
-            RouterGenerationState::Tainted { tainted_at } if at > tainted_at => {
-                Ok(Self { state: RouterGenerationState::Retired { retired_at: at }, ..self })
-            }
-            _ => Err(invalid_router_transition()),
-        }
+        let state = router_rules::retired(self.state, at).ok_or_else(invalid_router_transition)?;
+        Ok(Self { state, ..self })
     }
 
     /// Decode a committed state row without accepting an out-of-order lifecycle stamp.
     pub fn from_record(id: RouterGenerationId, state: RouterGenerationState) -> Result<Self> {
-        let transitioned_at = match state {
-            RouterGenerationState::Staged => return Ok(Self { id, state }),
-            RouterGenerationState::Active { activated_at } => activated_at,
-            RouterGenerationState::Tainted { tainted_at } => tainted_at,
-            RouterGenerationState::Retired { retired_at } => retired_at,
-        };
-        if transitioned_at <= id.staged_at { return Err(invalid_router_transition()); }
+        if !router_rules::in_order(state, id.staged_at) { return Err(invalid_router_transition()); }
         Ok(Self { id, state })
     }
 }

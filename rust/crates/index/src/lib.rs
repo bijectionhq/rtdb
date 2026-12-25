@@ -27,6 +27,8 @@ pub mod moved_entry;
 pub mod occupancy;
 pub mod projection;
 pub mod router;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod router_rules;
 pub mod section;
 pub mod spatial;
 pub mod ranked_sections;
