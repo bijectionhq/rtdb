@@ -304,7 +304,7 @@ mod tests {
 
         let mut accepted = PrincipalRevocations::empty("cell-one".to_owned());
         accepted.observe(TerminalPrincipalRevocation::new(
-            "cell-one".to_owned(), [7; 32].into(), uuid::Uuid::from_bytes([9; 16]),
+            "cell-one".to_owned(), [7; 32], uuid::Uuid::from_bytes([9; 16]),
         ).unwrap()).unwrap();
         let racing = RootSet::genesis().record_policy([3; 32]).unwrap();
         let admin = TrustRootAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing))));
