@@ -1279,7 +1279,7 @@ The table says what is registered. A run record says what passed.
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed/src/erase/open_units.rs` |
 | [`operator_row`](../verus/operator_row/area.json) | 21 | 28 | `rust/crates/lang/src/operator_row.rs` |
 | [`operator_type`](../verus/operator_type/area.json) | 18 | 16 | `rust/crates/lang/src/operator_type.rs` |
-| [`order_form`](../verus/order_form/area.json) | 20 | 20 | `rust/crates/adapter-server/src/protocol/decode/order_step.rs` |
+| [`order_form`](../verus/order_form/area.json) | 22 | 22 | `rust/crates/adapter-server/src/protocol/decode/order_step.rs` |
 | [`order_key`](../verus/order_key/area.json) | 9 | 9 | `rust/crates/value/src/order/key.rs` |
 | [`ordered_selection`](../verus/ordered_selection/area.json) | 105 | 43 | `rust/crates/typed/src/ordered_merge/observed.rs`, `rust/crates/typed/src/ordered_merge/page.rs`, `rust/crates/typed/src/ordered_merge/position.rs`, `rust/crates/typed/src/ordered_merge/selection.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/comparison.rs`, `rust/crates/value/src/index_key/field.rs`, `rust/crates/value/src/index_key/order.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/lex.rs` |
 | [`outcome`](../verus/outcome/area.json) | 23 | 14 | `rust/crates/value/src/ending.rs`, `rust/crates/value/src/outcome.rs` |

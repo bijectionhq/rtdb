@@ -29,7 +29,9 @@
     "proof::laws::no_count_is_redeemed_unrecorded": "verification/verus/order_form/laws.rs",
     "proof::laws::a_head_excuses_no_broken_seal": "verification/verus/order_form/laws.rs",
     "proof::laws::no_unknown_purpose_lists_every_one": "verification/verus/order_form/laws.rs",
-    "proof::laws::no_pin_is_recorded_without_an_end": "verification/verus/order_form/laws.rs"
+    "proof::laws::no_pin_is_recorded_without_an_end": "verification/verus/order_form/laws.rs",
+    "proof::order_step::replay_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::laws::no_replay_ends_elsewhere": "verification/verus/order_form/laws.rs"
   },
   "controls": {
     "a_feed_ends_at_its_start": {
@@ -275,8 +277,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
-          "find": "    sent.genesis > 0 && sent.segment == 16 && sent.seal == whole\n}\n\n/// Why the cursor",
-          "replace": "    sent.segment == 16 && sent.seal == whole\n}\n\n/// Why the cursor"
+          "find": "    sent.genesis > 0 && sent.segment == 16 && sent.seal == whole\n}\n\n/// One end of a replay",
+          "replace": "    sent.segment == 16 && sent.seal == whole\n}\n\n/// One end of a replay"
         }
       ],
       "expect": [
@@ -368,6 +370,40 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
           "function": "pin_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_starts_nowhere": {
+      "defect": "A replay without a start runs from the first head that is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if !after.positioned { return Some(ReplayFault::NoStart); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "replay_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_ends_in_another_interval": {
+      "defect": "A replay takes the horizon of another interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "|| !through.of_cell || !through.of_interval {",
+          "replace": "|| !through.of_cell {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "replay_fault",
           "category": "postcondition not satisfied"
         }
       ]

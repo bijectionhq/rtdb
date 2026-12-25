@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
 use crate::order_step::{
-    archive_fault, armed_fault, audience, cursor_fault, feed_fault, fired, pin_order, redemption_fault, ArchiveAsk, ArmedAsk, FeedAsk, SealBytes,
+    archive_fault, armed_fault, audience, cursor_fault, feed_fault, fired, pin_order, redemption_fault, replay_fault, ArchiveAsk, ArmedAsk, FeedAsk, ReplayEnd, SealBytes,
 };
 
 verus! {
@@ -66,6 +66,14 @@ pub(crate) fn no_unknown_purpose_lists_every_one(prefix: usize, from: i64, throu
 pub(crate) fn no_pin_is_recorded_without_an_end(classed: bool, settles: bool, bound: bool) {
     let out = pin_order(false, classed, settles, bound);
     assert(!(out is Record));
+}
+
+/// A replay never ends at the horizon of another cell or interval.
+pub(crate) fn no_replay_ends_elsewhere(after: ReplayEnd, through: ReplayEnd)
+    requires !through.of_cell || !through.of_interval,
+{
+    let fault = replay_fault(after, through);
+    assert(fault is Some);
 }
 
 }

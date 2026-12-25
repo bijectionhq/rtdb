@@ -9586,3 +9586,5 @@ Owed: `verus` for the areas `scalar_table` with 26 controls and `column_page` wi
   Read, not proved: that a pass without an image of the issuer reaches every file that its relatives read, and that it punctures no page that a reader outside them still opens.
 - **What a destroyed key rests on (writer, 2026-12-25, by reading).** `recovery/older_run.rs` decides the walk over older segments, and `cut_evidence/birth_run.rs` whether a segment that can hold the birth may lose its keys. `walk_covered_predecessors` and `require_durable_birth` drive them and answer as before.
   Owes the areas `older_run` and `birth_run` with their controls, the shells `seal-evidence` and `inherited-restore` with their planted errors, and the build and tests of `rtdb-writer` (`recovery`, `pipeline::cut_evidence`).
+- **A replay of pool heads runs between two positions of what it replays (adapter-server, 2026-12-25, by reading).** `replay_fault` in `protocol/decode/order_step.rs`.
+  Owes the area `order_form` with two more planted errors, the shell `pool-feed`, and the build and tests of `rtdb-adapter-server`.

@@ -20,6 +20,7 @@ use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, presen
 use tonic::Status;
 
 use super::order_step::{
+    ReplayEnd, ReplayFault, replay_fault,
     ArmedAsk, ArmedFault, Audience, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, audience, cursor_fault, ends_a_parent, fired,
     is_inline_seal, splits,
 };
@@ -453,17 +454,20 @@ impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
         let selection = request.interval.ok_or_else(|| invalid_request_status("missing head replay interval"))?;
         pool_feed_scope(&request.pool, std::slice::from_ref(&selection))?;
         let through = request.through.ok_or_else(|| invalid_request_status("missing head replay horizon"))?;
-        let decode = |position: &proto::PoolWatchPosition| -> Result<Option<FeedPosition>, Status> {
-            let cursor = pool_watch_position(&request.pool, position)?;
-            require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(&selection),
-                "replay requires positions for the exact pool head interval")?;
-            Ok(cursor)
-        };
         let after = request.after.ok_or_else(|| invalid_request_status("missing head replay start"))?;
-        let after_position = decode(&after)?
-            .ok_or_else(|| invalid_request_status("head replay after must be a feed position"))?;
-        let through_position = decode(&through)?
-            .ok_or_else(|| invalid_request_status("head replay through must be a sampled horizon"))?;
+        let (start, end) = (pool_watch_position(&request.pool, &after)?, pool_watch_position(&request.pool, &through)?);
+        let side = |position: &proto::PoolWatchPosition, cursor: &Option<FeedPosition>| ReplayEnd {
+            of_cell: position.cell == through.cell,
+            of_interval: position.intervals.as_slice() == std::slice::from_ref(&selection),
+            positioned: cursor.is_some(),
+        };
+        let fault = replay_fault(side(&after, &start), side(&through, &end));
+        let (after_position, through_position) = match (fault, start, end) {
+            (None, Some(start), Some(end)) => (start, end),
+            (Some(ReplayFault::OtherSelection), ..) => return Err(invalid_request_status("replay requires positions for the exact pool head interval")),
+            (Some(ReplayFault::NoStart), ..) | (None, None, _) => return Err(invalid_request_status("head replay after must be a feed position")),
+            (Some(ReplayFault::NoHorizon), ..) | (None, _, None) => return Err(invalid_request_status("head replay through must be a sampled horizon")),
+        };
         let resume = match request.continuation {
             Some(bytes) => Some(FeedPosition::decode(&bytes).map_err(|_| invalid_request_status("invalid head replay continuation"))?),
             None => None,

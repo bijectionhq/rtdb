@@ -66,8 +66,8 @@
       ],
       "require": {
         "replay starts at the decoded continuation when it is present": "let resume = match request\\.continuation \\{\\s*Some\\(bytes\\) => Some\\(FeedPosition::decode\\(&bytes\\)\\.map_err\\(\\|_\\| invalid_request_status\\(\\\"invalid head replay continuation\\\"\\)\\)\\?\\),\\s*None => None,\\s*\\};(?s:.*?)resume,\\s*after_position,\\s*through_position,",
-        "a replay without a start is refused before dispatch": "let after = request\\.after\\.ok_or_else\\([^\\n]*\\)\\?;\\s*let after_position = decode\\(&after\\)\\?\\s*\\.ok_or_else\\([^\\n]*\\)\\?;",
-        "replay keeps the sampled horizon from the checked wrapper": "let through_position = decode\\(&through\\)\\?\\s*\\.ok_or_else\\(\\|\\| invalid_request_status\\(\"head replay through must be a sampled horizon\"\\)\\)\\?;"
+        "a replay without a start is refused before dispatch": "(?s)let after = request\\.after\\.ok_or_else\\([^\\n]*\\)\\?;.*?replay_fault\\(side\\(&after, &start\\), side\\(&through, &end\\)\\);",
+        "replay keeps the sampled horizon from the checked wrapper": "(?s)pool_watch_position\\(&request\\.pool, &through\\)\\?\\);.*?positioned: cursor\\.is_some\\(\\),.*?\\(None, Some\\(start\\), Some\\(end\\)\\) => \\(start, end\\),.*?through_position,"
       }
     },
     {

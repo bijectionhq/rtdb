@@ -198,6 +198,37 @@ pub(super) fn is_inline_seal(sent: SealBytes, whole: usize) -> bool {
     sent.genesis > 0 && sent.segment == 16 && sent.seal == whole
 }
 
+/// One end of a replay of a pool's heads, beside what the request asks to replay.
+#[derive(Clone, Copy)]
+pub(super) struct ReplayEnd {
+    /// It stands in the cell of the horizon.
+    pub(super) of_cell: bool,
+    /// It covers exactly the interval that is asked for.
+    pub(super) of_interval: bool,
+    /// It is a position of the feed.
+    pub(super) positioned: bool,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum ReplayFault {
+    OtherSelection,
+    NoStart,
+    NoHorizon,
+}
+
+/// Between two ends of other heads a replay would leave heads out and say that it is complete.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> after.of_cell && after.of_interval && after.positioned
+        && through.of_cell && through.of_interval && through.positioned,
+))]
+pub(super) fn replay_fault(after: ReplayEnd, through: ReplayEnd) -> Option<ReplayFault> {
+    if !after.of_cell || !after.of_interval || !through.of_cell || !through.of_interval { return Some(ReplayFault::OtherSelection); }
+    if !after.positioned { return Some(ReplayFault::NoStart); }
+    if !through.positioned { return Some(ReplayFault::NoHorizon); }
+    None
+}
+
 /// Why the cursor of one database in a pool watch is refused.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -309,6 +340,16 @@ mod tests {
         for broken in [SealBytes { genesis: 0, ..whole }, SealBytes { segment: 15, ..whole }, SealBytes { seal: 89, ..whole }] {
             assert_eq!(cursor_fault(true, Some(broken), 90), Some(CursorFault::Seal));
         }
+    }
+
+    #[test]
+    fn a_replay_runs_between_two_positions_of_what_it_replays() {
+        let end = ReplayEnd { of_cell: true, of_interval: true, positioned: true };
+        assert_eq!(replay_fault(end, end), None);
+        assert_eq!(replay_fault(ReplayEnd { of_cell: false, ..end }, end), Some(ReplayFault::OtherSelection));
+        assert_eq!(replay_fault(end, ReplayEnd { of_interval: false, ..end }), Some(ReplayFault::OtherSelection));
+        assert_eq!(replay_fault(ReplayEnd { positioned: false, ..end }, end), Some(ReplayFault::NoStart));
+        assert_eq!(replay_fault(end, ReplayEnd { positioned: false, ..end }), Some(ReplayFault::NoHorizon));
     }
 
     #[test]
