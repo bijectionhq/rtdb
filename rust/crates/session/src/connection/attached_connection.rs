@@ -4,6 +4,7 @@ use base64::Engine as _;
 use rtdb_database::attached::AttachmentGeneration;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
+use crate::txn::unasked_step::unasked;
 use crate::portable::{ReadFloor, floor_step::{FloorNamed, Named, floor_named}};
 use crate::statement::SessionWrites;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext, ReadSettings};
@@ -247,21 +248,21 @@ impl Node {
         self.require_writable()?;
         let monotonic = self.monotonic();
         let started = monotonic.now();
-        let needed = session_rights(operations.row_use(|writes| self.row_use(writes))?);
-        let operations = operations.into_inner();
-        let namespace = principal.receipt_namespace().into_bytes();
-        options.user = principal.user_id().map(str::to_owned);
-        options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let sampled = monotonic.now();
         let now = self.now();
         let key = SubmissionKey::for_commit(commit.key, now, commit.statement_timeout);
+        let needed = session_rights(operations.row_use(|writes| self.row_use(writes)).map_err(|error| key.unasked(error))?);
+        let operations = operations.into_inner();
+        let namespace = principal.receipt_namespace().into_bytes();
+        options.user = principal.user_id().map(str::to_owned);
+        options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz).map_err(|error| key.unasked(error))?;
         if let Some(original) = self.original_outcome(&key, (operations.as_slice(), &options), database, needed, principal, placement, cancellation).await? {
             return Ok(original);
         }
         // The bind can wait, so the write's one Permit is minted after it.
         let admission = self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
         let visibility = principal.decision_visibility(database);
-        let admitted = crate::admission::write_provenance(principal, database, admission)?;
+        let admitted = crate::admission::write_provenance(principal, database, admission).map_err(|error| key.unasked(error))?;
         let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
         let submitting = Submitting::new(key, now, commit.statement_timeout, sampled);
         let ordered = monotonic.now();
@@ -285,7 +286,7 @@ impl Node {
         self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
         let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
         let ledger_key = key.ledger_key();
-        let origin = births.bind(principal, &ledger_key, database.database_id(), None).await?;
+        let origin = births.bind(principal, &ledger_key, database.database_id(), None).await.map_err(|error| key.unasked(error))?;
         let decided_at = match origin {
             KeyOrigin::Current | KeyOrigin::Unbound => return Ok(None),
             KeyOrigin::Rebound { original } => original,
@@ -610,7 +611,8 @@ impl SessionPlacement {
         let placement = if database == self.database {
             self.placement()
         } else {
-            let (target, _) = self.node.admit_attached(database, Right::Write, &self.identity, None, cancellation).await?;
+            let (target, _) = self.node.admit_attached(database, Right::Write, &self.identity, None, cancellation).await
+                .map_err(|error| error.with_key(unasked(commit.key.is_some())))?;
             Arc::downgrade(&target)
         };
         self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&placement), cancellation).await

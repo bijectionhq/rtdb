@@ -32,6 +32,7 @@ pub(crate) mod basis;
 mod budget;
 mod characteristics;
 mod submission_key;
+pub(crate) mod unasked_step;
 pub(crate) mod undecided;
 
 pub use access_step::Lone;
@@ -181,10 +182,8 @@ impl SubmissionKey {
     pub fn not_after(&self) -> Timestamp { self.identity().not_after() }
 
     /// A failure of the commit before its key was looked up. An earlier call can have applied the write under a client key.
-    /// A refused right keeps its effect: it refuses the same write under every key.
-    pub(crate) fn unasked(&self, error: Anomaly) -> Anomaly {
-        if self.resumable() && !matches!(error.kind, Kind::Forbidden(_)) { error.with_prior_use_unknown() } else { error }
-    }
+    /// A right that is missing now was perhaps there for that call.
+    pub(crate) fn unasked(&self, error: Anomaly) -> Anomaly { error.with_key(unasked_step::unasked(self.resumable())) }
 
     /// The key the writer's ledger slot holds this submission under, scoped to the key's kind so a client key never
     /// names a minted key, and under the same horizon, so the stored row alone shows when it may be dropped. The owner

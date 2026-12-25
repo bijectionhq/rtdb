@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, BusyKind, ConflictKind, Kind, Result},
+        error::{Anomaly, BusyKind, ConflictKind, Key, Kind, Result},
         id::Place,
         labels::DecisionVisibility,
         outcome::{Audience, Fate, Outcome as Fated, Recourse},
@@ -233,8 +233,8 @@ pub(super) async fn failed_unsent(
 ) -> Anomaly {
     if !key.resumable() { return error; }
     match rtdb_tx::transact::optional_receipt(writer.tx_status_at(&key.ledger_key(), *namespace, Place::Home, cancellation).await) {
-        Ok(None) => error,
-        Ok(Some(_)) | Err(_) => error.with_prior_use_unknown(),
+        Ok(None) => error.with_key(Key::Compared),
+        Ok(Some(_)) | Err(_) => error.with_key(Key::Uncompared),
     }
 }
 

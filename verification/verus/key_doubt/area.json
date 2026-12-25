@@ -1,0 +1,86 @@
+{
+  "summary": "A transaction under a client key that ends before its commit was sent leaves open whether an earlier transaction of that key was applied, and its end is never answered as a mere rollback. That each refusal on the way to the commit passes this step is read.",
+  "caller_sources": [
+    "rust/crates/session/src/txn.rs",
+    "rust/crates/session/src/session/state.rs",
+    "rust/crates/session/src/connection/attached_connection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::unasked_step::unasked": "rust/crates/session/src/txn/unasked_step.rs",
+    "proof::unasked_step::ends_as_rollback": "rust/crates/session/src/txn/unasked_step.rs",
+    "proof::laws::a_mere_rollback_leaves_no_key_open": "verification/verus/key_doubt/laws.rs"
+  },
+  "controls": {
+    "a_refusal_denies_the_first_send": {
+      "defect": "The refusal of a repeated write says that nothing was applied, and its client sends it again under a new key.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "if client_key { Key::Uncompared }",
+          "replace": "if client_key { Key::Compared }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "function": "unasked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_keyed_commit_answers_rollback": {
+      "defect": "The COMMIT of a repeated transaction that failed is answered with ROLLBACK.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "{ told && !client_key }",
+          "replace": "{ told }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "function": "ends_as_rollback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untold_failure_answers_rollback": {
+      "defect": "A failure that no answer told is hidden behind ROLLBACK.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "{ told && !client_key }",
+          "replace": "{ !client_key }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "function": "ends_as_rollback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_error_leaves_the_key_open": {
+      "defect": "The law holds for an end that is told as an error.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_doubt/laws.rs",
+          "find": "ends_as_rollback(told, client_key) &&",
+          "replace": "!ends_as_rollback(told, client_key) &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_doubt/laws.rs",
+          "function": "a_mere_rollback_leaves_no_key_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

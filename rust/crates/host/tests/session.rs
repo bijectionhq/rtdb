@@ -19,7 +19,7 @@ use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx::TxOp;
 use rtdb_session::session::TxnState;
 use rtdb_session::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
-use rtdb_value::{error::{IncorrectKind, Kind, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
+use rtdb_value::{error::{IncorrectKind, Kind, OutcomeEffect, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -634,6 +634,26 @@ async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first
 fn keyed_until(name: &[u8], not_after: Timestamp) -> TransactionSettings {
     let key = order_key(name, not_after);
     TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(key), ..ReadWriteSettings::default() })), ..Default::default() }
+}
+
+/// The first send may have been applied, so no refusal of the second one says that nothing was.
+#[tokio::test]
+async fn a_refusal_before_the_commit_leaves_the_client_key_open() {
+    let (placed, mut session) = opened().await;
+    let not_after = in_ten_minutes();
+    assert!(commit_keyed(&mut session, b"order-11", not_after, insert()).await.committed());
+    let broken = || TxOp::sql("INSERT INTO".into(), None);
+    for (settings, effect) in [(keyed_until(b"order-11", not_after), OutcomeEffect::MayHaveApplied), (read_write(), OutcomeEffect::NotApplied)] {
+        let state = session.state_mut();
+        state.begin_with(settings).unwrap();
+        assert_eq!(state.execute_operation(broken()).await.unwrap_err().effect(), effect, "a write that is not staged");
+        assert_eq!(state.execute_operation(insert()).await.unwrap_err().effect(), effect, "a write after the failure");
+        assert_eq!(state.failure_is_told(), effect == OutcomeEffect::NotApplied);
+        assert_eq!(state.commit_tx(None).await.unwrap_err().effect(), effect, "the commit of a failed transaction");
+    }
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+    drop(session);
+    placed.stop().await;
 }
 
 /// Ten minutes past the placed node's clock start, within the writer's retry window.

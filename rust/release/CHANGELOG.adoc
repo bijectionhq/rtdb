@@ -787,6 +787,7 @@ These answers used to say `NOT_APPLIED`, and a client that then wrote under a ne
 * A keyed request or a SQL commit whose database name now names another database (`rtdb.error/conflict-retry-birth-rebound`) says `MAY_HAVE_APPLIED` while the original database can still take writes.
 It says `NOT_APPLIED` once the original database has been dropped or replaced and its last records show no receipt.
 * A SQL commit under a client key that ends before its key was looked up, or that fails on rows which an earlier send of the same commit wrote, says `MAY_HAVE_APPLIED` (`40003` over the PostgreSQL protocol).
+* A transaction under a client key that fails before its commit says `MAY_HAVE_APPLIED` too, because an earlier transaction under that key may have been applied: when a write cannot be staged, for each later statement, and when a right is missing. Its `COMMIT` is an error with that effect instead of the answer `ROLLBACK`.
 
 Send the same request again with the same key until it gives a receipt, and do not write under a new key meanwhile.
 The code of each error stays the same, except for a commit that is cancelled or times out before its lookup: it ends as completion unknown.

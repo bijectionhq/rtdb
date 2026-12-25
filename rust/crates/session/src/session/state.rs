@@ -10,8 +10,9 @@ use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBin
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
+use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{ends_as_rollback, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -150,6 +151,8 @@ struct Scope {
     access: Opens,
     /// The transaction's own `TIME ZONE` characteristic, which its commit does not keep.
     timezone: Option<RetainedText>,
+    /// Whether the client gave the transaction a retry key, which its failure does not make forgotten.
+    client_key: bool,
 }
 
 impl WriteTxn {
@@ -294,7 +297,7 @@ impl SessionState {
         let access = has_access(open.map(|scope| scope.access), self.clock().is_fixed(), self.set_read_only());
         match open {
             Some(scope) => Scope { access, ..scope.clone() },
-            None => Scope { before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None, access },
+            None => Scope { before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None, access, client_key: false },
         }
     }
     /// Starts an implicit transaction with the statement that runs next, unless one or an explicit one is under way. Until
@@ -347,13 +350,18 @@ impl SessionState {
     pub(crate) fn require_accepted(&self, asks: Asks) -> Result<()> {
         match hears(self.txn.failed_by(), asks) {
             Heard::Accepted => Ok(()),
-            Heard::Overtaken => Err(crate::restart::superseded()),
-            Heard::Failed => Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")),
+            Heard::Overtaken => Err(crate::restart::superseded().with_key(self.key_unasked())),
+            Heard::Failed => Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")
+                .with_key(self.key_unasked())),
         }
     }
-    /// Whether the open transaction has failed and its client was told. The end of a transaction whose failure no answer told
-    /// yet is not to be answered as a mere rollback.
-    pub fn failure_is_told(&self) -> bool { self.txn.failed_by() == Some(FailedBy::Statement) }
+    /// Whether the end of the open transaction is answered as a mere rollback: it has failed and its client was told. Under a
+    /// client key it is an error that leaves open whether an earlier transaction of that key was applied.
+    pub fn failure_is_told(&self) -> bool {
+        ends_as_rollback(self.txn.failed_by() == Some(FailedBy::Statement), self.txn.scope().is_some_and(|scope| scope.client_key))
+    }
+    /// What is known of the key of the open transaction, whose commit was not sent.
+    fn key_unasked(&self) -> Key { unasked(self.txn.scope().is_some_and(|scope| scope.client_key)) }
     pub fn database(&self) -> &str { self.settings().database() }
     pub fn set_database(&mut self, database: impl rtdb_value::error::Wording) -> Result<()> {
         let next = self.settings().clone().with_database(database);
@@ -644,7 +652,7 @@ impl SessionState {
         match &settings.access {
             None => {}
             Some(AccessSettings::ReadOnly(_)) => scope.access = Opens::ReadOnly,
-            Some(AccessSettings::ReadWrite(_)) => scope.access = Opens::ReadWrite,
+            Some(AccessSettings::ReadWrite(settings)) => { scope.access = Opens::ReadWrite; scope.client_key |= settings.key.is_some(); }
         }
         match &settings.timezone {
             OptionUpdate::Unchanged => {}
@@ -695,7 +703,7 @@ impl SessionState {
     }
     /// Fails the open transaction by `error` of a statement, which the client is told as this returns it.
     fn failed_by(&mut self, error: Anomaly) -> Anomaly {
-        let told = self.of_transaction(error);
+        let told = self.of_transaction(error).with_key(self.key_unasked());
         self.txn.fail(FailedBy::Statement);
         told
     }
@@ -922,8 +930,9 @@ impl SessionState {
     }
 
     async fn execute_session_operation(&mut self, operation: SessionWrites<TxOp>) -> Result<Option<TransactionResult>> {
-        self.revalidate().await?;
-        self.service.require_writable()?;
+        let left = self.key_unasked();
+        self.revalidate().await.map_err(|error| error.with_key(left))?;
+        self.service.require_writable().map_err(|error| error.with_key(left))?;
         self.require_usable_transaction()?;
         self.require_write()?;
         if self.auto_commit && !self.txn.is_open() {
@@ -1083,16 +1092,20 @@ impl SessionState {
     /// What a commit is sent under: the transaction's client `key`, or a key minted for the call, and the
     /// `statement_timeout` that is set now.
     fn commit_key(&self, key: Option<ClientKey>) -> CommitKey { CommitKey { key, statement_timeout: self.settings().statement_timeout() } }
+    /// Refuses a submission that this session may not make, and else gives the room for the read floor that it leaves.
+    async fn admit_submission(&self, database: &str) -> Result<HeldReadFloor> {
+        self.revalidate().await?;
+        self.ensure_open()?;
+        self.require_live_clock()?;
+        self.service.check_submission_basis(database, self.effective_read_floor())?;
+        let current = self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone());
+        HeldReadFloor::reserve(current, 1, self.service.memory())
+    }
     /// Submits `operations` to `database`'s writer.
     async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, commit: CommitKey) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
-        self.revalidate().await?;
-        self.ensure_open()?;
-        self.require_live_clock()?;
-        self.service.check_submission_basis(&database, self.effective_read_floor())?;
-        let current_floor = self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone());
-        let next_floor = HeldReadFloor::reserve(current_floor, 1, self.service.memory())?;
+        let next_floor = self.admit_submission(&database).await.map_err(|error| error.with_key(unasked(commit.key.is_some())))?;
         self.watch.submits();
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
@@ -1161,7 +1174,8 @@ impl SessionState {
     /// Ends the transaction. A failed one is rolled back, and the caller is told that nothing was committed. The settings that
     /// the transaction made stay only if its writer says that it committed.
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
-        self.revalidate().await?;
+        let left = self.key_unasked();
+        self.revalidate().await.map_err(|error| error.with_key(left))?;
         let timezone = self.effective_timezone().to_owned();
         self.end_unit();
         let kept = hears(self.txn.failed_by(), Asks::Commit);
@@ -1173,14 +1187,14 @@ impl SessionState {
             }
             TxnState::Failed(FailedTxn { scope, .. }) => {
                 self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
-                if kept == Heard::Overtaken { return Err(crate::restart::superseded()); }
-                return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"));
+                if kept == Heard::Overtaken { return Err(crate::restart::superseded().with_key(left)); }
+                return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back").with_key(left));
             }
             TxnState::Writing(tx) => tx,
         };
         if let Err(refused) = require_access(&scope) {
             self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
-            return Err(refused);
+            return Err(refused.with_key(left));
         }
         let commit = self.commit_key(key);
         // A commit that is stopped while it waits for its writer keeps nothing either.

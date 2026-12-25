@@ -1261,7 +1261,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A write's reply is definite only on evidence that the log holds none of its batch; a refusal the log gave after any group of the batch committed, or an equivocation answer, reports MAY_HAVE_APPLIED (spec/writer.allium).
 -- Before resolving a resumable SQL write, only the precise unknown-transaction response without prior uncertainty counts as a selected-history miss.
 -- Pending, unavailable and unrelated not-found responses end this call with prior use unknown, without resolving or sending a write.
--- A commit call under a client key is in doubt until its first lookup misses, because an earlier call can have sent the write. So a cancellation, a deadline or a lost placement before that lookup reports MAY_HAVE_APPLIED. A refused right keeps NOT_APPLIED.
+-- A commit call under a client key is in doubt until its first lookup misses, because an earlier call can have sent the write. So a cancellation, a deadline or a lost placement before that lookup reports MAY_HAVE_APPLIED. So does a refused right, which the earlier call may still have had.
+-- The same holds for a transaction under a client key that fails before its commit: the refusal of a write that could not be staged, of every later statement and of the COMMIT reports MAY_HAVE_APPLIED, and its COMMIT is an error, never the answer ROLLBACK.
 -- A write that fails before it is sent can have failed on the rows of its own earlier send. Under a client key the key is asked for after that failure, and only a miss keeps NOT_APPLIED.
 -- NOT_APPLIED in an answer to a send speaks for that send and for every send that the log held when the writer looked. An earlier send that is still on its way can be decided later under the same key, so a caller that has one asks with that key until it gets a receipt.
 -- A key-only status hit leaves the intent in doubt until the writer compares the fingerprint.
