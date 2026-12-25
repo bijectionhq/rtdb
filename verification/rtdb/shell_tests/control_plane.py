@@ -1122,8 +1122,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_pool_adoption_cannot_drop_the_active_slot_or_fired_index(self):
         self.check_rejected_replacements(
             "row-deadline-move", "the moved head preserves both committed deadline roots",
-            "|| head.feed_key != next.feed_key || head.annex != next.annex",
-            ("|| head.feed_key != next.feed_key",),
+            "annex: head.annex == next.annex,",
+            ("annex: true,",),
         )
         self.check_rejected_replacements(
             "row-deadline-move", "the deadline index is named by its cell and its database, and by no pool",
@@ -4974,10 +4974,10 @@ class ControlPlaneShellTests(ShellCase):
             (matching, "let Some(seal) = envelope else { return Err(RegisterError::Lost); };", ""),
             (matching, "if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }",
              "if envelope.is_some_and(|seal| head.version < seal.expected()) { return Err(RegisterError::Lost); }"),
-            (matching, "|| !matches!(seal.annex(), SealAnnex::Keep)", ""),
-            (matching, "|| seal.move_control() != Some(control.digest)", ""),
-            (matching, "|| head.feed_key != next.feed_key || head.annex != next.annex", "|| head.feed_key != next.feed_key"),
-            (matching, "(Head::Cold(before), Head::Cold(after)) if before == after", "(Head::Cold(_), Head::Cold(_))"),
+            (matching, "keeps_annex: matches!(seal.annex(), SealAnnex::Keep),", "keeps_annex: true,"),
+            (matching, "consumes: seal.move_control() == Some(control.digest),", "consumes: true,"),
+            (matching, "annex: head.annex == next.annex,", "annex: true,"),
+            (matching, "(Head::Cold(fenced), Head::Cold(adopted)) if fenced == adopted", "(Head::Cold(_), Head::Cold(_))"),
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
              "if !has_floor { return Err(invalid()); }", ""),
             ("adoption bounds carried floor evidence by the moved cut",

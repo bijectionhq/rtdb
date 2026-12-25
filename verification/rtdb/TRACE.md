@@ -1473,7 +1473,7 @@ The table says what is registered. A run record says what passed.
 | [`seam_cuts`](../verus/seam_cuts/area.json) | 16 | 11 | `rust/crates/geometry/src/arcs/seam.rs` |
 | [`search_member`](../verus/search_member/area.json) | 2 | 2 | - |
 | [`search_windows`](../verus/search_windows/area.json) | 5 | 6 | - |
-| [`seat_ownership`](../verus/seat_ownership/area.json) | 82 | 59 | `rust/crates/cell-membership/src/membership/absence_step.rs`, `rust/crates/cell/src/lifecycle/succession.rs`, `rust/crates/cell/src/lifecycle/tenure.rs`, `rust/crates/log/src/scoped_head/ownership.rs` |
+| [`seat_ownership`](../verus/seat_ownership/area.json) | 84 | 63 | `rust/crates/cell-membership/src/membership/absence_step.rs`, `rust/crates/cell/src/lifecycle/succession.rs`, `rust/crates/cell/src/lifecycle/tenure.rs`, `rust/crates/log/src/scoped_head/ownership.rs` |
 | [`seat_recovery`](../verus/seat_recovery/area.json) | 8 | 12 | `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/recovery/machine.rs` |
 | [`seat_run`](../verus/seat_run/area.json) | 10 | 15 | `rust/crates/cell/src/lifecycle/seats/seat_run.rs` |
 | [`seat_serving`](../verus/seat_serving/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/seat/serving.rs` |

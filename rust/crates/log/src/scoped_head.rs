@@ -2024,23 +2024,25 @@ impl ScopedHeadRegisters {
                 let Some(seal) = envelope else { return Err(RegisterError::Lost); };
                 let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
                 let control = annex.selected_control(ControlKind::Move).ok_or(RegisterError::Lost)?;
-                if !matches!(seal.next(), Next::Move { to } if *to == next.db.pool)
-                    || !matches!(seal.annex(), SealAnnex::Keep)
-                    || seal.register_input().is_some()
-                    || seal.move_control() != Some(control.digest)
-                    || head.db.pool == next.db.pool
-                {
-                    return Err(RegisterError::Lost);
+                let adopting = ownership::MoveSeal {
+                    names_destination: matches!(seal.next(), Next::Move { to } if *to == next.db.pool),
+                    keeps_annex: matches!(seal.annex(), SealAnnex::Keep),
+                    bare: seal.register_input().is_none(),
+                    consumes: seal.move_control() == Some(control.digest),
+                    leaves_source: head.db.pool != next.db.pool,
+                };
+                let destination = self.source.get()
+                    .is_some_and(|bound| bound.served.pool == next.db.pool && bound.served.cell == next.db.cell);
+                let unchanged = ownership::Unchanged {
+                    feed_key: head.feed_key == next.feed_key,
+                    annex: head.annex == next.annex,
+                    image: matches!((&head.head, &next.head), (Head::Cold(fenced), Head::Cold(adopted)) if fenced == adopted),
+                };
+                match ownership::adopts(adopting, destination, unchanged) {
+                    ownership::Adoption::Adopted => Some(seal),
+                    ownership::Adoption::Lost => return Err(RegisterError::Lost),
+                    ownership::Adoption::Malformed => return Err(malformed()),
                 }
-                let destination = self.source.get().ok_or_else(malformed)?;
-                if destination.served.pool != next.db.pool || destination.served.cell != next.db.cell
-                    || head.feed_key != next.feed_key || head.annex != next.annex
-                    || !matches!((&head.head, &next.head),
-                        (Head::Cold(before), Head::Cold(after)) if before == after)
-                {
-                    return Err(malformed());
-                }
-                Some(seal)
             } else {
                 None
             };
@@ -2199,19 +2201,19 @@ impl ScopedHeadRegisters {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 let (Head::Cold(_), Head::Hot { genesis, .. }) = (&current.head, &next.head)
                     else { return Err(resume_register_refusal()); };
-                if current.db != next.db || current.annex != next.annex {
+                let envelope = envelope.ok_or_else(resume_register_refusal)?;
+                let wake = Next::Hot { checkpoint: None, last_allowed: None };
+                if !ownership::wakes(
+                    current.db == next.db, current.annex == next.annex, envelope.next() == &wake,
+                    matches!(envelope.annex(), SealAnnex::Set(annex) if *annex == next.annex),
+                ) {
                     return Err(resume_register_refusal());
                 }
-                let wake = Next::Hot { checkpoint: None, last_allowed: None };
                 let expected = Versioned::from(current.clone());
                 let Planned::Install { base, last_allowed, predecessor, masking } =
                     successor(&expected, wake.clone(), Recovered::NotRun, None).map_err(unreadable)?
                     else { return Err(malformed()); };
                 if !crate::segment_continuity::matches_cold_install(genesis, base, last_allowed, &predecessor, masking) {
-                    return Err(resume_register_refusal());
-                }
-                let envelope = envelope.ok_or_else(resume_register_refusal)?;
-                if envelope.next() != &wake || !matches!(envelope.annex(), SealAnnex::Set(annex) if *annex == next.annex) {
                     return Err(resume_register_refusal());
                 }
                 self.require_prepared_resume(envelope, control).await?;

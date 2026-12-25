@@ -275,6 +275,59 @@ pub(super) fn selects_held(selected: bool, recorded: bool, same: bool) -> bool {
     selected == recorded && (!selected || same)
 }
 
+/// The seal by which a destination takes a head that its source fenced for a move.
+#[derive(Clone, Copy)]
+pub(super) struct MoveSeal {
+    /// It names the pool of the head that it writes.
+    pub names_destination: bool,
+    pub keeps_annex: bool,
+    /// It brings no input of a private restore.
+    pub bare: bool,
+    /// It consumes the very Move that the fenced head selects.
+    pub consumes: bool,
+    /// The head that it writes is in another pool than the one it replaces.
+    pub leaves_source: bool,
+}
+
+/// What an adopted head keeps of the fenced one.
+#[derive(Clone, Copy)]
+pub(super) struct Unchanged {
+    pub feed_key: bool,
+    pub annex: bool,
+    /// Both heads are parked on one image.
+    pub image: bool,
+}
+
+pub(super) enum Adoption {
+    /// The head goes from the source to the destination.
+    Adopted,
+    /// The seal is not the one that adopts this fenced head.
+    Lost,
+    Malformed,
+}
+
+/// Whether a destination adopts a head that is fenced for a move. Only the pool that the move names may, and the head that it
+/// writes differs from the fenced one in nothing but its placement. `destination` says that this process serves that pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Lost <==> !(seal.names_destination && seal.keeps_annex && seal.bare && seal.consumes && seal.leaves_source),
+        out is Adopted <==> seal.names_destination && seal.keeps_annex && seal.bare && seal.consumes && seal.leaves_source
+            && destination && unchanged.feed_key && unchanged.annex && unchanged.image,
+))]
+pub(super) fn adopts(seal: MoveSeal, destination: bool, unchanged: Unchanged) -> Adoption {
+    if !seal.names_destination || !seal.keeps_annex || !seal.bare || !seal.consumes || !seal.leaves_source {
+        return Adoption::Lost;
+    }
+    if destination && unchanged.feed_key && unchanged.annex && unchanged.image { Adoption::Adopted } else { Adoption::Malformed }
+}
+
+/// Whether a seal over a parked head that selects a Resume is the wake which that Resume prepared. It opens the same database,
+/// and it takes over the annex that the parked head has. `plain` says that the wake names no checkpoint and no limit of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_annex && plain && sets_annex)))]
+pub(super) fn wakes(same_database: bool, same_annex: bool, plain: bool, sets_annex: bool) -> bool {
+    same_database && same_annex && plain && sets_annex
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

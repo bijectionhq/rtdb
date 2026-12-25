@@ -97,7 +97,9 @@
     "proof::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::goes_on": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::may_end": "rust/crates/log/src/scoped_head/ownership.rs",
-    "proof::ownership::selects_held": "rust/crates/log/src/scoped_head/ownership.rs"
+    "proof::ownership::selects_held": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::adopts": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::wakes": "rust/crates/log/src/scoped_head/ownership.rs"
   },
   "controls": {
     "a_tenure_forgets_its_epoch": {
@@ -1104,6 +1106,74 @@
         {
           "file": "rust/crates/log/src/scoped_head/ownership.rs",
           "function": "selects_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_pool_adopts_a_fenced_head": {
+      "defect": "A pool that the process does not serve adopts the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "if destination && unchanged.feed_key",
+          "replace": "if unchanged.feed_key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "adopts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_is_adopted_without_its_move": {
+      "defect": "A seal that does not consume the selected Move adopts the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "|| !seal.consumes ||",
+          "replace": "||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "adopts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_adopted_head_has_another_image": {
+      "defect": "The adopted head may stand on another image than the fenced one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "&& unchanged.annex && unchanged.image { Adoption",
+          "replace": "&& unchanged.annex { Adoption"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "adopts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_replaces_the_annex": {
+      "defect": "A wake may leave the annex of the parked head behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    same_database && same_annex && plain && sets_annex\n}",
+          "replace": "    same_database && plain && sets_annex\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "wakes",
           "category": "postcondition not satisfied"
         }
       ]

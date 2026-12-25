@@ -18,6 +18,7 @@ mod word;
 /// A refusal that a register or RTDB made itself says what its code says.
 pub(crate) fn proves(refusal: &Refusal) -> Word {
     match refusal {
+        // `Trimmed` is also told past the end of a segment that holds nothing committed. A reader of a segment takes that case out first.
         Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => Word::Retired,
         Refusal::Ended { .. } | Refusal::RetiredUnborn { .. } => Word::Ended,
         Refusal::Corrupted | Refusal::InvalidFence | Refusal::InvalidBasis | Refusal::ForkParent

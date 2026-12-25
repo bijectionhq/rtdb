@@ -19,7 +19,7 @@ pub(crate) enum Word {
     Retired,
     /// It is gone, and nothing covers it.
     Lost,
-    /// It is there, and it or its evidence contradicts itself.
+    /// It is there, and it, its evidence, or what this process checks it with does not agree.
     Damaged,
     /// The database is over.
     Ended,
