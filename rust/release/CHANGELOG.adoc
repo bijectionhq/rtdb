@@ -170,6 +170,7 @@ A message without one of these fields is refused now, and nothing is applied. A 
 
 * `rtdb.data.v1.Cut.position`, in every message that names a cut. Send 0 for the empty database. A stored pool watch cursor whose cut was at 0 is refused too, so start that feed from a fresh snapshot.
 * `rtdb.data.v1.RowEvent.interest` and `rtdb.data.v1.RowChangeGroup.at`, in a page of changes. The client refuses an event that does not name its interest, and a group that does not name its version.
+* `rtdb.data.v1.RankedIndexVersion.table_generation`, in a ranked page. The client refuses a page without it.
 * `rtdb.data.v1.StructuralEpochs.catalog`, in a page and in an `EpochMismatch`. The client refuses an answer without it.
 * `rtdb.data.v1.Interest.id`. Id 0 has to be sent.
 * The `handle` of `RegisterAuthority` and `RenewAuthority`. Handle 0 has to be sent.

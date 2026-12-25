@@ -430,7 +430,8 @@ message Answer {
 }
 
 message RankedIndexVersion {
-  uint64 table_generation = 1;
+  // Required.
+  optional uint64 table_generation = 1;
   // Exact 32-byte index projection identity.
   bytes projection_identity = 2;
   // Present only for router-bound approximate/calibrated reads; absent for exact reads.

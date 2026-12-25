@@ -726,7 +726,7 @@ const MAX_TEXT_SERVED_TERMS: usize = 256;
 fn ranked_page_meta_to_wire(meta: &RankedPageMeta) -> proto::RankedPageMeta {
     proto::RankedPageMeta {
         index_version: Some(proto::RankedIndexVersion {
-            table_generation: meta.index_version.table_generation,
+            table_generation: Some(meta.index_version.table_generation),
             projection_identity: Bytes::copy_from_slice(&meta.index_version.projection_identity),
             router_generation: meta.index_version.router_generation,
         }),
@@ -761,7 +761,7 @@ fn ranked_page_meta_from_wire(
         .try_into()
         .map_err(|_| invalid("ranked index projection identity must hold thirty-two bytes"))?;
     let index_version = RankedIndexVersion {
-        table_generation: version.table_generation,
+        table_generation: present("ranked_index_version.table_generation", version.table_generation).map_err(field_refused)?,
         projection_identity,
         router_generation: version.router_generation,
     };
