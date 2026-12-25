@@ -2615,7 +2615,8 @@ fn frontier_score_fields(
     visits: u32,
     freq: &[u64; FEATURE_COUNT],
 ) -> f64 {
-    let mut score = (progress as f64) * 0.08 + novelty_bonus * 0.35 + state_weight * 0.75;
+    let mut score =
+        (progress as f64) * 0.08 + novelty_bonus.max(0.0).ln_1p() * 1.5 + state_weight * 0.75;
     // Encourage recursive tree climbing across depths 1 -> 4+ while keeping novelty primary.
     score += (tree_depth as f64) * 0.45;
     for (idx, &count) in freq.iter().enumerate() {
@@ -3280,6 +3281,21 @@ fn run_cow_tree_explorer_with_options(
         state_deduper_digest: state_deduper.digest(),
         extremity_watermarks: extremities.max_watermarks().clone(),
     }
+}
+
+#[test]
+fn cold_sancov_novelty_spike_does_not_starve_deeper_frontier_climbing() {
+    let freq = [5u64; FEATURE_COUNT];
+    let low_novelty = frontier_score_fields(0, 0, 4, 1, 8.0, 1.0, 0, &freq);
+    let high_novelty = frontier_score_fields(0, 0, 4, 1, 80.0, 1.0, 0, &freq);
+    assert!(high_novelty > low_novelty);
+
+    let visited_cold_sancov_d1 = frontier_score_fields(0, 0, 4, 1, 20_000.0, 1.0, 1, &freq);
+    let fresh_deeper_d2 = frontier_score_fields(0, 0, 4, 2, 40.0, 1.0, 0, &freq);
+    assert!(
+        fresh_deeper_d2 > visited_cold_sancov_d1,
+        "fresh deeper frontier ({fresh_deeper_d2:.2}) must beat visited cold-sancov shallow spike ({visited_cold_sancov_d1:.2})"
+    );
 }
 
 #[test]
