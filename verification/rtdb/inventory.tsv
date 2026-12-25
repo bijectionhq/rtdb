@@ -15764,3 +15764,22 @@ verification/verus/stated_grant/proof.rs	-	verus	keep	r-w1-core	GRANT-1..4: a co
 verification/verus/stated_grant/proof.rs	stated_grant	verus	keep	r-w1-core	GRANT-1..4: a configured grant gives only the rights that it states, Control adds the footprint read alone, and a grant with a right that it can never use is refused	design	active
 rust/crates/host/src/config/stated_grant.rs	stated_grant	verus	keep	r-w1-core	GRANT-1..4: a configured grant gives only the rights that it states, Control adds the footprint read alone, and a grant with a right that it can never use is refused	design	active
 rust/crates/host/src/config/authentication.rs	stated_grant	verus	keep	r-w1-core	GRANT-1..4: a configured grant gives only the rights that it states, Control adds the footprint read alone, and a grant with a right that it can never use is refused	design	active
+rust/crates/cell/src/decide.rs	operator_evidence	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+rust/crates/cell/src/decide/evidence_step.rs	operator_evidence	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+verification/verus/operator_evidence/area.json	-	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+verification/verus/operator_evidence/area.json	operator_evidence	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+verification/verus/operator_evidence/laws.rs	-	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+verification/verus/operator_evidence/laws.rs	operator_evidence	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+verification/verus/operator_evidence/proof.rs	-	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+verification/verus/operator_evidence/proof.rs	operator_evidence	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+rust/crates/cell/src/lifecycle/drop_judge_step.rs	drop_judge	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+rust/crates/cell/src/lifecycle/pool_heads.rs	drop_judge	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+verification/verus/drop_judge/area.json	-	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+verification/verus/drop_judge/area.json	drop_judge	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+verification/verus/drop_judge/laws.rs	-	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+verification/verus/drop_judge/laws.rs	drop_judge	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+verification/verus/drop_judge/proof.rs	-	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+verification/verus/drop_judge/proof.rs	drop_judge	verus	keep	r-w1-core	When a Drop may end a head that no writer can park, and which order may (drop_judge)	design	active
+rust/crates/cell/src/control/act_sends.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active
+rust/crates/value/src/outcome.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active
+rust/crates/cell/src/lifecycle/desk.rs	drop_park_step	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
