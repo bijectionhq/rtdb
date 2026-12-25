@@ -35,6 +35,7 @@ mod retention;
 mod answer;
 mod encode;
 mod submit;
+mod reply_bytes;
 mod wire_ipc;
 pub use answer::{DecodedAnswer, answer, answer_to_wire, columnar_answer_to_wire, sealed_answer_to_wire};
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
@@ -1337,6 +1338,49 @@ mod tests {
         }
     }
 
+    /// Each of these holds an honest number of bytes and asks for far more memory: zeros that were packed, columns that share
+    /// one buffer, and a list with a bit for each value.
+    #[test]
+    fn an_overlay_that_grows_when_it_is_read_is_refused() {
+        use arrow_array::{ArrayRef, BinaryArray, BooleanArray, ListArray, RecordBatch, StringArray};
+        use arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
+        use arrow_schema::{DataType, Field, Schema};
+        use rtdb_typed::model::{ID, PLACE, UNITS};
+        use std::sync::Arc;
+
+        let batch = |more: Vec<(Field, ArrayRef)>| {
+            let units: ArrayRef = Arc::new(ListArray::new(
+                Arc::new(Field::new("item", DataType::Binary, false)), arrow_buffer::OffsetBuffer::from_lengths([0]),
+                Arc::new(BinaryArray::from(Vec::<&[u8]>::new())), None,
+            ));
+            let own = [
+                (Field::new(ID, DataType::Binary, false), Arc::new(BinaryArray::from(vec![b"id".as_slice()])) as ArrayRef),
+                (Field::new(PLACE, DataType::Binary, false), Arc::new(BinaryArray::from(vec![b"place".as_slice()])) as ArrayRef),
+                (Field::new("_retract", DataType::Boolean, false), Arc::new(BooleanArray::from(vec![false])) as ArrayRef),
+                (Field::new(UNITS, units.data_type().clone(), false), units),
+            ];
+            let (fields, columns): (Vec<_>, Vec<_>) = own.into_iter().chain(more).unzip();
+            RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap()
+        };
+        let read = |batch: &RecordBatch, compression| {
+            let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap().try_with_compression(compression).unwrap();
+            let mut writer = StreamWriter::try_new_with_options(Vec::new(), batch.schema_ref(), options).unwrap();
+            writer.write(batch).unwrap();
+            staged(&proto::query::Staged { arrow_ipc: writer.into_inner().unwrap().into(), ..Default::default() })
+        };
+        let text = |length| (Field::new("t", DataType::Utf8, true), Arc::new(StringArray::from(vec!["0".repeat(length)])) as ArrayRef);
+        let flags = |count| {
+            let item = Arc::new(Field::new("item", DataType::Boolean, true));
+            let list = ListArray::new(Arc::clone(&item), arrow_buffer::OffsetBuffer::from_lengths([count]), Arc::new(BooleanArray::from(vec![true; count])), None);
+            (Field::new("flags", DataType::List(item), true), Arc::new(list) as ArrayRef)
+        };
+        assert!(read(&batch(vec![text(9), flags(9)]), None).is_ok());
+        assert!(read(&batch(vec![text(1 << 16)]), Some(CompressionType::ZSTD)).err().unwrap().message().contains("Compressed"));
+        let limit = "staged overlays exceed the read's edit or byte limit";
+        assert!(read(&batch(vec![flags(4 << 20)]), None).err().unwrap().message().contains(limit));
+        assert!(read(&batch(vec![text(2 << 20)]), None).err().unwrap().message().contains(limit));
+    }
+
     #[test]
     fn a_filter_with_an_unknown_operator_or_side_is_refused() {
         use proto::filter::Filter as Wire;
@@ -1611,9 +1655,11 @@ pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<
 }
 
 /// Zero-`BTreeMap` columnar decoding of submitted `TableRows` batches by table.
-pub fn submit_rows_columnar(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, rows::SubmitBatch>, Status> {
+pub fn submit_rows_columnar(
+    rows: &[proto::TableRows], memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<BTreeMap<TableName, rows::SubmitBatch>, append::AppendEnvelopeError> {
     rows.iter()
-        .map(|rows| Ok((table(rows.table.as_ref())?, self::rows::decode_submit_columnar(&rows.arrow_ipc)?)))
+        .map(|rows| Ok((table(rows.table.as_ref())?, self::rows::decode_submit_columnar(&rows.arrow_ipc, memory)?)))
         .collect()
 }
 

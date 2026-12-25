@@ -51,8 +51,9 @@ impl DataService {
     pub(super) async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, WriteStatus> {
         let request = self.unary_request(request, UnaryBudget::Message(32))
             .map_err(|status| WriteStatus::before(Verb::AdmitPublicationPart, status))?;
+        let memory = Arc::clone(request.admitted.memory());
         self.publication(Step::Stage, request, |body| &body.target,
-            |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
+            move |call, target, body, bytes| async move { call.stage_part(target, body, bytes, &memory).await },
             |mut client, request| async move { client.admit_publication_part(request).await },
         ).await
     }
@@ -70,8 +71,9 @@ impl DataService {
 
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, WriteStatus> {
         let PublishCall { request, tag, lease } = self.admit_publish(Verb::Publish, request)?;
+        let memory = Arc::clone(request.admitted.memory());
         self.publication(Step::Publish, request, |body| &body.target,
-            move |call, target, body, _| async move { call.publish_parts(target, body, tag, lease).await },
+            move |call, target, body, _| async move { call.publish_parts(target, body, tag, lease, &memory).await },
             |mut client, request| async move { client.publish(request).await },
         ).await
     }

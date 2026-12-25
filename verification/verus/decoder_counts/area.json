@@ -14,7 +14,8 @@
     "proof::counts::all_read": "rust/vendor/arrow-ipc/src/reader/counts.rs",
     "proof::counts::next_room": "rust/vendor/arrow-ipc/src/reader/counts.rs",
     "proof::laws::a_stated_length_is_reached_as_it_arrives": "verification/verus/decoder_counts/laws.rs",
-    "proof::laws::a_column_that_is_accepted_has_its_sizes": "verification/verus/decoder_counts/laws.rs"
+    "proof::laws::a_column_that_is_accepted_has_its_sizes": "verification/verus/decoder_counts/laws.rs",
+    "proof::counts::taken": "rust/vendor/arrow-ipc/src/reader/counts.rs"
   },
   "controls": {
     "a_negative_length_is_a_size": {
@@ -115,6 +116,23 @@
         {
           "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
           "function": "next_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_buffers_share_bytes": {
+      "defect": "Buffers may take more bytes than their message has.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "find": "if taken <= body && stated <= body - taken {",
+          "replace": "if taken <= body && stated <= body {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "taken",
           "category": "postcondition not satisfied"
         }
       ]

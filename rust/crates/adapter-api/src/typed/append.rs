@@ -1,15 +1,17 @@
 //! Shared measurement of Data submit and publication-part append envelopes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed::{
     erase::binding::{BindingIntent, BindingRef, BoundUnit},
     model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
     submit::SUBMIT_ENVELOPE,
 };
+use rtdb_value::error::Anomaly;
 use tonic::Status;
 
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
@@ -195,6 +197,8 @@ fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), AppendEn
 pub enum AppendEnvelopeError {
     Malformed(Status),
     EnvelopeExceeded,
+    /// The rows do not fit the memory of the call once they are decompressed.
+    OverMemory(Anomaly),
 }
 
 impl From<Status> for AppendEnvelopeError {
@@ -453,9 +457,10 @@ pub fn measure(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
     mode: AppendMode,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
     let framing = framing(request, wire_bytes, mode)?;
-    let (_, bytes) = decode_rows_columnar(request, framing.bytes)?;
+    let (_, bytes) = decode_rows_columnar(request, framing.bytes, memory)?;
     Ok(AppendUsage { bytes, ..framing })
 }
 
@@ -473,8 +478,9 @@ pub fn decode_rows(
 pub fn decode_rows_columnar(
     request: &proto::SubmitRequest,
     append_bytes: usize,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<(BTreeMap<TableName, SubmitBatch>, usize), AppendEnvelopeError> {
-    let rows = submit_rows_columnar(&request.rows)?;
+    let rows = submit_rows_columnar(&request.rows, memory)?;
     let charged = charge_named_rows_columnar(request, &rows, append_bytes)?;
     Ok((rows, charged))
 }

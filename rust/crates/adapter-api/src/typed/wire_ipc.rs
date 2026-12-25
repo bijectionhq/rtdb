@@ -10,16 +10,17 @@ use arrow_array::{
     NullArray, RecordBatch, StringArray, TimestampMicrosecondArray, UInt32Array, UInt64Array,
     builder::{BinaryBuilder, ListBuilder, UInt32Builder},
 };
-use arrow_ipc::reader::StreamReader;
+use arrow_array::cast::AsArray;
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use bytes::Bytes;
+use rtdb_budget::memory::MemoryBudget;
 use prost::Message as _;
 use rtdb_typed::{
     model::{
         self, ColumnType, EXPIRES, F64, FieldType, ID, PLACE, Row, TableName, UNITS, VALID_FROM,
         VALID_TO, ValidTime, Value,
     },
-    query::{FusedHit, Group, MAX_FUSE_WINDOW, ReadFootprint, Staged},
+    query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged},
     read::AdapterOrigin,
 };
 use tonic::Status;
@@ -275,7 +276,7 @@ fn col_as<'a, A: Array + 'static>(
 
 /// Encodes grouped aggregate rows as an Arrow IPC stream. Returns `Ok(None)` when `groups` is
 /// empty or jagged (non-uniform key/measure arity).
-pub(super) fn encode_groups(groups: &[Group]) -> Result<Option<Bytes>, Status> {
+pub(super) fn encode_groups(groups: &[Group], memory: Option<&Arc<MemoryBudget>>) -> Result<Option<Bytes>, Status> {
     let Some(first) = groups.first() else {
         return Ok(None);
     };
@@ -313,14 +314,13 @@ pub(super) fn encode_groups(groups: &[Group]) -> Result<Option<Bytes>, Status> {
     let schema = Arc::new(Schema::new_with_metadata(fields, metadata));
     let batch = RecordBatch::try_new(schema, columns)
         .map_err(|_| invalid("grouped rows do not form an Arrow batch"))?;
-    rows::encode_built(&batch).map(Some)
+    rows::encode_built(&batch, memory).map(Some)
 }
 
 /// Decodes an Arrow IPC stream of grouped aggregate rows.
 pub(super) fn decode_groups(bytes: &[u8]) -> Result<Vec<Group>, Status> {
     let mut remaining = bytes;
-    let reader = StreamReader::try_new(&mut remaining, None)
-        .map_err(|_| invalid("groups arrow_ipc is not an Arrow IPC stream"))?;
+    let reader = rows::open(&mut remaining, "groups arrow_ipc is not an Arrow IPC stream")?;
     let schema = reader.schema();
     let key_len: usize = schema
         .metadata()
@@ -343,7 +343,11 @@ pub(super) fn decode_groups(bytes: &[u8]) -> Result<Vec<Group>, Status> {
 
     let mut groups = Vec::new();
     for batch in reader {
-        let batch = batch.map_err(|_| invalid("groups arrow_ipc is not an Arrow IPC stream"))?;
+        let batch = batch.map_err(|error| rows::unread("groups arrow_ipc is not an Arrow IPC stream", &error))?;
+        // A group has a key of its own, so rows without a single stored value are at most one group.
+        if batch.num_rows() > 1 && batch.columns().iter().all(|column| column.data_type() == &DataType::Null) {
+            return Err(invalid("groups arrow_ipc repeats a group"));
+        }
         for row in 0..batch.num_rows() {
             let mut key = Vec::with_capacity(key_len);
             let mut measures = Vec::with_capacity(measure_len);
@@ -364,7 +368,7 @@ pub(super) fn decode_groups(bytes: &[u8]) -> Result<Vec<Group>, Status> {
 
 /// Encodes fused ranked hits into a columnar Arrow IPC stream.
 pub(super) fn encode_fused_hits(
-    hits: &[(FusedHit<(Row, AdapterOrigin)>, F64)],
+    hits: &[(FusedHit<(Row, AdapterOrigin)>, F64)], memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<Bytes, Status> {
     if hits.is_empty() {
         return Ok(Bytes::new());
@@ -477,7 +481,7 @@ pub(super) fn encode_fused_hits(
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(schema, columns)
         .map_err(|_| invalid("fused hits do not form an Arrow batch"))?;
-    rows::encode_built(&batch)
+    rows::encode_built(&batch, memory)
 }
 
 /// Decodes fused ranked hits from an Arrow IPC stream with all fusion invariants enforced.
@@ -486,15 +490,14 @@ pub(super) fn decode_fused_hits<D>(
     footprints: &[ReadFootprint<D>],
 ) -> Result<Vec<(FusedHit<(Row, AdapterOrigin)>, F64)>, Status> {
     let mut remaining = bytes;
-    let reader = StreamReader::try_new(&mut remaining, None)
-        .map_err(|_| invalid("fused arrow_ipc is not an Arrow IPC stream"))?;
+    let reader = rows::open(&mut remaining, "fused arrow_ipc is not an Arrow IPC stream")?;
     let schema = reader.schema();
 
     let data_cols = sparse_columns(&schema, &FUSED_SYSTEM_COLS)?;
 
     let mut out = Vec::new();
     for batch in reader {
-        let batch = batch.map_err(|_| invalid("fused arrow_ipc is not an Arrow IPC stream"))?;
+        let batch = batch.map_err(|error| rows::unread("fused arrow_ipc is not an Arrow IPC stream", &error))?;
         let schemas = col_as::<StringArray>(&batch, TABLE_SCHEMA_COL, "fused hit lacks table schema")?;
         let names = col_as::<StringArray>(&batch, TABLE_NAME_COL, "fused hit lacks table name")?;
         let ids = col_as::<BinaryArray>(&batch, ID, "fused hit lacks id")?;
@@ -699,14 +702,40 @@ pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(schema, columns)
         .map_err(|_| invalid("staged edits do not form an Arrow batch"))?;
-    rows::encode_built(&batch)
+    rows::encode_built(&batch, None)
+}
+
+const STAGED_LIMIT: &str = "staged overlays exceed the read's edit or byte limit";
+
+/// What the values of a column cost an overlay at the least: a byte and the column's name for each, and the bytes of texts.
+/// The charge of [`Staged::new`] is no smaller, but it counts no null of a list, for which the limit leaves room.
+fn overlay_weight(name: &str, column: &dyn Array) -> usize {
+    let each = name.len().saturating_add(1);
+    let present = column.len().saturating_sub(column.null_count());
+    let inner = match column.data_type() {
+        DataType::Utf8 => bytes_between(column.as_string::<i32>().value_offsets()),
+        DataType::Binary => bytes_between(column.as_binary::<i32>().value_offsets()),
+        DataType::List(_) => list_weight(column.as_list::<i32>().values().as_ref()),
+        DataType::FixedSizeList(..) => present.saturating_mul(usize::try_from(column.as_fixed_size_list().value_length()).unwrap_or(0)),
+        DataType::Struct(fields) => fields.iter().zip(column.as_struct().columns())
+            .fold(0, |sum, (field, child)| sum.saturating_add(overlay_weight(field.name(), child.as_ref()))),
+        _ => 0,
+    };
+    present.saturating_mul(each).saturating_add(inner)
+}
+
+/// The items of a list have no name, and a null among them is a value too.
+fn list_weight(items: &dyn Array) -> usize { overlay_weight("", items).saturating_add(items.null_count()) }
+
+fn bytes_between(offsets: &[i32]) -> usize {
+    offsets.first().zip(offsets.last()).map_or(0, |(first, last)| usize::try_from(last.saturating_sub(*first)).unwrap_or(0))
 }
 
 /// Decodes a columnar Arrow IPC stream into `(Staged, edit_count)`.
 pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
+    if bytes.len() > MAX_STAGED_BYTES { return Err(invalid(STAGED_LIMIT)); }
     let mut remaining = bytes;
-    let reader = StreamReader::try_new(&mut remaining, None)
-        .map_err(|_| invalid("staged arrow_ipc is not an Arrow IPC stream"))?;
+    let reader = rows::open(&mut remaining, "staged arrow_ipc is not an Arrow IPC stream")?;
     let schema = reader.schema();
 
     let data_cols = sparse_columns(&schema, &STAGED_SYSTEM_COLS)?;
@@ -714,9 +743,16 @@ pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
     let mut additions = Vec::new();
     let mut retractions = Vec::new();
     let mut edit_count = 0usize;
+    let mut held = 0usize;
 
     for batch in reader {
-        let batch = batch.map_err(|_| invalid("staged arrow_ipc is not an Arrow IPC stream"))?;
+        let batch = batch.map_err(|error| rows::unread("staged arrow_ipc is not an Arrow IPC stream", &error))?;
+        // Asked before a value is built: one bit of a list of booleans is a whole value in memory.
+        held = batch.schema_ref().fields().iter().zip(batch.columns())
+            .fold(held, |held, (field, column)| held.saturating_add(overlay_weight(field.name(), column.as_ref())));
+        if batch.num_rows() > MAX_STAGED_EDITS.saturating_sub(edit_count) || held > 2 * MAX_STAGED_BYTES {
+            return Err(invalid(STAGED_LIMIT));
+        }
         let ids = col_as::<BinaryArray>(&batch, ID, "staged edit lacks id")?;
         let places = col_as::<BinaryArray>(&batch, PLACE, "staged edit lacks place")?;
         let retracts = col_as::<BooleanArray>(&batch, RETRACT_COL, "staged edit lacks _retract")?;

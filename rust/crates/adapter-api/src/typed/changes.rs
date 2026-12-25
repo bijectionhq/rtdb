@@ -258,7 +258,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
             ChangeProjection::Full => true,
             ChangeProjection::Ids => false,
         });
-        let arrow_ipc = super::rows::encode_columns(columns, images.rows.iter().copied(), None)?;
+        let arrow_ipc = super::rows::encode_columns(columns, images.rows.iter().copied(), None, None)?;
         rows.push(proto::ChangeImages { table: Some(super::table_to_wire(table)), arrow_ipc, projected });
     }
     for event in groups.iter_mut().flat_map(|group| &mut group.events) {

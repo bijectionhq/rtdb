@@ -344,7 +344,7 @@ pub fn canonical_arrow_row_bytes(batch: &RecordBatch, row: usize) -> Result<(u64
 }
 
 fn extract_ipc_rows(ipc: &[u8]) -> Result<Vec<(u64, Vec<u8>)>> {
-    let reader = StreamReader::try_new(Cursor::new(ipc), None).map_err(|_| Invalid::Malformed.anomaly())?;
+    let reader = StreamReader::try_new(Cursor::new(ipc), None).map_err(|_| Invalid::Malformed.anomaly())?.with_own_buffers();
     let mut rows = Vec::new();
     for batch in reader {
         let batch = batch.map_err(|_| Invalid::Malformed.anomaly())?;

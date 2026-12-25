@@ -19,6 +19,8 @@ use tonic::Status;
 
 pub use rtdb_typed::submit::ColumnarSubmitBatch as SubmitBatch;
 
+use super::{append::AppendEnvelopeError, reply_bytes::ReplyBytes};
+use rtdb_columnar::ipc::FundedIpcAllocator;
 use crate::status::invalid_request_status;
 
 /// The metadata key marking a column whose Arrow type alone does not name its typed type.
@@ -225,21 +227,21 @@ pub(super) fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef 
 
 /// Encode `rows` of the table `def` as one Arrow IPC stream, with `extras` when they answer a read.
 pub fn encode(def: &TableDef, rows: &[Row], extras: Option<ReadExtras<'_>>) -> Result<Bytes, Status> {
-    encode_columns(def.columns.iter(), rows.iter(), extras)
+    encode_columns(def.columns.iter(), rows.iter(), extras, None)
 }
 
 /// Feed the column builders directly from borrowed read hits or interned change images.
 pub(super) fn encode_columns<'d, 'r>(
     declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
-    extras: Option<ReadExtras<'_>>,
+    extras: Option<ReadExtras<'_>>, memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<Bytes, Status> {
     let valid_from = rows.clone().map(|row| (row.valid != ValidTime::ALWAYS).then_some(row.valid.from));
-    encode_with_valid_from(declared, rows, valid_from, extras)
+    encode_with_valid_from(declared, rows, valid_from, extras, memory)
 }
 
 fn encode_with_valid_from<'d, 'r>(
     declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
-    valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
+    valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>, memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<Bytes, Status> {
     let mut fields = system_fields();
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + declared.size_hint().0 + 3);
@@ -282,7 +284,7 @@ fn encode_with_valid_from<'d, 'r>(
     }
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(|_| invalid("typed rows do not form a batch"))?;
-    encode_built(&batch)
+    encode_built(&batch, memory)
 }
 
 /// Stream an already-projected wire-schema `RecordBatch` directly into an Arrow IPC stream,
@@ -291,26 +293,28 @@ fn encode_with_valid_from<'d, 'r>(
 pub(super) fn encode_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let (batch, _charges) = rtdb_columnar::rows_only_paid(batch, memory)
         .map_err(|error| rtdb_wire::grpc::anomaly(rtdb_budget::memory::end_of_read(error, false)))?;
-    write_batch(&batch)
+    write_batch(&batch, Some(memory))
 }
 
 /// The stream of a batch whose columns were built in this crate, row by row. They hold nothing but their rows, so nothing is
-/// copied. A batch that holds more is refused.
-pub(super) fn encode_built(batch: &RecordBatch) -> Result<Bytes, Status> {
+/// copied. A batch that holds more is refused. `memory`, where the stream is a reply, pays for its bytes.
+pub(super) fn encode_built(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<Bytes, Status> {
     if !rtdb_columnar::page_holds_only_rows(batch).map_err(rtdb_wire::grpc::anomaly)? {
         return Err(Status::internal("typed rows hold more than their values"));
     }
-    write_batch(batch)
+    write_batch(batch, memory)
 }
 
-fn write_batch(batch: &RecordBatch) -> Result<Bytes, Status> {
-    let mut bytes = Vec::new();
-    {
-        let mut writer = StreamWriter::try_new(&mut bytes, batch.schema_ref()).map_err(|_| invalid("typed rows cannot be encoded"))?;
-        writer.write(batch).map_err(|_| invalid("typed rows cannot be encoded"))?;
-        writer.finish().map_err(|_| invalid("typed rows cannot be encoded"))?;
-    }
-    Ok(Bytes::from(bytes))
+fn write_batch(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<Bytes, Status> {
+    let over = |error| rtdb_wire::grpc::anomaly(rtdb_budget::memory::end_of_read(error, false));
+    let mut bytes = ReplyBytes::new(memory).map_err(over)?;
+    let written = StreamWriter::try_new(&mut bytes, batch.schema_ref()).and_then(|mut writer| {
+        writer.write(batch)?;
+        writer.finish()
+    });
+    if let Some(refused) = bytes.refused() { return Err(over(refused)); }
+    written.map_err(|_| invalid("typed rows cannot be encoded"))?;
+    Ok(bytes.into_bytes())
 }
 
 pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
@@ -395,11 +399,19 @@ pub(super) fn require_end(remaining: &[u8]) -> Result<(), Status> {
     Ok(())
 }
 
+/// Opens a stream whose bytes the request or the answer was charged for. Its batches take no more than those bytes.
+pub(super) fn open<R: std::io::Read>(stream: R, unread: &'static str) -> Result<StreamReader<R>, Status> {
+    Ok(StreamReader::try_new(stream, None).map_err(|_| invalid(unread))?.with_own_buffers())
+}
+
+/// Tells what is wrong with a batch of the stream, so that a client who compresses learns it.
+pub(super) fn unread(what: &str, error: &arrow_schema::ArrowError) -> Status { invalid_request_status(format!("{what}: {error}")) }
+
 fn decode_with<T>(
     def: &TableDef, bytes: &[u8], layout: Option<ReadLayout>, mut read_extra: impl FnMut(&RecordBatch, usize, bool) -> Result<T, Status>,
 ) -> Result<(Vec<(Row, T)>, bool), Status> {
     let mut remaining = bytes;
-    let reader = StreamReader::try_new(&mut remaining, None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+    let reader = open(&mut remaining, "typed rows are not an Arrow IPC stream")?;
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
     let schema = reader.schema();
     let has_system_from = matches!(layout, Some(ReadLayout::Rows))
@@ -431,7 +443,7 @@ fn decode_with<T>(
     }
     let mut rows = Vec::new();
     for batch in reader {
-        let batch = batch.map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+        let batch = batch.map_err(|error| unread("typed rows are not an Arrow IPC stream", &error))?;
         let (ids, places) = (binary(&batch, ID)?, binary(&batch, PLACE)?);
         let units = batch.column_by_name(UNITS).and_then(|column| column.as_any().downcast_ref::<ListArray>())
             .ok_or_else(|| invalid("typed rows lack their units"))?;
@@ -506,28 +518,37 @@ pub(super) fn decode_submit(bytes: &[u8]) -> Result<Vec<SubmitRow>, Status> {
 
 /// Zero-`BTreeMap` columnar submit decoder: opens the Arrow IPC stream once, validates all
 /// system and declared columns directly over Arrow arrays, and retains the native `RecordBatch`es.
-pub fn decode_submit_columnar(bytes: &[u8]) -> Result<ColumnarSubmitBatch, Status> {
+/// `memory` pays for every buffer that has to be decompressed, before it is, for as long as the batch holds it.
+pub fn decode_submit_columnar(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<ColumnarSubmitBatch, AppendEnvelopeError> {
     let mut remaining = bytes;
-    let reader = StreamReader::try_new(&mut remaining, None)
+    let mut reader = StreamReader::try_new(&mut remaining, None)
         .map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let schema = reader.schema();
+    let mut charged = FundedIpcAllocator::new(memory, None);
     let mut batches = Vec::new();
-    for batch in reader {
-        let batch = batch.map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
-        batches.push(batch);
+    loop {
+        match reader.next_charged(&mut charged) {
+            Ok(Some(batch)) => batches.push(batch),
+            Ok(None) => break,
+            Err(error) => return Err(match charged.take_budget_error() {
+                Some(over) => AppendEnvelopeError::OverMemory(over),
+                None => unread("typed rows are not an Arrow IPC stream", &error).into(),
+            }),
+        }
     }
+    drop(reader);
     require_end(remaining)?;
-    ColumnarSubmitBatch::from_batches(schema.as_ref(), batches).map_err(invalid)
+    Ok(ColumnarSubmitBatch::from_batches(schema.as_ref(), batches).map_err(invalid)?)
 }
 
 pub(super) fn encode_submit(layout: &TableDef, rows: Vec<SubmitRow>) -> Result<Bytes, Status> {
     let (rows, valid_from): (Vec<_>, Vec<_>) = rows.into_iter().map(|row| (row.row, row.valid_from)).unzip();
-    encode_with_valid_from(layout.columns.iter(), rows.iter(), valid_from.into_iter(), None)
+    encode_with_valid_from(layout.columns.iter(), rows.iter(), valid_from.into_iter(), None, None)
 }
 
 /// Change streams have one canonical envelope and a distinct set of declared fields.
 pub(super) fn change_layout(bytes: &[u8]) -> Result<TableDef, Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("invalid change stream"))?;
+    let reader = open(Cursor::new(bytes), "invalid change stream")?;
     let schema = reader.schema();
     let system = system_fields();
     let mut names = std::collections::BTreeSet::new();
@@ -543,7 +564,7 @@ pub(super) fn change_layout(bytes: &[u8]) -> Result<TableDef, Status> {
 }
 
 fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+    let reader = open(Cursor::new(bytes), "typed rows are not an Arrow IPC stream")?;
     ColumnarSubmitBatch::infer_layout(reader.schema().as_ref()).map_err(invalid)
 }
 

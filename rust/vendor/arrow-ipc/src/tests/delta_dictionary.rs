@@ -296,7 +296,7 @@ fn get_ipc_message_stream(buf: Vec<u8>) -> Vec<IpcMessage> {
     let mut results = vec![];
 
     loop {
-        match reader.next_ipc_message() {
+        match reader.next_ipc_message(None) {
             Ok(Some(message)) => results.push(message),
             Ok(None) => break, // End of stream
             Err(e) => panic!("Error reading IPC message: {e:?}"),

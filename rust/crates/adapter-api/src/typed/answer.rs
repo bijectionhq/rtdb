@@ -48,16 +48,19 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
         footprint,
         footprint,
         |cursor| Ok(cursor.to_wire()),
+        None,
     )?;
     wire.count_contributors = answer.count_contributors.as_ref().map(contributors_to_wire).transpose()?;
     Ok(wire)
 }
 
-/// Encode an engine answer using the tokens issued by the database that answered it.
+/// Encode an engine answer using the tokens issued by the database that answered it. `memory`, the budget of the read, pays for
+/// the encoded rows until the reply is dropped.
 pub fn sealed_answer_to_wire(
     answer: &TypedAnswer,
     witness: FootprintWitness<'_>,
     section_resume: Option<proto::SectionCursor>,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<proto::Answer, Status> {
     let sealed = section_resume
         .as_ref()
@@ -79,6 +82,7 @@ pub fn sealed_answer_to_wire(
                 .map(SealedSectionCursor::to_wire)
                 .ok_or_else(|| invalid("a section answer requires its authenticated continuation"))
         },
+        Some(memory),
     )?;
     wire.count_contributors = answer.count_contributors.as_ref().map(contributors_to_wire).transpose()?;
     Ok(wire)
@@ -127,7 +131,7 @@ pub fn columnar_answer_to_wire(
                 resume: Some(sealed),
             })
         }
-        _ => return sealed_answer_to_wire(answer, witness, section_resume),
+        _ => return sealed_answer_to_wire(answer, witness, section_resume, memory),
     };
     Ok(proto::Answer {
         answer: Some(wire),
@@ -149,6 +153,7 @@ fn encode_answer<C, D>(
     footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     component_footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     section_cursor: impl Fn(&C) -> Result<proto::SectionCursor, Status>,
+    memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
 
@@ -173,7 +178,7 @@ fn encode_answer<C, D>(
         };
         Ok::<_, Status>(Rows {
             arrow_ipc: typed_rows::encode_columns(def.columns.iter(), rows.iter().map(|(row, _)| row),
-                Some(wire_extras))?,
+                Some(wire_extras), memory)?,
             resume: resume.map(typed_wire::keyset_to_wire),
             ranked_resume: None,
             footprint: section_footprint.map(&footprint),
@@ -191,7 +196,7 @@ fn encode_answer<C, D>(
             first_occupied: first_occupied.map(|version| version.0),
         }),
         Answer::FirstExpiry(first) => Wire::FirstExpiry(first_expiry_to_wire(*first)),
-        Answer::Groups(groups) => match super::wire_ipc::encode_groups(groups)? {
+        Answer::Groups(groups) => match super::wire_ipc::encode_groups(groups, memory)? {
             Some(arrow_ipc) => Wire::Groups(Groups {
                 groups: Vec::new(),
                 arrow_ipc,
@@ -245,14 +250,14 @@ fn encode_answer<C, D>(
             sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec().into()).collect(),
         }),
         Answer::Ranked(page) => Wire::Ranked(Rows {
-            arrow_ipc: ranked_ipc(def, page)?,
+            arrow_ipc: ranked_ipc(def, page, memory)?,
             resume: None,
             ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
             ranked_meta: page.meta.as_ref().map(ranked_page_meta_to_wire),
         }),
         Answer::Nearest { page, served } => Wire::Nearest(proto::answer::Nearest {
-            arrow_ipc: ranked_ipc(def, page)?,
+            arrow_ipc: ranked_ipc(def, page, memory)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
             served: Some(typed_wire::vector_served_to_wire(served)),
@@ -261,7 +266,7 @@ fn encode_answer<C, D>(
         Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
         Answer::Fused { page, served, truncated, footprints } => Wire::Fused(proto::answer::Fused {
             hits: Vec::new(),
-            arrow_ipc: super::wire_ipc::encode_fused_hits(&page.rows)?,
+            arrow_ipc: super::wire_ipc::encode_fused_hits(&page.rows, memory)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
             components: footprints.iter().zip(served).zip(truncated).map(|((dependency, served), truncated)| proto::answer::fused::Component {
@@ -274,7 +279,7 @@ fn encode_answer<C, D>(
         Answer::Joined { left, right, right_def, resume } => {
             // Each side's page keeps its own dependency; no join page seals a selection witness.
             let side = |def: &TableDef, page: &RankedPage<AdapterRow, D>| Ok::<_, Status>(Rows {
-                arrow_ipc: ranked_ipc(def, page)?,
+                arrow_ipc: ranked_ipc(def, page, memory)?,
                 resume: None,
                 ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
                 footprint: Some(component_footprint(&page.footprint)),
@@ -355,10 +360,10 @@ fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExt
     }
 }
 
-fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>) -> Result<bytes::Bytes, Status> {
+fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>, memory: Option<&Arc<MemoryBudget>>) -> Result<bytes::Bytes, Status> {
     let extras: Vec<_> = page.rows.iter().map(|((_, origin), score)| read_extra(origin, Some(score.0))).collect();
     typed_rows::encode_columns(def.columns.iter(), page.rows.iter().map(|((row, _), _)| row),
-        Some(typed_rows::ReadExtras::Ranked(&extras)))
+        Some(typed_rows::ReadExtras::Ranked(&extras)), memory)
 }
 
 /// Decode one typed query reply under the table definition from its read page.
@@ -1033,7 +1038,7 @@ mod tests {
             series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) =
-            sealed_answer_to_wire(&answer, FootprintWitness::PlaceWide, None).unwrap().answer
+            sealed_answer_to_wire(&answer, FootprintWitness::PlaceWide, None, &MemoryBudget::new(1 << 20)).unwrap().answer
         else {
             panic!("expected nearest answer");
         };
@@ -1154,7 +1159,7 @@ mod tests {
         let columnar = ColumnarRows { batch: batch.clone(), resume: resume.clone() };
 
         let memory = MemoryBudget::new(1 << 20);
-        let wire_row = sealed_answer_to_wire(&row_answer, FootprintWitness::PlaceWide, None).unwrap();
+        let wire_row = sealed_answer_to_wire(&row_answer, FootprintWitness::PlaceWide, None, &memory).unwrap();
         let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, FootprintWitness::PlaceWide, None, &memory).unwrap();
         assert_eq!(wire_col, wire_row, "columnar IPC bytes must match row path byte-for-byte");
 
@@ -1184,7 +1189,7 @@ mod tests {
             row_system_from: Some(vec![Some(123_456)]),
             ..row_answer.clone()
         };
-        let sf_wire_row = sealed_answer_to_wire(&sf_row_answer, FootprintWitness::PlaceWide, None).unwrap();
+        let sf_wire_row = sealed_answer_to_wire(&sf_row_answer, FootprintWitness::PlaceWide, None, &memory).unwrap();
         let sf_wire_col = columnar_answer_to_wire(
             &empty_holder,
             &ColumnarRows { batch: sf_batch, resume: resume.clone() },

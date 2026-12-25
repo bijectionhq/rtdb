@@ -708,7 +708,7 @@ pub async fn typed_read_page(
         let mut wire = if let Some(columnar) = read.columnar_answers.get(&index) {
             typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume, read.memory.memory())
         } else {
-            typed_wire::sealed_answer_to_wire(answer, witness, resume)
+            typed_wire::sealed_answer_to_wire(answer, witness, resume, read.memory.memory())
         }.map_err(|status| unanswered(&status))?;
         set_witness_edep(&mut wire, edep_evidence.as_ref());
         answers.push(wire);

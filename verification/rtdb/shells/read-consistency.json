@@ -94,7 +94,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "row lowering still charges every named row to the admitted append bytes": "(?s)let order = frame\\.append_bytes\\.map\\(\\|append_bytes\\| SubmitOrder \\{\\s*transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?fn decode_transaction.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?fn bounded_rows.*?let \\(rows, _\\) = append::decode_rows_columnar\\(request, append_bytes\\)\\?;\\s*Ok\\(rows\\)"
+        "row lowering still charges every named row to the admitted append bytes": "(?s)let order = frame\\.append_bytes\\.map\\(\\|append_bytes\\| SubmitOrder \\{\\s*transaction: decode_transaction\\(request, frame\\.within, append_bytes, memory\\),.*?fn decode_transaction.*?let rows = bounded_rows\\(request, append_bytes, memory\\)\\?;.*?fn bounded_rows.*?let \\(rows, _\\) = append::decode_rows_columnar\\(request, append_bytes, memory\\)\\?;\\s*Ok\\(rows\\)"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "the shared row decoder charges each put in both arms against the admitted append and operation caps": "(?s)pub fn decode_rows_columnar.*?let rows = submit_rows_columnar\\(&request\\.rows\\)\\?;\\s*let charged = charge_named_rows_columnar\\(request, &rows, append_bytes\\)\\?;.*?fn charge_named_rows_columnar.*?batch\\.row_charged_bytes\\(ordinal\\).*?fn charge_named_rows_with.*?let arms = request\\.mutations\\.iter\\(\\)\\.chain\\(\\s*request\\s*\\.alternative\\s*\\.iter\\(\\)\\s*\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\),?\\s*\\);\\s*let mut charged = append_bytes;\\s*for mutation in arms \\{.*?Some\\(Op::Put\\(put\\)\\) => Some\\(put\\),\\s*Some\\(Op::PutBound\\(bound\\)\\) => bound\\.carrier\\.as_ref\\(\\),.*?let Some\\(row_bytes\\) = row_bytes_for\\(&table, row as usize\\) else \\{.*?if prost::Message::encoded_len\\(mutation\\)\\.saturating_add\\(row_bytes\\)\\s*> envelope\\.max_bytes_per_operation as usize.*?charged = charged\\.saturating_add\\(row_bytes\\);\\s*if charged > envelope\\.max_bytes as usize"
+        "the shared row decoder charges each put in both arms against the admitted append and operation caps": "(?s)pub fn decode_rows_columnar.*?let rows = submit_rows_columnar\\(&request\\.rows, memory\\)\\?;\\s*let charged = charge_named_rows_columnar\\(request, &rows, append_bytes\\)\\?;.*?fn charge_named_rows_columnar.*?batch\\.row_charged_bytes\\(ordinal\\).*?fn charge_named_rows_with.*?let arms = request\\.mutations\\.iter\\(\\)\\.chain\\(\\s*request\\s*\\.alternative\\s*\\.iter\\(\\)\\s*\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\),?\\s*\\);\\s*let mut charged = append_bytes;\\s*for mutation in arms \\{.*?Some\\(Op::Put\\(put\\)\\) => Some\\(put\\),\\s*Some\\(Op::PutBound\\(bound\\)\\) => bound\\.carrier\\.as_ref\\(\\),.*?let Some\\(row_bytes\\) = row_bytes_for\\(&table, row as usize\\) else \\{.*?if prost::Message::encoded_len\\(mutation\\)\\.saturating_add\\(row_bytes\\)\\s*> envelope\\.max_bytes_per_operation as usize.*?charged = charged\\.saturating_add\\(row_bytes\\);\\s*if charged > envelope\\.max_bytes as usize"
       }
     },
     {

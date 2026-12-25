@@ -898,7 +898,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
     r1.columns.insert("lst".into(), Value::List(vec![Value::Int64(1), Value::Int64(3)]));
     let ipc = rows::encode(&def, &[r1, r2], None).unwrap();
     let row_decoded = rows::decode_submit(&ipc).unwrap();
-    let col_decoded = rows::decode_submit_columnar(&ipc).unwrap();
+    let col_decoded = rows::decode_submit_columnar(&ipc, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
     assert_eq!(col_decoded.len(), row_decoded.len());
 
     for (idx, legacy) in row_decoded.iter().enumerate() {
@@ -907,8 +907,50 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
     }
 
     // Malformed Arrow IPC stream is refused identically by both decoders.
-    assert!(rows::decode_submit_columnar(b"not-arrow-ipc").is_err());
+    assert!(rows::decode_submit_columnar(b"not-arrow-ipc", &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
     assert!(rows::decode_submit(b"not-arrow-ipc").is_err());
+}
+
+/// A client may compress its rows. What they take once they are read is charged to the call, and goes back with the batch.
+#[test]
+fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
+    use arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
+    use rtdb_budget::memory::MemoryBudget;
+
+    let def = TableDef {
+        table: TableName::new("app", "texts").unwrap(),
+        columns: vec![ColumnDef { name: "s".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: Vec::new(),
+        valid_mode: true.into(),
+        expires: true,
+        place_by: None,
+        domain: None,
+    };
+    let row = Row {
+        id: b"row-1".to_vec(),
+        place: b"tenant-a".to_vec(),
+        units: BTreeSet::new(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: BTreeMap::from([("s".into(), Value::Utf8("0".repeat(1 << 20)))]),
+    };
+    let plain = rows::encode(&def, &[row], None).unwrap();
+    let batch = arrow_ipc::reader::StreamReader::try_new(plain.as_ref(), None).unwrap().next().unwrap().unwrap();
+    let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap()
+        .try_with_compression(Some(CompressionType::ZSTD)).unwrap();
+    let mut writer = StreamWriter::try_new_with_options(Vec::new(), batch.schema_ref(), options).unwrap();
+    writer.write(&batch).unwrap();
+    let packed = writer.into_inner().unwrap();
+    assert!(packed.len() < 1 << 14);
+
+    let short = MemoryBudget::new(1 << 19);
+    assert!(matches!(rows::decode_submit_columnar(&packed, &short), Err(super::append::AppendEnvelopeError::OverMemory(_))));
+    assert_eq!(short.used_bytes(), 0);
+    let memory = MemoryBudget::new(1 << 22);
+    let decoded = rows::decode_submit_columnar(&packed, &memory).unwrap();
+    assert!(decoded.len() == 1 && memory.used_bytes() >= 1 << 20);
+    drop(decoded);
+    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]
@@ -1133,7 +1175,7 @@ fn a_second_stream_is_not_part_of_one_table() {
     let joined = [ipc.as_ref(), ipc.as_ref()].concat();
     assert!(rows::decode(&def, &joined).is_err());
     assert!(rows::decode_submit(&joined).is_err());
-    assert!(rows::decode_submit_columnar(&joined).is_err());
+    assert!(rows::decode_submit_columnar(&joined, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
 }
 
 #[test]
@@ -1191,7 +1233,7 @@ fn a_null_of_every_type_is_encoded() {
             let array = rows::build(&ty, &[&Value::Null, &value, &Value::Null]).unwrap();
             let batch = arrow_array::RecordBatch::try_from_iter_with_nullable([("c", array, true)]).unwrap();
             assert!(rtdb_columnar::page_holds_only_rows(&batch).unwrap(), "{ty:?}");
-            assert!(rows::encode_built(&batch).is_ok(), "{ty:?}");
+            assert!(rows::encode_built(&batch, None).is_ok(), "{ty:?}");
         }
     }
 }

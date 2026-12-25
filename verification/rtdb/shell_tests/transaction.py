@@ -2620,15 +2620,15 @@ class TransactionShellTests(ShellCase):
     def test_publication_ingress_preserves_the_admitted_target_and_submit_envelope(self):
         for law, original, replacement in (
             ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
-             "}, wire_bytes).map_err(|error| match error {", "}, 0).map_err(|error| match error {"),
+             "}, wire_bytes, memory).map_err(|error| match error {", "}, 0, memory).map_err(|error| match error {"),
             ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
-             "let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes)?;",
-             "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0)?;"),
+             "let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes, memory)?;",
+             "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0, memory)?;"),
             ("publication routing passes the admitted target to the local call",
              "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
             ("every hosted Publish check before the receipt lookup leaves the key unsettled",
-             "self.publish_order(&target, request, tag).await.map_err(WriteStatus::unappended)?;",
-             "self.publish_order(&target, request, tag).await?;"),
+             "self.publish_order(&target, request, tag, memory).await.map_err(WriteStatus::unappended)?;",
+             "self.publish_order(&target, request, tag, memory).await?;"),
             ("the shared writer classifies publication routing failures before handoff",
              "route.verb).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
              "route.verb).await?;"),
@@ -2787,7 +2787,7 @@ class TransactionShellTests(ShellCase):
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
              "                Err(error) if super::Reordering::looks_up(&error)"),
             ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
-             "let reply = self.publish_parts(target, request, tag, generation_lease).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag, generation_lease).await?;"),
+             "let reply = self.publish_parts(target, request, tag, generation_lease, memory).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag, generation_lease, memory).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
@@ -2997,7 +2997,7 @@ class TransactionShellTests(ShellCase):
              "self.publish_scope(writer.epoch.0).await.map_err(WriteStatus::unsettled)?;\n        self.check_reader_authority().await.map_err(left_open)?;",
              "self.check_reader_authority().await.map_err(left_open)?;"),
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
-             "lower_part(Verb::Publish, target, part, wire_bytes)", "lower_part(Verb::Publish, target, part, 0)"),
+             "lower_part(Verb::Publish, target, part, wire_bytes, memory)", "lower_part(Verb::Publish, target, part, 0, memory)"),
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",

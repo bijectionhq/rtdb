@@ -2356,7 +2356,7 @@ mod tests {
                 }],
                 within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
             };
-            let submit = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let submit = lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             writer.adapter_submit(bound.epoch, [0; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
                 .await.unwrap();
         }
@@ -3460,7 +3460,7 @@ mod tests {
                 }],
                 within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
             };
-            let define = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let define = lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             let declaration = writer.adapter_submit(epoch, [7; 32], define, None,
                 rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             assert!(matches!(declaration.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));

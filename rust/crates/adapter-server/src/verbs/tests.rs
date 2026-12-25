@@ -53,7 +53,7 @@ where
         for request in requests {
             let Some(session) = next.take() else { break };
             let wire_bytes = request.encoded_len();
-            let decoded = DecodedSubmit::decode(&request, wire_bytes)?;
+            let decoded = DecodedSubmit::decode(&request, wire_bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26))?;
             let submitted = session.submit(decoded, |writer, _| {
                 let dispatched = dispatch(writer, request, wire_bytes);
                 async move { SubmitAnswer { outcome: dispatched.await.map_err(WriteRefused::settled), work: None } }
@@ -1147,7 +1147,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             reservation_guard: None, admission: None, decision: None, replayed: false,
         };
         let request = submit(52);
-        let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
+        let decoded = crate::protocol::DecodedSubmit::decode(&request, 128, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         let submitted = SubmitSession::new(writer).submit(decoded, |_, _|
             std::future::ready(SubmitAnswer {
                 outcome: crate::protocol::receipt_submit(BOUND, &receipt).map_err(WriteRefused::open), work: None,
@@ -2513,7 +2513,7 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     let mut request = submit(52);
     request.guards = vec![wide.clone()];
     let writer = TestBackend::new().bind_writer();
-    assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len()).is_ok());
+    assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
     assert!(append::framing(&request, request.encoded_len(), AppendMode::PublicationPart).is_ok());
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide] })),
@@ -2542,7 +2542,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     let wire = request.encoded_len();
     assert!(wire > APPEND_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer();
-    assert!(crate::protocol::lower_data_submit(&writer, &request, wire).is_ok());
+    assert!(crate::protocol::lower_data_submit(&writer, &request, wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
     assert!(matches!(append::framing(&request, wire, AppendMode::PublicationPart), Err(AppendEnvelopeError::EnvelopeExceeded)));
 
     request.alternative = Some(proto::Alternative {
@@ -2609,20 +2609,20 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
     let binding = TestBackend::new().bind_writer();
     let mut request = submit_with_rows(&[1 << 20]);
     request.mutations = vec![app_items_put(0)];
-    assert!(lower_data_submit(&binding, &request, request.encoded_len()).is_ok(), "one put charges its row once");
+    assert!(lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok(), "one put charges its row once");
 
     request.mutations = vec![app_items_put(0); 2];
-    assert!(lower_data_submit(&binding, &request, request.encoded_len()).is_ok(), "the request and two charges fit");
-    let usage = append::measure(&request, request.encoded_len(), AppendMode::Submission).unwrap();
+    assert!(lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok(), "the request and two charges fit");
+    let usage = append::measure(&request, request.encoded_len(), AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
     assert_eq!((usage.guards, usage.mutations), (0, 2));
     assert!(usage.bytes >= request.encoded_len() + (2 << 20));
 
     request.mutations = vec![app_items_put(0); 3];
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize, "the wire bytes alone fit");
-    assert!(matches!(append::measure(&request, request.encoded_len(), AppendMode::Submission),
+    assert!(matches!(append::measure(&request, request.encoded_len(), AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(AppendEnvelopeError::EnvelopeExceeded)));
     assert!(matches!(
-        lower_data_submit(&binding, &request, request.encoded_len()),
+        lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(DataSubmitError::EnvelopeExceeded)
     ), "a row named again is charged again");
 
@@ -2632,7 +2632,7 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
         on_false: vec![app_items_put(0); 2],
     });
     assert!(matches!(
-        lower_data_submit(&binding, &request, request.encoded_len()),
+        lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(DataSubmitError::EnvelopeExceeded)
     ), "both arms are charged");
 }
@@ -2649,11 +2649,11 @@ fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
     });
     let bytes = request.encoded_len();
     assert!(crate::protocol::submit(&request, bytes).is_err());
-    assert!(lower_publication_part(&request, bytes).is_ok());
+    assert!(lower_publication_part(&request, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
 
     request.alternative.as_mut().unwrap().on_false.push(app_items_put(0));
     assert!(matches!(
-        lower_publication_part(&request, request.encoded_len()),
+        lower_publication_part(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(DataSubmitError::EnvelopeExceeded)
     ));
 }
@@ -2669,7 +2669,7 @@ fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() 
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize);
     assert!(crate::protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_some(), "the put's own message is small");
     assert!(matches!(
-        lower_data_submit(&binding, &request, request.encoded_len()),
+        lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(DataSubmitError::EnvelopeExceeded)
     ), "a put is charged with the row it names");
 }
@@ -4268,7 +4268,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     };
     let asks = |mutations: Vec<proto::Mutation>, alternative: Option<proto::Alternative>| {
         let request = proto::SubmitRequest { mutations, alternative, ..submit(1) };
-        crate::protocol::lower_submit_branches(&request)
+        crate::protocol::lower_submit_branches(&request, &rtdb_budget::memory::MemoryBudget::new(1 << 26))
             .is_ok_and(|(ops, alternative)| rtdb_typed::submit::erases_only(&ops, alternative.as_ref()))
     };
     assert!(asks(vec![erase()], None), "an erase-only submit");
@@ -4550,7 +4550,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     ];
     for (outcome, reason, effect) in answers {
         let outcome = outcome.map_err(WriteRefused::open);
-        let decoded = DecodedSubmit::decode(&request, 128).unwrap();
+        let decoded = DecodedSubmit::decode(&request, 128, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
         assert_eq!(answer.next.is_none(), effect == Effect::MayHaveApplied, "a later request never overtakes an open one");
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
@@ -4569,14 +4569,14 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     let outcome = receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::RetryUnverifiable {
         position: rtdb_value::coord::Version(6),
     }))).map_err(WriteRefused::open);
-    let decoded = DecodedSubmit::decode(&request, 128).unwrap();
+    let decoded = DecodedSubmit::decode(&request, 128, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
     let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
     assert_eq!(answer.reply, erased(bare.clone()), "a decided key is its own outcome, at its own position and not at the head's");
     let timed = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { time_micros: Some(40), ..cut }), ..bare.clone() };
     let unplaced = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { position: Some(0), ..cut }), ..bare.clone() };
     let elsewhere = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { database_id: Bytes::from_static(&[3; 16]), ..cut }), ..bare };
     for wrong in [timed, unplaced, elsewhere] {
-        let decoded = DecodedSubmit::decode(&request, 128).unwrap();
+        let decoded = DecodedSubmit::decode(&request, 128, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         let outcome = Ok(crate::protocol::SubmitResult::AnswerErased(wrong));
         assert!(SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.is_err());
     }
@@ -4607,7 +4607,7 @@ fn arm_observations_round_trip_on_both_wire_arms() {
         }),
     };
     let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, None).unwrap();
-    let lower = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
+    let lower = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap().transaction.unwrap();
     assert_eq!(lower.bind(log), request);
     assert!(super::data_features().iter().any(|name| name == "typed.arm-observations"));
 }
@@ -4634,7 +4634,7 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     let claim = FenceClaim { fence: id, value: std::num::NonZeroU64::MIN };
     let incarnation = FenceIncarnation { database, marker: Version(2) };
     let wire = typed_wire::fences::submit_premises(wire, &[claim], Some(incarnation));
-    let mut lowered = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
+    let mut lowered = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap().transaction.unwrap();
     assert_eq!(std::mem::take(&mut lowered.fences), FencePremises { claims: vec![claim], expected_incarnation: Some(incarnation) });
     assert_eq!(lowered.bind(log).ops, submit.ops);
 

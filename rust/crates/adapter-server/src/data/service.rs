@@ -2061,7 +2061,7 @@ impl DataService {
         let (name, writer_epoch) = (first.database.clone(), asked.copied());
         let first_wire_bytes = first.encoded_len();
         let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
-        let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;
+        let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;
         let rights = first_decoded.required_rights();
         if rights.contains(Right::Erase) {
             admitted.principal().require_erasure(&name).map_err(pre)?;
@@ -2099,7 +2099,7 @@ impl DataService {
                         let wire_bytes = request.encoded_len();
                         let charged = charge(admitted.memory(), wire_bytes, 32).map_err(unappended_write_status)?;
                         let digest = rtdb_adapter_api::evidence::member_read::message_digest(&request);
-                        (DecodedSubmit::decode(&request, wire_bytes).map_err(unappended_write_status)?, charged, digest)
+                        (DecodedSubmit::decode(&request, wire_bytes, admitted.memory()).map_err(unappended_write_status)?, charged, digest)
                     }
                 };
                 call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
@@ -3018,7 +3018,7 @@ mod tests {
     }
 
     fn erases_only(request: &SubmitRequest) -> bool {
-        DecodedSubmit::decode(request, request.encoded_len())
+        DecodedSubmit::decode(request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26))
             .is_ok_and(|decoded| decoded.required_rights().contains(Right::Erase) && !decoded.required_rights().contains(Right::Write))
     }
 

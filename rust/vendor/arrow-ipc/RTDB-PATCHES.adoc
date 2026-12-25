@@ -10,6 +10,8 @@ Struct and sparse-union children must match their parent's length exactly, as th
 `StreamReader` makes room for a message as its bytes arrive, so a stated length of terabytes is an error and not a failed allocation, which would abort the process.
 A batch with a negative length, a column whose nulls are negative or more than its rows, a view column with a negative count of buffers, and a message with more or fewer nodes, buffers or view counts than its schema takes are errors (`reader/counts.rs`), in a projected read as well.
 A decompressed buffer takes memory for what its content gives and not for what its prefix states, and a dictionary batch without data, a block without a length and a message without a whole prefix are errors.
+`StreamReader::next_charged` allocates decompressed and realigned buffers, dictionaries included, through the caller's allocator.
+`StreamReader::with_own_buffers` refuses compressed buffers, and buffers that share bytes of a body, for a reader that has charged only the bytes of its stream.
 Arrow 59.1.0 makes `RecordBatchDecoder::try_new`, `with_skip_validation` and `read_record_batch` public, which is the same read, but does not add these checks.
 Remove this override when the pinned Arrow release offers both the read and the checks, and build the decoder directly where `read_record_batch_unchecked` is called.
 `reader::BufferAllocator` and `read_record_batch_funded` / `read_record_batch_unchecked_funded` / `read_dictionary_values_funded` direct IPC buffer decompression (`lz4_flex` / `zstd`), alignment copies, and synthetic empty dictionary buffers through a caller-supplied funded allocator instead of the global heap.

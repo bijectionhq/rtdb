@@ -2078,7 +2078,7 @@ mod writer_scope {
             }],
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
-        let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+        let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
@@ -3772,7 +3772,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
             };
             let request = define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", KEPT_UNIT)]);
-            let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             let (receipt, _) = initial.placed().adapter_submit(
                 bound.epoch, [0; 32], lowered, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();

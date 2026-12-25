@@ -50,7 +50,7 @@ class ProtocolsShellTests(ShellCase):
             ("Native validates the tag before obtaining the database",
              ".map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()", ".map(|_| Ok::<(), Anomaly>(())).transpose()"),
             ("Data decodes the first tag before routing",
-             "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;", ""),
+             "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;", ""),
             ("Publish validates the tag before both entry points route",
              "let tag = decode_client_admission_tag(request.body.client_admission_tag.as_ref())?;", "let tag = None;"),
             ("Publish compares the client's tag commitment before any fresh effect",
@@ -584,7 +584,7 @@ class ProtocolsShellTests(ShellCase):
         shell = "publication-pages"
         for law, original, replacement in (
             ("publication pages use the same ordered receipt and bind its request",
-             "let reply = self.publish_parts(target, request, tag, generation_lease).await?;", "let reply = proto::SubmitReply::default();"),
+             "let reply = self.publish_parts(target, request, tag, generation_lease, memory).await?;", "let reply = proto::SubmitReply::default();"),
             ("publication pages use the same ordered receipt and bind its request",
              "rtdb_typed::submit::receipt_key(&self.receipt_principal(), &target.key)", "target.key.clone()"),
             ("publication pages use the same ordered receipt and bind its request",
@@ -2031,7 +2031,7 @@ class ProtocolsShellTests(ShellCase):
              "guard\n                    .encoded_len()\n                    .saturating_sub(answer_recipe_bytes(guard))",
              ("guard.encoded_len()", "0")),
             ("row lowering still charges every named row to the admitted append bytes",
-             "let (rows, _) = append::decode_rows_columnar(request, append_bytes)?;",
+             "let (rows, _) = append::decode_rows_columnar(request, append_bytes, memory)?;",
              ("let rows = typed_wire::submit_rows(&request.rows)?;",)),
             ("the shared row decoder charges each put in both arms against the admitted append and operation caps",
              "let mut charged = append_bytes;", ("let mut charged = 0;",)),

@@ -864,6 +864,18 @@ impl<'a> RecordBatchDecoder<'a> {
     }
 }
 
+fn check_own_buffers(batch: &crate::RecordBatch<'_>, body: usize) -> Result<(), ArrowError> {
+    if batch.compression().is_some() {
+        return Err(ArrowError::IpcError("Compressed Arrow buffers are not taken here".to_string()));
+    }
+    let mut taken = 0;
+    for buffer in batch.buffers().into_iter().flatten() {
+        taken = counts::taken(taken, buffer.length(), body)
+            .ok_or_else(|| ArrowError::IpcError("Arrow buffers take more bytes than their message has".to_string()))?;
+    }
+    Ok(())
+}
+
 fn node_missing(field: &Field) -> ArrowError {
     ArrowError::SchemaError(format!("Invalid data for schema. {field} refers to node not found in schema"))
 }
@@ -1085,6 +1097,7 @@ fn read_dictionary_impl(
         metadata,
         require_alignment,
         skip_validation,
+        None,
     )?;
 
     update_dictionaries(dictionaries_by_id, batch.isDelta(), id, dictionary_values)?;
@@ -1132,7 +1145,8 @@ fn update_dictionaries(
 /// Given a dictionary batch IPC message/body along with the full state of a
 /// stream including schema, dictionary cache, metadata, and other flags, this
 /// function will parse the buffer into an array of dictionary values.
-fn get_dictionary_values(
+#[allow(clippy::too_many_arguments)]
+fn get_dictionary_values<'alloc>(
     buf: &Buffer,
     batch: crate::DictionaryBatch,
     schema: &Schema,
@@ -1140,6 +1154,7 @@ fn get_dictionary_values(
     metadata: &MetadataVersion,
     require_alignment: bool,
     skip_validation: UnsafeFlag,
+    allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
 ) -> Result<ArrayRef, ArrowError> {
     let id = batch.id();
     #[allow(deprecated)]
@@ -1157,7 +1172,7 @@ fn get_dictionary_values(
             let value = value_type.as_ref().clone();
             let schema = Schema::new(vec![Field::new("", value, true)]);
             // Read a single column
-            let record_batch = RecordBatchDecoder::try_new(
+            let mut decoder = RecordBatchDecoder::try_new(
                 buf,
                 batch.data().ok_or_else(|| {
                     ArrowError::IpcError(format!("dictionary id {id} has no record batch data"))
@@ -1167,8 +1182,11 @@ fn get_dictionary_values(
                 metadata,
             )?
             .with_require_alignment(require_alignment)
-            .with_skip_validation(skip_validation)
-            .read_record_batch()?;
+            .with_skip_validation(skip_validation);
+            if let Some(allocator) = allocator {
+                decoder = decoder.with_buffer_allocator(allocator);
+            }
+            let record_batch = decoder.read_record_batch()?;
 
             Some(record_batch.column(0).clone())
         }
@@ -1809,6 +1827,9 @@ pub struct StreamReader<R> {
     ///
     /// See [`FileDecoder::with_skip_validation`] for details.
     skip_validation: UnsafeFlag,
+
+    /// RTDB: see [`StreamReader::with_own_buffers`].
+    own_buffers: bool,
 }
 
 impl<R> fmt::Debug for StreamReader<R> {
@@ -1886,7 +1907,15 @@ impl<R: Read> StreamReader<R> {
             dictionaries_by_id,
             projection,
             skip_validation: UnsafeFlag::new(),
+            own_buffers: false,
         })
+    }
+
+    /// RTDB: refuses a message with compressed buffers, and one whose buffers share bytes of its body. What is decoded then
+    /// takes no more memory than the stream has bytes, for a reader that has charged only those.
+    pub fn with_own_buffers(mut self) -> Self {
+        self.own_buffers = true;
+        self
     }
 
     /// Deprecated, use [`StreamReader::try_new`] instead.
@@ -1909,13 +1938,28 @@ impl<R: Read> StreamReader<R> {
     }
 
     fn maybe_next(&mut self) -> Result<Option<RecordBatch>, ArrowError> {
+        self.next_batch(None)
+    }
+
+    /// RTDB: the next batch, whose decompressed and realigned buffers are allocated through `allocator`.
+    pub fn next_charged<A: BufferAllocator>(
+        &mut self,
+        allocator: &mut A,
+    ) -> Result<Option<RecordBatch>, ArrowError> {
+        self.next_batch(Some(allocator))
+    }
+
+    fn next_batch<'alloc>(
+        &mut self,
+        mut allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
+    ) -> Result<Option<RecordBatch>, ArrowError> {
         if self.finished {
             return Ok(None);
         }
 
         // Read messages until we get a record batch or end of stream
         loop {
-            let message = self.next_ipc_message()?;
+            let message = self.next_ipc_message(allocator.as_deref_mut())?;
             let Some(message) = message else {
                 // If the message is None, we have reached the end of the stream.
                 self.finished = true;
@@ -1945,7 +1989,10 @@ impl<R: Read> StreamReader<R> {
     ///
     /// This is useful primarily for testing reader/writer behaviors as it
     /// allows a full view into the messages that have been written to a stream.
-    pub(crate) fn next_ipc_message(&mut self) -> Result<Option<IpcMessage>, ArrowError> {
+    pub(crate) fn next_ipc_message<'alloc>(
+        &mut self,
+        allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
+    ) -> Result<Option<IpcMessage>, ArrowError> {
         let message = self.reader.maybe_next()?;
         let Some((message, body)) = message else {
             // If the message is None, we have reached the end of the stream.
@@ -1964,11 +2011,13 @@ impl<R: Read> StreamReader<R> {
                 let batch = message.header_as_record_batch().ok_or_else(|| {
                     ArrowError::IpcError("Unable to read IPC message as record batch".to_string())
                 })?;
+                if self.own_buffers { check_own_buffers(&batch, body.len())?; }
 
                 let version = message.version();
                 let schema = self.schema.clone();
-                let record_batch = RecordBatchDecoder::try_new(
-                    &body.into(),
+                let body: Buffer = body.into();
+                let mut decoder = RecordBatchDecoder::try_new(
+                    &body,
                     batch,
                     schema,
                     &self.dictionaries_by_id,
@@ -1976,8 +2025,11 @@ impl<R: Read> StreamReader<R> {
                 )?
                 .with_projection(self.projection.as_ref().map(|x| x.0.as_ref()))
                 .with_require_alignment(false)
-                .with_skip_validation(self.skip_validation.clone())
-                .read_record_batch()?;
+                .with_skip_validation(self.skip_validation.clone());
+                if let Some(allocator) = allocator {
+                    decoder = decoder.with_buffer_allocator(allocator);
+                }
+                let record_batch = decoder.read_record_batch()?;
                 IpcMessage::RecordBatch(record_batch)
             }
             Message::MessageHeader::DictionaryBatch => {
@@ -1986,6 +2038,7 @@ impl<R: Read> StreamReader<R> {
                         "Failed to parse dictionary batch from message header".to_string(),
                     )
                 })?;
+                if let Some(batch) = dict.data().filter(|_| self.own_buffers) { check_own_buffers(&batch, body.len())?; }
 
                 let version = message.version();
                 let dict_values = get_dictionary_values(
@@ -1996,6 +2049,7 @@ impl<R: Read> StreamReader<R> {
                     &version,
                     false,
                     self.skip_validation.clone(),
+                    allocator,
                 )?;
 
                 update_dictionaries(

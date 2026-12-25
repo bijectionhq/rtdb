@@ -47,6 +47,19 @@ pub(super) fn all_read(nodes: usize, buffers: usize, views: usize) -> bool {
     nodes == 0 && buffers == 0 && views == 0
 }
 
+/// The bytes of a body that its buffers take after one of `stated` bytes, where the ones before it took `taken`. `None` where
+/// the buffers would take more than the body has: two of them would share bytes, and each reader of one would hold its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 <= stated && taken + stated <= body,
+    out matches Some(all) ==> all == taken + stated,
+))]
+pub(super) fn taken(taken: usize, stated: i64, body: usize) -> Option<usize> {
+    match rows(stated) {
+        Some(stated) => if taken <= body && stated <= body - taken { Some(taken + stated) } else { None },
+        None => None,
+    }
+}
+
 /// The bytes to make room for next, where `held` of the `stated` ones have been read. The length is the word of whoever sent
 /// the message: no more than as much again is allocated before the bytes arrive, so a header alone takes no memory.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -69,6 +82,7 @@ mod tests {
         assert!(!node(3, 4) && !node(3, -1) && !node(-1, 0) && !node(-1, -1));
         assert_eq!((view_buffers(0), view_buffers(1), view_buffers(-2)), (Some(2), Some(3), None));
         assert_eq!((next_room(0, 9), next_room(0, usize::MAX), next_room(1 << 20, usize::MAX)), (9, 65_536, 1 << 20));
+        assert_eq!([taken(3, 5, 8), taken(3, 6, 8), taken(0, -1, 8), taken(9, 0, 8), taken(1, i64::MAX, 8)], [Some(8), None, None, None, None]);
         assert!(all_read(0, 0, 0) && !all_read(1, 0, 0) && !all_read(0, 1, 0) && !all_read(0, 0, 1));
     }
 }

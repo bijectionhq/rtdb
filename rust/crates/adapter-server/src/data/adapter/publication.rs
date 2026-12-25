@@ -129,7 +129,9 @@ fn stage_refusal(error: Anomaly, bindings: &BTreeMap<StageBindingLocation, Bindi
     WriteStatus::answered(verb, error)
 }
 
-fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
+fn lower_part(
+    verb: Verb, target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize, memory: &Arc<MemoryBudget>,
+) -> Result<Part, Status> {
     lower_publication_part(&proto::SubmitRequest {
         database: target.name.clone(),
         database_id: to_wire(target.database),
@@ -143,16 +145,19 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         expect_global: part.expect_global,
         incarnation: Some(proto::submit_request::Incarnation::of(target.expected_incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())))),
         within: Some(proto::HistoryWindow::open()), ..Default::default()
-    }, wire_bytes).map_err(|error| match error {
+    }, wire_bytes, memory).map_err(|error| match error {
         DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
         DataSubmitError::UnitIdTooShort => refusal(verb, Reason::UnitIdTooShort(proto::Empty {}), false),
         DataSubmitError::Malformed(status) => status,
+        DataSubmitError::OverMemory(error) => status_from_anomaly(error, RefusalEffect::NotApplied),
         DataSubmitError::RequiresOrderedControl => unsupported_status("ordered-control", "Publication parts must be transactional"),
     })
 }
 
-fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
-    let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes)?;
+fn stage_body(
+    target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize, memory: &Arc<MemoryBudget>,
+) -> Result<Part, Status> {
+    let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes, memory)?;
     if part.carries_erasure() {
         return Err(unsupported_status("publication-erase", "A staged part cannot carry erasure"));
     }
@@ -210,6 +215,7 @@ impl WriteCall {
 
     pub(in crate::data) async fn stage_part(
         &self, target: PublicationTarget, request: proto::AdmitPublicationPartRequest, wire_bytes: usize,
+        memory: &Arc<MemoryBudget>,
     ) -> Result<proto::AdmitPublicationPartReply, WriteStatus> {
         let before = |status| WriteStatus::before(Verb::AdmitPublicationPart, status);
         let refused = |reason| before(refusal(Verb::AdmitPublicationPart, reason, false));
@@ -226,7 +232,7 @@ impl WriteCall {
         let (key, expected, body, until) = decoded().map_err(before)?;
         let (change, writer, id) = self.publication_binding(Step::Stage, &target).await.map_err(before)?;
         let lease = Some(StageLease::Requested { until: Timestamp(until) });
-        let part = stage_body(&target, body, wire_bytes).map_err(before)?.with_stage_lease(lease);
+        let part = stage_body(&target, body, wire_bytes, memory).map_err(before)?.with_stage_lease(lease);
         let (visibility, _) = self.submit_admission(part_rights(Some(&part)), None).map_err(refused)?;
         self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(refused)?;
@@ -244,6 +250,7 @@ impl WriteCall {
 
     async fn publish_order(
         &self, target: &PublicationTarget, request: proto::PublishRequest, tag: Option<ClientAdmissionTag>,
+        memory: &Arc<MemoryBudget>,
     ) -> Result<PublishOrder, Status> {
         let epoch = target.writer_epoch.ok_or_else(|| invalid_request_status("Publish requires a writer epoch"))?;
         let manifest = digest(&request.manifest)?;
@@ -257,7 +264,7 @@ impl WriteCall {
         let wire_bytes = request.encoded_len();
         let custody_edep = request.custody_edep;
         let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
-        let terminal = terminal.map(|part| lower_part(Verb::Publish, target, part, wire_bytes)).transpose()?;
+        let terminal = terminal.map(|part| lower_part(Verb::Publish, target, part, wire_bytes, memory)).transpose()?;
         if terminal.as_ref().is_some_and(Part::carries_erasure) {
             return Err(unsupported_status("publication-erase", "A publication cannot carry erasure"));
         }
@@ -275,13 +282,13 @@ impl WriteCall {
 
     pub(in crate::data) async fn publish_parts(
         &self, target: PublicationTarget, request: proto::PublishRequest,
-        tag: Option<ClientAdmissionTag>, generation_lease: Option<GenerationLease>,
+        tag: Option<ClientAdmissionTag>, generation_lease: Option<GenerationLease>, memory: &Arc<MemoryBudget>,
     ) -> Result<proto::SubmitReply, WriteStatus> {
         let request_digest = rtdb_adapter_api::evidence::request::publish_digest(&request);
         let PublishOrder {
             epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, change, writer, id,
             visibility, write_admission,
-        } = self.publish_order(&target, request, tag).await.map_err(WriteStatus::unappended)?;
+        } = self.publish_order(&target, request, tag, memory).await.map_err(WriteStatus::unappended)?;
         let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();
         let principal = id.principal;
         let retry_key = id.receipt_key();
@@ -319,7 +326,7 @@ impl WriteCall {
         let request_sha256 = rtdb_adapter_api::evidence::publication::request_digest(&request);
         let manifest = request.manifest.clone();
         let receipt_key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &target.key);
-        let reply = self.publish_parts(target, request, tag, generation_lease).await?;
+        let reply = self.publish_parts(target, request, tag, generation_lease, memory).await?;
         let mut pages = PublicationPages::of(manifest, receipt_key.into_bytes().into(), request_sha256, reply, memory)
             .map_err(WriteStatus::behind)?;
         if let Some(capability) = self.principal.capability() {
@@ -401,7 +408,7 @@ mod tests {
         assert_eq!(decoded.key, key);
 
         let wire_bytes = crate::protocol::APPEND_ENVELOPE.max_bytes as usize + 1;
-        let error = stage_body(&decoded, proto::PublicationPart::default(), wire_bytes).err().unwrap();
+        let error = stage_body(&decoded, proto::PublicationPart::default(), wire_bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).err().unwrap();
         let refusal = crate::protocol::decode_status_refusal(&error).unwrap();
         assert!(matches!(refusal.reason, Some(Reason::AppendEnvelopeExceeded(_))));
 
@@ -481,7 +488,7 @@ mod tests {
         let continuation = proto::Alternative { condition: None, on_false };
         let part = |alternative| stage_body(&target, proto::PublicationPart {
             alternative: Some(alternative), ..Default::default()
-        }, 256);
+        }, 256, &rtdb_budget::memory::MemoryBudget::new(1 << 26));
         assert!(part(conditioned).is_ok());
         assert!(part(continuation.clone()).is_ok());
         assert!(part(proto::Alternative::default()).is_err());
@@ -543,16 +550,16 @@ mod tests {
             }),
             ..Default::default()
         };
-        let staged = stage_body(&target, partial.clone(), 256).unwrap();
+        let staged = stage_body(&target, partial.clone(), 256, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert_eq!(staged.expected_incarnation(), Some(incarnation));
         assert_eq!(staged.guards().cloned().collect::<Vec<_>>(), vec![guard.clone()]);
 
         let terminal = publication_terminal(None, vec![expectation], target.expected_incarnation).unwrap();
-        let terminal = lower_part(Verb::Publish, &target, terminal, 256).unwrap();
+        let terminal = lower_part(Verb::Publish, &target, terminal, 256, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert_eq!(terminal.expected_incarnation(), Some(incarnation));
         assert_eq!(terminal.guards().cloned().collect::<Vec<_>>(), vec![guard]);
         target.expected_incarnation = None;
-        assert!(stage_body(&target, partial, 256).is_err());
+        assert!(stage_body(&target, partial, 256, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
     }
 
     #[test]
