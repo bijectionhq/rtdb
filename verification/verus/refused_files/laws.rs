@@ -50,4 +50,14 @@ fn a_refusal_is_told_once_in_an_interval(retry_at: Tick, report_at: Tick, first:
     (one, wait.asked(second, again))
 }
 
+/// REFUSED-FILES-5: a failure that began at `since` and stands until it is told is told at the first pass after `lasts`, also
+/// where no pass came between.
+fn a_failure_that_lasts_is_told_however_rare_the_passes(lasts: Tick, now: Tick, again: Tick) -> (out: Asked)
+    requires lasts.at() <= now.at(),
+    ensures out.report,
+{
+    let mut wait = Wait::new(lasts, lasts);
+    wait.asked(now, again)
+}
+
 }

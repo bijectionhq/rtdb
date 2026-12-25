@@ -47,10 +47,6 @@ impl Wait {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now.at() < self.retry())))]
     pub(super) fn holds(&self, now: Tick) -> bool { !reached(self.retry_at, now) }
 
-    /// It goes on until `retry_at`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).retry() == retry_at.at(), final(self).report() == old(self).report()))]
-    pub(super) fn prolong(&mut self, retry_at: Tick) { self.retry_at = retry_at; }
-
     /// What a plan at `now` does with it. After a report that is given, the next is due at `again`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

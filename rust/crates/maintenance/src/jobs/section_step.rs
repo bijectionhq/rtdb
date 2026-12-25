@@ -2,8 +2,8 @@
 //!
 //! The builder tries a failed section again at each pass, but whoever waits for a new index gives up at a final word. So only a
 //! row that no build takes is final, and the word names it. A read that failed says nothing of the rows: the key home can refuse a
-//! node whose rights are not there yet, and an old build can lack the form of a file. Such a failure is recorded as the reason that
-//! the section waits. Verus area `section_failure`.
+//! node whose rights are not there yet, and an old build can lack the form of a file. Nor is a row to blame that this build does not
+//! support: a newer worker can build the section. Such a failure is recorded as the reason that the section waits. Verus area `section_failure`.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -35,7 +35,7 @@ pub(super) enum Verdict {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Final <==> !stopped && step is Row && (category is Incorrect || category is Unsupported),
+        out is Final <==> !stopped && step is Row && category is Incorrect,
         out is Waits <==> !stopped && !(out is Final)
             && (category is Incorrect || category is Unsupported || category is Forbidden || category is Fault),
 ))]
@@ -43,8 +43,9 @@ pub(super) fn verdict(stopped: bool, step: Step, category: AnomalyCategory) -> V
     if stopped { return Verdict::Again; }
     let of_a_row = match step { Step::Row => true, Step::Reading | Step::Rows => false };
     match category {
-        AnomalyCategory::Incorrect | AnomalyCategory::Unsupported => if of_a_row { Verdict::Final } else { Verdict::Waits },
-        AnomalyCategory::Forbidden | AnomalyCategory::Fault => Verdict::Waits,
+        AnomalyCategory::Incorrect => if of_a_row { Verdict::Final } else { Verdict::Waits },
+        // It says what this build knows, not what the row is.
+        AnomalyCategory::Unsupported | AnomalyCategory::Forbidden | AnomalyCategory::Fault => Verdict::Waits,
         AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted | AnomalyCategory::NotFound
             | AnomalyCategory::Conflict => Verdict::Again,
     }
@@ -64,11 +65,9 @@ mod tests {
         use AnomalyCategory::{Busy, Conflict, Fault, Forbidden, Incorrect, Interrupted, NotFound, Unavailable, Unsupported};
         for step in [Step::Reading, Step::Rows, Step::Row] {
             for category in [Interrupted, Unavailable, Busy, NotFound, Conflict] { assert_eq!(verdict(false, step, category), Verdict::Again); }
-            for category in [Forbidden, Fault] { assert_eq!(verdict(false, step, category), Verdict::Waits); }
-            for category in [Incorrect, Unsupported] {
-                assert_eq!(verdict(false, step, category), if step == Step::Row { Verdict::Final } else { Verdict::Waits });
-                assert_eq!(verdict(true, step, category), Verdict::Again, "a stopped build says nothing");
-            }
+            for category in [Unsupported, Forbidden, Fault] { assert_eq!(verdict(false, step, category), Verdict::Waits); }
+            assert_eq!(verdict(false, step, Incorrect), if step == Step::Row { Verdict::Final } else { Verdict::Waits });
+            assert_eq!(verdict(true, step, Incorrect), Verdict::Again, "a stopped build says nothing");
         }
     }
 

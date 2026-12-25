@@ -93,8 +93,9 @@ impl Paused {
 
 /// A table whose index sections are not built.
 struct Unbuilt {
+    /// The first failure since the table last had all its sections.
     since: Tick,
-    /// It ends [`UNBUILT`] after the last failure.
+    /// First told [`UNBUILT`] after `since`, however far apart the passes are.
     wait: Wait,
 }
 
@@ -191,17 +192,23 @@ impl Refusals {
     }
 
     /// Remembers that index sections of `table` could not be built, of `file` where one is known, and gives what to report once
-    /// that has lasted.
+    /// that has lasted since the first failure. [`Self::owing_sections`] ends it.
     pub(super) fn note_unbuilt(&self, database: Uuid, table: &TableRef, file: Option<&str>, code: &str, now: Tick) -> Option<Refused> {
-        let later = now.saturating_add(UNBUILT);
         let mut standings = self.standings();
-        standings.unbuilt.retain(|_, unbuilt| unbuilt.wait.holds(now));
-        let unbuilt = standings.unbuilt.entry((database, table.clone())).or_insert_with(|| Unbuilt { since: now, wait: Wait::new(later, later) });
-        unbuilt.wait.prolong(later);
+        let unbuilt = standings.unbuilt.entry((database, table.clone())).or_insert_with(|| {
+            let lasts = now.saturating_add(UNBUILT);
+            Unbuilt { since: now, wait: Wait::new(lasts, lasts) }
+        });
         let since = now.saturating_duration_since(unbuilt.since);
         unbuilt.wait.asked(now, now.saturating_add(REPEAT)).report.then(|| Refused::Section(UnbuiltSection {
             database, table: table.clone(), file: file.map(str::to_owned), code: code.to_owned(), minutes: since.as_secs() / 60,
         }))
+    }
+
+    /// Forgets the unbuilt sections of each table of `database` that is not in `owing`: the tables that a plan found without a
+    /// section, or could not plan.
+    pub(super) fn owing_sections(&self, database: Uuid, owing: &BTreeSet<TableRef>) {
+        self.standings().unbuilt.retain(|(owner, table), _| *owner != database || owing.contains(table));
     }
 
     /// Holds back the jobs of the kind and table of `job` for `wait`.
@@ -522,7 +529,14 @@ mod tests {
         for part in ["l01-rc-b05", "rtdb.blob/key-home-refused", "16 minutes"] { assert!(shown.contains(part), "{shown}"); }
         assert_eq!(failed(16), None, "one report in each interval");
         assert!(failed(17).is_some());
-        assert_eq!(failed(40), None, "a failure long after the last is a new one");
+        assert!(failed(200).is_some(), "it lasts, however seldom the database is planned");
+        refusals.owing_sections(Uuid::from_u128(2), &BTreeSet::new());
+        refusals.owing_sections(DATABASE, &BTreeSet::from([table()]));
+        assert!(failed(202).is_some());
+        refusals.owing_sections(DATABASE, &BTreeSet::new());
+        assert_eq!(failed(204), None, "a failure after the sections were built is a new one");
+        let Some(Refused::Section(told)) = failed(264) else { panic!("an hour between two passes hides nothing") };
+        assert_eq!(told.minutes, 60);
     }
 
     /// Unrun.

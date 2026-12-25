@@ -1,6 +1,6 @@
 //! Index section planning from an admitted catalog root.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use logkeeper_contract::effects::Monotonic;
@@ -75,7 +75,7 @@ impl DomainJobs {
         }
         let storage = self.section_storage();
         let detached = self.derived_kinds.sections().detached_stages(head, &storage, table).await?;
-        let retirements: std::collections::BTreeSet<_> = tries.files().iter()
+        let retirements: BTreeSet<_> = tries.files().iter()
             .flat_map(|file| file.descriptor.index_objects())
             .filter_map(|(identity, name)| detached.contains(&identity).then_some(name))
             .collect();
@@ -143,13 +143,16 @@ impl DomainJobs {
             Ok((settlements, sections))
         }).await;
         let mut plan = JobPlan::default();
+        let mut owing: BTreeSet<TableRef> = walk.failed.iter().map(|(table, _)| (*table).clone()).collect();
         for (table, (settlements, sections)) in walk.done {
             plan.requests.extend(settlements);
+            if !matches!(&sections, Ok(sections) if sections.is_empty()) { owing.insert(table.clone()); }
             match sections {
                 Ok(sections) => plan.requests.extend(sections),
                 Err(error) => plan.unreadable.push((table.clone(), error)),
             }
         }
+        self.refusals.owing_sections(db_id, &owing);
         plan.unreadable.extend(walk.failed.into_iter().map(|(table, error)| (table.clone(), error)));
         Ok(plan)
     }

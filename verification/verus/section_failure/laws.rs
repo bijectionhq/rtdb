@@ -6,10 +6,10 @@ use vstd::prelude::*;
 
 verus! {
 
-/// SECTION-FAILURE-1: a check that was not made, by the one judge of that, a read that failed and a failure without a row are all
-/// without a final word.
+/// SECTION-FAILURE-1: a check that was not made, by the one judge of that, a read that failed, a failure without a row and
+/// a build that lacks support are all without a final word.
 fn a_passing_failure_is_never_final(stopped: bool, step: Step, category: AnomalyCategory) -> (out: Verdict)
-    ensures out is Final ==> step is Row && !stopped && !(category is Busy) && !(category is Unavailable)
+    ensures out is Final ==> step is Row && !stopped && !(category is Unsupported) && !(category is Busy) && !(category is Unavailable)
         && !(category is Interrupted) && !(category is Fault),
 {
     let passes = category.leaves_unjudged();

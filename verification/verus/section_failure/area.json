@@ -1,5 +1,5 @@
 {
-  "summary": "What the failure of an index section's build says, and when an archived manifest is asked for a section. A build that was stopped or could not read the rows is never told as final, only a row whose own entries cannot be made is. A failure that lasts is recorded as the reason of the wait. A manifest that has no section waits only for the erases of its table. Premise: the category of a refusal is that of its declared kind.",
+  "summary": "What the failure of an index section's build says, and when an archived manifest is asked for a section. A build that was stopped or could not read the rows is never told as final, only a row whose own entries cannot be made is, and not where the build lacks support for it. A failure that lasts is recorded as the reason of the wait. A manifest that has no section waits only for the erases of its table. Premise: the category of a refusal is that of its declared kind.",
   "caller_sources": [
     "rust/crates/maintenance/src/jobs/domain.rs",
     "rust/crates/maintenance/src/jobs/domain/index_planning.rs"
@@ -88,8 +88,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/jobs/section_step.rs",
-          "find": "AnomalyCategory::Forbidden | AnomalyCategory::Fault => Verdict::Waits",
-          "replace": "AnomalyCategory::Forbidden | AnomalyCategory::Fault => Verdict::Again"
+          "find": "AnomalyCategory::Unsupported | AnomalyCategory::Forbidden | AnomalyCategory::Fault => Verdict::Waits",
+          "replace": "AnomalyCategory::Unsupported | AnomalyCategory::Forbidden => Verdict::Waits,\n        AnomalyCategory::Fault => Verdict::Again"
         }
       ],
       "expect": [
@@ -130,6 +130,23 @@
         {
           "file": "rust/crates/maintenance/src/jobs/section_step.rs",
           "function": "owes_cold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_worker_ends_the_index": {
+      "defect": "A worker that lacks the form of a value ends the wait for an index that a newer worker can build.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "        AnomalyCategory::Unsupported | AnomalyCategory::Forbidden",
+          "replace": "        AnomalyCategory::Unsupported => if of_a_row { Verdict::Final } else { Verdict::Waits },\n        AnomalyCategory::Forbidden"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "verdict",
           "category": "postcondition not satisfied"
         }
       ]
