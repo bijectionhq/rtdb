@@ -37,13 +37,8 @@
       "mutate": [
         {
           "file": "verification/verus/epoch_step/laws.rs",
-          "find": "every(true)",
-          "replace": "every(false)"
-        },
-        {
-          "file": "verification/verus/epoch_step/laws.rs",
-          "find": "    assert(fits(Some(advance), true));\n",
-          "replace": ""
+          "find": "advance_buckets(epochs, buckets);",
+          "replace": "advance_buckets(epochs, 0);"
         }
       ],
       "expect": [

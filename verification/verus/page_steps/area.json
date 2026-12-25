@@ -36,13 +36,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
-          "find": "(last.0, Some(last.1)), false)",
-          "replace": "(last.0, None), false)"
-        },
-        {
-          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
-          "find": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert forall|suffix: Seq<u8>, tail: Seq<u8>| suffix == last.0@ || apart(suffix, last.0@) implies {\n            let key = #[trigger] entry(fixed(*run), suffix, tail);\n            let later = left_over(reverse, (last.0@, last.1@), suffix, run.place@);\n            &&& has(out.0, key) == (within(run.range, key) && !later)\n            &&& has(out.1, key) == (within(run.range, key) && later)\n        } by {\n            let key = entry(prefix@, suffix, tail);\n            assert(has(out.0, key) == within(looked, key));\n            assert(has(out.1, key) == within(left, key));\n        }\n    }\n",
-          "replace": ""
+          "find": "    Some(out)\n",
+          "replace": "    Some((out.0, None))\n"
         }
       ],
       "expect": [
@@ -58,13 +53,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
-          "find": "(last.0, Some(last.1)), false)",
-          "replace": "(last.0, Some(last.1)), true)"
-        },
-        {
-          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
-          "find": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert forall|suffix: Seq<u8>, tail: Seq<u8>| suffix == last.0@ || apart(suffix, last.0@) implies {\n            let key = #[trigger] entry(fixed(*run), suffix, tail);\n            let later = left_over(reverse, (last.0@, last.1@), suffix, run.place@);\n            &&& has(out.0, key) == (within(run.range, key) && !later)\n            &&& has(out.1, key) == (within(run.range, key) && later)\n        } by {\n            let key = entry(prefix@, suffix, tail);\n            assert(has(out.0, key) == within(looked, key));\n            assert(has(out.1, key) == within(left, key));\n        }\n    }\n",
-          "replace": ""
+          "find": "    Some(out)\n",
+          "replace": "    Some((out.0, Some((copied(&run.range.0), copied(&run.range.1)))))\n"
         }
       ],
       "expect": [
