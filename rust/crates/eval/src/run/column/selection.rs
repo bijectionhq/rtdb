@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use rtdb_value::truth::{self, Definite};
 
@@ -468,14 +466,11 @@ impl ProgramRun<'_> {
                 ctx.check_cancelled()?;
             }
             let (left, right) = (left.read(pos)?, rhs.read(pos)?);
-            let result = if is_null(&left) || is_null(&right) {
-                None
-            } else {
-                match test {
-                    Candidate::Equal => membership_comparison(&left, &right, ctx)?,
-                    Candidate::AtLeast(order) => Some(order.compare(&left, &right, ctx.timezone)? != Ordering::Less),
-                    Candidate::AtMost(order) => Some(order.compare(&left, &right, ctx.timezone)? != Ordering::Greater),
-                }
+            let result = match test {
+                Candidate::Equal if is_null(&left) || is_null(&right) => None,
+                Candidate::Equal => membership_comparison(&left, &right, ctx)?,
+                Candidate::AtLeast(order) => ordered(order, &left, &right, Relation::GtEq, ctx)?,
+                Candidate::AtMost(order) => ordered(order, &left, &right, Relation::LtEq, ctx)?,
             };
             builder.append_option(result);
         }

@@ -119,6 +119,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_length_past_the_address_space_shows_nothing": {
+      "defect": "SUBSTRING with a length that no text can have shows nothing where the machine counts in 32 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "{ usize::MAX } else { count as usize }",
+          "replace": "{ 0 } else { count as usize }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/places.rs",
+          "function": "at_most_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
