@@ -7,7 +7,7 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedPrimitiveBuilder, FundedStringBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, period_relation::Period, value::Value};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size}, ipc::funded::sole_grant};
 use super::cell_rules::{cells_meet, names_apart};
@@ -543,8 +543,9 @@ fn range_endpoint_type() -> LogicalType {
     LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })
 }
 
-/// The ticks at the two ends of a stored range, or `None` where an end is missing or is no timestamp.
-fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<[i64; 2]> {
+/// The period of the ticks at the two ends of a stored range, or `None` where an end is missing or is no timestamp, or where
+/// the range does not start before it ends.
+fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<Period> {
     use arrow_array::types::{TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType};
     let (field, values, start, _) = list_span(field, array, row);
     let endpoint = |position| {
@@ -557,7 +558,7 @@ fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<[i64;
             _ => return None,
         })
     };
-    Some([endpoint(start)?, endpoint(start + 1)?])
+    Period::new(Some(endpoint(start)?), Some(endpoint(start + 1)?))
 }
 
 fn admitted(target: &Field, cell: Cell<'_>) -> bool {
@@ -696,7 +697,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                     valid.append_non_null();
                     picks.push(Some(endpoints.len()));
                     let Some(range) = range_endpoints(source, array, row) else { return Ok(None); };
-                    endpoints.extend(range);
+                    endpoints.extend([range.lower(), range.upper()]);
                 } else {
                     valid.append_null();
                     picks.push(None);

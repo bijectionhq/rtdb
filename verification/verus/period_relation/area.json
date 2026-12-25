@@ -1,8 +1,14 @@
 {
-  "summary": "SQL:2011 period relations over half-open [lower, upper) microsecond spans: contains_point (holds, Lean Span.mem), contains (covers, Lean Periods.covers, containment of instants for a nonempty inner period by covers_iff), narrow (the bounds Span.inter reads) and nonempty (spans, Lean Span.nonempty). relates decides the other predicates by the bounds, and the laws say PRECEDES, STRICTLY OVERLAPS and STRICTLY CONTAINS by the instants of the periods. Link area period_relation proves the specs equal to the Lean definitions.",
+  "summary": "SQL:2011 period relations over half-open [lower, upper) microsecond spans: contains_point (holds, Lean Span.mem), contains (covers, Lean Periods.covers, containment of instants for a nonempty inner period by covers_iff), narrow (the bounds Span.inter reads) and nonempty (spans, Lean Span.nonempty). Period::new is the one way to a period: it is refused exactly where it would hold no instant, and holds the others from its start up to its end. relates decides the other predicates by the bounds, and the laws say PRECEDES, STRICTLY OVERLAPS and STRICTLY CONTAINS by the instants of the periods. Link area period_relation proves the specs equal to the Lean definitions.",
   "caller_sources": [
     "rust/crates/lang/src/functions/period.rs",
-    "rust/crates/query-operators/src/batch_join.rs"
+    "rust/crates/query-operators/src/batch_join.rs",
+    "rust/crates/pg-codec/src/text.rs",
+    "rust/crates/xtdb-wire/src/codec.rs",
+    "rust/crates/xtql/src/literal.rs",
+    "rust/crates/value/src/value.rs",
+    "rust/crates/columnar/src/values.rs",
+    "rust/crates/tx/src/family.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -22,7 +28,12 @@
     "proof::laws::a_mirrored_relation_holds_the_other_way": "verification/verus/period_relation/laws.rs",
     "proof::laws::preceding_is_strict_or_immediate": "verification/verus/period_relation/laws.rs",
     "proof::laws::a_strict_overlap_lies_inside": "verification/verus/period_relation/laws.rs",
-    "proof::laws::a_lag_or_a_lead_is_strict_or_immediate": "verification/verus/period_relation/laws.rs"
+    "proof::laws::a_lag_or_a_lead_is_strict_or_immediate": "verification/verus/period_relation/laws.rs",
+    "proof::production::Period::new": "rust/crates/value/src/period_relation.rs",
+    "proof::production::Period::lower": "rust/crates/value/src/period_relation.rs",
+    "proof::production::Period::upper": "rust/crates/value/src/period_relation.rs",
+    "proof::laws::a_period_holds_the_instants_from_its_start_up_to_its_end": "verification/verus/period_relation/laws.rs",
+    "proof::laws::what_is_no_period_holds_no_instant": "verification/verus/period_relation/laws.rs"
   },
   "controls": {
     "upper_inclusive": {
@@ -157,6 +168,261 @@
         {
           "file": "rust/crates/value/src/period_relation.rs",
           "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "periods_that_start_together_are_equal": {
+      "defect": "[1, 5) equals [1, 9).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::Equals => lower == other_lower && upper == other_upper,",
+          "replace": "Relation::Equals => lower == other_lower,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_strictly_precedes_the_one_that_it_meets": {
+      "defect": "[1, 5) strictly precedes [5, 6).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::StrictlyPrecedes => upper < other_lower,",
+          "replace": "Relation::StrictlyPrecedes => upper <= other_lower,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_immediately_precedes_one_after_a_gap": {
+      "defect": "[1, 5) immediately precedes [7, 9).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::ImmediatelyPrecedes => upper == other_lower,",
+          "replace": "Relation::ImmediatelyPrecedes => upper <= other_lower,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_does_not_succeed_the_one_that_it_meets": {
+      "defect": "[5, 6) does not succeed [1, 5).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::Succeeds => lower >= other_upper,",
+          "replace": "Relation::Succeeds => lower > other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_strictly_succeeds_the_one_that_it_meets": {
+      "defect": "[5, 6) strictly succeeds [1, 5).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::StrictlySucceeds => lower > other_upper,",
+          "replace": "Relation::StrictlySucceeds => lower >= other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_immediately_succeeds_one_after_a_gap": {
+      "defect": "[7, 9) immediately succeeds [1, 5).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::ImmediatelySucceeds => lower == other_upper,",
+          "replace": "Relation::ImmediatelySucceeds => lower >= other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_start_is_a_strict_lag": {
+      "defect": "[1, 9) strictly lags [1, 5).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::StrictlyLags => lower > other_lower && upper > other_upper,",
+          "replace": "Relation::StrictlyLags => lower >= other_lower && upper > other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_immediate_lag_shares_the_end": {
+      "defect": "A period immediately lags one that has its end, and not the one that has its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::ImmediatelyLags => lower == other_lower && upper > other_upper,",
+          "replace": "Relation::ImmediatelyLags => lower > other_lower && upper == other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_leads_itself": {
+      "defect": "A period leads itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::Leads => lower < other_lower && upper <= other_upper,",
+          "replace": "Relation::Leads => lower <= other_lower && upper <= other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_end_is_a_strict_lead": {
+      "defect": "[1, 5) strictly leads [3, 5).",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::StrictlyLeads => lower < other_lower && upper < other_upper,",
+          "replace": "Relation::StrictlyLeads => lower < other_lower && upper <= other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_immediate_lead_shares_the_start": {
+      "defect": "A period immediately leads one that has its start, and not the one that has its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::ImmediatelyLeads => lower < other_lower && upper == other_upper,",
+          "replace": "Relation::ImmediatelyLeads => lower == other_lower && upper < other_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_may_be_empty": {
+      "defect": "A period may end where it starts, so it holds no instant, and CONTAINS is true of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "        if lower < upper { Some(Self",
+          "replace": "        if lower <= upper { Some(Self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "new",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "a_period_with_an_open_end_is_refused": {
+      "defect": "A period without an end is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "None => i64::MAX };",
+          "replace": "None => i64::MIN };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_ends_where_it_starts": {
+      "defect": "The end of a period is read as its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "        self.upper\n    }",
+          "replace": "        self.lower\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_starts_where_it_ends": {
+      "defect": "The start of a period is read as its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "        self.lower\n    }",
+          "replace": "        self.upper\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "lower",
           "category": "postcondition not satisfied"
         }
       ]

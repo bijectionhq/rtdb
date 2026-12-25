@@ -50,7 +50,7 @@ async fn query(sql: &str) -> Result<(Schema, Vec<Vec<V>>)> {
 }
 
 fn timestamp(value: i64) -> V { V::instant(value, TimeUnit::Microsecond, "UTC") }
-fn period(lower: i64, upper: i64) -> V { V::TimestampTzRange { lower, upper } }
+fn period(lower: i64, upper: i64) -> V { V::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(lower), Some(upper)).unwrap()) }
 
 #[tokio::test]
 async fn tsbs_period_constructor_preserves_zoned_ticks_infinite_bounds_and_errors() {

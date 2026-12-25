@@ -55,7 +55,7 @@ fn set_children_keep_declared_union_ids() {
 #[test]
 fn timestamp_range_children_keep_declared_names_and_metadata() {
     let memory = MemoryBudget::new(1 << 22);
-    let value = Value::TimestampTzRange { lower: i64::MIN, upper: i64::MAX };
+    let value = Value::TimestampTzRange(rtdb_value::period_relation::Period::new(None, None).unwrap());
     let child = Field::new("endpoints", DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into())), false)
         .with_metadata(HashMap::from([("child-origin".into(), "declared".into())]));
     let target = Schema::new(vec![extension("v", DataType::FixedSizeList(Arc::new(child), 2), "rtdb.tstz-range")]);

@@ -17,6 +17,7 @@ use rtdb_value::{
     list_value::ListValue,
     logical::TimeUnit,
     ordered::StructFields,
+    period_relation::Period,
     time::Interval,
     timestamp::Timestamp,
     value::Value,
@@ -241,7 +242,7 @@ pub(crate) fn value_of(value: &Value) -> proto::Value {
             sorted: Some(*sorted),
         }),
         Value::FixedSizeList(list) => Kind::FixedSizeList(values(list.iter())),
-        Value::TimestampTzRange { lower, upper } => Kind::TimestampTzRange(proto::TimestampTzRange { lower: Some(*lower), upper: Some(*upper) }),
+        Value::TimestampTzRange(period) => Kind::TimestampTzRange(proto::TimestampTzRange { lower: Some(period.lower()), upper: Some(period.upper()) }),
         Value::Struct(cells) => Kind::Struct(fields(cells)),
     };
     proto::Value { kind: Some(kind) }
@@ -259,7 +260,7 @@ pub(crate) fn nests_within(value: &Value, room: nesting::Room) -> bool {
         Value::Struct(cells) => room.below(3).is_some_and(|room| cells.values().all(|value| nests_within(value, room))),
         Value::Undefined | Value::Null | Value::Decimal(_) | Value::Date(_) | Value::Time { .. } | Value::Timestamp { .. }
         | Value::Duration { .. } | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. }
-        | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange { .. } => room.below(1).is_some(),
+        | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange(_) => room.below(1).is_some(),
         Value::Bool(_) | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) | Value::U8(_) | Value::U16(_)
         | Value::U32(_) | Value::U64(_) | Value::F16(_) | Value::F32(_) | Value::F64(_) | Value::Utf8(_) | Value::Binary(_)
         | Value::FixedSizeBinary(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::IntervalYearMonth(_)
@@ -342,9 +343,10 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
             sorted: required(map.sorted, "whether a map is sorted")?,
         },
         Kind::FixedSizeList(list) => Value::FixedSizeList(ListValue::from(values_of(Some(list))?)),
-        Kind::TimestampTzRange(range) => Value::TimestampTzRange {
-            lower: required(range.lower, "a range's lower bound")?, upper: required(range.upper, "a range's upper bound")?,
-        },
+        Kind::TimestampTzRange(range) => Value::TimestampTzRange(
+            Period::new(Some(required(range.lower, "a range's lower bound")?), Some(required(range.upper, "a range's upper bound")?))
+                .ok_or_else(|| invalid("A tx outcome record holds a range that does not start before it ends"))?,
+        ),
         Kind::Struct(cells) => Value::Struct(fields_of(Some(cells))?),
     })
 }
@@ -445,7 +447,7 @@ mod tests {
                 Value::Map { entries: vec![(Value::Null, Value::I8(1)), (Value::Null, Value::I8(2))], sorted: true },
             ],
             Value::FixedSizeList(_) => [Value::FixedSizeList(floats())],
-            Value::TimestampTzRange { .. } => [Value::TimestampTzRange { lower: i64::MAX, upper: i64::MIN }],
+            Value::TimestampTzRange(_) => [Value::TimestampTzRange(Period::new(Some(-3), None).unwrap())],
             Value::Struct(_) => [
                 Value::Struct(cells.clone()), Value::Struct(StructFields::from([(String::new(), Value::Undefined)])),
             ],
@@ -462,6 +464,8 @@ mod tests {
             let read = value(Some(value_of(&Value::F64(f64::from_bits(bits))))).unwrap();
             assert!(matches!(read, Value::F64(float) if float.to_bits() == bits));
         }
+        let reversed = proto::value::Kind::TimestampTzRange(proto::TimestampTzRange { lower: Some(6), upper: Some(5) });
+        assert!(value(Some(proto::Value { kind: Some(reversed) })).is_err(), "a reversed range is damage");
         let decoded = fields_of(Some(fields(&cells))).unwrap();
         assert_eq!(decoded.keys().collect::<Vec<_>>(), ["b", "a"], "a struct keeps its field order");
     }

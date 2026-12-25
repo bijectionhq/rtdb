@@ -472,7 +472,7 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::PeriodPredicate { left, kind, right } => {
                 let left = self.expr_bound(left, input, replacements)?;
                 let right = self.expr_bound(right, input, replacements)?;
-                crate::period::predicate(period_predicate_name(*kind), left, right)?
+                call(period_predicate(*kind), vec![left, right])?
             }
             ast::ExprKind::Cast { expr, data_type } => Expr::written_cast(
                 self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
@@ -1019,26 +1019,27 @@ fn niladic_function(n: ast::NiladicFunction) -> B {
     }
 }
 
-fn period_predicate_name(kind: ast::PeriodPredicateKind) -> &'static str {
+/// The function that decides a predicate, which XTQL calls too.
+fn period_predicate(kind: ast::PeriodPredicateKind) -> B {
     use ast::PeriodPredicateKind as P;
     match kind {
-        P::Contains => "contains",
-        P::Equals => "equals",
-        P::Overlaps => "overlaps",
-        P::StrictlyContains => "strictly_contains",
-        P::StrictlyOverlaps => "strictly_overlaps",
-        P::Precedes => "precedes",
-        P::StrictlyPrecedes => "strictly_precedes",
-        P::ImmediatelyPrecedes => "immediately_precedes",
-        P::Succeeds => "succeeds",
-        P::StrictlySucceeds => "strictly_succeeds",
-        P::ImmediatelySucceeds => "immediately_succeeds",
-        P::Lags => "lags",
-        P::StrictlyLags => "strictly_lags",
-        P::ImmediatelyLags => "immediately_lags",
-        P::Leads => "leads",
-        P::StrictlyLeads => "strictly_leads",
-        P::ImmediatelyLeads => "immediately_leads",
+        P::Contains => B::PeriodContains,
+        P::Equals => B::PeriodEquals,
+        P::Overlaps => B::PeriodOverlaps,
+        P::StrictlyContains => B::PeriodStrictlyContains,
+        P::StrictlyOverlaps => B::PeriodStrictlyOverlaps,
+        P::Precedes => B::PeriodPrecedes,
+        P::StrictlyPrecedes => B::PeriodStrictlyPrecedes,
+        P::ImmediatelyPrecedes => B::PeriodImmediatelyPrecedes,
+        P::Succeeds => B::PeriodSucceeds,
+        P::StrictlySucceeds => B::PeriodStrictlySucceeds,
+        P::ImmediatelySucceeds => B::PeriodImmediatelySucceeds,
+        P::Lags => B::PeriodLags,
+        P::StrictlyLags => B::PeriodStrictlyLags,
+        P::ImmediatelyLags => B::PeriodImmediatelyLags,
+        P::Leads => B::PeriodLeads,
+        P::StrictlyLeads => B::PeriodStrictlyLeads,
+        P::ImmediatelyLeads => B::PeriodImmediatelyLeads,
     }
 }
 

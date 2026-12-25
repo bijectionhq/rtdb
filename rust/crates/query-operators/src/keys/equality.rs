@@ -384,7 +384,7 @@ mod join_hash_tests {
             decimal(0, 3), decimal(4_000_000_000_000, 3), decimal(1 << 53, 0), decimal(((1 << 53) + 1) * 10, 1),
             Value::Utf8("k".into()), Value::Binary(b"k".to_vec()), Value::Keyword(rtdb_value::id::Keyword::from_name("k")), Value::FixedSizeBinary(b"k".to_vec()),
             Value::Uuid([7; 16]), Value::Binary(vec![7; 16]), Value::Oid(0), Value::RegClass(0),
-            Value::TimestampTzRange { lower: 1, upper: 2 }, Value::TimestampTzRange { lower: 1, upper: 2 },
+            Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(1), Some(2)).unwrap()), Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(1), Some(2)).unwrap()),
             Value::Time { value: 1, unit: Second, bit_width: 32 }, Value::Time { value: 1_000_000, unit: Microsecond, bit_width: 64 },
             Value::Duration { value: 1_835_899_331_714_642, unit: Microsecond }, Value::Duration { value: 1_835_899_331_714_642_000, unit: Nanosecond },
             Value::IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 },

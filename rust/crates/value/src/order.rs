@@ -591,6 +591,7 @@ mod arrow_support {
     use crate::calendar::MILLIS_PER_DAY;
     use crate::decimal_arrow::decimal_scale;
     use crate::extension::{EXTENSION_NAME_KEY, ExtensionType};
+    use crate::period_relation::Period;
     use crate::value::Value;
 
     /// Compares two [`Value`]s using [`OrderKey`] under an explicit [`Direction`] and [`ZoneId`].
@@ -790,9 +791,9 @@ mod arrow_support {
                 Value::Oid(o) => Self::Oid(*o),
                 Value::RegClass(r) => Self::RegClass(*r),
                 Value::RegProc(r) => Self::RegProc(*r),
-                Value::TimestampTzRange { lower, upper } => Self::TimestampTzRange {
-                    lower: *lower,
-                    upper: *upper,
+                Value::TimestampTzRange(period) => Self::TimestampTzRange {
+                    lower: period.lower(),
+                    upper: period.upper(),
                 },
                 Value::List(_) | Value::FixedSizeList(_) => {
                     let view = value
@@ -923,10 +924,9 @@ mod arrow_support {
                         if ts.len() != 2 {
                             return Err(format_err("TimestampTzRange must hold two timestamps"));
                         }
-                        return Ok(Self::TimestampTzRange {
-                            lower: ts.value(0),
-                            upper: ts.value(1),
-                        });
+                        let period = Period::new(Some(ts.value(0)), Some(ts.value(1)))
+                            .ok_or_else(|| format_err("TimestampTzRange must start before it ends"))?;
+                        return Ok(Self::TimestampTzRange { lower: period.lower(), upper: period.upper() });
                     }
                     Some(ExtensionType::Set) => {
                         let list = downcast::<ListArray>(array)?;

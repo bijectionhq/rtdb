@@ -141,7 +141,7 @@ async fn qualification_survives_grouping_join_period_and_correlated_lateral_scop
     assert_eq!(query("SELECT xtdb.public.foo.v, (SELECT archive.public.foo.v FROM archive.public.foo WHERE archive.public.foo._id=xtdb.public.foo._id) FROM public.foo").await.unwrap(), [vec![Value::I64(10), Value::I64(20)]]);
     assert_eq!(query("SELECT d.v FROM public.foo f, LATERAL (SELECT xtdb.public.f.v) AS d").await.unwrap(), [vec![Value::I64(10)]]);
     assert_eq!(query("SELECT public.foo.v, ROW_NUMBER() OVER (PARTITION BY public.foo.v ORDER BY xtdb.public.foo._id) AS n FROM public.foo").await.unwrap(), [vec![Value::I64(10), Value::I64(1)]]);
-    assert_eq!(query("SELECT public.foo._valid_time, xtdb.public.foo._system_time FROM public.foo").await.unwrap(), [vec![Value::TimestampTzRange { lower: i64::MIN, upper: i64::MAX }, Value::TimestampTzRange { lower: 100, upper: i64::MAX }]]);
+    assert_eq!(query("SELECT public.foo._valid_time, xtdb.public.foo._system_time FROM public.foo").await.unwrap(), [vec![Value::TimestampTzRange(rtdb_value::period_relation::Period::new(None, None).unwrap()), Value::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(100), None).unwrap())]]);
     for sql in [
         "SELECT d.v FROM public.foo f, (SELECT xtdb.public.f.v) AS d",
         "SELECT public.foo._valid_time FROM public.foo AS f",

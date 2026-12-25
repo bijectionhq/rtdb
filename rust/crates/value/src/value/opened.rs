@@ -124,7 +124,7 @@ impl Value {
             Self::FixedSizeList(values) => Held::FixedSizeList(values.len() as u64),
             Self::Set(values) => Held::Set(values.len() as u64),
             Self::Map { entries, sorted } => Held::Map { sorted: *sorted, entries: entries.len() as u64 },
-            Self::TimestampTzRange { lower, upper } => Held::TimestampTzRange { lower: *lower, upper: *upper },
+            Self::TimestampTzRange(period) => Held::TimestampTzRange { lower: period.lower(), upper: period.upper() },
             Self::Struct(fields) => Held::Struct(fields.len() as u64),
         }
     }

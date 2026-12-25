@@ -5,7 +5,7 @@ use arrow_array::Array;
 use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
 use crate::coercion::{Entering, refusal};
-use crate::{identity::Identity, same_value};
+use crate::{identity::Identity, period_relation::{Period, PeriodParts}, same_value};
 use serde::{Deserialize, Serialize};
 
 mod opened;
@@ -38,7 +38,7 @@ pub enum Value {
     IntervalMonthDayMicro { months: i32, days: i32, nanoseconds: i64 },
     Keyword(Keyword), Uuid([u8; 16]), Uri(String), Oid(i32), RegClass(i32), RegProc(i32),
     List(ListValue), Set(Vec<Value>), Map { entries: Vec<(Value, Value)>, sorted: bool },
-    FixedSizeList(ListValue), TimestampTzRange { lower: i64, upper: i64 },
+    FixedSizeList(ListValue), TimestampTzRange(Period),
     Struct(StructFields<Value>),
 }
 
@@ -55,6 +55,15 @@ fn timestamp_fields<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::r
     let Fields { value, unit, timezone } = Fields::deserialize(deserializer)?;
     judge_local(value, unit, timezone.as_deref()).map_err(serde::de::Error::custom)?;
     Ok((value, unit, timezone))
+}
+
+/// A stored or received period passes the same judge as a computed one.
+impl TryFrom<PeriodParts> for Period {
+    type Error = Anomaly;
+
+    fn try_from(PeriodParts { lower, upper }: PeriodParts) -> Result<Self> {
+        Self::new(Some(lower), Some(upper)).ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "A period must start before it ends"))
+    }
 }
 
 fn judge_local(value: i64, unit: TimeUnit, timezone: Option<&str>) -> Result<()> {
@@ -319,7 +328,7 @@ impl Value {
                 ]));
                 return LogicalType::List { kind: ListKind::Map { sorted: *sorted }, element: Box::new(element) };
             }
-            Self::TimestampTzRange { .. } => {
+            Self::TimestampTzRange(_) => {
                 return LogicalType::List { kind: ListKind::TimestampTzRange,
                     element: Box::new(LogicalType::Scalar(S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })) };
             }

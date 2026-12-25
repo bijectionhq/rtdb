@@ -8,7 +8,7 @@ use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering
 use rtdb_columnar::{BatchWork, JoinPositions, ProbeRuns};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_plan::{BinaryOp, Expr, JoinKind, extends_side};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, period_relation::{Period, contains_point}, value::Value};
 
 use {
     crate::expressions::{ArrowPredicate, ArrowPredicateAdmission},
@@ -72,7 +72,7 @@ struct PreparedResidual<'a> {
 
 struct PeriodProbe {
     point: usize,
-    ranges: Vec<Option<(i64, i64)>>,
+    ranges: Vec<Option<Period>>,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -81,7 +81,7 @@ impl PeriodProbe {
         let Some((period, point)) = residual.period_point else { return Ok(None); };
         let (Some(&(true, period)), Some(&(false, point))) = (residual.sides.get(period), residual.sides.get(point))
             else { return Ok(None); };
-        let bytes = table.rows.checked_mul(size_of::<Option<(i64, i64)>>()).ok_or_else(size_error)?;
+        let bytes = table.rows.checked_mul(size_of::<Option<Period>>()).ok_or_else(size_error)?;
         let Ok(reservation) = context.memory().reserve(bytes) else { return Ok(None); };
         let mut ranges = Vec::with_capacity(table.rows);
         for batch in &table.batches {
@@ -103,7 +103,7 @@ impl PeriodProbe {
         let mut matched = false;
         for (ordinal, bounds) in self.ranges.iter().enumerate() {
             context.check_cancelled_at(ordinal)?;
-            if bounds.is_some_and(|(lower, upper)| rtdb_value::period_relation::contains_point(lower, upper, i128::from(point))) {
+            if bounds.is_some_and(|period| contains_point(period.lower(), period.upper(), i128::from(point))) {
                 matched = true;
                 if accept(ordinal, table.position(ordinal))?.is_break() { break; }
             }
@@ -139,7 +139,7 @@ impl JoinRow<'_> {
         let bounds = periods::bounds(ranges, range_row)?;
         let point = zoned_microsecond_arrow(points, point_row)?;
         match (bounds, point) {
-            (Some((lower, upper)), Some(point)) => Some(rtdb_value::period_relation::contains_point(lower, upper, point)),
+            (Some(period), Some(point)) => Some(contains_point(period.lower(), period.upper(), point)),
             (None, _) | (_, None) => Some(false),
         }
     }

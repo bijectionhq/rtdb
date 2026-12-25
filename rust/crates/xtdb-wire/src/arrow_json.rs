@@ -10,6 +10,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::ArrowCell;
 use rtdb_value::error::Result;
 use rtdb_value::logical::{ListKind, TimeUnit};
+use rtdb_value::period_relation::Period;
 use rtdb_value::temporal_text::{
     TextDialect, date as date_text, format_iso_duration, interval as interval_text, nanos,
     time_text, timestamp_with_dialect as timestamp_text,
@@ -580,7 +581,9 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
                 return Ok(false);
             }
             let values = values.as_primitive::<TimestampMicrosecondType>();
-            if values.is_null(range.start) || values.is_null(range.start + 1) {
+            if values.is_null(range.start) || values.is_null(range.start + 1)
+                || Period::new(Some(values.value(range.start)), Some(values.value(range.start + 1))).is_none()
+            {
                 return Ok(false);
             }
             tagged(output, "xtdb/tstz-range", key, depth, |output| {

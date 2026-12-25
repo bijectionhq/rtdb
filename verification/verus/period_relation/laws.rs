@@ -1,8 +1,29 @@
 use vstd::prelude::*;
 
-use crate::production::{Relation, covers, holds, related, spans};
+use crate::production::{Relation, covers, end_of, holds, related, spans, start_of};
 
 verus! {
+
+/// The period from `from` up to `to` holds an instant exactly where it is not before the start that is given and before the end
+/// that is given. The greatest number is no instant, because an open end is written with it.
+pub proof fn a_period_holds_the_instants_from_its_start_up_to_its_end(from: Option<i64>, to: Option<i64>, at: i64)
+    requires
+        at < i64::MAX,
+    ensures
+        holds(start_of(from), end_of(to), at as int)
+            <==> (from matches Some(from) ==> from <= at) && (to matches Some(to) ==> at < to),
+{
+}
+
+/// Bounds are refused exactly where no instant lies between them.
+pub proof fn what_is_no_period_holds_no_instant(from: Option<i64>, to: Option<i64>)
+    ensures
+        !spans(start_of(from), end_of(to)) <==> forall|at: int| !#[trigger] holds(start_of(from), end_of(to), at),
+{
+    if spans(start_of(from), end_of(to)) {
+        assert(holds(start_of(from), end_of(to), start_of(from)));
+    }
+}
 
 /// A period precedes another exactly where each of its instants is before each of the other's.
 pub proof fn preceding_is_earlier_at_every_instant(left: (int, int), right: (int, int))

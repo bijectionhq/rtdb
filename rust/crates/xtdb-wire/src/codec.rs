@@ -22,6 +22,7 @@ use rtdb_value::list_value::{ListBuilder, ListValue, ListView};
 use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
 use rtdb_value::numeric::cast_number;
 use rtdb_value::ordered::StructFields;
+use rtdb_value::period_relation::Period;
 use rtdb_value::sql_time::{parse_sql_timestamp_micros, parse_timestamp};
 use rtdb_value::temporal_text::{
     TextDialect, date as date_text, format_iso_duration, interval as interval_text, interval_parts,
@@ -237,7 +238,7 @@ fn cell(value: &Value, depth: usize) -> Result<T, TransitRefusal> {
                 .map(|(key, value)| Ok((next(key)?, next(value)?)))
                 .collect::<Result<_, TransitRefusal>>()?,
         ),
-        Value::TimestampTzRange { lower, upper } => {
+        Value::TimestampTzRange(period) => {
             let bound = |value, absent| -> Result<T, TransitRefusal> {
                 if value == absent {
                     return Ok(T::Null);
@@ -247,7 +248,7 @@ fn cell(value: &Value, depth: usize) -> Result<T, TransitRefusal> {
                     timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?,
                 ))
             };
-            tagged("xtdb/tstz-range", T::Array(vec![bound(*lower, i64::MIN)?, bound(*upper, i64::MAX)?]))
+            tagged("xtdb/tstz-range", T::Array(vec![bound(period.lower(), i64::MIN)?, bound(period.upper(), i64::MAX)?]))
         }
     })
 }
@@ -499,15 +500,14 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
             let Ok([lower, upper]) = <[T; 2]>::try_from(bounds) else {
                 return Err(malformed("Transit timestamp range requires two bounds"));
             };
-            let lower = match lower {
-                T::Null => i64::MIN,
-                value => transit_timestamp_micros(&wire_to_native(value)?)?.0,
+            let bound = |value: T| -> Result<_, TransitRefusal> {
+                Ok(match value {
+                    T::Null => None,
+                    value => Some(transit_timestamp_micros(&wire_to_native(value)?)?.0),
+                })
             };
-            let upper = match upper {
-                T::Null => i64::MAX,
-                value => transit_timestamp_micros(&wire_to_native(value)?)?.0,
-            };
-            Value::TimestampTzRange { lower, upper }
+            Period::new(bound(lower)?, bound(upper)?).map(Value::TimestampTzRange)
+                .ok_or_else(|| malformed("Transit timestamp range must start before it ends"))?
         }
         "xtdb/period-duration" => {
             let T::Array(parts) = representation else {

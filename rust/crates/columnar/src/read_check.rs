@@ -372,6 +372,7 @@ impl ReadPlan {
                 match kind {
                     ListKind::TimestampTzRange if !range_ok =>
                         return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")),
+                    ListKind::TimestampTzRange => check_period(cell.field, cell.array, cell.row)?,
                     ListKind::Map { .. } if !entries_ok => return Err(layout()),
                     _ => {}
                 }
@@ -381,6 +382,12 @@ impl ReadPlan {
             Self::Bottom | Self::Union(_) | Self::Run(_) => return Err(layout()),
         })
     }
+}
+
+/// Refuses a range of two timestamps that does not start before it ends, as the read of its value does.
+fn check_period(field: &Field, array: &dyn Array, row: usize) -> Result<()> {
+    if crate::periods::bounds_arrow(array, field, None, row).is_none() { crate::read_value(field, array, row)?; }
+    Ok(())
 }
 
 fn extension(field: &Field) -> Option<crate::ExtensionType> {
@@ -432,6 +439,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
             if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && (*width != 2 || !endpoints) {
                 return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"));
             }
+            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) { check_period(field, array, row)?; }
         }
         DataType::Map(child, _) => {
             let (entries, range) = crate::parts::children(array, row)?;
@@ -485,6 +493,21 @@ mod tests {
 
         assert_eq!(validate(&field, &array).unwrap_err().code.name, "rtdb/timestamp-range");
         assert_eq!(crate::read_value(&field, &array, 0).unwrap_err().code.name, "rtdb/timestamp-range");
+    }
+
+    /// A stored row, or a client's Arrow batch, holds its bounds as they came. (Unrun.)
+    #[test]
+    fn a_stored_range_that_holds_no_instant_is_refused() {
+        let timestamp = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+        let range = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(timestamp) };
+        let field = crate::to_field("arg", &range).unwrap();
+        let DataType::FixedSizeList(child, width) = field.data_type() else { unreachable!() };
+        for (bounds, sound) in [([5, 6], true), ([i64::MIN, i64::MAX], true), ([5, 5], false), ([6, 5], false)] {
+            let endpoints = Arc::new(TimestampMicrosecondArray::from(bounds.to_vec()).with_timezone("UTC"));
+            let array = FixedSizeListArray::try_new(Arc::clone(child), *width, endpoints, None).unwrap();
+            assert_eq!(validate(&field, &array).is_ok(), sound, "{bounds:?}");
+            assert_eq!(crate::read_value(&field, &array, 0).is_ok(), sound, "{bounds:?}");
+        }
     }
 
     #[test]

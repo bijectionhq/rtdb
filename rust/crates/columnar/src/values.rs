@@ -7,7 +7,7 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeL
 use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType}, period_relation::Period, value::Value};
 
 use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, raw_cell::{self, Raw}, to_field, union_legs::LegPicks};
 
@@ -417,7 +417,8 @@ fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn 
         ListKind::FixedSizeList(_) => Ok(Value::FixedSizeList(values.into())),
         ListKind::TimestampTzRange => {
             if let [Value::Timestamp { value: lower, .. }, Value::Timestamp { value: upper, .. }] = values.as_slice() {
-                Ok(Value::TimestampTzRange { lower: *lower, upper: *upper })
+                Period::new(Some(*lower), Some(*upper)).map(Value::TimestampTzRange)
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range must start before it ends"))
             } else { Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")) }
         }
         ListKind::Map { sorted } => {
@@ -961,7 +962,7 @@ mod tests {
             s(&[("a", Value::list(vec![s(&[("c", Value::Bool(false))])]))]), s(&[]),
             Value::Map { entries: vec![(Value::Utf8("k".into()), Value::I64(1))], sorted: false },
             Value::Map { entries: vec![], sorted: false },
-            Value::TimestampTzRange { lower: 0, upper: 1 },
+            Value::TimestampTzRange(Period::new(Some(0), Some(1)).unwrap()),
         ];
         let mut types = vec![LogicalType::Nothing];
         for a in &values { for b in &values { for c in &values {

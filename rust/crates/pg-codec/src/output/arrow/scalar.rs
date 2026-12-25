@@ -20,7 +20,7 @@ use super::{
     write_bytes, write_range, write_timestamp,
 };
 
-use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, period_relation::Period};
 
 enum Temporal<'a> {
     Date(i64),
@@ -155,10 +155,10 @@ pub(super) fn write_scalar(
             write_bytes(output, duration_text(value).as_bytes())?
         }
         (PgType::TsTzRange, _) if cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::TimestampTzRange.name()) => {
-            let Some((lower, upper)) = range_bounds(cell)? else {
+            let Some(period) = range_bounds(cell)? else {
                 return Ok(false);
             };
-            write_range(lower, upper, output)?;
+            write_range(period, output)?;
         }
         (PgType::Oid | PgType::RegClass | PgType::RegProc, _)
             if cell.field.data_type() == &DataType::Int32 =>
@@ -171,10 +171,8 @@ pub(super) fn write_scalar(
     Ok(true)
 }
 
-pub(super) fn range_bounds(cell: ArrowCell<'_>) -> Result<Option<(i64, i64)>> {
-    let invalid = || {
-        Anomaly::from_code(rtdb_columnar::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")
-    };
+pub(super) fn range_bounds(cell: ArrowCell<'_>) -> Result<Option<Period>> {
+    let invalid = |why| Anomaly::from_code(rtdb_columnar::errors::TIMESTAMP_RANGE, why);
     let Some(mut bounds) = cell.sequence() else {
         return Ok(None);
     };
@@ -194,8 +192,11 @@ pub(super) fn range_bounds(cell: ArrowCell<'_>) -> Result<Option<(i64, i64)>> {
     let lower = timestamp(lower)?;
     let upper = timestamp(upper)?;
     match (lower, upper) {
-        (Some(Some(lower)), Some(Some(upper))) => Ok(Some((lower, upper))),
-        (Some(_), Some(_)) => Err(invalid()),
+        (Some(Some(lower)), Some(Some(upper))) => match Period::new(Some(lower), Some(upper)) {
+            None => Err(invalid("Timestamp range must start before it ends")),
+            period => Ok(period),
+        },
+        (Some(_), Some(_)) => Err(invalid("Timestamp range requires two non-null timestamps")),
         _ => Ok(None),
     }
 }

@@ -6,7 +6,7 @@ use rtdb_value::temporal_text::{
     TextDialect, date as date_text, format_iso_duration as duration_text, interval as interval_text,
     nanos,
 };
-use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, period_relation::Period, value::Value};
 use crate::{
     EncodedValue, PgType,
     binary::{PG_EPOCH_DAYS, PG_EPOCH_MICROS},
@@ -95,7 +95,7 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
         PgType::Time => { let Value::Time { value, unit, .. } = value else { return Err(incompatible(ty, value)); }; let value = nanos(*value, *unit); if binary { time_binary(value)?.to_vec() } else { time_text(value, true)?.into_bytes() } }
         PgType::Interval => { let (months, days, nanos) = interval_parts(value)?; interval_text(months, days, nanos / 1000 * 1000).into_bytes() }
         PgType::Duration => { if binary { return Err(unsupported(ty, "binary writer")); } let Value::Duration { value, unit } = value else { return Err(incompatible(ty, value)); }; duration_text(nanos(*value, *unit)).into_bytes() }
-        PgType::TsTzRange => { let Value::TimestampTzRange { lower, upper } = value else { return Err(incompatible(ty, value)); }; let mut output = Vec::new(); write_range(*lower, *upper, &mut output)?; output }
+        PgType::TsTzRange => { let Value::TimestampTzRange(period) = value else { return Err(incompatible(ty, value)); }; let mut output = Vec::new(); write_range(*period, &mut output)?; output }
         PgType::Bytes => { let bytes = match value { Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => bytes, _ => return Err(incompatible(ty, value)) }; if binary { bytes.clone() } else { let mut output = String::from("\\x"); for byte in bytes { use std::fmt::Write; write!(&mut output, "{byte:02x}").map_err(invalid)?; } output.into_bytes() } }
         PgType::Uuid => { let Value::Uuid(bytes) = value else { return Err(incompatible(ty, value)); }; if binary { bytes.to_vec() } else { uuid::Uuid::from_bytes(*bytes).to_string().into_bytes() } }
         PgType::Oid | PgType::RegClass | PgType::RegProc => { let number = match value { Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) | Value::I32(value) => *value as u32, _ => return Err(incompatible(ty, value)) }; number.to_string().into_bytes() }
@@ -168,7 +168,7 @@ fn time_binary(value: i128) -> Result<[u8; 8]> {
     Ok(i64::try_from(value / 1000).map_err(invalid)?.to_be_bytes())
 }
 
-fn write_range(lower: i64, upper: i64, output: &mut impl Write) -> Result<()> {
+fn write_range(period: Period, output: &mut impl Write) -> Result<()> {
     let bound = |value: i64, absent| {
         if value == absent {
             Ok(String::new())
@@ -176,8 +176,8 @@ fn write_range(lower: i64, upper: i64, output: &mut impl Write) -> Result<()> {
             timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Postgres)
         }
     };
-    let lower = bound(lower, i64::MIN)?;
-    let upper = bound(upper, i64::MAX)?;
+    let lower = bound(period.lower(), i64::MIN)?;
+    let upper = bound(period.upper(), i64::MAX)?;
     write!(output, "[{lower},{upper})").map_err(write_error)
 }
 

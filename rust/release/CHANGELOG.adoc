@@ -1068,6 +1068,15 @@ Five XTQL predicates answered by another rule than SQL does. They answer as SQL 
 * `lags?` and `leads?` are false for a period and itself. `lags?` asks for a later end, and `leads?` for an earlier start.
 * `immediately_lags?` asks for one start and a later end, and `immediately_leads?` for an earlier start and one end. Each asked for the opposite.
 
+=== A period starts before it ends
+
+`PERIOD` refused a period that ends where it starts or before. A `tstzrange` that a client sent as a parameter, as text or in Transit was not asked, nor the literal `#xt/tstz-range` for equal bounds.
+Such a value holds no instant, but `CONTAINS` was true of it where its two bounds fitted. It is refused now, and a stored one is reported as damaged when it is read.
+
+* PostgreSQL takes `[a,a)` for the empty range. RTDB refuses it, as XTDB does. The text `empty` is NULL, as before.
+* `(,b)` and `[a,]` are periods with an open end. They were NULL.
+* A text of another shape, such as `(a,b]`, is refused. It was NULL.
+
 === A set holds no member twice
 
 An XTQL set of expressions kept two equal members, so `(cardinality #{(+ 1 1) 2})` was `2`. It is `1` now.

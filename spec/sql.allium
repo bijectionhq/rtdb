@@ -127,6 +127,9 @@
 -- A field of PATCH of two records is the one that the second names, a null too, and otherwise the one of the first.
 -- A length, a count of members and a place in a text or an array past INTEGER are refused as an overflow.
 -- A field that a record does not have, and a field, an element or a subscript of a value that is no record or no list, is null.
+-- A period starts before it ends, so it holds an instant. PERIOD, a tstzrange that a client sends as text or in Transit, a literal of XTQL and a stored row are refused otherwise.
+-- The text of a period is `[from,to)`, where an end that is not written is open and may have either bracket. The text `empty` is NULL, and any other text is refused.
+-- A read FOR VALID_TIME or FOR SYSTEM_TIME whose bounds are equal or reversed holds no instant and finds no row. A write whose valid time is empty or reversed is refused.
 -- A period STRICTLY OVERLAPS another that starts before it and ends after it.
 -- A period LAGS another where it ends later and starts no earlier, IMMEDIATELY where both start at once and STRICTLY where it starts later.
 -- A period LEADS another where it starts earlier and ends no later, IMMEDIATELY where both end at once and STRICTLY where it ends earlier. XTQL has the same rules.

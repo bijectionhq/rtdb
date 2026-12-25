@@ -97,9 +97,9 @@ impl VectorHash {
                 Value::Null | Value::Undefined => Gather::Leaf(0),
                 Value::List(_) | Value::FixedSizeList(_) | Value::Struct(_) | Value::Map { .. } => Gather::Fold,
                 Value::Set(_) => Gather::Sum,
-                Value::TimestampTzRange { lower, upper } => {
+                Value::TimestampTzRange(period) => {
                     let bound = |micros| self.raw(ColumnKind::Timestamp { unit: column_unit(TimeUnit::Microsecond), zoned: true }, Raw::Count64(micros), 0);
-                    Gather::Leaf(combine(bound(*lower)?, bound(*upper)?) as u32)
+                    Gather::Leaf(combine(bound(period.lower())?, bound(period.upper())?) as u32)
                 }
                 single => {
                     let (kind, raw, scale) = raw_of(single)?;
@@ -280,7 +280,7 @@ fn raw_of(value: &Value) -> Result<(ColumnKind, Raw<'_>, i32)> {
         Value::Date(_) => Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Vector hashing requires admitted calendar values")),
         Value::Time { .. } => Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Time vectors require 32 or 64 bits")),
         Value::Null | Value::Undefined | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Struct(_) | Value::Map { .. }
-        | Value::TimestampTzRange { .. } => Err(layout_error()),
+        | Value::TimestampTzRange(_) => Err(layout_error()),
     }
 }
 

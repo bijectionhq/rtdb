@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
+use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Int16Type, Int32Type, Int64Type, TimestampMicrosecondType}};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{EXTENSION_NAME_KEY, FundedColumn, copy_event_cells, copy_selected_cells, estimate_copy_cell_bytes,
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
-use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
+use rtdb_value::{logical::LogicalType, error::Result, period_relation::Period, uri::UriParts};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::{LEG_TABLES, leg_spans}}};
 use super::cell_rules::{Whole, as_it_lies, walk_of, whole_cell};
@@ -228,7 +228,10 @@ pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: b
             let values = list.values();
             if extension == Some(rtdb_columnar::ExtensionType::TimestampTzRange) {
                 return matches!(item.data_type(), DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some(zone)) if zone.as_ref() == "UTC")
-                    && values.is_valid(start) && values.is_valid(start + 1);
+                    && values.is_valid(start) && values.is_valid(start + 1) && {
+                        let bounds = values.as_primitive::<TimestampMicrosecondType>();
+                        Period::new(Some(bounds.value(start)), Some(bounds.value(start + 1))).is_some()
+                    };
             }
             (start..start + *size as usize).all(|index| valid_cell(item, values.as_ref(), index, false))
         }

@@ -7,6 +7,7 @@ use rtdb_plan::{ColumnId, Expr, Field, Schema};
 use {rtdb_columnar::{BatchCursor, Column, ColumnBatch, periods::bounds}, crate::single_batch};
 use rtdb_value::{
     logical::{LogicalType, ScalarType, TimeUnit},
+    period_relation::Period,
     timestamp::Timestamp,
     value::Value,
 };
@@ -41,8 +42,8 @@ async fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
     let field = Arc::new(rtdb_columnar::to_field("endpoint", &ty).unwrap());
 
     for (args, expected) in [
-        (vec![input.expression(), Expr::Literal(Value::Null)], (7, i64::MAX)),
-        (vec![Expr::Literal(Value::Null), input.expression()], (i64::MIN, 7)),
+        (vec![input.expression(), Expr::Literal(Value::Null)], Period::new(Some(7), None)),
+        (vec![Expr::Literal(Value::Null), input.expression()], Period::new(None, Some(7))),
     ] {
         let batch = ColumnBatch::settled(
             vec![Column::Arrow {
@@ -64,7 +65,7 @@ async fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
         .unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert!(matches!(page.columns[0], Column::Arrow { .. }));
-        assert_eq!(bounds(&page.columns[0], 0), Some(Some(expected)));
-        assert_eq!(bounds(&page.columns[0], 1), Some(Some((i64::MIN, i64::MAX))));
+        assert_eq!(bounds(&page.columns[0], 0), Some(expected));
+        assert_eq!(bounds(&page.columns[0], 1), Some(Period::new(None, None)));
     }
 }

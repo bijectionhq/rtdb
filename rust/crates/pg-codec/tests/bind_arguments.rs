@@ -164,6 +164,10 @@ fn bind_fixed_layouts_match_decoded_value_arrays_and_keep_their_charge() {
         (PgType::Duration, Format::Text, b"-PT1.000001S"),
         (PgType::TsTzRange, Format::Text, b"[,1969-12-31T23:59:59.999999Z)"),
         (PgType::TsTzRange, Format::Binary, b"[1970-01-01T00:00:00Z,)"),
+        (PgType::TsTzRange, Format::Text, b"(,1969-12-31T23:59:59.999999Z)"),
+        (PgType::TsTzRange, Format::Text, b"[1970-01-01T00:00:00Z,]"),
+        (PgType::TsTzRange, Format::Text, b"(,)"),
+        (PgType::TsTzRange, Format::Text, b"[1970-01-01T00:00:00Z,1970-01-01T00:00:00.000001Z)"),
         (PgType::TsTzRange, Format::Text, b"empty"),
     ];
     let memory = MemoryBudget::new(1 << 20);
@@ -201,6 +205,12 @@ fn bind_fixed_layouts_keep_parse_and_range_errors() {
         (PgType::Interval, Format::Binary, &i64::MAX.to_be_bytes()),
         (PgType::Duration, Format::Binary, &[0; 8]),
         (PgType::TsTzRange, Format::Text, b"[bad,same)"),
+        (PgType::TsTzRange, Format::Text, b"[1970-01-02T00:00:00Z,1970-01-01T00:00:00Z)"),
+        (PgType::TsTzRange, Format::Text, b"[1970-01-01T00:00:00Z,1970-01-01T00:00:00Z)"),
+        (PgType::TsTzRange, Format::Text, b"(1970-01-01T00:00:00Z,1970-01-02T00:00:00Z)"),
+        (PgType::TsTzRange, Format::Text, b"[1970-01-01T00:00:00Z,1970-01-02T00:00:00Z]"),
+        (PgType::TsTzRange, Format::Text, b"[1970-01-01T00:00:00Z)"),
+        (PgType::TsTzRange, Format::Text, b"nonsense"),
     ];
     for &(ty, format, bytes) in cases {
         let expected = decode(ty, format, bytes, &memory).err().unwrap();

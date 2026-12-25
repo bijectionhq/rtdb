@@ -3,7 +3,7 @@ use bigdecimal::BigDecimal;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use num_traits::{ToPrimitive, Zero};
-use rtdb_value::{decimal_text::DecimalValue, exact_ticks::exact_ticks, id::Keyword, error::Result, errors::OVERFLOW_ERROR, logical::TimeUnit, value::Value};
+use rtdb_value::{decimal_text::DecimalValue, exact_ticks::exact_ticks, id::Keyword, error::Result, errors::OVERFLOW_ERROR, logical::TimeUnit, period_relation::Period, value::Value};
 use std::str::FromStr;
 
 pub(crate) fn value(form: &Edn) -> Result<Value> {
@@ -183,8 +183,8 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         }
         "xt/tstz-range" => {
             let Some([lower, upper]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints")); };
-            let endpoint = |form: &Edn, default| -> Result<i64> {
-                if matches!(form.kind, EdnKind::Nil) { return Ok(default); }
+            let endpoint = |form: &Edn| -> Result<Option<i64>> {
+                if matches!(form.kind, EdnKind::Nil) { return Ok(None); }
                 let (value, unit) = match &form.kind {
                     EdnKind::String(value) => rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.exact_ticks()?,
                     _ => match value(form)? {
@@ -195,12 +195,10 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
                 if unit != TimeUnit::Microsecond {
                     return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be a whole microsecond"));
                 }
-                Ok(value)
+                Ok(Some(value))
             };
-            let lower = endpoint(lower, i64::MIN)?;
-            let upper = endpoint(upper, i64::MAX)?;
-            if lower > upper { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range is reversed")); }
-            Ok(Value::TimestampTzRange { lower, upper })
+            Period::new(endpoint(lower)?, endpoint(upper)?).map(Value::TimestampTzRange)
+                .ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Timestamp range must start before it ends"))
         }
         _ => Err(error(crate::errors::UNKNOWN_TAG, format!("No supported XTDB value reader for #{tag}"))),
     }

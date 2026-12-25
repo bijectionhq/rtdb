@@ -200,7 +200,7 @@ fn composite_type_casts_accept_nested_tags_and_preserve_identical_values() {
     assert_eq!(project("(cast {:x 1} #xt/type [:struct {\"x\" #xt/type :i64}])"),
         (T::Struct(StructFields::from([("x".into(), T::Scalar(S::I64))])), V::Struct(StructFields::from([("x".into(), V::I64(1))]))));
     assert_eq!(project("(cast #xt/tstz-range [nil nil] #xt/type :tstz-range)").1,
-        V::TimestampTzRange { lower: i64::MIN, upper: i64::MAX });
+        V::TimestampTzRange(rtdb_value::period_relation::Period::new(None, None).unwrap()));
     assert_eq!(project("(cast [1 2] #xt/type [:list #xt/type :i64])").1,
         V::list(vec![V::I64(1), V::I64(2)]));
 }

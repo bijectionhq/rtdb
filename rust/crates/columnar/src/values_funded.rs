@@ -645,7 +645,7 @@ fn build_list(
         let add = match value {
             Value::Set(children) => children.len(),
             Value::List(children) | Value::FixedSizeList(children) => children.len(),
-            Value::TimestampTzRange { .. } => 2,
+            Value::TimestampTzRange(_) => 2,
             Value::Map { entries, .. } => entries.len(),
             _ => fixed.unwrap_or(0),
         };
@@ -667,9 +667,9 @@ fn build_list(
                     try_push(&mut flat, child)?;
                 }
             }
-            Value::TimestampTzRange { lower, upper } => {
-                try_push(&mut flat, Cow::Owned(Value::instant(*lower, TimeUnit::Microsecond, "UTC")))?;
-                try_push(&mut flat, Cow::Owned(Value::instant(*upper, TimeUnit::Microsecond, "UTC")))?;
+            Value::TimestampTzRange(period) => {
+                try_push(&mut flat, Cow::Owned(Value::instant(period.lower(), TimeUnit::Microsecond, "UTC")))?;
+                try_push(&mut flat, Cow::Owned(Value::instant(period.upper(), TimeUnit::Microsecond, "UTC")))?;
             }
             Value::Map { entries, .. } => {
                 for (key, value) in entries {

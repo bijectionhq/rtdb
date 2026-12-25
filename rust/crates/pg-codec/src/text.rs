@@ -1,6 +1,6 @@
 use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
-use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, period_relation::Period, value::Value};
 use crate::{PgType, interval::parse as interval};
 
 mod column;
@@ -47,7 +47,7 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
         1009 => |text| read_value_array(25, text),
         114 | 3802 => read_json,
         3910 => |text| Ok(match read_tstzrange(text)? {
-            Some((lower, upper)) => Value::TimestampTzRange { lower, upper },
+            Some(period) => Value::TimestampTzRange(period),
             None => Value::Null,
         }),
         26 => |_| Err(unsupported_text_type(26)),
@@ -252,14 +252,25 @@ pub(crate) fn visit_array_elements<'a>(text: &'a str, strict_quotes: bool, mut v
     if quoted || escaped { return Err(invalid("Unterminated PostgreSQL array element")); }
     visit(finish(start, inner.len(), copied, decoded)?)
 }
-/// Parses the timestamp endpoints of a source range. Absent bounds use the native infinity sentinels.
-pub fn read_tstzrange(text: &str) -> Result<Option<(i64, i64)>> {
-    let Some(inner) = text.strip_prefix('[').and_then(|text| text.strip_suffix(')')) else { return Ok(None); };
-    let Some((lower, upper)) = inner.split_once(',') else { return Ok(None); };
-    let bound = |text: &str, absent| -> Result<i64> {
-        if text.is_empty() { Ok(absent) } else { zoned_timestamp_micros(text).map(|(micros, _)| micros) }
+/// The period that `text` writes, or `None` for `empty`, which is the text of a range that holds no instant.
+///
+/// A period holds its start and not its end, so it is `[from,to)`. An absent bound is an open end, which no instant reaches, so
+/// both brackets say the same beside one. A range with other brackets, and one that does not start before it ends, is refused.
+pub fn read_tstzrange(text: &str) -> Result<Option<Period>> {
+    if text == "empty" { return Ok(None); }
+    let shape = || invalid("A period is written [from,to), without a text for an open end");
+    let (inner, from_held) = match text.strip_prefix('[') {
+        Some(inner) => (inner, true),
+        None => (text.strip_prefix('(').ok_or_else(shape)?, false),
     };
-    Ok(Some((bound(lower, i64::MIN)?, bound(upper, i64::MAX)?)))
+    let (inner, to_held) = match inner.strip_suffix(')') {
+        Some(inner) => (inner, false),
+        None => (inner.strip_suffix(']').ok_or_else(shape)?, true),
+    };
+    let (from, to) = inner.split_once(',').ok_or_else(shape)?;
+    if !from_held && !from.is_empty() || to_held && !to.is_empty() { return Err(shape()); }
+    let bound = |text: &str| if text.is_empty() { Ok(None) } else { zoned_timestamp_micros(text).map(|(micros, _)| Some(micros)) };
+    Period::new(bound(from)?, bound(to)?).map(Some).ok_or_else(|| invalid("A period must start before it ends"))
 }
 
 

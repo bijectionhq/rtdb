@@ -100,7 +100,7 @@ pub(super) fn read_scalar(
             ]))
         }
         PgType::TsTzRange => {
-            let Some((lower, upper)) = text::read_tstzrange(utf8()?)? else {
+            let Some(period) = text::read_tstzrange(utf8()?)? else {
                 return Ok(Some((
                     rtdb_columnar::to_field(name, &LogicalType::Null)?,
                     Arc::new(NullArray::new(1)),
@@ -110,7 +110,7 @@ pub(super) fn read_scalar(
             let DataType::FixedSizeList(item, width) = field.data_type() else {
                 return Err(invalid("A timestamp range needs a fixed-size list layout"));
             };
-            let values = TimestampMicrosecondArray::from(vec![lower, upper]).with_timezone("UTC");
+            let values = TimestampMicrosecondArray::from(vec![period.lower(), period.upper()]).with_timezone("UTC");
             let array =
                 FixedSizeListArray::try_new(Arc::clone(item), *width, Arc::new(values), None)
                     .map_err(invalid)?;

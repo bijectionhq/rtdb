@@ -72,7 +72,7 @@ fn measure_value(value: &Value, depth: usize) -> Result<u64> {
         Value::IntervalMonthDayNano { .. }
         | Value::IntervalMonthDayMicro { .. }
         | Value::Uuid(_)
-        | Value::TimestampTzRange { .. } => 17,
+        | Value::TimestampTzRange(_) => 17,
         Value::Utf8(text) | Value::Uri(text) => add(5, text.len() as u64)?,
         Value::Keyword(keyword) => add(5, keyword.as_str().len() as u64)?,
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
@@ -162,7 +162,7 @@ fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_j
             let (months, days, ns) = interval_parts(v).expect("matched interval");
             Json::String(interval_text(months, days, ns))
         }
-        Value::TimestampTzRange { lower, upper } => {
+        Value::TimestampTzRange(period) => {
             let bound = |v: i64, absent: i64| -> Result<Json> {
                 if v == absent {
                     Ok(Json::Null)
@@ -170,7 +170,7 @@ fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_j
                     Ok(Json::String(timestamp_text(v, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?))
                 }
             };
-            Json::Array(vec![bound(*lower, i64::MIN)?, bound(*upper, i64::MAX)?])
+            Json::Array(vec![bound(period.lower(), i64::MIN)?, bound(period.upper(), i64::MAX)?])
         }
         Value::List(values) | Value::FixedSizeList(values) => Json::Array(
             values

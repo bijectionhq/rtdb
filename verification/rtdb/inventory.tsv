@@ -6890,6 +6890,12 @@ verification/verus/decimal_order/laws.rs	decimal_order	verus	keep	r-w4-query	RTD
 rust/crates/value/src/period_relation.rs	period_relation	verus	keep	r-w4-query	RTDB.Query.Periods covers, covers_iff, empty_inner_breaks_covers; RTDB.Core.Span mem, nonempty, inter (link period_relation)	design	active
 rust/crates/lang/src/functions/period.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation (CONTAINS, OVERLAPS, intersection): RTDB.Query.Periods covers, covers_iff, empty_inner_breaks_covers; RTDB.Core.Span mem, nonempty, inter (link period_relation)	design	active
 rust/crates/query-operators/src/batch_join.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation contains_point (period join): RTDB.Query.Periods covers, covers_iff, empty_inner_breaks_covers; RTDB.Core.Span mem, nonempty, inter (link period_relation)	design	active
+rust/crates/pg-codec/src/text.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation Period::new, which refuses bounds that hold no instant	design	active
+rust/crates/xtdb-wire/src/codec.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation Period::new, which refuses bounds that hold no instant	design	active
+rust/crates/xtql/src/literal.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation Period::new, which refuses bounds that hold no instant	design	active
+rust/crates/value/src/value.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation Period::new, which refuses bounds that hold no instant	design	active
+rust/crates/columnar/src/values.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation Period::new, which refuses bounds that hold no instant	design	active
+rust/crates/tx/src/family.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation Period::new, which refuses bounds that hold no instant	design	active
 verification/verus/period_relation/area.json	-	verus	keep	r-w4-query	RTDB.Query.Periods covers, covers_iff, empty_inner_breaks_covers; RTDB.Core.Span mem, nonempty, inter (link period_relation)	design	active
 verification/verus/period_relation/area.json	period_relation	verus	keep	r-w4-query	RTDB.Query.Periods covers, covers_iff, empty_inner_breaks_covers; RTDB.Core.Span mem, nonempty, inter (link period_relation)	design	active
 verification/verus/period_relation/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Periods covers, covers_iff, empty_inner_breaks_covers; RTDB.Core.Span mem, nonempty, inter (link period_relation)	design	active

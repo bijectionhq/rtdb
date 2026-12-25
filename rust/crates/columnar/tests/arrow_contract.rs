@@ -223,7 +223,7 @@ fn nested_lists_sets_maps_and_ranges_round_trip() {
     let entries = LogicalType::Struct(StructFields::from([("key".into(), scalar(ScalarType::Utf8)), ("value".into(), scalar(ScalarType::I64).maybe())]));
     round_trip(LogicalType::List { kind: ListKind::Map { sorted: false }, element: Box::new(entries) }, vec![Value::Map { entries: vec![(Value::Utf8("one".into()), Value::I64(1)), (Value::Utf8("null".into()), Value::Null)], sorted: false }]);
     round_trip(LogicalType::List { kind: ListKind::FixedSizeList(2), element: Box::new(scalar(ScalarType::I64)) }.maybe(), vec![Value::Null, Value::FixedSizeList(vec![Value::I64(1), Value::I64(2)].into())]);
-    round_trip(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })) }, vec![Value::TimestampTzRange { lower: i64::MIN, upper: i64::MAX }]);
+    round_trip(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })) }, vec![Value::TimestampTzRange(rtdb_value::period_relation::Period::new(None, None).unwrap())]);
 }
 
 #[test]

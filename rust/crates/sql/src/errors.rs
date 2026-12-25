@@ -42,10 +42,6 @@ pub const NON_LITERAL_JSON_PATH: Code = Code::new(
     "rtdb.sql/non-literal-json-path",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const PERIOD_PREDICATE: Code = Code::new(
-    "rtdb.sql/period-predicate",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const RECORDS_PARAM_OUTSIDE_DML: Code = Code::new(
     "rtdb.sql/records-param-outside-DML",
     Kind::Incorrect(IncorrectKind::Invalid),

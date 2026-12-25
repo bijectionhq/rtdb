@@ -5,6 +5,7 @@ use crate::{ArrowCell, Cells, Raw};
 use rtdb_value::{
     error::Result,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
+    period_relation::Period,
     value::Value,
 };
 
@@ -70,19 +71,21 @@ pub mod periods {
         ticks(&Cells::open(array).ok()??, row)
     }
 
-    pub fn bounds(column: &Column, row: usize) -> Option<Option<(i64, i64)>> {
+    /// The period in a row, and `None` within for a null. A row that holds none has no answer here, and the general way
+    /// reports it.
+    pub fn bounds(column: &Column, row: usize) -> Option<Option<Period>> {
         let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
             return Some(None);
         };
         bounds_arrow(array, field, logical, row)
     }
 
-    fn bounds_arrow(
+    pub(crate) fn bounds_arrow(
         array: &dyn Array,
         field: &ArrowField,
         logical: Option<&LogicalType>,
         row: usize,
-    ) -> Option<Option<(i64, i64)>> {
+    ) -> Option<Option<Period>> {
         if array.data_type() != field.data_type() || row >= array.len() {
             return None;
         }
@@ -110,7 +113,8 @@ pub mod periods {
         }
         let (_, children, cells) = ArrowCell { field, array, row }.sequence_range()?;
         let endpoints = Cells::open(children).ok()??;
-        Some(Some((ticks(&endpoints, cells.start)??, ticks(&endpoints, cells.end.checked_sub(1)?)??)))
+        let (lower, upper) = (ticks(&endpoints, cells.start)??, ticks(&endpoints, cells.end.checked_sub(1)?)??);
+        Period::new(Some(lower), Some(upper)).map(Some)
     }
 
     /// The count in a row of a column of timestamps, and `None` within for a null. A row that cannot be read has no answer

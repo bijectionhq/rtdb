@@ -68,6 +68,8 @@ async fn a_literal_keeps_its_nanoseconds_or_is_refused() {
         "#xt/duration \"P200000DT0.000000001S\"",
         "#xt/tstz-range [\"1970-01-01T00:00:00.000000001Z\" nil]",
         "#xt/tstz-range [#xt/instant \"1970-01-01T00:00:00.000000001Z\" nil]",
+        "#xt/tstz-range [\"1970-01-01T00:00:00Z\" \"1970-01-01T00:00:00Z\"]",
+        "#xt/tstz-range [\"1970-01-02T00:00:00Z\" \"1970-01-01T00:00:00Z\"]",
     ] {
         let source = format!("(-> (rel [{{}}] []) (return {{:v {refused}}}))");
         assert!(compile(&source, &Empty, &CompileOptions::default()).is_err(), "{refused}");

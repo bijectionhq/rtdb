@@ -964,10 +964,10 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
             sink.append(&[RenderPiece::Text("#xt/uri "), RenderPiece::JsonText(&text)])
         }
         other @ (Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Time { .. } | Value::Timestamp { .. } | Value::Duration { .. }
-            | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange { .. }) => {
+            | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange(_)) => {
             let _reservation = sink.work.memory.reserve(other.text_allocation_bound()?)?;
             let text = temporal_literal_text(other)?;
-            let tag = match other { Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => "time/date", Value::Time { .. } => "time/time", Value::Timestamp { timezone: None, .. } => "time/date-time", Value::Timestamp { .. } => "time/zoned-date-time", Value::Duration { .. } => "time/duration", Value::TimestampTzRange { .. } => "xt/tstz-range", _ => "xt/interval" };
+            let tag = match other { Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => "time/date", Value::Time { .. } => "time/time", Value::Timestamp { timezone: None, .. } => "time/date-time", Value::Timestamp { .. } => "time/zoned-date-time", Value::Duration { .. } => "time/duration", Value::TimestampTzRange(_) => "xt/tstz-range", _ => "xt/interval" };
             sink.append(&[RenderPiece::Text("#"), RenderPiece::Text(tag), RenderPiece::Text(" "), RenderPiece::JsonText(&text)])
         }
         Value::Utf8(_) | Value::Keyword(_) | Value::List(_) | Value::Set(_) | Value::Map { .. } | Value::FixedSizeList(_) | Value::Struct(_) => Err(region_error()),
@@ -988,7 +988,7 @@ fn temporal_literal_text(value: &Value) -> Result<String> {
         Value::IntervalDayTime { days, milliseconds } => Ok(interval(0, *days, i64::from(*milliseconds) * 1_000_000)),
         Value::IntervalMonthDayNano { months, days, nanoseconds }
         | Value::IntervalMonthDayMicro { months, days, nanoseconds } => Ok(interval(*months, *days, *nanoseconds)),
-        Value::TimestampTzRange { lower, upper } => timestamp_range(*lower, *upper),
+        Value::TimestampTzRange(period) => timestamp_range(period.lower(), period.upper()),
         _ => Err(invalid(crate::errors::EXPLAIN_LITERAL, "Expected a temporal literal")),
     }
 }
@@ -1023,7 +1023,7 @@ mod rendering_tests {
     use super::*;
     use crate::{Relation, RelationNode};
     use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
-    use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
+    use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit, period_relation::Period};
 
     fn work(memory: &Arc<MemoryBudget>) -> ExplainWork {
         ExplainWork { memory: Arc::clone(memory), state: RefCell::new(WorkState::Building { reservation: memory.reserve(0).unwrap(), base_bytes: 0, cumulative_buffers: 0 }) }
@@ -1221,7 +1221,7 @@ mod rendering_tests {
             (Value::list(vec![Value::I64(1)]), "[1]"), (Value::Set(vec![Value::Null]), "#{nil}"),
             (Value::Map { entries: vec![(Value::Keyword(Keyword::from_name("k")), Value::Bool(true))], sorted: true }, "{:k true}"),
             (Value::FixedSizeList(vec![Value::Bool(false)].into()), "[false]"),
-            (Value::TimestampTzRange { lower: 0, upper: 0 }, r#"#xt/tstz-range "[#time/zoned-date-time \"1970-01-01T00:00Z[UTC]\" #time/zoned-date-time \"1970-01-01T00:00Z[UTC]\"]""#),
+            (Value::TimestampTzRange(Period::new(Some(0), Some(60_000_000)).unwrap()), r#"#xt/tstz-range "[#time/zoned-date-time \"1970-01-01T00:00Z[UTC]\" #time/zoned-date-time \"1970-01-01T00:01Z[UTC]\"]""#),
             (Value::Struct(StructFields::from([("z".into(), Value::Bool(false)), ("a".into(), Value::I64(1))])), "{:z false, :a 1}"),
         ];
         assert_eq!(cases.len(), 41);
