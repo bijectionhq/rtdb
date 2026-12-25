@@ -21,7 +21,7 @@ use rtdb_value::{
 };
 
 use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
-use crate::group_order::Numbers;
+use crate::group_order::{Numbers, Refused};
 use crate::invalid;
 use crate::reduction::without_nullability;
 use crate::slot_table::{SlotTable, Vacancy, bytes_hash, joined_hash, slot_hash, word_hash};
@@ -276,8 +276,10 @@ trait Numbering {
 
 /// The place of a new key.
 fn next_group(numbers: &mut Numbers, is_null: bool) -> Result<Place> {
-    let group = numbers.next(is_null)
-        .ok_or_else(|| invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"))?;
+    let group = numbers.next(is_null).map_err(|refused| match refused {
+        Refused::Full => invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"),
+        Refused::SecondNull => crate::broken("NULL is a new key a second time"),
+    })?;
     Place::new(group).ok_or_else(agg_size_error)
 }
 

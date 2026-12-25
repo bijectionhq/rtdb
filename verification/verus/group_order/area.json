@@ -1,5 +1,5 @@
 {
-  "summary": "The numbers of the groups: each new key gets the next one, one group at most is that of NULL, and a merge of the workers' groups takes the smallest first row next. So the groups have the order of one pass over all rows.",
+  "summary": "The numbers of the groups: each new key gets the next one, one group at most is that of NULL, and a merge of the workers' groups takes the smallest first row next and refuses one that does not come after the last. So the groups have the order of one pass over all rows, and no caller has to show it.",
   "caller_sources": [
     "rust/crates/query-operators/src/group_table.rs",
     "rust/crates/query-operators/src/vectorized_agg.rs"
@@ -14,7 +14,10 @@
     "proof::group_order::Numbers::has_value": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Numbers::next": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::next_head": "rust/crates/query-operators/src/group_order.rs",
-    "proof::laws::the_first_rows_rise": "verification/verus/group_order/laws.rs",
+    "proof::group_order::Merge::new": "rust/crates/query-operators/src/group_order.rs",
+    "proof::group_order::Merge::add": "rust/crates/query-operators/src/group_order.rs",
+    "proof::group_order::Merge::next": "rust/crates/query-operators/src/group_order.rs",
+    "proof::laws::no_group_is_late": "verification/verus/group_order/laws.rs",
     "proof::laws::a_key_is_first_met_at_its_first_row": "verification/verus/group_order/laws.rs"
   },
   "controls": {
@@ -100,6 +103,108 @@
           "file": "rust/crates/query-operators/src/group_order.rs",
           "function": "next_head",
           "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "null_gets_a_second_group": {
+      "defect": "NULL gets a new group while it has one, and two rows of the answer show NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "        if is_null && self.null.is_some() { return Err(Refused::SecondNull); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_is_merged_twice": {
+      "defect": "The merge does not pass the group that it gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "Head { rows, taken: group + 1 };",
+          "replace": "Head { rows, taken: group };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_group_is_taken": {
+      "defect": "A group whose first row comes before the last one is merged, and the groups have another order than one pass gives.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "            Some(last) => row <= last,",
+          "replace": "            Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_row_is_forgotten": {
+      "defect": "No group is ever late, because the merge does not keep the last row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "        self.last = Some(row);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_worker_starts_at_its_second_group": {
+      "defect": "The first group of each worker is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "{ self.heads.push(Head { rows, taken: 0 }); }",
+          "replace": "{ self.heads.push(Head { rows, taken: 1 }); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_starts_after_a_row": {
+      "defect": "The group of the first row is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "Self { heads: Vec::new(), last: None }",
+          "replace": "Self { heads: Vec::new(), last: Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
         }
       ]
     }

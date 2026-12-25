@@ -39,7 +39,7 @@ use rtdb_value::{
 
 use crate::aggregate::AggregateWork;
 use crate::flat_keys::flat;
-use crate::group_order::next_head;
+use crate::group_order::{Merge, Step};
 use crate::group_table::GroupTable;
 use crate::grouped::{GroupMapping, GroupStates, ScalarGroups};
 use crate::invalid;
@@ -1179,6 +1179,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let row_offset = range.start;
             let admitted = state.table.try_admit_batch(&view, group_positions, &work, |row, lgid, is_new| {
                 if is_new {
+                    if lgid != state.first_row.len() { return Err(crate::broken("A new group has the number of another")); }
                     state.first_row.push(row_offset + row)?;
                 }
                 state.mapping.push(lgid as i32);
@@ -1241,30 +1242,33 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
 
     // Phase 2: Deterministic P-way merge in exact global `first_row` order!
     // Each worker's `first_row` vector is strictly increasing because morsel
-    // indices were claimed monotonically via `AtomicUsize::fetch_add`.
+    // indices were claimed monotonically via `AtomicUsize::fetch_add`. `Merge` refuses one that is not.
     let extrema = targets.iter()
         .filter(|target| matches!(target, ParallelAggTarget::Vectorized { acc, .. } if acc.is_f64_extremum()))
         .count();
     let best_rows = global_table.len().saturating_add(total_local_groups).saturating_mul(extrema);
     let merge_bytes = total_local_groups.saturating_mul(size_of::<u32>())
-        .saturating_add(workers.len().saturating_mul(size_of::<Vec<u32>>() + size_of::<usize>() + size_of::<&[usize]>()))
+        .saturating_add(workers.len().saturating_mul(size_of::<Vec<u32>>() + size_of::<crate::group_order::Head<'_>>()))
         .saturating_add(best_rows.saturating_mul(size_of::<usize>()));
     let Some(_merge) = memory.try_reserve(merge_bytes) else { return Ok(false); };
     let mut id_maps: Vec<Vec<u32>> = workers
         .iter()
         .map(|w| Vec::with_capacity(w.table.len()))
         .collect();
-    let first_rows: Vec<&[usize]> = workers.iter().map(|worker| &*worker.first_row).collect();
-    let mut cursors = vec![0usize; workers.len()];
+    let mut merge = Merge::new();
+    for worker in &workers { merge.add(&worker.first_row); }
     let mut merged_count = 0usize;
     loop {
         execution.check_cancelled_at(merged_count)?;
-        let Some(next) = next_head(&first_rows, &cursors) else { break; };
-        let (Some(worker), Some(cursor), Some(id_map)) = (workers.get(next), cursors.get_mut(next), id_maps.get_mut(next)) else {
+        let (next, group) = match merge.next() {
+            Step::Group { worker, group } => (worker, group),
+            Step::Done => break,
+            Step::Late => return Err(crate::broken("The first rows of a worker's groups do not rise")),
+        };
+        let (Some(worker), Some(id_map)) = (workers.get(next), id_maps.get_mut(next)) else {
             return Err(crate::broken("A merge of groups named a worker that there is not"));
         };
-        let ggid = global_table.insert_from_table(&worker.table, *cursor)?;
-        *cursor += 1;
+        let ggid = global_table.insert_from_table(&worker.table, group)?;
         id_map.push(ggid as u32);
         merged_count += 1;
     }
