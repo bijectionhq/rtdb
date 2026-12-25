@@ -692,7 +692,6 @@ impl LineageErasures {
             _ if held => (None, false),
             Dependency::Withheld => (None, false),
             Dependency::Unresolved => (None, self.has_unresolved()),
-            Dependency::Any | Dependency::Named if self.is_empty() && self.entries.is_empty() => (None, false),
             Dependency::Any => (Some(self.dependents().any), self.has_unresolved()),
             Dependency::Named => (self.dependents().named.get(digest).copied(), false),
         };
@@ -1302,6 +1301,14 @@ mod tests {
             "a rewrite applies what stays closed");
         let kept = member.before_resolution(|_| false);
         assert!(!kept.closes_in_memory(&[7; 32]) && !kept.closes_dependency(&marker, 12), "the resolution still has to name what carries the unit");
+        // A fork owes some erases from birth, with no entry of a ledger behind them.
+        let mut born = LineageErasures::default();
+        born.close_units([[7; 32]], Timestamp(75));
+        born.issue_family([1; 16], 8, Timestamp(900), [[7; 32]]);
+        for masks in [born.for_family_resolution_reads(|_| false), born] {
+            assert!(masks.closes_dependency(&marker, 12) && masks.closes_dependency(&dependency::any_digest(), 12));
+        }
+        assert!(!LineageErasures::default().closes_dependency(&dependency::any_digest(), 0));
         assert!(kept.closes_dependency(&dependency::any_digest(), 7), "what the issuer's entry names stays masked");
         assert_eq!(member.unresolved().len(), 1, "the member still owes the resolution");
         member.resolve([1; 16], 8, Version(10));
