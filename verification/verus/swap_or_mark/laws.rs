@@ -3,7 +3,7 @@
 //!
 //! The steps are the ones that production takes: [`SendRun`] for an attempt and [`EndRun`] for a pass of the disposal. What each
 //! act does to the store is stated here. That a pass calls the intents closed only if each is, is proved over the step that joins the
-//! closings ([`what_is_called_closed_is_closed`]). That each adapter makes the calls that this file names, in their order, is a shell
+//! closings ([`one_more_closing_keeps_it`], [`what_is_called_closed_is_closed`]). That each adapter makes the calls that this file names, in their order, is a shell
 //! rule: the intent is written and its names are published before it counts as announced, and a pass lists before it closes
 //! (shells `shared-reach`, `page-successors`). What one call does to the store is stated. A number stands for one attempt with one
 //! intent, so a job that starts again takes a new number. A closed intent is one whose keyrings all refuse its swaps.
@@ -151,41 +151,47 @@ pub open spec fn intent_closed(w: World, n: nat) -> World {
     World { shared: Shared { closed: put(w.shared.closed, n, true), ..w.shared }, ..w }
 }
 
-/// **A pass that says that all are closed closed every intent that it found.** `closed` are the intents whose keyrings all refuse.
-/// `parts` gives the closings that an intent needs: one of each of its keyrings, or one of the erase that it belongs to.
-fn what_is_called_closed_is_closed(
-    said: &[Result<bool, ()>], Ghost(refuses): Ghost<spec_fn(int) -> bool>, Ghost(parts): Ghost<spec_fn(nat) -> Set<int>>,
-    Ghost(found): Ghost<spec_fn(nat) -> bool>, Ghost(closed): Ghost<spec_fn(nat) -> bool>,
+/// What a pass has called closed so far is closed: `refuses` says of a keyring that it takes no swap of the intents any more, and
+/// `visited` are the keyrings that the pass closed at.
+pub open spec fn closed_so_far(said: Result<bool, ()>, visited: Set<int>, refuses: spec_fn(int) -> bool) -> bool {
+    closing_step::all_closed(said) ==> forall|i: int| #[trigger] visited.contains(i) ==> refuses(i)
+}
+
+/// **One more closing keeps what is called closed closed.** A pass begins with `Ok(true)` and has visited nothing.
+fn one_more_closing_keeps_it(
+    so_far: Result<bool, ()>, next: Result<bool, ()>, Ghost(visited): Ghost<Set<int>>, Ghost(ring): Ghost<int>,
+    Ghost(refuses): Ghost<spec_fn(int) -> bool>,
 ) -> (all: Result<bool, ()>)
     requires
-        forall|i: int| 0 <= i < said@.len() && closing_step::all_closed(#[trigger] said@[i]) ==> refuses(i),
+        closed_so_far(so_far, visited, refuses),
+        closing_step::all_closed(next) ==> refuses(ring),
+    ensures
+        closed_so_far(Ok(true), Set::empty(), refuses),
+        closed_so_far(all, visited.insert(ring), refuses),
+{
+    closing_step::with(so_far, next)
+}
+
+/// **The intents that a pass calls closed are closed.** `parts` are the keyrings that an intent names.
+proof fn what_is_called_closed_is_closed(
+    all: Result<bool, ()>, visited: Set<int>, refuses: spec_fn(int) -> bool, parts: spec_fn(nat) -> Set<int>,
+    found: spec_fn(nat) -> bool, closed: spec_fn(nat) -> bool,
+)
+    requires
+        closed_so_far(all, visited, refuses),
         // The pass closes at each keyring that an intent names, through at least the time until which the intent may be sent.
-        forall|n: nat, i: int| found(n) && #[trigger] parts(n).contains(i) ==> 0 <= i < said@.len(),
+        forall|n: nat, i: int| found(n) && #[trigger] parts(n).contains(i) ==> visited.contains(i),
         forall|n: nat| (forall|i: int| #[trigger] parts(n).contains(i) ==> refuses(i)) ==> #[trigger] closed(n),
     ensures all == Ok::<bool, ()>(true) ==> forall|n: nat| #[trigger] found(n) ==> closed(n),
 {
-    let mut all: Result<bool, ()> = Ok(true);
-    let mut at: usize = 0;
-    while at < said.len()
-        invariant
-            at <= said@.len(),
-            closing_step::all_closed(all) ==> forall|i: int| 0 <= i < at ==> closing_step::all_closed(#[trigger] said@[i]),
-        decreases said@.len() - at,
-    {
-        all = closing_step::with(all, said[at]);
-        at += 1;
-    }
-    proof {
-        if all == Ok::<bool, ()>(true) {
-            assert(closing_step::all_closed(all));
-            assert forall|n: nat| #[trigger] found(n) implies closed(n) by {
-                assert forall|i: int| #[trigger] parts(n).contains(i) implies refuses(i) by {
-                    assert(closing_step::all_closed(said@[i]));
-                }
+    if all == Ok::<bool, ()>(true) {
+        assert(closing_step::all_closed(all));
+        assert forall|n: nat| #[trigger] found(n) implies closed(n) by {
+            assert forall|i: int| #[trigger] parts(n).contains(i) implies refuses(i) by {
+                assert(visited.contains(i));
             }
         }
     }
-    all
 }
 
 // What holds after every step.

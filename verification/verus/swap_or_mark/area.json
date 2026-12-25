@@ -34,7 +34,8 @@
   "proof::laws::a_reader_that_leaves_keeps_it": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::a_reader_keeps_the_swap_possible": "verification/verus/swap_or_mark/laws.rs",
   "proof::closing_step::with": "rust/crates/erasure/src/progress/closing_step.rs",
-  "proof::laws::what_is_called_closed_is_closed": "verification/verus/swap_or_mark/laws.rs"
+  "proof::laws::what_is_called_closed_is_closed": "verification/verus/swap_or_mark/laws.rs",
+  "proof::laws::one_more_closing_keeps_it": "verification/verus/swap_or_mark/laws.rs"
  },
  "controls": {
   "an_attempt_asks_before_its_intent_stands": {
@@ -214,8 +215,8 @@
    "expect": [
     {
      "file": "verification/verus/swap_or_mark/laws.rs",
-     "function": "what_is_called_closed_is_closed",
-     "category": "invariant not satisfied at end of loop body"
+     "function": "one_more_closing_keeps_it",
+     "category": "postcondition not satisfied"
     }
    ]
   },
@@ -236,8 +237,8 @@
    "expect": [
     {
      "file": "verification/verus/swap_or_mark/laws.rs",
-     "function": "what_is_called_closed_is_closed",
-     "category": "invariant not satisfied at end of loop body"
+     "function": "one_more_closing_keeps_it",
+     "category": "postcondition not satisfied"
     }
    ]
   }
