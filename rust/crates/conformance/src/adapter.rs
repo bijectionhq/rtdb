@@ -177,7 +177,7 @@ impl Adapter {
         })).await?;
         send.send(wire::ChangesCommand {
             command: Some(Command::RegisterInterest(wire::RegisterInterest {
-                interest: Some(wire::Interest { id: 1, target: Some(target) }),
+                interest: Some(wire::Interest { id: Some(1), target: Some(target) }),
                 authority_handle: Some(1),
             })),
         }).await?;
@@ -458,7 +458,7 @@ impl Runner for Adapter {
 
         let request = self.request(wire::SealedChangesRequest {
             database_id: Bytes::copy_from_slice(&self.target.id), after, limit_groups: 32,
-            interests: vec![wire::Interest { id: 1, target: Some(wire::interest::Target::Selection(typed::selection_to_wire(selection))) }],
+            interests: vec![wire::Interest { id: Some(1), target: Some(wire::interest::Target::Selection(typed::selection_to_wire(selection))) }],
             until: Some(wire::sealed_changes_request::Until::Terminal(wire::Empty {})), ..Default::default()
         });
         let reply = self.data.sealed_changes(request).await?.into_inner();

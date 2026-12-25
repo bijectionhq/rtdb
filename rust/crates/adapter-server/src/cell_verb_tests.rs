@@ -105,7 +105,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     ));
     let changes = proto::SealedChangesRequest {
         database_id: query(allowed).database_id, limit_groups: 10,
-        interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table), ..Default::default() })) }],
+        interests: vec![proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table), ..Default::default() })) }],
         until: Some(proto::sealed_changes_request::Until::Terminal(proto::Empty {})), ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(changes.try_into().unwrap()).await, Err(Reason::Unauthorized(_))));
@@ -346,7 +346,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         until: Some(proto::sealed_changes_request::Until::of(None)),
         limit_groups: 10,
         interests: vec![proto::Interest {
-            id: 1,
+            id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 places: vec![Bytes::from_static(b"home")],
@@ -371,7 +371,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     let Some(proto::interest::Target::Selection(selection)) = &request.interests[0].target else { unreachable!() };
     let every_place = proto::SealedChangesRequest {
         interests: vec![proto::Interest {
-            id: 1,
+            id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection { places: Vec::new(), ..selection.clone() })),
         }],
         ..request.clone()

@@ -234,7 +234,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         after: retained_after,
         until: Some(data::sealed_changes_request::Until::of(Some(row_cut))),
         interests: vec![data::Interest {
-            id: 1,
+            id: Some(1),
             target: Some(data::interest::Target::Selection(data::Selection {
                 table: Some(table(TYPED_PUBLIC)),
                 places: vec![bytes::Bytes::from_static(b"one")],

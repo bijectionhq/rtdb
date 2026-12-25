@@ -471,7 +471,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     Some(Command::RegisterInterest(registration)) => {
                         let interest = registration.interest.as_ref()
                             .ok_or_else(|| invalid_request_status("A registration names its interest"))?;
-                        let id = interest.id;
+                        let id = present("interest.id", interest.id).map_err(field_refused)?;
                         let after = FeedCursor { position, event: after_event.clone() };
                         let report = ReadReport::default();
                         match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, &open, &report).await {
@@ -759,10 +759,11 @@ async fn register<P: ChangeFeedPort>(
 ) -> Outcome<(Option<WallTime>, Option<proto::ReactionLaneCursor>)> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
+    let id = interest.id.ok_or_else(invalid)?;
     let positioned = open.event_limits.is_some();
     // A lane or a witnessed answer is something that its opener holds.
     let form = FeedForm { of_owner: open.owner_scope.is_some(), holds_nothing: open.holds_nothing, positioned };
-    if !registers(form, interest_kind(interest.target.as_ref()), interests.target(interest.id).is_some()) {
+    if !registers(form, interest_kind(interest.target.as_ref()), interests.target(id).is_some()) {
         return Err(invalid());
     }
     let bytes = registration.encoded_len();
@@ -833,10 +834,10 @@ async fn register<P: ChangeFeedPort>(
     };
     let lapses_at = admission.lapses_at;
     let lane_cursor = match &target {
-        Target::Keyed(keyed) if keyed.rows.binding.is_some() => Some(typed_wire::changes::keyed::lane_cursor_to_wire(&keyed.lane, interest.id)),
+        Target::Keyed(keyed) if keyed.rows.binding.is_some() => Some(typed_wire::changes::keyed::lane_cursor_to_wire(&keyed.lane, id)),
         _ => None,
     };
-    interests.register_target(interest.id, target, handle, Some(charge)).map_err(|_| invalid())?;
+    interests.register_target(id, target, handle, Some(charge)).map_err(|_| invalid())?;
     Ok((lapses_at, lane_cursor))
 }
 

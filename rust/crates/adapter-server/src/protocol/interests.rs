@@ -40,7 +40,7 @@ use rtdb_value::labels::ReaderScope;
 use tonic::Status;
 
 use crate::protocol::{Outcome, proto};
-use rtdb_adapter_api::typed as typed_wire;
+use rtdb_adapter_api::{status::field_refused, told::field::present, typed as typed_wire};
 
 /// The most interests of one place whose filters a page asks for each row that changed there. With more, it reads every row.
 const MAX_ID_FILTERS: usize = 64;
@@ -215,10 +215,11 @@ impl SealedInterests {
         let mut indexed = BTreeMap::new();
         for entry in interests {
             let selection = interest(entry)?;
-            require(ids.insert(entry.id), "interest ids are distinct")?;
+            let id = present("interest.id", entry.id).map_err(field_refused)?;
+            require(ids.insert(id), "interest ids are distinct")?;
             match typed_wire::change_selection(selection)? {
-                typed_wire::ChangeSelection::Rows(selection) => rows.push((entry.id, selection)),
-                typed_wire::ChangeSelection::Indexed(selection) => { indexed.insert(entry.id, selection); }
+                typed_wire::ChangeSelection::Rows(selection) => rows.push((id, selection)),
+                typed_wire::ChangeSelection::Indexed(selection) => { indexed.insert(id, selection); }
             }
         }
         Ok(Self { rows, indexed })
@@ -1119,11 +1120,12 @@ mod tests {
     #[test]
     fn a_request_reusing_an_interest_id_is_refused() {
         let interest = |id| proto::Interest {
-            id,
+            id: Some(id),
             target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "items".into() }), ..Default::default() })),
         };
         assert_eq!(SealedInterests::decode(&[interest(1), interest(2)]).unwrap().admit(ReaderScope::Unrestricted).0.len(), 2);
         assert!(SealedInterests::decode(&[interest(1), interest(1)]).is_err());
-        assert!(SealedInterests::decode(&[proto::Interest { id: 3, target: None }]).is_err());
+        assert!(SealedInterests::decode(&[proto::Interest { id: Some(3), target: None }]).is_err());
+        assert!(SealedInterests::decode(&[proto::Interest { id: None, ..interest(1) }]).is_err());
     }
 }

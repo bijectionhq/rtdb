@@ -204,7 +204,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         until: Some(proto::sealed_changes_request::Until::of(through)),
         limit_groups,
         interests: vec![proto::Interest {
-            id: 1,
+            id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 places: vec![Bytes::from_static(PLACE)],
@@ -432,7 +432,7 @@ impl ParkedOwner {
         let table = proto::Table { schema: "app".into(), name: table.into() };
         let mut request = sealed_request(self.db, after, None, limit_groups);
         request.interests = vec![proto::Interest {
-            id: 1,
+            id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })),
         }];
         request.owner_scope = Some(proto::OwnerScope {

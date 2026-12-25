@@ -1549,7 +1549,7 @@ fn register(commands: &FeedCommands, id: u64, selection: proto::Selection) { reg
 
 fn register_as(commands: &FeedCommands, id: u64, selection: proto::Selection, handle: u64) {
     let registration = proto::RegisterInterest {
-        interest: Some(proto::Interest { id, target: Some(proto::interest::Target::Selection(selection)) }),
+        interest: Some(proto::Interest { id: Some(id), target: Some(proto::interest::Target::Selection(selection)) }),
         authority_handle: Some(handle),
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::RegisterInterest(registration)) })).unwrap();
@@ -1749,7 +1749,7 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
         ..Default::default()
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {
-        interest: Some(proto::Interest { id: 11, target: Some(Target::KeyedRows(rows)) }), authority_handle: Some(0),
+        interest: Some(proto::Interest { id: Some(11), target: Some(Target::KeyedRows(rows)) }), authority_handle: Some(0),
     })) })).unwrap();
     let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("expected a keyed refusal") };
     assert_eq!(refused.id, 11);
@@ -1765,7 +1765,7 @@ async fn a_feed_opened_empty_keeps_its_opening_head_and_follows_rows_alone() {
     let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { holds_nothing: true, ..feed_open(2) }, 1 << 20);
     let register = |id, target| commands.unbounded_send(Ok(proto::ChangesCommand {
         command: Some(Command::RegisterInterest(proto::RegisterInterest {
-            interest: Some(proto::Interest { id, target: Some(target) }), authority_handle: Some(0),
+            interest: Some(proto::Interest { id: Some(id), target: Some(target) }), authority_handle: Some(0),
         })),
     })).unwrap();
     register(21, Target::HeldAnswer(Bytes::from_static(b"held")));
@@ -1803,7 +1803,7 @@ async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_f
         ..Default::default()
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {
-        interest: Some(proto::Interest { id: 11, target: Some(Target::KeyedRows(selection)) }), authority_handle: Some(0),
+        interest: Some(proto::Interest { id: Some(11), target: Some(Target::KeyedRows(selection)) }), authority_handle: Some(0),
     })) })).unwrap();
     let Outcome::Registered(registered) = next_outcome(&mut replies).await else { panic!("expected an admitted lane") };
     assert_eq!(registered.id, 11);
@@ -1817,7 +1817,7 @@ async fn a_held_answer_interest_gets_a_typed_refusal_for_an_unredeemable_handle(
 
     let backend = FeedBackend::at(0);
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
-    let interest = proto::Interest { id: 21, target: Some(Target::HeldAnswer(Bytes::from_static(b"lapsed"))) };
+    let interest = proto::Interest { id: Some(21), target: Some(Target::HeldAnswer(Bytes::from_static(b"lapsed"))) };
     assert!(SealedInterests::decode(std::slice::from_ref(&interest)).is_err());
     commands.unbounded_send(Ok(proto::ChangesCommand {
         command: Some(Command::RegisterInterest(proto::RegisterInterest { interest: Some(interest), authority_handle: Some(0) })),
@@ -1840,7 +1840,7 @@ async fn an_ended_handle_refuses_its_interest_and_the_feed_admits_the_others() {
     ] {
         commands.unbounded_send(Ok(proto::ChangesCommand {
             command: Some(Command::RegisterInterest(proto::RegisterInterest {
-                interest: Some(proto::Interest { id, target: Some(target) }), authority_handle: Some(0),
+                interest: Some(proto::Interest { id: Some(id), target: Some(target) }), authority_handle: Some(0),
             })),
         })).unwrap();
     }
@@ -1942,7 +1942,7 @@ async fn a_bounded_feed_delivers_a_witness_invalidation_observed_at_its_limit_be
     let open = proto::ChangesOpen { until: Some(proto::changes_open::Until::of(Some(5))), ..feed_open(3) };
     let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
     let registration = proto::RegisterInterest {
-        interest: Some(proto::Interest { id: 1, target: Some(proto::interest::Target::Witnessed(Bytes::from_static(b"sealed"))) }),
+        interest: Some(proto::Interest { id: Some(1), target: Some(proto::interest::Target::Witnessed(Bytes::from_static(b"sealed"))) }),
         authority_handle: Some(0),
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::RegisterInterest(registration)) })).unwrap();
@@ -2339,7 +2339,7 @@ async fn a_hold_arming_an_invalid_settlement_is_refused_before_dispatch() {
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = DecodedChangesOpen::try_from(&feed_open(4)).unwrap();
-    let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
+    let interests = SealedInterests::decode(&[proto::Interest { id: Some(7), target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let mut page = proto::RowChangePage {
         edep_evidence: None,
         certificate: None, frame: None, owner_complete_through: None,
@@ -4055,7 +4055,7 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
         owner_scope: Some(proto::OwnerScope {
             table: Some(table.clone()), cells: Some(proto::CellWindow { start: Some(6), end: None }), owner_hint: Some(1),
         }),
-        interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
+        interests: vec![proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection {
             table: Some(table), ..Default::default()
         })) }],
         ..Default::default()
@@ -4095,7 +4095,7 @@ fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
     let (signer, genesis) = &segments.segments[0];
     let offset = 100;
     let (sealed, frame) = sealed_frame(signer, genesis, 1, 4, 3, offset);
-    let interests = SealedInterests::decode(&[proto::Interest { id: 9, target: Some(proto::interest::Target::Selection(proto::Selection {
+    let interests = SealedInterests::decode(&[proto::Interest { id: Some(9), target: Some(proto::interest::Target::Selection(proto::Selection {
         table: Some(proto::Table { schema: "app".into(), name: "bytes".into() }), ..Default::default()
     })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let range = SealedChangeRange {
@@ -4142,7 +4142,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 1,
         until: Some(proto::sealed_changes_request::Until::of(Some(3))),
         limit_groups: 2,
-        interests: vec![proto::Interest { id: 9, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })) }],
+        interests: vec![proto::Interest { id: Some(9), target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })) }],
         ..Default::default()
     };
     let interests = || SealedInterests::decode(&request.interests).unwrap().admit(ReaderScope::Unrestricted).0;
@@ -4157,7 +4157,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let reused = proto::SealedChangesRequest { interests: [request.interests.clone(), request.interests.clone()].concat(), ..request.clone() };
     assert!(DecodedSealedChanges::try_from(reused).is_err(), "interest ids are distinct");
     let too_many = proto::SealedChangesRequest {
-        interests: (0..65).map(|id| proto::Interest { id, ..request.interests[0].clone() }).collect(),
+        interests: (0..65).map(|id| proto::Interest { id: Some(id), ..request.interests[0].clone() }).collect(),
         ..request.clone()
     };
     assert!(DecodedSealedChanges::try_from(too_many).is_err(), "a paged read names at most 64 interests");
