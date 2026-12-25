@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::settings::SessionSettings;
 
+pub(crate) mod floor_step;
 mod stored;
 use stored::SealedHeader;
 

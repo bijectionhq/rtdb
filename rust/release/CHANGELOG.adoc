@@ -1093,6 +1093,11 @@ It used to stay in the failed transaction.
 They used to be null.
 After a transaction whose outcome is not known, it gives no row. It used to give the decision of the transaction before that one, which a client could take for the answer that it was missing.
 
+=== An await token does not tell which databases a node holds
+
+`SET AWAIT_TOKEN` passes over a database that the user may not read, as it does one that the node does not hold.
+`SHOW AWAIT_TOKEN` used to give such a name back if the node held it, so a user could find out which databases of others are there.
+
 === A time zone that a node does not know is refused
 
 A statement whose time zone the node cannot read is refused. It used to be answered in UTC without a word, for example by a node that took part of a query from another one with newer time-zone rules.

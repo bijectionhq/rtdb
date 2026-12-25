@@ -1333,6 +1333,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A portable floor stores just a version under each database identity.
 -- Restoration joins versions by maximum only inside the same key and reconstructs each basis with that key.
 -- Legacy SQL and Flight await tokens project the floor through current attachment names.
+-- A token that names a database which the caller may not read gives no floor for it, as one that names a database which is not here. So SHOW AWAIT_TOKEN does not tell the two apart.
 -- A transaction-local await floor overrides the session floor for the life of that read transaction.
 -- A read whose floor a restore undid is refused Undone, which tells the client that its commit is gone.
 -- The session then lets go of its own floor in that database, so its next read sees the restored history. A floor that a read-only transaction names for itself stays, and the transaction is refused until it ends.

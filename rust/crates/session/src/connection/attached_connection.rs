@@ -4,7 +4,7 @@ use base64::Engine as _;
 use rtdb_database::attached::AttachmentGeneration;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
-use crate::portable::ReadFloor;
+use crate::portable::{ReadFloor, floor_step::{FloorNamed, Named, floor_named}};
 use crate::statement::SessionWrites;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext, ReadSettings};
 use rtdb_sql::RowUse;
@@ -489,16 +489,23 @@ impl SessionPlacement {
     }
 
     /// The read floor an await token names, keyed by database identity (Pass N §3.4): each database the node holds,
-    /// at the highest transaction the token awaits in it. A database the node does not hold is one no session placed
-    /// here can read, so it carries no floor.
+    /// at the highest transaction the token awaits in it. A database that the node does not hold carries no floor, and nor
+    /// does one that the principal may not read: `SHOW AWAIT_TOKEN` would tell them that it is here.
     pub(crate) fn decode_await_token(&self, token: &str) -> Result<ReadFloor> {
         self.require_progress_authority()?;
         let mut floor = ReadFloor::default();
         for (name, ids) in decode_tx_basis(token)?.databases {
-            let (Some(id), Ok(database)) = (ids.iter().max(), self.node.catalog().database(&name)) else { continue };
-            let version = u64::try_from(id.0).map_err(|_| Anomaly::from_code(crate::errors::INVALID_AWAIT_TOKEN, "An await token names a transaction before the log"))?;
-            let database_id = database.database_id();
-            floor.advance(Basis::new(database_id, version));
+            let database = self.node.catalog().database(&name).ok();
+            let named = match &database {
+                None => Named::Absent,
+                Some(held) if name == self.database || self.node.authorize_attachment(held, Right::Read, &self.identity).is_ok() => Named::Readable,
+                Some(_) => Named::Hidden,
+            };
+            match (floor_named(named, ids.iter().max().map(|id| id.0)), database) {
+                (FloorNamed::Skipped, _) | (_, None) => {}
+                (FloorNamed::BeforeLog, _) => return Err(Anomaly::from_code(crate::errors::INVALID_AWAIT_TOKEN, "An await token names a transaction before the log")),
+                (FloorNamed::At(version), Some(database)) => floor.advance(Basis::new(database.database_id(), version)),
+            }
         }
         Ok(floor)
     }

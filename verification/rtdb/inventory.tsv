@@ -14678,3 +14678,12 @@ verification/verus/named_versions/laws.rs	-	verus	keep	r-w2-fold	No version of a
 verification/verus/named_versions/laws.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 verification/verus/named_versions/proof.rs	-	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 verification/verus/named_versions/proof.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/session/src/portable/floor_step.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+rust/crates/session/src/connection/attached_connection.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+rust/crates/session/src/session/state.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+verification/verus/session_floor/area.json	-	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+verification/verus/session_floor/area.json	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+verification/verus/session_floor/laws.rs	-	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+verification/verus/session_floor/laws.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+verification/verus/session_floor/proof.rs	-	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+verification/verus/session_floor/proof.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active

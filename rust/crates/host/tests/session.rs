@@ -157,7 +157,7 @@ async fn a_statement_sent_to_a_database_that_its_user_only_writes_may_not_read_r
     let placed = Placed::start(local()).await;
     placed.attach("other").await;
     let write = RightSet::only(Right::Write);
-    let grants = [("rtdb".into(), PolicyGrant::rights(write.with(Right::Read))), ("other".into(), PolicyGrant::rights(write))].into();
+    let grants = [("rtdb".into(), PolicyGrant::rights(write.with(Right::Read).with(Right::ReadProtected))), ("other".into(), PolicyGrant::rights(write))].into();
     let principal = authz::configured_principal("writer", grants, placed.node.memory()).await;
     let mut session = placed.node.session("rtdb", principal).unwrap();
     let to_other = || AutonomousTxOptions { database: Some("other".into()), ..Default::default() };
@@ -166,6 +166,16 @@ async fn a_statement_sent_to_a_database_that_its_user_only_writes_may_not_read_r
         let refused = session.state_mut().execute_tx(vec![TxOp::sql(sql.into(), None)], to_other()).await.unwrap_err();
         assert_eq!(refused.code, rtdb_auth::errors::DATABASE_NOT_GRANTED, "{sql}");
     }
+    let own = session.state().effective_await_token().unwrap();
+    let state = session.state_mut();
+    let awaits = |name: &str| encode_tx_basis(&TxBasis { databases: BTreeMap::from([(name.into(), vec![TxId(8)])]) });
+    for hidden in ["other", "absent"] {
+        state.set_await_token(Some(awaits(hidden))).unwrap();
+        assert_eq!(state.effective_await_token().unwrap(), None, "SHOW AWAIT_TOKEN tells nothing of the database {hidden}");
+    }
+    assert!(own.is_some(), "a session keeps the floor of what it wrote");
+    state.set_await_token(Some(awaits("rtdb"))).unwrap();
+    assert_eq!(state.effective_await_token().unwrap(), Some(awaits("rtdb")));
     drop(session);
     placed.stop().await;
 }

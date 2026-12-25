@@ -1,0 +1,90 @@
+{
+  "summary": "Which floors a session takes from an await token, and when a restore makes it let one go. A database that the caller may not read is passed over as one that is not here. That the caller's right is asked for each name is read.",
+  "caller_sources": [
+    "rust/crates/session/src/connection/attached_connection.rs",
+    "rust/crates/session/src/session/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
+    "proof::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
+    "proof::laws::a_hidden_database_is_answered_as_an_absent_one": "verification/verus/session_floor/laws.rs"
+  },
+  "controls": {
+    "a_hidden_database_is_told": {
+      "defect": "A token that names a database of others is refused if it awaits a transaction before the log, and is passed over if the database is not here.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "(Named::Absent | Named::Hidden, _) | (_, None) => FloorNamed::Skipped,",
+          "replace": "(Named::Hidden, Some(id)) if id < 0 => FloorNamed::BeforeLog,\n        (Named::Absent | Named::Hidden, _) | (_, None) => FloorNamed::Skipped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "function": "floor_named",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/session_floor/laws.rs",
+          "function": "a_hidden_database_is_answered_as_an_absent_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_before_the_log_is_taken": {
+      "defect": "A transaction before the log becomes a floor that no database reaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "if id < 0 {",
+          "replace": "if id < -1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "function": "floor_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_undone_cut_drops_the_floor": {
+      "defect": "The refusal of a snapshot that the statement names drops the floor of the session, whose later reads then may miss its own writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "undone && refused == held",
+          "replace": "undone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "function": "lets_go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_readable_database_is_no_absent_one": {
+      "defect": "The law holds for a database that the caller may read.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_floor/laws.rs",
+          "find": "floor_named(Named::Hidden, highest)",
+          "replace": "floor_named(Named::Readable, highest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_floor/laws.rs",
+          "function": "a_hidden_database_is_answered_as_an_absent_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

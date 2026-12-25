@@ -20,6 +20,7 @@ use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector};
 use rtdb_query::{HeldJudgement, QueryAdmission};
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
+use crate::portable::floor_step::lets_go;
 use end_step::{Ended, Heard as Reply, last_decision, stand_after};
 
 mod applied;
@@ -227,8 +228,7 @@ fn require_seen(basis: QueryBasis<QueryCapture<Database>>) -> Result<QueryBasis<
 
 /// Whether `refusal` says that a restore undid `floor`. A refusal of a snapshot that the statement names carries no floor.
 fn names_undone(refusal: &Anomaly, floor: Cut) -> bool {
-    refusal.is(&Kind::Conflict(ConflictKind::CutUndone))
-        && refusal.context.get("floor").and_then(|value| value.as_u64()) == Some(floor.position())
+    lets_go(refusal.is(&Kind::Conflict(ConflictKind::CutUndone)), refusal.context.get("floor").and_then(|value| value.as_u64()), floor.position())
 }
 
 /// A session's settings and transaction, owned by its [`super::Session`] and served by its [`SessionPlacement`].
