@@ -1,5 +1,5 @@
 {
-  "summary": "Which column holds the values of which type: the kind of a column with its extension name, and beside it a zone, a precision and a scale. A type has one column, a column one type, and each reads back what the other wrote. Which kinds one reader serves, which are flat and which hold other columns.",
+  "summary": "Which column holds the values of which type: the kind of a column with its extension name, and beside it a zone, a precision and a scale. A type has one column, a column one type, and each reads back what the other wrote. Which cells may be read with the type of another column: only the size of bytes may differ. Which kinds are flat and which hold other columns.",
   "caller_sources": [
     "rust/crates/columnar/src/cell.rs",
     "rust/crates/columnar/src/client_input.rs",
@@ -144,8 +144,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/scalar_table.rs",
-          "find": "(ColumnKind::Timestamp { unit, .. }, ColumnKind::Timestamp { unit: other, .. }) => unit == other,",
-          "replace": "(ColumnKind::Timestamp { .. }, ColumnKind::Timestamp { .. }) => true,"
+          "find": "        _ => a == b,\n",
+          "replace": "        (ColumnKind::Timestamp { zoned, .. }, ColumnKind::Timestamp { zoned: other, .. }) => zoned == other,\n        _ => a == b,\n"
         }
       ],
       "expect": [
@@ -458,6 +458,40 @@
         {
           "file": "rust/crates/value/src/scalar_table.rs",
           "function": "is_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_is_read_with_another_scale": {
+      "defect": "The digits of one decimal are read with the scale of another, so 1.23 becomes 0.0123.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_table.rs",
+          "find": "        _ => a == b,\n",
+          "replace": "        (ColumnKind::Decimal128(p, _), ColumnKind::Decimal128(q, _)) => p == q,\n        _ => a == b,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_table.rs",
+          "function": "read_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_local_time_is_read_as_an_instant": {
+      "defect": "A local time is read as an instant of a zone that its column does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_table.rs",
+          "find": "        _ => a == b,\n",
+          "replace": "        (ColumnKind::Timestamp { unit, .. }, ColumnKind::Timestamp { unit: other, .. }) => unit == other,\n        _ => a == b,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_table.rs",
+          "function": "read_alike",
           "category": "postcondition not satisfied"
         }
       ]

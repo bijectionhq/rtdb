@@ -474,10 +474,10 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
 /// The time that a system column has for `row`, and `None` where it has none.
 #[inline]
 fn timestamp_at(batch: &RecordBatch, column: Option<usize>, row: usize) -> Result<Option<i64>, &'static str> {
-    let mismatch = "a typed system time is not a microsecond timestamp";
     let Some(column) = column else { return Ok(None) };
-    let times = batch.column(column).as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or(mismatch)?;
-    page(times).ok().and_then(|times| times.get(row)).ok_or(mismatch)
+    let times = batch.column(column).as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or(NO_INSTANT)?;
+    if times.timezone().is_none() { return Err(NO_INSTANT); }
+    page(times).ok().and_then(|times| times.get(row)).ok_or("a typed system time lacks its row")
 }
 
 /// Computes `Value::charged_bytes` directly from an Arrow array at `index` with zero allocations.
@@ -614,6 +614,9 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
     })
 }
 
+/// Any zone names the same instant. A time without one would have to be taken for UTC, which it does not say.
+const NO_INSTANT: &str = "a typed time is a timestamp in microseconds with a time zone, such as UTC";
+
 /// Maps an Arrow [`Field`] to its RTDB [`ColumnType`].
 pub fn column_type_from_field(field: &Field) -> Result<ColumnType, &'static str> {
     let ty = infer_type(field)?;
@@ -635,7 +638,8 @@ fn infer_type(field: &Field) -> Result<ColumnType, &'static str> {
         (DataType::Binary, Some("id")) => ColumnType::Id,
         (DataType::Binary, Some("geometry")) => ColumnType::Geometry,
         (DataType::Binary, None) => ColumnType::Binary,
-        (DataType::Timestamp(TimeUnit::Microsecond, _), None) => ColumnType::Timestamp,
+        (DataType::Timestamp(TimeUnit::Microsecond, Some(_)), None) => ColumnType::Timestamp,
+        (DataType::Timestamp(..), None) => return Err(NO_INSTANT),
         (DataType::FixedSizeList(item, dims), None) if *item.data_type() == DataType::Float32
             && !item.metadata().contains_key(TYPED_KEY) => {
             ColumnType::Vector {
@@ -702,6 +706,22 @@ mod tests {
         assert!(validate_column_array(&ty, &vectors).is_err());
         assert!(arrow_value_at(&ty, &vectors, 2).is_err());
         assert!(arrow_value_at(&ty, &vectors, vectors.len()).is_err());
+    }
+
+    /// A local time was taken for an instant of UTC. (Unrun.)
+    #[test]
+    fn a_time_without_a_zone_or_in_another_unit_is_refused() {
+        let time = |unit, zone: Option<&str>| DataType::Timestamp(unit, zone.map(Into::into));
+        for (unit, zone, sound) in [
+            (TimeUnit::Microsecond, Some("UTC"), true), (TimeUnit::Microsecond, Some("Europe/London"), true),
+            (TimeUnit::Microsecond, None, false), (TimeUnit::Second, Some("UTC"), false), (TimeUnit::Nanosecond, Some("UTC"), false),
+        ] {
+            let plain = Field::new("t", time(unit, zone), true);
+            let nested = Field::new("ts", DataType::List(Arc::new(plain.clone())), true);
+            let typed = sound.then_some(ColumnType::Timestamp).ok_or(NO_INSTANT);
+            assert_eq!(column_type_from_field(&plain), typed);
+            assert_eq!(column_type_from_field(&nested), typed.map(|ty| ColumnType::List(Box::new(ty))));
+        }
     }
 
     #[test]

@@ -100,15 +100,11 @@ pub open spec fn plain(kind: ColumnKind, scalar: ScalarType) -> bool {
 /// A value of ours can stand in a column of `kind` without an extension name.
 pub open spec fn has_type(kind: ColumnKind) -> bool { exists|scalar: ScalarType| #[trigger] plain(kind, scalar) }
 
-/// `kind` without what a reader of its cells need not know: a size of bytes, a zone, a precision and a scale.
+/// `kind` without the size of its bytes, which is all that a reader may leave to the cell: the bytes tell it themselves. The
+/// digits of a decimal do not tell their scale, and a count of time does not tell whether it is an instant or a local time.
 pub open spec fn bare(kind: ColumnKind) -> ColumnKind {
     match kind {
         ColumnKind::FixedSizeBinary(_) => ColumnKind::FixedSizeBinary(0),
-        ColumnKind::Decimal32(..) => ColumnKind::Decimal32(0, 0),
-        ColumnKind::Decimal64(..) => ColumnKind::Decimal64(0, 0),
-        ColumnKind::Decimal128(..) => ColumnKind::Decimal128(0, 0),
-        ColumnKind::Decimal256(..) => ColumnKind::Decimal256(0, 0),
-        ColumnKind::Timestamp { unit, .. } => ColumnKind::Timestamp { unit, zoned: false },
         _ => kind,
     }
 }
@@ -151,12 +147,15 @@ pub open spec fn beside(scalar: ScalarType, zone: Option<String>, parameters: Op
     }
 }
 
-/// `scalar` without what a reader of its cells need not know: a size, a zone, a precision and a scale.
+/// `scalar` as far as its column tells it: without the size of its bytes and the name of its zone, and with the precision and
+/// the scale that the column carries.
 pub open spec fn as_read(scalar: ScalarType) -> ScalarType {
     match scalar {
         ScalarType::FixedSizeBinary(_) => ScalarType::FixedSizeBinary(0),
-        ScalarType::Timestamp { unit, .. } => ScalarType::Timestamp { unit, timezone: None },
-        ScalarType::Decimal { bit_width, .. } => ScalarType::Decimal { precision: 0, scale: 0, bit_width },
+        ScalarType::Timestamp { unit, timezone: Some(_) } => ScalarType::Timestamp { unit, timezone: Some(arbitrary()) },
+        ScalarType::Decimal { precision, scale, bit_width } => ScalarType::Decimal {
+            precision: carried(precision as int, 0, 255) as i32, scale: carried(scale as int, -128, 127) as i32, bit_width,
+        },
         _ => scalar,
     }
 }
@@ -378,19 +377,15 @@ fn decimal_of(p: u8, s: i8, bits: u16, parameters: Option<(i32, i32)>) -> Option
     }
 }
 
-/// Whether one reader serves columns of both kinds, though they may differ in a size, a zone, a precision or a scale.
+/// Whether a cell of a column of the one kind may be read as one of the other. Only a size of bytes may differ. The name of a
+/// zone is no part of a kind, and it changes no instant.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (bare(a) == bare(b)),
     forall|x: ScalarType, y: ScalarType| #[trigger] plain(a, x) && #[trigger] plain(b, y) ==> out == (as_read(x) == as_read(y)),
 ))]
 pub fn read_alike(a: ColumnKind, b: ColumnKind) -> bool {
     match (a, b) {
-        (ColumnKind::FixedSizeBinary(_), ColumnKind::FixedSizeBinary(_))
-        | (ColumnKind::Decimal32(..), ColumnKind::Decimal32(..))
-        | (ColumnKind::Decimal64(..), ColumnKind::Decimal64(..))
-        | (ColumnKind::Decimal128(..), ColumnKind::Decimal128(..))
-        | (ColumnKind::Decimal256(..), ColumnKind::Decimal256(..)) => true,
-        (ColumnKind::Timestamp { unit, .. }, ColumnKind::Timestamp { unit: other, .. }) => unit == other,
+        (ColumnKind::FixedSizeBinary(_), ColumnKind::FixedSizeBinary(_)) => true,
         _ => a == b,
     }
 }

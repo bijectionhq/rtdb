@@ -3,17 +3,18 @@
 //! `rtdb_value::coercion` judges each value, so every door refuses the same ones with the same code.
 
 use arrow_array::ArrayRef;
-use arrow_schema::{DataType, Fields};
-use rtdb_value::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
+use arrow_schema::{DataType, Field, Fields};
+use rtdb_value::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Result}, logical::{LogicalType, TimeUnit}, value::Value};
 
-use crate::{ArrowCell, decimal::check_leaf_cells, raw_cell::{self, Raw}, read_check::{check_periods, holds_period}};
+use crate::{ArrowCell, from_field, leg_name, decimal::check_leaf_cells, raw_cell::{self, Raw}, read_check::{check_periods, holds_period}};
 use rtdb_value::{column_type::ColumnKind, scalar_table::is_judged};
 
 /// Refuses an Arrow batch that holds a decimal of more digits than its type declares, an unsigned integer above the largest
-/// signed integer of its width, a local time outside the calendar, or a period that does not start before it ends. Every
-/// entry that takes an Arrow batch of a client for SQL calls it.
+/// signed integer of its width, a local time outside the calendar, or a period that does not start before it ends, and a union
+/// whose leg has the name of another type of the union. Every entry that takes an Arrow batch of a client for SQL calls it.
 pub fn validate_client_columns<'a>(fields: &Fields, columns: impl IntoIterator<Item = &'a ArrayRef>) -> Result<()> {
     fields.iter().zip(columns).enumerate().try_for_each(|(index, (field, column))| {
+        own_leg_names(field)?;
         crate::validate_projected_decimals(field, column.as_ref())?;
         if holds_period(field) { (0..column.len()).try_for_each(|row| check_periods(ArrowCell { field, array: column.as_ref(), row }))?; }
         check_leaf_cells(field, column.as_ref(), can_be_refused, &|cell| match entering_cell(cell).and_then(judged) {
@@ -21,6 +22,30 @@ pub fn validate_client_columns<'a>(fields: &Fields, columns: impl IntoIterator<I
             None => Ok(()),
         })
     })
+}
+
+/// Refuses a union that has a leg under the name of another of its types. A cell is read with the type that its leg is named
+/// after, so the digits of a DECIMAL(10,2) in a leg that is named after a DECIMAL(10,4) would lose two places.
+fn own_leg_names(field: &Field) -> Result<()> {
+    match field.data_type() {
+        DataType::Union(legs, _) => {
+            let types = from_field(field)?.legs();
+            for (_, leg) in legs.iter() {
+                own_leg_names(leg)?;
+                let own = from_field(leg)?.legs();
+                if let Some(other) = types.iter().find(|ty| leg_name(ty).is_ok_and(|name| name == *leg.name()) && !own.contains(*ty)) {
+                    let own = own.iter().filter(|ty| **ty != LogicalType::Null).map(leg_name).collect::<Result<Vec<_>>>()?.join(", ");
+                    return Err(Anomaly::from_code(crate::errors::INVALID_UNION_LAYOUT, format!(
+                        "Union leg \"{}\" of field \"{}\" holds {own}, but it has the name of the type {other:?} of another leg", leg.name(), field.name())));
+                }
+            }
+            Ok(())
+        }
+        DataType::Struct(fields) => fields.iter().try_for_each(|field| own_leg_names(field)),
+        DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) | DataType::RunEndEncoded(_, field) =>
+            own_leg_names(field),
+        _ => Ok(()),
+    }
 }
 
 /// Refuses a parameter of an SQL or XTQL statement that holds an unsigned integer above the largest signed integer of its
@@ -90,7 +115,6 @@ fn first_refused(value: &Value) -> Option<Refused> {
 fn a_local_time_outside_the_calendar_is_refused_at_every_door() {
     use std::sync::Arc;
     use arrow_array::{TimestampSecondArray, StructArray};
-    use arrow_schema::Field;
     use rtdb_value::{coercion::{GREATEST_LOCAL_SECOND, LEAST_LOCAL_SECOND}, errors::INVALID_DATE};
 
     let columns = |ticks: i64, zone: Option<&str>| {
@@ -120,6 +144,40 @@ fn a_local_time_outside_the_calendar_is_refused_at_every_door() {
         assert_eq!(Value::timestamp(outside, TimeUnit::Second, None).unwrap_err().code, INVALID_DATE);
     }
     assert_eq!(columns(i64::MAX, Some("UTC")), [Ok(()), Ok(())]);
+}
+
+/// The digits 123 of 1.23 were read as 0.0123, and a local time as an instant. (Unrun.)
+#[cfg(test)]
+#[test]
+fn a_leg_under_the_name_of_another_type_is_refused() {
+    use std::sync::Arc;
+    use arrow_array::{Decimal128Array, ListArray, TimestampMicrosecondArray, UnionArray};
+    use arrow_schema::{TimeUnit as Unit, UnionFields};
+
+    let decimals = |scale| -> ArrayRef { Arc::new(Decimal128Array::from(vec![123]).with_precision_and_scale(10, scale).unwrap()) };
+    let times = |zone: Option<&str>| -> ArrayRef { Arc::new(TimestampMicrosecondArray::from(vec![5]).with_timezone_opt(zone)) };
+    let decimal = |scale| DataType::Decimal128(10, scale);
+    let time = |zone: Option<&str>| DataType::Timestamp(Unit::Microsecond, zone.map(Into::into));
+    for (names, types, columns, sound) in [
+        (["decimal-10-2-128", "decimal-10-4-128"], [decimal(2), decimal(4)], [decimals(2), decimals(4)], true),
+        (["a", "b"], [decimal(2), decimal(4)], [decimals(2), decimals(4)], true),
+        (["decimal-10-4-128", "b"], [decimal(2), decimal(4)], [decimals(2), decimals(4)], false),
+        (["timestamp-tz-micro-utc", "b"], [time(None), time(Some("UTC"))], [times(None), times(Some("UTC"))], false),
+        (["timestamp-local-micro", "b"], [time(None), time(Some("UTC"))], [times(None), times(Some("UTC"))], true),
+    ] {
+        let [first, second] = names;
+        let [one, two] = types;
+        let legs = UnionFields::try_new([0, 1], [Field::new(first, one, false), Field::new(second, two, false)]).unwrap();
+        let union: ArrayRef = Arc::new(UnionArray::try_new(legs, vec![0_i8, 1].into(), Some(vec![0_i32, 0].into()), columns.to_vec()).unwrap());
+        let item = Arc::new(Field::new("item", union.data_type().clone(), false));
+        let list: ArrayRef = Arc::new(ListArray::new(Arc::clone(&item), arrow_buffer::OffsetBuffer::from_lengths([2]), Arc::clone(&union), None));
+        for column in [union, list] {
+            let field = Field::new("c", column.data_type().clone(), false);
+            let refused = validate_client_columns(&Fields::from(vec![field.clone()]), [&column]).err().map(|error| error.code);
+            assert_eq!(refused, (!sound).then_some(crate::errors::INVALID_UNION_LAYOUT), "{names:?}");
+            assert_eq!(crate::read_value(&field, column.as_ref(), 0).is_ok(), sound, "{names:?}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1102,6 +1102,14 @@ Such a value holds no instant, but `CONTAINS` was true of it where its two bound
 * A `rtdb.tstz-range` column of Arrow whose bounds are not microseconds with the time zone UTC is refused. Its numbers were read as microseconds, so bounds of 86400 seconds were 1970-01-01T00:00:00.0864Z.
 * A text of another shape, such as `(a,b]`, is refused. It was NULL.
 
+=== A cell is read with the type of its own column
+
+Three things in an Arrow batch of a client were taken for something that they are not. Each is refused now.
+
+* A leg of a dense union whose name is that of another type of the same union, such as `decimal-10-4-128` over a DECIMAL(10,2). The cell was read with the scale of the other type, so 1.23 became 0.0123.
+* A timestamp without a time zone in a typed table, also in a list or a struct and in `_valid_from`, `_valid_to` and `_expires`. It was taken for an instant of UTC. Send microseconds with the zone UTC. Any other zone names the same instant and is taken.
+* A timestamp of such a union without a time zone under the name of one with a zone. It was taken for an instant.
+
 === A set holds no member twice
 
 An XTQL set of expressions kept two equal members, so `(cardinality #{(+ 1 1) 2})` was `2`. It is `1` now.

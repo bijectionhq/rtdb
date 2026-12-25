@@ -28,6 +28,8 @@ The bounds of a range are timestamps in microseconds with the time zone UTC, and
 Signed execution integers conform to a same-width unsigned declared field by retaining their buffer bits under the declared physical type.
 So a native unsigned value above the signed range reaches an Arrow client as itself, alone or in a list, where the query selects the bare column.
 Every SQL expression, comparison and sort, and every text, binary or JSON result of pgwire, reads it as the negative number with the same bits.
+A leg of a union in a client's batch that has the name of another type of the same union is refused, because a cell is read with the type that its leg is named after.
+A cell is never read with another scale, precision or unit than its column has, and a local time is never read as an instant.
 Named union admission still requires a matching declared leg.
 Single typed columns are wrapped in declared unions, and nullable rows select the union's NULL leg.
 Exact-schema pages pass through with their original physical layout.
