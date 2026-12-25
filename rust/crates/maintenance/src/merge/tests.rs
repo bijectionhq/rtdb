@@ -3108,8 +3108,8 @@ async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row
     Ok(())
 }
 
-/// `page` with "%" in the column `uri` of its first put, which no reader takes for a URI.
-fn with_damaged_uri(page: &arrow_array::RecordBatch) -> arrow_array::RecordBatch {
+/// `page` with "%" in the column `name` of its first put, which no reader takes for a URI.
+fn with_damaged_uri(page: &arrow_array::RecordBatch, name: &str) -> arrow_array::RecordBatch {
     use arrow_array::{Array, ArrayRef, StringArray, StructArray, UnionArray, cast::AsArray};
     let at = page.schema().index_of("op").unwrap();
     let union = page.column(at).as_union();
@@ -3118,7 +3118,7 @@ fn with_damaged_uri(page: &arrow_array::RecordBatch) -> arrow_array::RecordBatch
         if field.name() != "put" { return Arc::clone(union.child(id)); }
         let put = union.child(id).as_struct();
         let mut columns = put.columns().to_vec();
-        let uri = put.fields().iter().position(|field| field.name() == "uri").unwrap();
+        let uri = put.fields().iter().position(|field| field.name() == name).unwrap();
         let whole = columns[uri].as_string::<i32>().clone();
         columns[uri] = Arc::new(StringArray::from_iter(whole.iter().enumerate().map(|(row, cell)| if row == 0 { Some("%") } else { cell })));
         Arc::new(StructArray::try_new(put.fields().clone(), columns, put.nulls().cloned()).unwrap()) as ArrayRef
@@ -3150,7 +3150,7 @@ async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_
     };
     let uri = |text: &str| Value::Uri(text.into());
     let (first, second) = (TrieKey::l0(Version(3))?, TrieKey::l0(Version(4))?);
-    let page = with_damaged_uri(&stored_page(&[row(1, b"open", uri("https://a.example")), row(2, b"closed", uri("https://b.example"))], None)?);
+    let page = with_damaged_uri(&stored_page(&[row(1, b"open", uri("https://a.example")), row(2, b"closed", uri("https://b.example"))], None)?, "uri");
     let damaged = stored_batches(&store, &memory, database, 1, &first, &[Iid([1; 16])], &[page]).await?;
     let texts = stored_file(&store, &memory, database, 3, &second, &[row(3, b"open", Value::Utf8("text".into()))]).await?;
 
@@ -3162,7 +3162,9 @@ async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_
     )?.with_observer(missed.clone());
     let mut mask = LineageErasures::default();
     mask.close_units([UnitDigest::of(b"closed").0], Timestamp(1));
-    let mask = Arc::new(mask);
+    let mut both = mask.clone();
+    both.close_units([UnitDigest::of(b"open").0], Timestamp(1));
+    let (mask, both) = (Arc::new(mask), Arc::new(both));
     let job = |files: &[(&rtdb_catalog::proto::publication::File, &TrieKey)]| -> Result<CompactionJob> {
         Ok(CompactionJob {
             table: table.clone(), base: Version(5),
@@ -3186,7 +3188,26 @@ async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_
     let read = events.iter().map(|event| Ok((event.iid, event.header().op, event.unread_column(&memory)?))).collect::<Result<Vec<_>>>()?;
     assert_eq!(read.len(), 2);
     assert!(read.contains(&(Iid([1; 16]), EventOp::Put, Some("uri"))), "the damaged row is as unread as before");
-    assert!(read.contains(&(Iid([2; 16]), EventOp::Erase, None)), "the erased row has lost its content");
+    assert!(read.contains(&(Iid([2; 16]), EventOp::Redacted, None)), "the erased row has lost its content");
+
+    // An erase of the damaged row itself takes the cell with it, and nothing is told.
+    let record = compactor.execute(&CompactionJob { mask: Some(Arc::clone(&both)), ..job(&[(&damaged, &first)])? }, &CancellationToken::new()).await?;
+    assert!(missed.1.lock().unwrap().is_empty());
+    let [output] = record.wire().outputs.as_slice() else { panic!("expected one output") };
+    let bytes = store.read_object(&CatalogTrie::published(output)?.data_key(), rtdb_store::ObjectRead::Whole).await.map_err(crate::invalid)?;
+    let batch = EventBatch::new(ArrowFile::open(bytes.to_vec().into(), None)?.read_page(0)?)?;
+    for event in batch.page_events()? {
+        assert_eq!((event.header().op, event.unread_column(&memory)?), (EventOp::Redacted, None));
+    }
+
+    // A damaged cell of units leaves open which erase covers the row, so the file is refused by name whatever the mask closes.
+    let mut unlisted = row(4, b"open", uri("https://a.example"));
+    unlisted.operation = StoredOperation::Put(StructFields::from([(UNITS_COLUMN.into(), uri("https://a.example"))]));
+    let page = with_damaged_uri(&stored_page(&[unlisted], None)?, UNITS_COLUMN);
+    let unlisted = stored_batches(&store, &memory, database, 5, &first, &[Iid([4; 16])], &[page]).await?;
+    let refused = compactor.execute(&job(&[(&unlisted, &first)])?, &CancellationToken::new()).await.unwrap_err();
+    let [file] = &crate::UnaccountedFile::refused_by(&refused)[..] else { panic!("the file is refused by name: {refused:?}") };
+    assert_eq!(file.unjudged.as_ref().map(|row| (row.iid.clone(), row.column.clone())), Some((Iid([4; 16]).to_string(), None)));
 
     // Beside a file whose column has another type the output has both types, and the damaged cell has a value under neither.
     let refused = compactor.execute(&job(&[(&damaged, &first), (&texts, &second)])?, &CancellationToken::new()).await.unwrap_err();

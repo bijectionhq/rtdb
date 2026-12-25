@@ -169,13 +169,17 @@ pub(crate) fn encoded_unit_digests(
 }
 
 /// A put's stored `column`, charged to `memory` while the value is held: `None` where the put has no such column or holds a null.
+/// The page is in memory, so a cell that does not decode never will: it is damaged ([`readable`]). Only the charge can fail otherwise.
 fn read_put_column(
     event: &impl EncodedEvent, column: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Value, Arc<MemoryReservation>)>> {
     let Some(PutColumn::Stored(field, values, offset)) = event.put_column(column) else { return Ok(None) };
     if values.is_null(offset) { return Ok(None); }
-    let charge = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, values, offset)?)?;
-    Ok(Some((ColumnReader::new(field)?.read(values, offset)?, charge)))
+    let undecoded = |error: Anomaly| Anomaly::from_code(crate::errors::INVALID_ROW,
+        format!("The cell of column {column} does not decode ({})", error.code.name));
+    let charge = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, values, offset).map_err(undecoded)?)?;
+    let value = ColumnReader::new(field).and_then(|reader| reader.read(values, offset)).map_err(undecoded)?;
+    Ok(Some((value, charge)))
 }
 
 /// A held copy's source row (SHARD-v2 R33, R57 §6): the source table and the storage key `row_key(source_place, source_id)` its
