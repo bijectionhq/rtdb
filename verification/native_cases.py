@@ -77,7 +77,7 @@ CASES = {case.name: case for case in (
              "if root.1 + 2 >= page_length {", "merge did not consume every input occurrence"),
             ("return-first-coordinate", MAINTENANCE + "merge/row_heap.rs", "\n    result\n}", "\n    (result.0, 0)\n}",
              "merge skipped or repeated a row in a stream"),
-            ("reverse-iid-bytes", MAINTENANCE + "compact/key.rs", "u128::from_be_bytes", "u128::from_le_bytes",
+            ("reverse-iid-bytes", "rust/crates/value/src/time.rs", "u128::from_be_bytes", "u128::from_le_bytes",
              "page is not IID ascending and system-position descending"),
         )),
     *baseline_and_controls(

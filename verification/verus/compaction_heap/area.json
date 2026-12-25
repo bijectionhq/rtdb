@@ -1,8 +1,9 @@
 {
   "summary": "The compaction heap initializes one head per ordered page, extracts the minimum occurrence and retains exactly the remaining cursors. A run drawn until no cursor is left holds each row of the pages once, in merge order, and the events of one entity fall strictly by position and ordinal in it.",
-  "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--rlimit", "90"],
+  "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "version_rank", "--verify-module", "laws", "--rlimit", "90"],
   "required_functions": {
-    "proof::production::precedes": "rust/crates/maintenance/src/merge/row_heap.rs",
+    "proof::version_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
+    "proof::version_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
     "proof::production::from_pages": "rust/crates/maintenance/src/merge/row_heap.rs",
     "proof::production::take_minimum": "rust/crates/maintenance/src/merge/row_heap.rs",
     "proof::laws::an_equal_iid_prefers_the_later_system_time": "verification/verus/compaction_heap/laws.rs",
@@ -23,36 +24,36 @@
   "controls": {
     "reverse_transaction": {
       "mutate": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "file": "rust/crates/value/src/time/row_rank.rs",
         "find": "return left.2.0 > right.2.0;",
         "replace": "return left.2.0 < right.2.0;"
       }],
       "expect": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "file": "rust/crates/value/src/time/row_rank.rs",
         "function": "precedes",
         "category": "postcondition not satisfied"
       }]
     },
     "reverse_system_time": {
       "mutate": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "file": "rust/crates/value/src/time/row_rank.rs",
         "find": "return left.1 > right.1;",
         "replace": "return left.1 < right.1;"
       }],
       "expect": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "file": "rust/crates/value/src/time/row_rank.rs",
         "function": "precedes",
         "category": "postcondition not satisfied"
       }]
     },
     "reverse_source_precedence": {
       "mutate": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "file": "rust/crates/value/src/time/row_rank.rs",
         "find": "return left.3 < right.3;",
         "replace": "return left.3 > right.3;"
       }],
       "expect": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+        "file": "rust/crates/value/src/time/row_rank.rs",
         "function": "precedes",
         "category": "postcondition not satisfied"
       }]

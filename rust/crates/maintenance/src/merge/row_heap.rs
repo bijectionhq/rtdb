@@ -1,27 +1,20 @@
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::algebra::heap;
+use rtdb_value::{algebra::heap, time::row_rank::{RowRank, precedes}};
 
 #[cfg(verus_keep_ghost)]
 use vstd::multiset::Multiset;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::time::row_rank::{no_later, one_order};
 
 pub(super) type Head = (usize, usize);
-pub(crate) type Key = (u128, i64, (u128, u64), usize, usize, usize);
+/// A merge writes rows in the order in which a read takes them.
+pub(crate) type Key = RowRank;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub open spec fn ordered_keys(left: Key, right: Key) -> bool {
-        if left.0 != right.0 { left.0 < right.0 }
-        else if left.1 != right.1 { left.1 > right.1 }
-        else if left.2.0 != right.2.0 { left.2.0 > right.2.0 }
-        else if left.2.1 != right.2.1 { left.2.1 > right.2.1 }
-        else if left.3 != right.3 { left.3 < right.3 }
-        else if left.4 != right.4 { left.4 < right.4 }
-        else { left.5 <= right.5 }
-    }
-
     pub open spec fn valid_head(pages: Seq<Seq<Key>>, head: Head) -> bool {
         head.0 < pages.len() && head.1 < pages[head.0 as int].len()
     }
@@ -43,7 +36,7 @@ verus! {
     }
 
     pub open spec fn ordered_rows(page: Seq<Key>, end: int) -> bool {
-        forall|i: int| 0 < i < end && i < page.len() ==> ordered_keys(page[i - 1], #[trigger] page[i])
+        forall|i: int| 0 < i < end && i < page.len() ==> no_later(page[i - 1], #[trigger] page[i])
     }
 
     pub open spec fn ordered_pages(pages: Seq<Seq<Key>>, end: int) -> bool {
@@ -64,7 +57,7 @@ verus! {
         heap::Order {
             valid: |head: Head| valid_head(pages, head),
             key: |head: Head| rank(pages, head),
-            no_later: |left: Key, right: Key| ordered_keys(left, right),
+            no_later: |left: Key, right: Key| no_later(left, right),
         }
     }
 
@@ -72,14 +65,13 @@ verus! {
         ensures heap::lawful(row_order(pages)),
     {
         reveal(heap::lawful);
-        let no_later = row_order(pages).no_later;
-        assert forall|a: Key, b: Key| #[trigger] no_later(a, b) || #[trigger] no_later(b, a) by {
-            assert(ordered_keys(a, b) || ordered_keys(b, a));
+        let before = row_order(pages).no_later;
+        assert forall|a: Key, b: Key| #[trigger] before(a, b) || #[trigger] before(b, a) by {
+            one_order(a, b, a);
         }
-        assert forall|a: Key, b: Key, c: Key| #[trigger] no_later(a, b) && #[trigger] no_later(b, c)
-            implies no_later(a, c) by {
-            assert(ordered_keys(a, b) && ordered_keys(b, c));
-            assert(ordered_keys(a, c));
+        assert forall|a: Key, b: Key, c: Key| #[trigger] before(a, b) && #[trigger] before(b, c)
+            implies before(a, c) by {
+            one_order(a, b, c);
         }
     }
 
@@ -93,7 +85,7 @@ verus! {
     }
 
     pub open spec fn minimum(heads: Seq<Head>, pages: Seq<Seq<Key>>) -> bool {
-        all_heads(heads, |candidate: Head| ordered_keys(rank(pages, heads[0]), rank(pages, candidate)))
+        all_heads(heads, |candidate: Head| no_later(rank(pages, heads[0]), rank(pages, candidate)))
     }
 
     proof fn heap_has_minimum(heads: Seq<Head>, pages: Seq<Seq<Key>>)
@@ -101,7 +93,7 @@ verus! {
         ensures minimum(heads, pages),
     {
         assert forall|i: int| 0 <= i < heads.len()
-            implies ordered_keys(rank(pages, heads[0]), rank(pages, #[trigger] heads[i])) by {
+            implies no_later(rank(pages, heads[0]), rank(pages, #[trigger] heads[i])) by {
             row_order_is_lawful(pages);
             heap::root_is_least(row_order(pages), heads);
             assert(heap::no_later(row_order(pages), heads[0], heads[i]));
@@ -113,19 +105,6 @@ verus! {
         let others = heads.to_multiset().remove(root);
         if root.1 as int + 1 == page_length { others } else { others.insert((root.0, (root.1 + 1) as usize)) }
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == !ordered_keys(right, left),
-))]
-pub(super) fn precedes(left: Key, right: Key) -> bool {
-    if left.0 != right.0 { return left.0 < right.0; }
-    if left.1 != right.1 { return left.1 > right.1; }
-    if left.2.0 != right.2.0 { return left.2.0 > right.2.0; }
-    if left.2.1 != right.2.1 { return left.2.1 > right.2.1; }
-    if left.3 != right.3 { return left.3 < right.3; }
-    if left.4 != right.4 { return left.4 < right.4; }
-    left.5 < right.5
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -173,7 +152,7 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
             if precedes(current, previous) {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(!ordered_keys(pages@[stream as int][row as int - 1], pages@[stream as int][row as int]));
+                    assert(!no_later(pages@[stream as int][row as int - 1], pages@[stream as int][row as int]));
                     assert(!ordered_rows(pages@[stream as int], length as int));
                 }
                 return None;
@@ -181,8 +160,8 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|i: int| 0 < i < row as int + 1 && i < length
-                    implies ordered_keys(pages@[stream as int][i - 1], #[trigger] pages@[stream as int][i]) by {
-                    if i < row { assert(ordered_keys(pages@[stream as int][i - 1], pages@[stream as int][i])); }
+                    implies no_later(pages@[stream as int][i - 1], #[trigger] pages@[stream as int][i]) by {
+                    if i < row { assert(no_later(pages@[stream as int][i - 1], pages@[stream as int][i])); }
                 }
             }
             row += 1;
@@ -210,7 +189,7 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
         stream += 1;
     }
     let before = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !ordered_keys(right, left)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !no_later(right, left)))]
         |left: Key, right: Key| -> bool { precedes(left, right) }
     };
     #[cfg(verus_keep_ghost)]
@@ -249,7 +228,7 @@ pub(super) fn take_minimum<K: Fn(Head) -> Key + Copy>(heads: &mut Vec<Head>, pag
     }
     let next = if root.1 + 1 == page_length { None } else { Some((root.0, root.1 + 1)) };
     let before = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !ordered_keys(right, left)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !no_later(right, left)))]
         |left: Key, right: Key| -> bool { precedes(left, right) }
     };
     #[cfg(verus_keep_ghost)]

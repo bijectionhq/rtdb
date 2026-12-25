@@ -1,6 +1,7 @@
-use crate::production::{Head, Key, from_pages, initialized, minimum, ordered_from, ordered_keys,
+use crate::production::{Head, Key, from_pages, initialized, minimum, ordered_from,
     ordered_pages, ordered_rows, precedes, rank, readable, readable_lengths, remaining_heads,
     take_minimum, valid_heads};
+use rtdb_value::time::row_rank::no_later;
 use vstd::{multiset::{Multiset, axiom_multiset_sub, lemma_insert_other_elements_unchanged}, prelude::*};
 
 verus! {
@@ -80,15 +81,15 @@ proof fn remaining_coordinate_came_from_a_page(original: Seq<Head>, page_length:
 
 proof fn old_head_is_no_earlier(original: Seq<Head>, pages: Seq<Seq<Key>>, remaining: Head)
     requires minimum(original, pages), original.contains(remaining),
-    ensures ordered_keys(rank(pages, original[0]), rank(pages, remaining)),
+    ensures no_later(rank(pages, original[0]), rank(pages, remaining)),
 {
     let at = choose|at: int| 0 <= at < original.len() && original[at] == remaining;
-    assert(ordered_keys(rank(pages, original[0]), rank(pages, original[at])));
+    assert(no_later(rank(pages, original[0]), rank(pages, original[at])));
 }
 
 proof fn adjacent_rows_are_ordered(page: Seq<Key>, row: int)
     requires 0 <= row && row + 1 < page.len(), ordered_rows(page, page.len() as int),
-    ensures ordered_keys(page[row], page[row + 1]),
+    ensures no_later(page[row], page[row + 1]),
 {
 }
 
@@ -107,7 +108,7 @@ pub fn every_remaining_head_is_at_or_after_the_minimum<K: Fn(Head) -> Key + Copy
         assert(emitted == original[0]);
         heads@.to_multiset_ensures();
         assert forall|i: int| 0 <= i < heads@.len()
-            implies ordered_keys(rank(pages@, emitted), rank(pages@, #[trigger] heads@[i])) by {
+            implies no_later(rank(pages@, emitted), rank(pages@, #[trigger] heads@[i])) by {
             let remaining = heads@[i];
             assert(heads@.contains(remaining));
             remaining_coordinate_came_from_a_page(original, page_length as nat, remaining);
@@ -134,7 +135,7 @@ pub open spec fn each_row_once(run: Seq<Head>, pages: Seq<Seq<Key>>) -> bool {
 /// No row of the run comes after a later one in the order of the merge.
 pub open spec fn runs_in_order(run: Seq<Head>, pages: Seq<Seq<Key>>) -> bool {
     forall|i: int, j: int| 0 <= i < j < run.len()
-        ==> ordered_keys(rank(pages, #[trigger] run[i]), rank(pages, #[trigger] run[j]))
+        ==> no_later(rank(pages, #[trigger] run[i]), rank(pages, #[trigger] run[j]))
 }
 
 /// How many rows of the first `n` pages stand from `next` on.
@@ -177,12 +178,12 @@ spec fn taken_before(run: Seq<Head>, pages: Seq<Seq<Key>>, next: Seq<int>) -> bo
     &&& forall|row: Head| #[trigger] run.contains(row) <==> is_row(pages, row) && row.1 < next[row.0 as int]
     &&& runs_in_order(run, pages)
     &&& forall|i: int, row: Head| 0 <= i < run.len() && is_row(pages, row) && next[row.0 as int] <= row.1
-            ==> ordered_keys(rank(pages, #[trigger] run[i]), #[trigger] rank(pages, row))
+            ==> no_later(rank(pages, #[trigger] run[i]), #[trigger] rank(pages, row))
 }
 
 proof fn a_page_falls(page: Seq<Key>, from: int, to: int)
     requires 0 <= from <= to < page.len(), ordered_rows(page, page.len() as int),
-    ensures ordered_keys(page[from], page[to]),
+    ensures no_later(page[from], page[to]),
     decreases to - from,
 {
     if from < to {
@@ -196,7 +197,7 @@ proof fn the_least_head_is_the_least_row_left(heads: Seq<Head>, pages: Seq<Seq<K
     requires
         heads.len() > 0, heads_stand(heads, pages, next), minimum(heads, pages), ordered_pages(pages, pages.len() as int),
         is_row(pages, row), next[row.0 as int] <= row.1,
-    ensures ordered_keys(rank(pages, heads[0]), rank(pages, row)),
+    ensures no_later(rank(pages, heads[0]), rank(pages, row)),
 {
     let stream = row.0 as int;
     let head: Head = (row.0, next[stream] as usize);
@@ -280,16 +281,16 @@ proof fn the_run_takes_the_least_row(run: Seq<Head>, heads: Seq<Head>, pages: Se
         if is_row(pages, row) && row.1 < moved[row.0 as int] && !(row.1 < next[row.0 as int]) { assert(row == root); }
     }
     assert forall|i: int, j: int| 0 <= i < j < longer.len()
-        implies ordered_keys(rank(pages, #[trigger] longer[i]), rank(pages, #[trigger] longer[j])) by {
-        if j == run.len() { assert(ordered_keys(rank(pages, run[i]), rank(pages, root))); }
+        implies no_later(rank(pages, #[trigger] longer[i]), rank(pages, #[trigger] longer[j])) by {
+        if j == run.len() { assert(no_later(rank(pages, run[i]), rank(pages, root))); }
     }
     assert forall|i: int, row: Head| 0 <= i < longer.len() && is_row(pages, row) && moved[row.0 as int] <= row.1
-        implies ordered_keys(rank(pages, #[trigger] longer[i]), #[trigger] rank(pages, row)) by {
+        implies no_later(rank(pages, #[trigger] longer[i]), #[trigger] rank(pages, row)) by {
         assert(next[row.0 as int] <= row.1);
         if i == run.len() {
             the_least_head_is_the_least_row_left(heads, pages, next, row);
         } else {
-            assert(ordered_keys(rank(pages, run[i]), rank(pages, row)));
+            assert(no_later(rank(pages, run[i]), rank(pages, row)));
         }
     }
 }
@@ -400,7 +401,7 @@ pub proof fn a_run_falls_strictly_in_event_order(run: Seq<Head>, pages: Seq<Seq<
         let (left, right) = (rank(pages, run[i]), rank(pages, run[j]));
         assert(run.contains(run[i]) && run.contains(run[j]));
         assert(run[i] != run[j]);
-        assert(ordered_keys(left, right));
+        assert(no_later(left, right));
         assert(left.2 != right.2);
         if left.2.0 <= right.2.0 { assert(left.1 <= right.1); }
     }
