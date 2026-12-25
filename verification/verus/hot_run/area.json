@@ -1,0 +1,223 @@
+{
+  "summary": "The Hot seal of a takeover. This node holds a writer only when the log answered its seal. A send without an answer is read for before the next one, a head at another version ends the takeover, and a handoff seals no version but the one that was handed over.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/wake.rs"
+  ],
+  "required_functions": {
+    "proof::hot_run::begin": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+    "proof::hot_run::go": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+    "proof::hot_run::repeat": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+    "proof::hot_run::HotRun::on": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+    "proof::hot_run::HotRun::step": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+    "proof::laws::a_takeover_seals_only_a_free_version": "verification/verus/hot_run/laws.rs",
+    "proof::laws::a_handoff_ends_at_an_edit": "verification/verus/hot_run/laws.rs",
+    "proof::laws::a_wake_seals_over_an_edit": "verification/verus/hot_run/laws.rs",
+    "proof::laws::a_lost_seal_is_a_moved_head": "verification/verus/hot_run/laws.rs",
+    "proof::laws::a_seal_in_doubt_stays_in_doubt": "verification/verus/hot_run/laws.rs"
+  },
+  "controls": {
+    "a_takeover_begins_with_a_read": {
+      "defect": "The takeover reads the head before it sent anything.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "    go(Act::Send, more, pinned, Stage::Sending)\n",
+          "replace": "    go(Act::Look, more, pinned, Stage::Looking)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_step_forgets_the_pin": {
+      "defect": "The next act waits in a run that is no longer pinned to the handed version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "    Next::Ask(act, HotRun { more, pinned, stage })\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == again",
+          "replace": "    Next::Ask(act, HotRun { more, pinned: false, stage })\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == again"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "function": "go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_send_is_not_counted": {
+      "defect": "The contract and the step send again without counting the send.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "goes(Act::Send, (more - 1) as u32, pinned, Stage::Sending)",
+          "replace": "goes(Act::Send, more, pinned, Stage::Sending)"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "go(Act::Send, more - 1, pinned, Stage::Sending)",
+          "replace": "go(Act::Send, more, pinned, Stage::Sending)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_takeover_seals_only_a_free_version",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_wake_seals_over_an_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_send_in_doubt_is_repeated_unread": {
+      "defect": "The contract and the step send the seal again without a read of the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "(Stage::Sending, Told::Unknown) => goes::<S, H, R, F>(Act::Look, self.more, self.pinned, Stage::Looking),",
+          "replace": "(Stage::Sending, Told::Unknown) => again::<S, H, R, F>(self.more, self.pinned),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "(Stage::Sending, Told::Unknown) => go(Act::Look, more, pinned, Stage::Looking),",
+          "replace": "(Stage::Sending, Told::Unknown) => repeat(more, pinned),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_takeover_seals_only_a_free_version",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_landed_seal_is_sent_again": {
+      "defect": "The contract and the step send the seal again over a head on which it can have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Resend | Settlement::Stale => again",
+          "replace": "Settlement::Resend | Settlement::Stale | Settlement::Landed => again"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Resend | Settlement::Stale => repeat",
+          "replace": "Settlement::Resend | Settlement::Stale | Settlement::Landed => repeat"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_takeover_seals_only_a_free_version",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_lost_seal_is_a_moved_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handoff_seals_over_an_edit": {
+      "defect": "The contract and the step send a handoff again over a version that was not handed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Reprepare => if self.pinned {",
+          "replace": "Settlement::Reprepare => if self.pinned && self.more == 0 {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Reprepare => if pinned {",
+          "replace": "Settlement::Reprepare => if pinned && more == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_takeover_seals_only_a_free_version",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_handoff_ends_at_an_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_ends_at_an_edit": {
+      "defect": "The contract and the step end a wake at an edit that its seal could carry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Reprepare => if self.pinned {",
+          "replace": "Settlement::Reprepare => if self.pinned || self.more > 0 {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Reprepare => if pinned {",
+          "replace": "Settlement::Reprepare => if pinned || more > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_wake_seals_over_an_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_in_doubt_is_told_as_a_moved_head": {
+      "defect": "The contract and the step call the head moved where the last read found it in place.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Resend | Settlement::Stale => again::<S, H, R, F>(self.more, self.pinned),",
+          "replace": "Settlement::Resend | Settlement::Stale => if self.more == 0 { ends::<S, H, R, F>(Err(Unfinished::Moved(head))) } else { again::<S, H, R, F>(self.more, self.pinned) },"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "Settlement::Resend | Settlement::Stale => repeat(more, pinned),",
+          "replace": "Settlement::Resend | Settlement::Stale => if more == 0 { Next::Done(Err(Unfinished::Moved(head))) } else { repeat(more, pinned) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_takeover_seals_only_a_free_version",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_seal_in_doubt_stays_in_doubt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

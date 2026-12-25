@@ -11398,3 +11398,13 @@ verification/verus/ceiling_stride/laws.rs	-	verus	keep	r-w1-core	How far the ver
 verification/verus/ceiling_stride/laws.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
 verification/verus/ceiling_stride/proof.rs	-	verus	keep	r-w1-core	How far the version ceiling rises	design	active
 verification/verus/ceiling_stride/proof.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+rust/crates/cell/src/lifecycle/seats/hot_run.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+rust/crates/cell/src/lifecycle/end_run.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+rust/crates/cell/src/lifecycle/seats/wake.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+rust/crates/effects/src/plan/contract.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+verification/verus/hot_run/area.json	-	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+verification/verus/hot_run/area.json	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+verification/verus/hot_run/laws.rs	-	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+verification/verus/hot_run/laws.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+verification/verus/hot_run/proof.rs	-	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+verification/verus/hot_run/proof.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active

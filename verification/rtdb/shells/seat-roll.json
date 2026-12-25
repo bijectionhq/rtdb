@@ -230,7 +230,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "a takeover asks the keepers for their open votes once, before it seals over the segment": "log\\.keep_open_votes\\(&decided\\.value\\)\\.await;\\s*for\\s+_\\s+in\\s+0\\.\\.SEAL_ATTEMPTS\\s+\\{"
+        "a takeover asks the keepers for their open votes once, before it seals over the segment": "log\\.keep_open_votes\\(&decided\\.value\\)\\.await;\\s*let\\s+begun\\s+=\\s+hot_run::begin::<_,\\s+_,\\s+_,\\s+Anomaly>\\(SEAL_ATTEMPTS\\s+-\\s+1,\\s+over\\.pinned\\(\\)\\);\\s*let\\s+Ok\\(end\\)\\s+=\\s+drive\\(begun,"
       }
     },
     {

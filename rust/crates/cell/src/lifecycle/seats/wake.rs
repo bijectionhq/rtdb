@@ -51,6 +51,15 @@ struct Below {
     loss_predecessor: Option<DatabaseId>,
 }
 
+/// One takeover seal of `db` over the head `decided`.
+struct HotSeal<'a> {
+    db: Db,
+    log: &'a DatabaseLog,
+    over: &'a SealOver,
+    decided: &'a Versioned<Head>,
+    loss_predecessor: Option<DatabaseId>,
+}
+
 /// The head that the seal of a seat installed, with the only capability that writes its segment.
 struct WonHead {
     head: Versioned<Head>,
@@ -268,14 +277,10 @@ impl Seats {
             .ok_or_else(|| head_moved(db, "the evidence covers another head version or writer"))
     }
 
-    /// The `Hot` seal of `db` with the permission `over`, over the head `decided` its caller judged. A seal Logkeeper could not settle is never answered as a refusal
-    /// (API-v1 §5.3): the head is read again and settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
-    /// §9.4). A head still at `expected`, or a read below it (`Stale`, which decides nothing), is sealed again, and so
-    /// is one only annex writes moved when the sender is a wake, whose seal re-prepares over them unless they changed the
-    /// standing in `decided`, which answers `HeadMoved`. A `Hot` that landed
-    /// returned no writer: like any other move (`Moved`, `Superseded`) it answers `HeadMoved`, and the next wake seals
-    /// onward from the observed version, fencing that orphan segment. A handoff seal is exact at the handed-off
-    /// version, so an annex write there answers `HeadMoved` too.
+    /// The `Hot` seal of `db` with the permission `over`, over the head `decided` its caller judged. A seal Logkeeper could not
+    /// settle is never answered as a refusal (API-v1 §5.3): [`hot_run`] says what follows, and [`hot_act`] carries it out. A
+    /// wake's seal prepares itself again over annex writes unless they changed the standing in `decided`, which answers
+    /// `HeadMoved`. A handoff seal is exact at the handed-off version, so an annex write there answers `HeadMoved` too.
     ///
     /// No selection identifies a `Hot`, and one that landed gives this node nothing, so a definite refusal of a resend
     /// after an unknown send is the caller's answer as it is (Logkeeper `SealSends` is not needed here): a delayed
@@ -287,45 +292,20 @@ impl Seats {
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         if !way.is_of(decided.version) { return Err(head_moved(db, "the look before the seal was at another head")); }
         let log = self.log(db);
-        let expected = HeadVersion(over.version());
-        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        let seal = &HotSeal { db, log: &log, over: &over, decided, loss_predecessor };
         // Once for the whole takeover, within `FENCE_WAIT`: the seal below fences the segment whatever this found.
         log.keep_open_votes(&decided.value).await;
-        for _ in 0..SEAL_ATTEMPTS {
-            let result = if over.pinned() {
-                log.seal_hot_at(expected).await
-            } else {
-                rtdb_log::seat::Seat::seal_hot(&log, decided, loss_predecessor).await?
-            };
-            match result {
-                Ok(sealed) => return Ok(Ok(sealed)),
-                Err(WriteError::Definite(refusal)) => {
-                    crate::lifecycle::report_contradicted_fence(db, &decided.value, &refusal);
-                    return Ok(Err(refusal));
-                }
-                Err(WriteError::Unknown(unknown)) => {
-                    let observed = log.observe_head().await.map_err(log_error)?;
-                    rtdb_log::checked_head(&log, &observed.head.value)?;
-                    // No selection identifies a lost `Hot`: its segment is unknown, and a landed one holds no writer
-                    // here, so `Landed` and `Moved` answer alike.
-                    match (next.settle_unknown(expected, &observed.head, observed.last_seal), over.pinned()) {
-                        (SealSettlement::Resend | SealSettlement::Stale, _)
-                        | (SealSettlement::Reprepare, false) => {
-                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
-                                "A hot seal's outcome was unknown and no seal moved the head; sealing again");
-                        }
-                        (
-                            SealSettlement::Reprepare | SealSettlement::Landed | SealSettlement::Moved
-                            | SealSettlement::Superseded,
-                            _,
-                        ) => {
-                            return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
-                        }
-                    }
-                }
-            }
+        let begun = hot_run::begin::<_, _, _, Anomaly>(SEAL_ATTEMPTS - 1, over.pinned());
+        let Ok(end) = drive(begun, |act| async move {
+            Ok::<_, Infallible>(hot_act(seal, act).await.unwrap_or_else(hot_run::Told::Failed))
+        }).await;
+        match end {
+            Ok(sealed) => Ok(Ok(sealed)),
+            Err(hot_run::Unfinished::Refused(refusal)) => Ok(Err(refusal)),
+            Err(hot_run::Unfinished::Moved(head)) => Ok(Err(Refusal::HeadMoved { current: Box::new(head) })),
+            Err(hot_run::Unfinished::Unsettled | hot_run::Unfinished::Mixed) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
+            Err(hot_run::Unfinished::Failed(error)) => Err(error),
         }
-        Err(crate::lifecycle::pool_heads::seal_unsettled(db))
     }
 
     /// Opens a writer on the `Hot` head `won` this node's seal installed. A wake opens from the `Cold` head it
@@ -563,6 +543,41 @@ impl Seats {
 /// ended one, one of another node's writer, and one that is suspended or quarantined get none.
 fn owes_writer(place: &Place, standing: &Standing) -> bool {
     matches!((place, standing), (Place::Here, Standing::Live { service: Service::Serving { .. }, quarantine: None, .. }))
+}
+
+/// Carries out one act of a takeover seal.
+async fn hot_act(seal: &HotSeal<'_>, act: hot_run::Act) -> Result<hot_run::Told<Sealed, Versioned<Head>, Refusal, Anomaly>> {
+    use hot_run::Told;
+    let HotSeal { db, log, over, decided, loss_predecessor } = *seal;
+    let expected = HeadVersion(over.version());
+    Ok(match act {
+        hot_run::Act::Send => {
+            let result = if over.pinned() {
+                log.seal_hot_at(expected).await
+            } else {
+                rtdb_log::seat::Seat::seal_hot(log, decided, loss_predecessor).await?
+            };
+            match result {
+                Ok(sealed) => Told::Won(sealed),
+                Err(WriteError::Definite(refusal)) => {
+                    crate::lifecycle::report_contradicted_fence(db, &decided.value, &refusal);
+                    Told::Refused(refusal)
+                }
+                Err(WriteError::Unknown(unknown)) => {
+                    tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
+                        "A hot seal's outcome was unknown, and the head is read for it");
+                    Told::Unknown
+                }
+            }
+        }
+        hot_run::Act::Look => {
+            let observed = log.observe_head().await.map_err(log_error)?;
+            rtdb_log::checked_head(log, &observed.head.value)?;
+            let next = Next::Hot { checkpoint: None, last_allowed: None };
+            let says = crate::lifecycle::pool_heads::settlement(next.settle_unknown(expected, &observed.head, observed.last_seal));
+            Told::Seen { says, head: observed.head }
+        }
+    })
 }
 
 #[cfg(test)]

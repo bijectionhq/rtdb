@@ -503,6 +503,18 @@ pub(in crate::lifecycle) async fn seal_end(
     }
 }
 
+/// Logkeeper's settlement of an unanswered seal, as the plans name it.
+pub(in crate::lifecycle) fn settlement(settled: SealSettlement) -> Settlement {
+    match settled {
+        SealSettlement::Landed => Settlement::Landed,
+        SealSettlement::Moved => Settlement::Moved,
+        SealSettlement::Resend => Settlement::Resend,
+        SealSettlement::Reprepare => Settlement::Reprepare,
+        SealSettlement::Stale => Settlement::Stale,
+        SealSettlement::Superseded => Settlement::Superseded,
+    }
+}
+
 /// Carries out one act of an End seal. `sends` keeps every send of the envelope, so a refusal counts only while none of them
 /// was unknown.
 async fn end_act(
@@ -543,14 +555,7 @@ async fn end_act(
             rtdb_log::checked_head(log, &observed.head.value)?;
             let ended_next = matches!(&observed.head.value, Head::End { .. })
                 && follows(observed.head.version.0, expected.0);
-            let says = match next.settle_unknown(expected, &observed.head, observed.last_seal) {
-                SealSettlement::Landed => Settlement::Landed,
-                SealSettlement::Moved => Settlement::Moved,
-                SealSettlement::Resend => Settlement::Resend,
-                SealSettlement::Reprepare => Settlement::Reprepare,
-                SealSettlement::Stale => Settlement::Stale,
-                SealSettlement::Superseded => Settlement::Superseded,
-            };
+            let says = settlement(next.settle_unknown(expected, &observed.head, observed.last_seal));
             Told::Seen { says, ended_next, head: observed.head }
         }
         Act::Select(head) => {

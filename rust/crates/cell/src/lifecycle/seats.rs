@@ -54,6 +54,7 @@ mod birth;
 mod fence_recovery;
 mod fork_admission;
 mod grant_step;
+mod hot_run;
 mod lose_run;
 mod loss;
 mod movement;
@@ -107,7 +108,7 @@ impl Drop for GivenUp<'_> {
 }
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
-const SEAL_ATTEMPTS: usize = 3;
+const SEAL_ATTEMPTS: u32 = 3;
 
 /// How long a fork's staging attempt may take before its due item collects what it left.
 const STAGING_BOUND: Duration = Duration::from_secs(300);

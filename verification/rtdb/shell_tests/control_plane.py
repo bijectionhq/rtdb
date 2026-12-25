@@ -5008,7 +5008,7 @@ class ControlPlaneShellTests(ShellCase):
             ("waking a cold head passes its declared loss birth into seat acquisition",
              "&looked.way, loss_predecessor).await", "&looked.way, None).await"),
             ("hot seal delegates directly to Seat::seal_hot",
-             "rtdb_log::seat::Seat::seal_hot(&log, decided, loss_predecessor).await?",
+             "rtdb_log::seat::Seat::seal_hot(log, decided, loss_predecessor).await?",
              "log.seal(expected, next.clone()).await"),
             ("scoped Heads reads the signed fork or loss birth from the same observation",
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),
