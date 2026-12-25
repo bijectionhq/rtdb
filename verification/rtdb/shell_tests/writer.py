@@ -224,6 +224,8 @@ class WriterShellTests(ShellCase):
              'self.settle_hidden_restore(parent).await?;\n            let tenancy = self.residency.tenancy(child);', ('let tenancy = self.residency.tenancy(child);',)),
             ('hold-private-rewind', 'a restore arms its due after it read the head and before it hides it',
              'reporter.arm_restore(options.database, at_micros).await?;', ('', 'let _ = reporter.arm_restore(options.database, at_micros).await;')),
+            ('hold-private-rewind', 'the segment under a parked head goes only by its own plan, under the root that the register names',
+             'record.extent.end < extent.base', ('false',)),
             ('hold-private-rewind', 'a restore hides only the exact head that it read before it armed its due',
              'registers.write_head(&object, staged).await', ('registers.write_head(&registers.head_object(object.key()).await?, staged).await',)),
             ('hold-private-rewind', 'a due that finds no mark writes the head again before it ends',

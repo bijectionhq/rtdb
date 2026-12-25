@@ -1,0 +1,140 @@
+{
+  "summary": "How a restore hides the parked head behind its mark. The due that looks after the restore is armed after the head was read and before the mark, in each round anew, and the run says done only when the mark stands. That the mark lands on no other head than the one that was read stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::mark_run::begin": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+    "proof::mark_run::MarkRun::step": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+    "proof::mark_run::MarkRun::no_mark_without_its_due": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+    "proof::laws::a_begun_restore_is_marked": "verification/verus/mark_run/laws.rs"
+  },
+  "controls": {
+    "a_restore_begins_with_the_mark": {
+      "defect": "The head is hidden before anybody read it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "find": "Next::Ask(Ask::Read { round: rounds }, MarkRun { round: rounds, stage: Stage::Read })",
+          "replace": "Next::Ask(Ask::Mark { round: rounds }, MarkRun { round: rounds, stage: Stage::Mark })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_has_no_due": {
+      "defect": "The process stops behind the mark, and nobody ever looks at the hidden head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "find": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Arm { round }, MarkRun { round, stage: Stage::Arm }),",
+          "replace": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Mark { round }, MarkRun { round, stage: Stage::Mark }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_due_is_taken_for_armed": {
+      "defect": "Another write came first, and the next mark goes by the due of the round before.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "find": "Next::Ask(Ask::Read { round: round - 1 }, MarkRun { round: round - 1, stage: Stage::Read })",
+          "replace": "Next::Ask(Ask::Mark { round: round - 1 }, MarkRun { round: round - 1, stage: Stage::Mark })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_mark_is_told_as_set": {
+      "defect": "Another write came first in the last round, and the restore goes on as if it hid the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "find": "                Next::Done(Err(Refusal::Busy))",
+          "replace": "                Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_is_tried_for_ever": {
+      "defect": "The rounds don't count down.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "find": "Next::Ask(Ask::Read { round: round - 1 }, MarkRun { round: round - 1, stage: Stage::Read })",
+          "replace": "Next::Ask(Ask::Read { round }, MarkRun { round, stage: Stage::Read })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_run_may_mark": {
+      "defect": "The lemma asks nothing of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "find": "        requires self.asks(Ask::Mark { round }),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/mark_run.rs",
+          "function": "no_mark_without_its_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_run_is_begun": {
+      "defect": "The law asks nothing of the way to the mark.",
+      "mutate": [
+        {
+          "file": "verification/verus/mark_run/laws.rs",
+          "find": "    requires\n        <MarkRun as Law<Ask, Told<E>, Result<(), Refusal<E>>>>::meets((), Ok(())),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_run/laws.rs",
+          "function": "a_begun_restore_is_marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -191,7 +191,8 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore arms its due after it read the head and before it hides it": "match\\s+registers\\.start_restore\\(\\&log\\.db,\\s+expected,\\s+retry,\\s+predecessor_epoch\\)\\.await\\.map_err\\(log_anomaly\\)\\?\\s+\\{\\s+RestoreStart::Pending\\(begun\\)\\s+=>\\s+return\\s+Ok\\(begun\\),\\s+RestoreStart::Unmarked\\(base\\)\\s+=>\\s+\\{\\s+if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&options\\.due_reporter\\s+\\{[^{}]*reporter\\.arm_restore\\(options\\.database,\\s+at_micros\\)\\.await\\?;\\s+\\}\\s+if\\s+let\\s+Some\\(begun\\)\\s+=\\s+base\\.mark\\(\\)\\.await"
+        "a restore arms its due after it read the head and before it hides it": "drive\\(lent\\(mark_run::begin\\(MARK_ROUNDS\\),\\s+port\\),[\\s\\S]*?self\\.base\\s+=\\s+Some\\(base\\);\\s+Told::Bare[\\s\\S]*?Ask::Arm\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&options\\.due_reporter\\s+\\{[^{}]*reporter\\.arm_restore\\(options\\.database,\\s+at_micros\\)\\.await\\?;\\s+\\}\\s+Told::Done\\s+\\}\\s*Ask::Mark\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+match\\s+self\\.base\\.take\\(\\)\\.ok_or_else\\(invalid_restore\\)\\?\\.mark\\(\\)\\.await",
+        "the segment under a parked head goes only by its own plan, under the root that the register names": "drive\\(lent\\(parked_drop_run::begin\\(\\),\\s+port\\),[\\s\\S]*?Ask::Older\\s+=>\\s+return\\s+Ok\\(Told::Yes\\(crate::recovery::walk_covered_predecessors\\(log,\\s+store,\\s+self\\.described\\(\\)\\?,\\s+None\\)\\.await\\?\\)\\),[\\s\\S]*?owed\\.iter\\(\\)\\.any\\(\\|\\(_,\\s+record\\)\\|\\s+record\\.extent\\.end\\s+<\\s+extent\\.base\\)[\\s\\S]*?register\\.selects_seal\\(checkpoint\\)[\\s\\S]*?Ask::Drop\\s+=>\\s+database\\.write_view\\(\\)\\.drop_parked_history\\(log,\\s+self\\.described\\(\\)\\?,\\s+checkpoint\\)\\.await\\?,"
       }
     },
     {

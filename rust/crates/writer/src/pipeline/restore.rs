@@ -58,8 +58,8 @@ pub struct JudgedStanding {
 /// node fires earlier would end one that has not reserved its segment.
 const RESTORE_REVIEW_MICROS: i64 = 300_000_000;
 
-/// The marks one restore tries before it answers Busy.
-const MARK_ATTEMPTS: usize = 16;
+/// How often one restore begins its mark again behind another write, before it answers Busy.
+const MARK_ROUNDS: u64 = 15;
 
 /// What [`Forks::restore_to`] did: the time the database now reads as of, the root published through `at`
 /// that the restore started from, whose top-page digest is `root`. A restore at the head's own time changes nothing and
@@ -73,7 +73,9 @@ pub struct Restored {
 
 mod attempt_run;
 mod judge_step;
+mod mark_run;
 mod order_step;
+mod parked_drop_run;
 mod path_step;
 mod rewind_run;
 mod show_run;
@@ -1041,22 +1043,19 @@ impl Forks<'_> {
         &self, log: &DatabaseLog, registers: &'a rtdb_log::scoped_head::ScopedHeadRegisters, expected: HeadVersion,
         retry: [u8; 32], predecessor_epoch: u64,
     ) -> Result<rtdb_log::scoped_head::BegunRestore<'a>> {
-        use rtdb_log::scoped_head::RestoreStart;
-
-        let options = &self.database.options;
-        for _ in 0..MARK_ATTEMPTS {
-            match registers.start_restore(&log.db, expected, retry, predecessor_epoch).await.map_err(log_anomaly)? {
-                RestoreStart::Pending(begun) => return Ok(begun),
-                RestoreStart::Unmarked(base) => {
-                    if let Some(reporter) = &options.due_reporter {
-                        let at_micros = options.wall.now().as_micros().saturating_add(RESTORE_REVIEW_MICROS);
-                        reporter.arm_restore(options.database, at_micros).await?;
-                    }
-                    if let Some(begun) = base.mark().await.map_err(log_anomaly)? { return Ok(begun); }
-                }
-            }
-        }
-        Err(log_anomaly(Refusal::Busy))
+        let port = MarkPort {
+            options: &self.database.options, registers, log, expected, retry, predecessor_epoch, base: None, begun: None,
+        };
+        let Ok((end, port)) = drive(lent(mark_run::begin(MARK_ROUNDS), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(mark_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            mark_run::Refusal::Failed(error) => error,
+            mark_run::Refusal::Busy => log_anomaly(Refusal::Busy),
+            mark_run::Refusal::Stray => invalid_restore(),
+        })?;
+        port.begun.ok_or_else(invalid_restore)
     }
 
     /// The answer to a restore whose receipt is stored and whose mark is gone: the head as it is now. A receipt that no head
@@ -1453,91 +1452,20 @@ impl Forks<'_> {
     }
 
     async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
-        if let Some(checkpoint) = base.value.checkpoint() {
-            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-            match super::cut_evidence::probe_parked_segment(log, self.database.store.as_ref(), &self.database.options, checkpoint)
-                .await.map_err(log_anomaly)? {
-                None => {}
-                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {
-                    let header = checkpoint.genesis();
-                    let barrier = Uuid::from_u128(header.id().0);
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
-                        base: header.base.0,
-                        end: checkpoint.through.0,
-                        begins_log: false, predecessor: None,
-                    };
-                    records.record_outstanding_segment_drop(log.database(), barrier, extent).await?;
-                    let _ = records.settle_observed_tombstone(log, header.id(), extent).await?;
-                    let retirements = records.segment_retirements(log.database()).await?;
-                    if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                        &retirements, barrier, header.base.0, checkpoint.through.0,
-                    ) {
-                        return Err(Anomaly::from_code(
-                            crate::errors::PARK_TAIL_RETAINED,
-                            "The purged parked restore segment lacks a tiled predecessor prefix",
-                        ));
-                    }
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(segment) }) => {
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
-                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-                    let _ = records.settle_observed_tombstone(log, segment.id, extent).await?;
-                    let has_unretired = crate::recovery::walk_covered_predecessors(
-                        log, self.database.store.as_ref(), &segment, None,
-                    ).await?;
-                    let retirements = records.segment_retirements(log.database()).await?;
-                    if has_unretired || !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                        &retirements, Uuid::from_u128(segment.id.0), segment.genesis.base.0, checkpoint.through.0,
-                    ) {
-                        return Err(Anomaly::from_code(
-                            crate::errors::PARK_TAIL_RETAINED,
-                            "An older segment predecessor is still unretired ahead of the tombstoned parked restore segment",
-                        ));
-                    }
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {
-                    let walked_unretired = crate::recovery::walk_covered_predecessors(
-                        log, self.database.store.as_ref(), &segment, None,
-                    ).await?;
-                    let older_outstanding = records.outstanding_segment_drops(log.database()).await?
-                        .into_iter()
-                        .any(|(_, record)| record.extent.end < segment.genesis.base.0);
-                    if walked_unretired || older_outstanding {
-                        let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
-                        records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-                        return Err(Anomaly::from_code(
-                            crate::errors::PARK_TAIL_RETAINED,
-                            "An older segment predecessor is still unretired ahead of the parked restore segment",
-                        ));
-                    }
-                    // A park that stopped between its seal and its register write left this root pending.
-                    if !records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint)) {
-                        rtdb_fold_persisted::durable_roots::register_woken_root(
-                            self.database.store.as_ref(), log.database(),
-                            AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?, checkpoint,
-                        ).await?;
-                    }
-                    self.database.write_view().drop_parked_history(log, &segment, checkpoint).await?;
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key }) => {
-                    crate::recovery::walk_covered_predecessors(log, self.database.store.as_ref(), &segment, None).await?;
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
-                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-                    return Err(log_anomaly(rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, None)));
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
-                    let header = checkpoint.genesis();
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
-                        base: header.base.0,
-                        end: checkpoint.through.0,
-                        begins_log: false, predecessor: None,
-                    };
-                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(header.id().0), extent).await?;
-                    return Err(log_anomaly(rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref())));
-                }
-            }
-        }
-        Ok(())
+        let Some(checkpoint) = base.value.checkpoint() else { return Ok(()) };
+        let port = ParkedDropPort { database: &*self.database, log, base, checkpoint, segment: None, gone: false, unclear: None };
+        let Ok((end, port)) = drive(lent(parked_drop_run::begin(), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(parked_drop_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            parked_drop_run::Refusal::Failed(error) => error,
+            parked_drop_run::Refusal::Retained => Anomaly::from_code(
+                crate::errors::PARK_TAIL_RETAINED, "An older segment is still unretired ahead of the parked restore segment",
+            ),
+            parked_drop_run::Refusal::Unclear => log_anomaly(port.unclear.unwrap_or(Refusal::Unreachable)),
+            parked_drop_run::Refusal::Stray => invalid_restore(),
+        })
     }
 
     /// Folds the restore record before it is sent, so a record this head refuses never commits.
@@ -2703,6 +2631,153 @@ fn missing_restore_evidence() -> Anomaly {
 
 fn unrooted_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_UNROOTED, "A rewind needs a published root")
+}
+
+/// The calls of [`mark_run`] for the order `retry`.
+struct MarkPort<'r, 'a> {
+    options: &'r crate::WriterOptions,
+    registers: &'a rtdb_log::scoped_head::ScopedHeadRegisters,
+    log: &'r DatabaseLog,
+    expected: HeadVersion,
+    retry: [u8; 32],
+    predecessor_epoch: u64,
+    /// The head that the last read found bare. Only this one is marked.
+    base: Option<rtdb_log::scoped_head::UnmarkedBase<'a>>,
+    begun: Option<rtdb_log::scoped_head::BegunRestore<'a>>,
+}
+
+impl MarkPort<'_, '_> {
+    async fn answer(&mut self, ask: mark_run::Ask) -> Result<mark_run::Told<Anomaly>> {
+        use mark_run::{Ask, Told};
+        use rtdb_log::scoped_head::RestoreStart;
+
+        let options = self.options;
+        Ok(match ask {
+            Ask::Read { .. } => match self.registers.start_restore(&self.log.db, self.expected, self.retry, self.predecessor_epoch)
+                .await.map_err(log_anomaly)? {
+                RestoreStart::Pending(begun) => {
+                    self.begun = Some(begun);
+                    Told::Stands
+                }
+                RestoreStart::Unmarked(base) => {
+                    self.base = Some(base);
+                    Told::Bare
+                }
+            },
+            Ask::Arm { .. } => {
+                if let Some(reporter) = &options.due_reporter {
+                    let at_micros = options.wall.now().as_micros().saturating_add(RESTORE_REVIEW_MICROS);
+                    reporter.arm_restore(options.database, at_micros).await?;
+                }
+                Told::Done
+            }
+            Ask::Mark { .. } => match self.base.take().ok_or_else(invalid_restore)?.mark().await.map_err(log_anomaly)? {
+                Some(begun) => {
+                    self.begun = Some(begun);
+                    Told::Stands
+                }
+                None => Told::Moved,
+            },
+        })
+    }
+}
+
+/// The calls of [`parked_drop_run`] for the segment under the parked head `base`, whose root is `checkpoint`.
+struct ParkedDropPort<'r> {
+    database: &'r super::WriterCore,
+    log: &'r DatabaseLog,
+    base: &'r Versioned<Head>,
+    checkpoint: &'r logkeeper_contract::Checkpoint,
+    /// The segment as its keepers describe it.
+    segment: Option<SegmentRef>,
+    /// Its key is destroyed for good.
+    gone: bool,
+    /// Why nobody can say what is left of it.
+    unclear: Option<Refusal>,
+}
+
+impl ParkedDropPort<'_> {
+    /// The segment and the positions of its drop. The keepers' description says what came before it.
+    fn drop_row(&self) -> (logkeeper_contract::SegmentId, rtdb_reclaim_ledger::collection::SegmentExtent) {
+        use rtdb_reclaim_ledger::collection::SegmentExtent;
+
+        let through = self.checkpoint.through;
+        match &self.segment {
+            Some(segment) => (segment.id, SegmentExtent::fenced(&segment.genesis, through)),
+            None => {
+                let header = self.checkpoint.genesis();
+                (header.id(), SegmentExtent { base: header.base.0, end: through.0, begins_log: false, predecessor: None })
+            }
+        }
+    }
+
+    fn described(&self) -> Result<&SegmentRef> { self.segment.as_ref().ok_or_else(invalid_restore) }
+
+    fn found(&mut self, probe: Option<rtdb_log::SegmentRetirementProbe>) -> parked_drop_run::Found {
+        use parked_drop_run::Found;
+        use rtdb_log::{SegmentKeyState, SegmentRetirementProbe};
+
+        match probe {
+            None => Found::None,
+            Some(SegmentRetirementProbe::Tombstoned { opened }) => {
+                (self.segment, self.gone) = (opened, true);
+                Found::Gone { described: self.segment.is_some() }
+            }
+            Some(SegmentRetirementProbe::Undropped { segment, key: SegmentKeyState::Live }) => {
+                self.segment = Some(segment);
+                Found::Live
+            }
+            Some(SegmentRetirementProbe::Undropped { segment, key }) => {
+                (self.segment, self.unclear) = (Some(segment), Some(SegmentRetirementProbe::unresolved_refusal(&key, None)));
+                Found::Unclear { described: true }
+            }
+            Some(SegmentRetirementProbe::Unresolved { key, keeper }) => {
+                self.unclear = Some(SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref()));
+                Found::Unclear { described: false }
+            }
+        }
+    }
+
+    async fn answer(&mut self, ask: parked_drop_run::Ask) -> Result<parked_drop_run::Told<Anomaly>> {
+        use parked_drop_run::{Ask, Told};
+
+        let Self { database, log, base, checkpoint, gone, .. } = *self;
+        let store = database.store.as_ref();
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
+        let (id, extent) = self.drop_row();
+        match ask {
+            Ask::Probe => {
+                let probe = super::cut_evidence::probe_parked_segment(log, store, &database.options, checkpoint)
+                    .await.map_err(log_anomaly)?;
+                return Ok(Told::Found(self.found(probe)));
+            }
+            Ask::Owe => {
+                records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(id.0), extent).await?;
+                if gone { let _ = records.settle_observed_tombstone(log, id, extent).await?; }
+            }
+            Ask::Older => return Ok(Told::Yes(crate::recovery::walk_covered_predecessors(log, store, self.described()?, None).await?)),
+            Ask::Outstanding => {
+                let owed = records.outstanding_segment_drops(log.database()).await?;
+                return Ok(Told::Yes(owed.iter().any(|(_, record)| record.extent.end < extent.base)));
+            }
+            Ask::Tiled => {
+                let retirements = records.segment_retirements(log.database()).await?;
+                return Ok(Told::Yes(rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                    &retirements, Uuid::from_u128(id.0), extent.base, extent.end,
+                )));
+            }
+            // A park that stopped between its seal and its register write left this root pending.
+            Ask::Register => {
+                if !records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint)) {
+                    rtdb_fold_persisted::durable_roots::register_woken_root(
+                        store, log.database(), AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?, checkpoint,
+                    ).await?;
+                }
+            }
+            Ask::Drop => database.write_view().drop_parked_history(log, self.described()?, checkpoint).await?,
+        }
+        Ok(Told::Done)
+    }
 }
 
 /// The head of an awake writer, flushed into a registered root. The restore's record is appended over it.

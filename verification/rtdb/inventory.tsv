@@ -12362,3 +12362,21 @@ verification/verus/move_claim/area.json	-	verus	keep	r-w1-core	An order to move 
 verification/verus/move_claim/area.json	move_claim	verus	keep	r-w1-core	An order to move a database hears that it lost only where its generation is used up, and a balance move that no class work names is ended (move_claim)	design	active
 verification/verus/move_claim/proof.rs	-	verus	keep	r-w1-core	An order to move a database hears that it lost only where its generation is used up, and a balance move that no class work names is ended (move_claim)	design	active
 verification/verus/move_claim/proof.rs	move_claim	verus	keep	r-w1-core	An order to move a database hears that it lost only where its generation is used up, and a balance move that no class work names is ended (move_claim)	design	active
+verification/verus/mark_run/area.json	-	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+verification/verus/mark_run/area.json	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+verification/verus/mark_run/laws.rs	-	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+verification/verus/mark_run/laws.rs	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+verification/verus/mark_run/proof.rs	-	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+verification/verus/mark_run/proof.rs	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+rust/crates/writer/src/pipeline/restore/mark_run.rs	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+rust/crates/effects/src/plan/contract.rs	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+verification/verus/parked_drop_run/area.json	-	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+verification/verus/parked_drop_run/area.json	parked_drop_run	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+verification/verus/parked_drop_run/laws.rs	-	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+verification/verus/parked_drop_run/laws.rs	parked_drop_run	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+verification/verus/parked_drop_run/proof.rs	-	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+verification/verus/parked_drop_run/proof.rs	parked_drop_run	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+rust/crates/writer/src/pipeline/restore/parked_drop_run.rs	parked_drop_run	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+rust/crates/effects/src/plan/contract.rs	parked_drop_run	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	parked_drop_run	verus	keep	r-w1-core	When the log segment under a parked head may go before a restore (parked_drop_run)	design	active

@@ -1,0 +1,191 @@
+{
+  "summary": "When the log segment under a parked head may go before a restore. It is destroyed only alive, once no older segment is left, the journal owes no older drop and the register names the root that answers for it. A refusal that leaves something writes it down first. That the walk finds every older segment stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::parked_drop_run::begin": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+    "proof::parked_drop_run::ParkedDropRun::step": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+    "proof::parked_drop_run::ParkedDropRun::nothing_older_is_cut_off": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+    "proof::laws::what_is_left_is_written_down": "verification/verus/parked_drop_run/laws.rs"
+  },
+  "controls": {
+    "a_restore_begins_with_the_drop": {
+      "defect": "The segment is destroyed before anybody asked what is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "Next::Ask(Ask::Probe, ParkedDropRun { stage: Stage::Probe })",
+          "replace": "Next::Ask(Ask::Drop, ParkedDropRun { stage: Stage::Drop })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_segment_is_cut_off": {
+      "defect": "An older segment is left, and the only one that leads to it goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "            (Stage::OlderLive, Told::Yes(true)) | (Stage::Outstanding, Told::Yes(true)) =>",
+          "replace": "            (Stage::OlderLive, Told::Yes(true)) => Next::Ask(Ask::Register, ParkedDropRun { stage: Stage::Register }),\n            (Stage::Outstanding, Told::Yes(true)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_drop_is_forgotten": {
+      "defect": "The journal still owes an older drop, and the segment goes all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "            (Stage::OlderLive, Told::Yes(false)) => Next::Ask(Ask::Outstanding, ParkedDropRun { stage: Stage::Outstanding }),",
+          "replace": "            (Stage::OlderLive, Told::Yes(false)) => Next::Ask(Ask::Register, ParkedDropRun { stage: Stage::Register }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_goes_under_no_root": {
+      "defect": "Nobody asked whether the register names the root that answers for the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "(Stage::Outstanding, Told::Yes(false)) => Next::Ask(Ask::Register, ParkedDropRun { stage: Stage::Register }),",
+          "replace": "(Stage::Outstanding, Told::Yes(false)) => Next::Ask(Ask::Drop, ParkedDropRun { stage: Stage::Drop }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_told_as_settled": {
+      "defect": "The journal has a gap below a destroyed segment, and the restore goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "            (Stage::Tiled { older }, Told::Yes(tiled)) => if tiled && !older {",
+          "replace": "            (Stage::Tiled { older }, Told::Yes(_)) => if !older {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_writes_nothing_down": {
+      "defect": "An older segment is left, the restore is refused, and nobody finishes the drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "                Next::Ask(Ask::Owe, ParkedDropRun { stage: Stage::OweLive }),",
+          "replace": "                Next::Done(Err(Refusal::Retained)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unclear_segment_is_forgotten": {
+      "defect": "Nobody can say what is left, and it isn't written down.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "Found::Unclear { described: false } => Next::Ask(Ask::Owe, ParkedDropRun { stage: Stage::OweUnclear }),",
+          "replace": "Found::Unclear { described: false } => Next::Done(Err(Refusal::Unclear)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unclear_segment_is_none": {
+      "defect": "Nobody can say what is left, and the restore goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "(Stage::OweUnclear, Told::Done) => Next::Done(Err(Refusal::Unclear)),",
+          "replace": "(Stage::OweUnclear, Told::Done) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_run_may_drop": {
+      "defect": "The lemma asks nothing of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "find": "        requires self.asks(Ask::Drop),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/parked_drop_run.rs",
+          "function": "nothing_older_is_cut_off",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_end_is_written_down": {
+      "defect": "The law asks nothing of the end.",
+      "mutate": [
+        {
+          "file": "verification/verus/parked_drop_run/laws.rs",
+          "find": "        <ParkedDropRun as Law<Ask, Told<E>, Result<(), Refusal<E>>>>::meets((), Err(refusal)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/parked_drop_run/laws.rs",
+          "function": "what_is_left_is_written_down",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
