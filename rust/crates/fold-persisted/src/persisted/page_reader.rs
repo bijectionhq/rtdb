@@ -1920,10 +1920,7 @@ async fn versions_where(
         } };
         let events = file.events(batch)?;
         for row in 0..events.len() {
-            let judged = match chosen(page, &events, row) {
-                Err(error) if error.code == rtdb_catalog::errors::INVALID_ROW => None,
-                judged => Some(judged?),
-            };
+            let judged = rtdb_catalog::readable(chosen(page, &events, row))?;
             if judged != Some(false) {
                 let header = events.header(row)?;
                 let charge = Arc::get_mut(&mut found._memory)

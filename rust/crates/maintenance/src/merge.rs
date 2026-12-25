@@ -437,11 +437,9 @@ impl SegmentCompactor {
         // An erase searches the files whose filter and set name its unit. The output gets both from its own rows, so the rewrite
         // repairs them too, and the mask below judges each row by its own units.
         for event in &events {
-            let units = match rtdb_catalog::erasure_units_of(&job.table, event, &self.memory) {
+            let Some(units) = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(&job.table, event, &self.memory))? else {
                 // No mask can judge the row. The file is refused by name, so that the table's other files are merged without it.
-                Err(error) if error.code == rtdb_catalog::errors::INVALID_ROW =>
-                    return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, page, event.iid)),
-                units => units?,
+                return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, page, event.iid));
             };
             input.units.hold_to(units, |unit| job.mask.as_deref().is_some_and(|mask| mask.closes_in_memory(&unit.0)));
         }

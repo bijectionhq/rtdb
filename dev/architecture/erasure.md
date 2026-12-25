@@ -1620,6 +1620,16 @@ For N registrations the two reads retain O(N) bodies plus their suffix bytes, wi
 Matching reads cannot detect two identical omissions or replace a working shipment fence.
 Neither the ordinary recovery-medium line nor local Logkeeper cleanup authorizes disposal of an independent regional installation.
 
+## A row whose units cannot be read
+
+A cell of units that lists no units is damaged for good. `rtdb_value::unit_evidence` decides for a flush, an erase and a merge what follows: the file of the row is set aside by name, and everything beside it goes on. A read that gave no answer sets nothing aside and is made again.
+
+- A flush stores the row as it is and tells the operator once, with table, file, column, page and id. The file's unit evidence rules out no unit, so every later erase and every hold counts it in.
+- An erase by unit that searches the file rewrites everything else that it covers and stays open. `rtdb_erasure_units_unread_total` rises in the first pass that meets the row, long before the deadline. The later erases of the issuer have their turn.
+- A merge refuses the file by name. The other files of the table merge on, and the file is tried again every hour. A removal that it owes stays owed and is told, and the database does not refuse writes for it, because no wait would end that.
+
+An erase of the row by its id ends all of this. The rewrite that follows records evidence of its own rows, so the file can rule out units again. A process that plans anew has not met the damage yet, so near a deadline it can refuse writes until the first refusal of that file.
+
 ## Failure during physical erasure
 
 The hosted pass samples the masking mark before listing entry keys between equal retirement frontiers.

@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
 use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::{is_held_units, is_units}, model::{ID, TableName, UNITS}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::{UnitDigest, attached}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::{UnitDigest, attached}, unit_evidence::{Evidence, Met, evidence, settles}, value::Value};
 use rtdb_unit_store::unit_store::UnitStore;
 
 use super::{CatalogTrie, proto::publication, unit_set::{UnitSet, fingerprint, read_unit_set}};
@@ -26,8 +26,8 @@ pub struct SegmentUnits {
     /// The fingerprint of every unit inserted, which becomes the segment's exact set.
     fingerprints: BTreeSet<u64>,
     set_charge: Option<Arc<MemoryReservation>>,
-    /// A row has units that nobody can read, so the segment may hold every unit.
-    unread: bool,
+    /// Set aside as soon as a row has units that nobody can read.
+    evidence: Evidence,
 }
 
 /// The bytes one held fingerprint is charged at: its tree node, rounded up.
@@ -38,7 +38,7 @@ const HELD_EVIDENCE: &[u8] = b"rtdb.held-erasure-filter.v4\0";
 
 impl Default for SegmentUnits {
     fn default() -> Self {
-        Self { columns: &[UNITS], held: false, filter: BloomFilter::default(), charge: None, fingerprints: BTreeSet::new(), set_charge: None, unread: false }
+        Self { columns: &[UNITS], held: false, filter: BloomFilter::default(), charge: None, fingerprints: BTreeSet::new(), set_charge: None, evidence: Evidence::Judged }
     }
 }
 
@@ -53,13 +53,10 @@ impl SegmentUnits {
         let events = EventBatch::new(batch.clone())?;
         let mut unread = Vec::new();
         for row in 0..events.len() {
-            let digests = match crate::encoded_unit_digests(&events.borrow_event(row)?, self.columns, memory) {
-                Err(error) if error.code == crate::errors::INVALID_ROW => {
-                    self.unread = true;
-                    unread.push(row);
-                    continue;
-                }
-                digests => digests?,
+            let Some(digests) = readable(crate::encoded_unit_digests(&events.borrow_event(row)?, self.columns, memory))? else {
+                self.evidence = Evidence::Aside;
+                unread.push(row);
+                continue;
             };
             for digest in digests {
                 self.observe_unit(digest, memory)?;
@@ -91,7 +88,7 @@ impl SegmentUnits {
     /// The Bloom filter the descriptor carries and the exact set of fingerprints beside it. A segment with a row whose units
     /// cannot be read has the filter that rules out nothing, and no set.
     pub fn finish(mut self) -> Result<UnitEvidence> {
-        if self.unread { (self.filter, self.fingerprints) = (BloomFilter::of_every_value(), BTreeSet::new()); }
+        if !settles(self.evidence) { (self.filter, self.fingerprints) = (BloomFilter::of_every_value(), BTreeSet::new()); }
         let bytes = self.filter.to_bytes()?;
         let filter = if self.held { [HELD_EVIDENCE, &bytes].concat() } else { bytes };
         Ok(UnitEvidence { filter, set: UnitSet::of(self.fingerprints) })
@@ -111,6 +108,20 @@ fn cover(charge: &mut Option<Arc<MemoryReservation>>, bytes: usize, memory: &Arc
 /// The units in a put's own attachment cell, for registration before a file's table is available.
 pub fn event_units(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
     encoded_unit_digests(event, &[UNITS], memory)
+}
+
+/// `read`, which asked for the units of a row or something that follows from them. `None` is a damaged cell: the caller sets the
+/// file aside by name and goes on. Any other failure ends the caller's work, which is done again.
+pub fn readable<T>(read: Result<T>) -> Result<Option<T>> {
+    let met = match &read {
+        Ok(_) => Met::Units,
+        Err(error) if error.code == crate::errors::INVALID_ROW => Met::Damaged,
+        Err(_) => Met::NoAnswer,
+    };
+    match evidence(met) {
+        Evidence::Judged | Evidence::Again => read.map(Some),
+        Evidence::Aside => Ok(None),
+    }
 }
 
 /// The digests of the units an event depends on: a put's admitted attachments, including held selection, or a delete's units.
@@ -315,6 +326,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_read_of_units_that_gave_no_answer_sets_nothing_aside() {
+        let failed = |code| readable::<()>(Err(Anomaly::from_code(code, "failed")));
+        assert_eq!(readable(Ok(1)).unwrap(), Some(1));
+        assert_eq!(failed(crate::errors::INVALID_ROW).unwrap(), None);
+        assert_eq!(failed(rtdb_blob::error::UNIT_UNREADABLE).unwrap_err().code, rtdb_blob::error::UNIT_UNREADABLE);
+    }
+
+    #[test]
     fn a_segment_unit_filter_collects_units_from_every_written_version() {
         use rtdb_format::{batch::build_event_batch, event::{DeleteUnits, StoredEvent, StoredOperation}};
         use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
@@ -430,6 +449,13 @@ mod tests {
             assert!(evidence.set.is_empty() && evidence.filter.len() < 1024);
             let file = publication::File { unit_filter: Some(evidence.filter), ..Default::default() };
             for unit in [b"unit-of-a-subject".as_slice(), b"any"] { assert!(file.may_contain_units([UnitDigest::of(unit)]).unwrap()); }
+            // The state is of this segment alone. Its rewrite without the damaged row has evidence of its own again.
+            let mut rewritten = SegmentUnits::for_table(&table);
+            rewritten.observe_unit(UnitDigest::of(b"other"), &memory).unwrap();
+            let evidence = rewritten.finish().unwrap();
+            assert!(!evidence.set.is_empty());
+            let file = publication::File { unit_filter: Some(evidence.filter), ..Default::default() };
+            assert!(file.may_contain_units([UnitDigest::of(b"other")]).unwrap() && !file.may_contain_units([UnitDigest::of(b"any")]).unwrap());
         }
         let postings = EventBatch::new(page(ID, Value::Binary(b"short".to_vec()))).unwrap();
         assert_eq!(posting_unit_of(&TableRef::new("app", "docs$units"), &postings.borrow_event(0).unwrap(), &memory).unwrap_err().code,

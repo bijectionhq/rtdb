@@ -508,10 +508,12 @@ impl DomainJobs {
         let behind = registry.of(database);
         let witnessed = time.witnessed_lower(database).await;
         let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
-        if evaluate && let Some(step) = judge_standing(&behind, &hits, witnessed, self.removal.purge.policy()) {
+        // A file that is set aside stays owed and is told by name. It is still planned for its trials, and holds up nothing else.
+        let owed = hits.without(&self.refusals.aside(database));
+        if evaluate && let Some(step) = judge_standing(&behind, &owed, witnessed, self.removal.purge.policy()) {
             if step == ErasureStep::Recovered { tracing::info!(database = %database, "The physical removal is inside its deadlines again"); }
         }
-        if evaluate { self.report_removal(database, &behind, &hits, witnessed); }
+        if evaluate { self.report_removal(database, &behind, &owed, witnessed); }
         Ok((hits, behind.reprioritized()))
     }
 
@@ -1421,6 +1423,12 @@ mod tests {
         let witnessed = late.witnessed_lower(db).await;
         assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
         assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
+
+        let aside = hits.iter().map(|(file, _)| *file).collect();
+        assert!(hits.without(&Default::default()) == hits && hits.without(&aside).is_empty());
+        let (writes, late) = (ErasureBehind::default(), late.witnessed_lower(db).await);
+        assert_eq!(judge_standing(&writes, &hits.without(&aside), late, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)),
+            "a file that no rewrite takes holds up no write");
 
         let unwitnessed = Witness(None, Default::default());
         let witnessed = unwitnessed.witnessed_lower(db).await;

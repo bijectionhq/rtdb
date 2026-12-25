@@ -257,7 +257,7 @@ pub(crate) async fn write_l0(
     if let Some((page, iid)) = unread.first() {
         // The row is stored as it is. A flush that refused it would stop every table of the database, and each erase with it.
         tracing::error!(target: "rtdb::incident", table = %live.table(), file = %rtdb_value::object::published_object_key(reserved.data.history_name())?,
-            page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
+            columns = ?rtdb_typed::erase::unit_columns(live.table()), page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
             "A flushed file holds rows whose units cannot be read, this one first. Erase each by its id. Until then an erase by unit that searches the file stays open");
     }
 

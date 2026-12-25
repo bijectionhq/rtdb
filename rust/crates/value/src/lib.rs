@@ -266,5 +266,7 @@ pub mod walks;
 pub mod word_bits;
 pub mod zone;
 pub mod unit_digest;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod unit_evidence;
 
 pub use compat::type_edn;

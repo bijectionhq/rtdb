@@ -3,7 +3,7 @@ use rtdb_catalog::PublishRecord;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}, unit_digest::UnitDigest, unit_evidence::Evidence};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -72,6 +72,12 @@ pub struct UnaccountedFile {
 }
 
 impl UnaccountedFile {
+    /// What the refusal says of the units of the file's rows. A file that is refused for another reason can be judged by
+    /// another build or a later try.
+    pub(crate) const fn evidence(&self) -> Evidence {
+        if self.unjudged.is_some() { Evidence::Aside } else { Evidence::Again }
+    }
+
     /// Where an anomaly carries the files it refuses. A kind's own code replaces the declared code on the wire, so the
     /// writer knows the refusal by this.
     const CONTEXT: &'static str = "unaccounted_files";
@@ -143,8 +149,8 @@ impl std::fmt::Display for RefusedFile {
         if let Some(UnjudgedRow { page, iid }) = unjudged {
             return write!(formatter, "Page {page} of {file} ({trie}) of table {table} holds the row {iid}, whose units cannot be read, so \
                 no rewrite can tell whether an erase covers it. The file stays live and is left out of merges, and the other files \
-                of the table go on. A pruning or an erasure that needs the file rewritten waits, and \
-                once the deadline of such an erasure is near, all writes of the database are refused. Erase the row by its id. The \
+                of the table go on. A pruning or an erasure that needs the file rewritten stays owed, \
+                and the database goes on taking writes. Erase the row by its id. The \
                 erase replaces the page, and the file is merged again within an hour");
         }
         match read {

@@ -1152,7 +1152,11 @@
         "rtdb_value::zone::offsets::apart_changes_are_steady": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::id::row_address::is_stated": "rust/crates/value/src/id/row_address.rs",
         "rtdb_value::id::row_address::of_row": "rust/crates/value/src/id/row_address.rs",
-        "rtdb_value::place::range::place_key_range": "rust/crates/value/src/place/range.rs"
+        "rtdb_value::place::range::place_key_range": "rust/crates/value/src/place/range.rs",
+        "rtdb_value::unit_evidence::evidence": "rust/crates/value/src/unit_evidence.rs",
+        "rtdb_value::unit_evidence::holds_writes": "rust/crates/value/src/unit_evidence.rs",
+        "rtdb_value::unit_evidence::of_rows": "rust/crates/value/src/unit_evidence.rs",
+        "rtdb_value::unit_evidence::settles": "rust/crates/value/src/unit_evidence.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -2462,6 +2466,36 @@
           "file": "rust/crates/value/src/id/row_address.rs",
           "find": "            same\n        }",
           "replace": "            same || addresses(None, home, stated)\n        }"
+        },
+        "damaged_units_are_told_as_clean": {
+          "function": "rtdb_value::unit_evidence::evidence",
+          "file": "rust/crates/value/src/unit_evidence.rs",
+          "find": "Met::Damaged => Evidence::Aside,",
+          "replace": "Met::Damaged => Evidence::Judged,"
+        },
+        "a_read_without_an_answer_sets_the_file_aside": {
+          "function": "rtdb_value::unit_evidence::evidence",
+          "file": "rust/crates/value/src/unit_evidence.rs",
+          "find": "Met::NoAnswer => Evidence::Again,",
+          "replace": "Met::NoAnswer => Evidence::Aside,"
+        },
+        "a_file_with_one_damaged_row_is_judged": {
+          "function": "rtdb_value::unit_evidence::of_rows",
+          "file": "rust/crates/value/src/unit_evidence.rs",
+          "find": "if damaged == 0 {",
+          "replace": "if damaged <= 1 {"
+        },
+        "an_erase_is_told_as_closed_over_a_file_set_aside": {
+          "function": "rtdb_value::unit_evidence::settles",
+          "file": "rust/crates/value/src/unit_evidence.rs",
+          "find": "{ matches!(evidence, Evidence::Judged) }",
+          "replace": "{ matches!(evidence, Evidence::Judged | Evidence::Aside) }"
+        },
+        "a_file_set_aside_has_writes_refused_for_good": {
+          "function": "rtdb_value::unit_evidence::holds_writes",
+          "file": "rust/crates/value/src/unit_evidence.rs",
+          "find": "{ !matches!(evidence, Evidence::Aside) }",
+          "replace": "{ !matches!(evidence, Evidence::Judged) }"
         }
       }
     },

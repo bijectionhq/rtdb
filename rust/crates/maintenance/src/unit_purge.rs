@@ -79,6 +79,11 @@ impl UnitHits {
 
     pub fn iter(&self) -> impl Iterator<Item = (&ObjectName, &Hit)> + '_ { self.0.iter() }
 
+    /// The hits of the files that are not in `aside`.
+    pub(crate) fn without(&self, aside: &BTreeSet<ObjectName>) -> Self {
+        Self(self.0.iter().filter(|(file, _)| !aside.contains(file)).map(|(file, hit)| (*file, *hit)).collect())
+    }
+
     /// Whether every rewrite the hits owe is projected to finish by its file's legal deadline, were they rewritten earliest
     /// deadline first from `now` at the policy's throughput: the projection the throttle is judged by.
     pub fn finish_within(&self, now: Timestamp, policy: &ErasurePolicy) -> bool {

@@ -39,7 +39,7 @@
       ],
       "require": {
         "a missing filter cannot rule out a segment": "let Some\\(filter\\) = filter else \\{ return Ok\\(true\\) \\};",
-        "the filter hashes every binary attachment in each written put": "for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let digests = match crate::encoded_unit_digests\\(&events\\.borrow_event\\(row\\)\\?, self\\.columns, memory\\) \\{\\s*Err\\(error\\) if error\\.code == crate::errors::INVALID_ROW => \\{\\s*self\\.unread = true;\\s*unread\\.push\\(row\\);\\s*continue;\\s*\\}\\s*digests => digests\\?,\\s*\\};\\s*for digest in digests \\{\\s*self\\.observe_unit\\(digest, memory\\)\\?;[\\s\\S]*?\\battached\\(first, UnitDigest::of\\)\\.ok_or_else\\(unlisted_units\\)",
+        "the filter hashes every binary attachment in each written put": "for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let Some\\(digests\\) = readable\\(crate::encoded_unit_digests\\(&events\\.borrow_event\\(row\\)\\?, self\\.columns, memory\\)\\)\\? else \\{\\s*self\\.evidence = Evidence::Aside;\\s*unread\\.push\\(row\\);\\s*continue;\\s*\\};\\s*for digest in digests \\{\\s*self\\.observe_unit\\(digest, memory\\)\\?;[\\s\\S]*?\\battached\\(first, UnitDigest::of\\)\\.ok_or_else\\(unlisted_units\\)",
         "a candidate is retained when any probed digest is positive": "std::iter::once\\(first\\)\\.chain\\(units\\)\\.any\\(\\|unit\\| \\{\\s*let \\(first, step\\) = digest_hashes\\(unit\\);\\s*filter\\.contains_hashes\\(first, step\\)"
       }
     },

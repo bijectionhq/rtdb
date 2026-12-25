@@ -33,7 +33,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
 use logkeeper_contract::effects::Tick;
-use rtdb_value::{id::TableRef, object::ObjectName};
+use rtdb_value::{id::TableRef, object::ObjectName, unit_evidence::holds_writes};
 use uuid::Uuid;
 
 use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, LateJob, StarvedJob}, job::HeldFiles, jobs::JobKind};
@@ -218,6 +218,14 @@ impl Refusals {
             .map(|(_, standing)| standing.refused.file.file.clone()).collect()
     }
 
+    /// The files of `database` that owe their removals without the database refusing writes for them
+    /// ([`rtdb_value::unit_evidence::holds_writes`]).
+    pub(super) fn aside(&self, database: Uuid) -> BTreeSet<ObjectName> {
+        self.standings().files.iter()
+            .filter(|((owner, _), standing)| *owner == database && !holds_writes(standing.refused.file.evidence()))
+            .map(|((_, name), _)| *name).collect()
+    }
+
     /// The tables of `database` with a refused file, a run that stays warm or a job that had no memory or ended late, and those apart.
     pub(super) fn tables(&self, database: Uuid) -> BTreeSet<TableRef> {
         let standings = self.standings();
@@ -301,6 +309,23 @@ mod tests {
 
     fn whole(files: impl IntoIterator<Item = u64>) -> Vec<(ObjectName, RefusedFile)> {
         files.into_iter().map(|file| refused(file, 0, None)).collect()
+    }
+
+    #[test]
+    fn only_a_file_with_a_damaged_row_owes_its_removal_without_holding_up_the_writes() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        let mut damaged = refused(1, 0, None);
+        damaged.1.file.unjudged = Some(crate::failure::UnjudgedRow { page: 0, iid: "01".into() });
+        refusals.note(DATABASE, 1, vec![damaged], now);
+        refusals.note(DATABASE, 1, vec![refused(2, 0, Some(4))], now);
+        assert_eq!(refusals.aside(DATABASE), names([1]));
+        assert!(refusals.aside(Uuid::from_u128(2)).is_empty());
+        let retry = now.saturating_add(RETRY);
+        assert_eq!(refusals.review(DATABASE, &live([1, 2]), retry).held, held([], [1, 2]));
+        assert_eq!(refusals.aside(DATABASE), names([1]), "a trial that is due changes nothing before it ends");
+        refusals.review(DATABASE, &live([2]), retry);
+        assert!(refusals.aside(DATABASE).is_empty(), "the file was rewritten");
     }
 
     #[test]
