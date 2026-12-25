@@ -839,7 +839,7 @@ pub enum PredicateOrder {
 }
 
 #[cfg(feature = "arrow")]
-pub use arrow_support::{compare_predicate_values, compare_sql_values, compare_values};
+pub use arrow_support::{compare_extremum_values, compare_predicate_values, compare_sql_values, compare_values};
 
 #[cfg(feature = "arrow")]
 mod arrow_support {
@@ -863,6 +863,22 @@ mod arrow_support {
         let left_key = OrderKey::from_value(left, zone)?;
         let right_key = OrderKey::from_value(right, zone)?;
         Ok(direction.compare_present(&left_key, &right_key)?)
+    }
+
+    /// Compares two arguments of GREATEST or LEAST: [`compare_values`], and -0.0 below every other zero
+    /// ([`crate::extremum::by_zero`]), as MIN and MAX order the floats of a column.
+    pub fn compare_extremum_values(left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
+        let order = compare_values(left, right, Direction::ASC_NULLS_LAST, zone)?;
+        Ok(crate::extremum::by_zero(order.into(), negative_zero(left), negative_zero(right)).into())
+    }
+
+    fn negative_zero(value: &Value) -> bool {
+        match value {
+            Value::F16(bits) => *bits == 1 << 15,
+            Value::F32(value) => value.to_bits() == 1 << 31,
+            Value::F64(value) => value.to_bits() == 1 << 63,
+            _ => false,
+        }
     }
 
     /// Compares the operands of an ordered predicate. Distinct byte-buffer types compare

@@ -15,7 +15,7 @@ use rtdb_value::{
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::{floating_value, integer, integer_cell, number},
     numeric_list::NumericCell,
-    order::{Direction, compare_values},
+    order::compare_extremum_values,
     temporal_text::{interval_parts, nanos},
     value::Value,
     whole_part::nearest_whole,
@@ -772,15 +772,16 @@ fn eval_sql_log(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 /// folded by the verified rule (`extremum::replaces`). This loop is Lean `Aggregates.scalarExtremum`, equal to the
 /// aggregate's `extremum` over the arguments (`scalarExtremum_eq`): NULL exactly when every argument is NULL
 /// (`scalarExtremum_none_iff`), else a present argument at or beyond every other one (`scalarExtremum_mem`,
-/// `scalarExtremum_least`, `scalarExtremum_greatest`), a tie keeping the earlier argument. The argument that wins is given
-/// in `common`, the common type of all of them.
+/// `scalarExtremum_least`, `scalarExtremum_greatest`), a tie keeping the earlier argument. Of two zeros -0.0
+/// is the smaller, as in MIN and MAX over floats (`compare_extremum_values`). The argument that wins is given in `common`,
+/// the common type of all of them.
 fn eval_extremum(args: &[Value], common: &LogicalType, ctx: &EvalContext<'_>, pick_greater: bool) -> Result<Value> {
     let mut best: Option<&Value> = None;
     for arg in args {
         if is_null(arg) {
             continue;
         }
-        let order = best.map(|candidate| compare_values(arg, candidate, Direction::ASC_NULLS_LAST, ctx.timezone)).transpose()?;
+        let order = best.map(|candidate| compare_extremum_values(arg, candidate, ctx.timezone)).transpose()?;
         if extremum::replaces(order.map(Into::into), !pick_greater) {
             best = Some(arg);
         }

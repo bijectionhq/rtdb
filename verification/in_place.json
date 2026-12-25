@@ -936,7 +936,9 @@
         "rtdb_value::identity::heads_bind": "rust/crates/value/src/identity.rs",
         "rtdb_value::identity::Identity::new": "rust/crates/value/src/identity.rs",
         "rtdb_value::identity::Identity::head": "rust/crates/value/src/identity.rs",
-        "rtdb_value::identity::Identity::into_bytes": "rust/crates/value/src/identity.rs"
+        "rtdb_value::identity::Identity::into_bytes": "rust/crates/value/src/identity.rs",
+        "rtdb_value::extremum::by_zero": "rust/crates/value/src/extremum.rs",
+        "rtdb_value::extremum::zeros_are_transitive": "rust/crates/value/src/extremum.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1580,6 +1582,18 @@
           "file": "rust/crates/value/src/identity.rs",
           "find": "{ self.0.into_bytes() }",
           "replace": "{ let _ = self.0.into_bytes(); Vec::new() }"
+        },
+        "a_negative_zero_ties_with_the_other": {
+          "function": "rtdb_value::extremum::by_zero",
+          "file": "rust/crates/value/src/extremum.rs",
+          "find": "(Order::Equal, true, false) => Order::Less,",
+          "replace": "(Order::Equal, true, false) => Order::Equal,"
+        },
+        "two_zeros_are_each_below_the_other": {
+          "function": "rtdb_value::extremum::zeros_are_transitive",
+          "file": "rust/crates/value/src/extremum.rs",
+          "find": "    if order != Order::Equal || left_negative == right_negative { order }\n    else if left_negative { Order::Less } else { Order::Greater }",
+          "replace": "    if order != Order::Equal { order }\n    else if left_negative == right_negative { Order::Greater } else { Order::Less }"
         }
       }
     },

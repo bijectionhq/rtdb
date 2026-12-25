@@ -206,6 +206,12 @@ mod tests {
             assert_eq!(answer(vec![interval(1, 0), Value::Null]).unwrap(), interval(1, 0));
             let most = if matches!(id, rtdb_lang::ScalarId::Greatest) { 40 } else { 2 };
             assert_eq!(answer(vec![interval(0, 40), interval(0, 2)]).unwrap(), interval(0, most));
+            // Of the two zeros -0.0 is the smaller, whichever comes first, as in MIN and MAX.
+            let zero = if matches!(id, rtdb_lang::ScalarId::Greatest) { 0.0_f64 } else { -0.0 };
+            for pair in [[0.0, -0.0], [-0.0, 0.0]] {
+                let Value::F64(kept) = answer(pair.map(Value::F64).to_vec()).unwrap() else { panic!("a DOUBLE") };
+                assert_eq!(kept.to_bits(), zero.to_bits());
+            }
         }
     }
 

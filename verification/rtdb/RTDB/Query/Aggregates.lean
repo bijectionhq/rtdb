@@ -23,7 +23,8 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
   and a later one only when it is strictly below (MIN) or above (MAX) the candidate. The answer is NULL exactly when
   no input is present (`extremum_none_iff`), is one of the inputs (`extremum_mem`), and is at or below every input for
   MIN (`extremum_least`), at or above it for MAX (`extremum_greatest`), under any order that is antisymmetric and
-  transitive, the one order of values included. A tie keeps the earlier value, so the zeros may come back either way.
+  transitive, the one order of values included. A tie keeps the earlier value. Of the two zeros -0.0 is the smaller: Rust reads
+  floats by `scalar_order::floats` in MIN and MAX and adds `extremum::by_zero` in GREATEST and LEAST.
 * `GREATEST` and `LEAST` are the same fold over a row's arguments (`scalarExtremum`, Rust `eval_extremum`): a NULL
   argument is skipped, so the answer is MAX's or MIN's over the arguments (`scalarExtremum_eq`), NULL exactly when
   every argument is NULL (`scalarExtremum_none_iff`). `Controls.nullBeside_breaks_presence`: the rule that answered

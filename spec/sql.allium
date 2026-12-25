@@ -195,7 +195,8 @@
 -- One exception: an ORDER BY of a query and of a window give an interval with months a place after every interval of the same type without months, and among themselves they go by months, then days, then nanoseconds.
 -- A sort only has to put its rows in one fixed sequence, so that place does not say that a month is longer than 40 days.
 -- `<`, `<=`, `>`, `>=`, BETWEEN, MIN, MAX, GREATEST, LEAST and a percentile would say it, so they refuse two intervals of which one has months, as they refuse two day-time intervals and two of different types. No plan answers one of them from a sort.
--- 0.0 and -0.0 are one number: filters, joins, membership tests, groups, set operations and sorts find them equal, and MIN and MAX may return either.
+-- 0.0 and -0.0 are one number: filters, joins, membership tests, groups, set operations and sorts find them equal.
+-- MIN, MAX, LEAST and GREATEST return one of the two: among floats -0.0 is the smaller for all four, whichever came first.
 -- An ORDER BY of a query and of a window use one order, so both zeros are peers in it, and later keys or the input order decide between them.
 -- Every table of keys is hashed so that two values its equality puts together share a hash.
 -- A group is found by that hash and equality, never by adjacency in a sort order: a text and a keyword of the same bytes are one group and sort apart.
