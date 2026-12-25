@@ -5,7 +5,8 @@ use tonic::Status;
 
 use rtdb_adapter_api::operator::v1 as proto;
 
-use crate::protocol::status::{RefusalEffect, internal_status};
+use super::cell_operator::told;
+use crate::protocol::status::{RefusalEffect, WriteStatus, internal_status};
 
 /// The published grant root set of the cell. `ReadGrantRoots` gets this port alone, which edits nothing.
 #[async_trait::async_trait]
@@ -48,8 +49,15 @@ pub(super) enum Edit {
     Widen(proto::WidenGrantRootRequest),
 }
 
-pub(super) async fn edit(backend: &dyn GrantRootAdmin, action: Edit) -> Result<proto::GrantRootsEdited, Status> {
-    let (version, transition) = match action {
+pub(super) async fn edit(backend: &dyn GrantRootAdmin, action: Edit) -> Result<proto::GrantRootsEdited, WriteStatus> {
+    let (version, transition) = told(|| transition(action))?;
+    backend.edit(version, transition).await.map_err(WriteStatus::edited)?;
+    Ok(proto::GrantRootsEdited { version })
+}
+
+/// The change that `action` asks for, over the set at its version.
+fn transition(action: Edit) -> Result<(u64, RootTransition), Status> {
+    Ok(match action {
         Edit::Register(request) => {
             let id = RootId::try_from(request.root_id).map_err(|_| status::incorrect("Invalid grant root id"))?;
             let rule: RootRule = serde_json::from_slice(&request.rule)
@@ -68,9 +76,7 @@ pub(super) async fn edit(backend: &dyn GrantRootAdmin, action: Edit) -> Result<p
                 .map_err(|_| status::incorrect("Invalid grant root ceiling"))?;
             (request.version, RootTransition::Widen { id, ceiling })
         }
-    };
-    backend.edit(version, transition).await.map_err(rtdb_wire::grpc::anomaly)?;
-    Ok(proto::GrantRootsEdited { version })
+    })
 }
 
 #[cfg(test)]

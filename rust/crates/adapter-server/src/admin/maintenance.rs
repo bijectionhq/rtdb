@@ -5,9 +5,9 @@ use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, maintenance::v
 use rtdb_cell::{agent::Agent, control::ControlPlane, peer::{self, ExtensionProtocol, MAINTENANCE_ALPN}};
 use rtdb_identity::{Certified, PoolAddress, network_caps::CellChannel};
 use rtdb_trust::operator::Permit;
-use rtdb_value::coord::DatabaseId;
+use rtdb_value::{coord::DatabaseId, error::MayStand};
 use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataValue}, server::NamedService};
-use crate::protocol::{decode::data::CheckedRequestCodec, requirement::require_known_features, status::{forbidden_status, unsupported_status}};
+use crate::protocol::{decode::data::CheckedRequestCodec, requirement::require_known_features, status::{WriteStatus, forbidden_status, unsupported_status}};
 use super::root_admin::{Connection, channel};
 
 const APPLY: &str = "/rtdb.maintenance.v1.Maintenance/Apply";
@@ -68,7 +68,8 @@ impl Maintenance {
                 match transfer.successor {
                     Some(to) => self.agent.mover().move_to(db, &to).await,
                     None => self.agent.residency().park(db).await,
-                }.map_err(rtdb_wire::grpc::anomaly)?;
+                // The writer can be fenced and handed over before the step that failed.
+                }.map_err(|error| rtdb_wire::grpc::anomaly(MayStand::behind(error).into_anomaly()))?;
                 false
             }
             Action::Quiesce(_) => {
@@ -84,12 +85,14 @@ impl Maintenance {
 
 pub(super) async fn dispatch(
     plane: &ControlPlane, permit: &Permit, action: proto::work::Action, authorization: Option<MetadataValue<Ascii>>,
-) -> Result<proto::Result, Status> {
-    let stream = plane.maintenance_channel(permit).await.map_err(rtdb_wire::grpc::anomaly)?;
-    let mut client = tonic::client::Grpc::new(WholeAnswers::of(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?));
-    client.ready().await.map_err(|_| rtdb_grpc::status::unavailable("Maintenance channel unavailable"))?;
+) -> Result<proto::Result, WriteStatus> {
+    let refused = |error| WriteStatus::refused(rtdb_wire::grpc::anomaly(error));
+    let stream = plane.maintenance_channel(permit).await.map_err(refused)?;
+    let mut client = tonic::client::Grpc::new(WholeAnswers::of(channel(stream.into_stream()).await.map_err(refused)?));
+    client.ready().await.map_err(|_| WriteStatus::refused(rtdb_grpc::status::unavailable("Maintenance channel unavailable")))?;
     let mut request = Request::new(proto::Work { action: Some(action) });
     if let Some(value) = authorization { request.metadata_mut().insert("authorization", value); }
-    plane.advance_operator(permit).await.map_err(rtdb_wire::grpc::anomaly)?;
-    client.unary(request, http::uri::PathAndQuery::from_static(APPLY), CheckedReplyCodec::default()).await.map(Response::into_inner)
+    plane.advance_operator(permit).await.map_err(refused)?;
+    client.unary(request, http::uri::PathAndQuery::from_static(APPLY), CheckedReplyCodec::default()).await
+        .map(Response::into_inner).map_err(WriteStatus::of_node)
 }

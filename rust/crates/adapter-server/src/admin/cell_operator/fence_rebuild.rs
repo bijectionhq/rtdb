@@ -11,36 +11,41 @@ use rtdb_typed::fence::{FenceActor, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
-use super::{CellOperatorService, OperatorReads, edit_refusal, not_applied};
+use super::{CellOperatorService, OperatorReads, not_applied, told};
+use crate::protocol::status::WriteStatus;
 
 const MAX_CALLER_LABEL: usize = 256;
 
 impl CellOperatorService {
     pub(in crate::admin) async fn rebuild_fence_registers(
         &self, operator: OperatorActor, body: proto::RebuildFenceRegistersRequest,
-    ) -> Result<proto::FenceRebuildReply, Status> {
+    ) -> Result<proto::FenceRebuildReply, WriteStatus> {
         let plane = &self.plane;
-        let actor = <[u8; 32]>::try_from(body.fence_actor.as_slice()).map(FenceActor::new)
-            .map_err(|_| invalid_request_status("A fence rebuild names the 32-byte stable fence actor digest"))?;
-        let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
-        let identity = FenceRebuildIdentity { rebuild: rebuild_id(&body.rebuild_id)?, actor, lineage };
-        let limit = page_limit(body.census_limit)?;
-        let (outcome, page) = plane.rebuild_fence_lineage(operator, identity, limit).await.map_err(edit_refusal)?;
+        let (identity, limit) = told(|| {
+            let actor = <[u8; 32]>::try_from(body.fence_actor.as_slice()).map(FenceActor::new)
+                .map_err(|_| invalid_request_status("A fence rebuild names the 32-byte stable fence actor digest"))?;
+            let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
+            let identity = FenceRebuildIdentity { rebuild: rebuild_id(&body.rebuild_id)?, actor, lineage };
+            Ok((identity, page_limit(body.census_limit)?))
+        })?;
+        let (outcome, page) = plane.rebuild_fence_lineage(operator, identity, limit).await.map_err(WriteStatus::edited)?;
         Ok(rebuild_reply(page, Some(&outcome.stamp)))
     }
 
     pub(in crate::admin) async fn dispose_fence_rebuild_member(
         &self, operator: OperatorActor, body: proto::DisposeFenceRebuildMemberRequest,
-    ) -> Result<proto::FenceRebuildDisposal, Status> {
+    ) -> Result<proto::FenceRebuildDisposal, WriteStatus> {
         let plane = &self.plane;
-        let rebuild = rebuild_id(&body.rebuild_id)?;
-        let database = database_id(&body.database_id)?;
-        if body.caller_label.is_empty() || body.caller_label.len() > MAX_CALLER_LABEL {
-            return Err(invalid_request_status("A census disposal names a caller label of 1 to 256 bytes"));
-        }
-        let order = census_drop(body.frozen_writer_epoch, body.holds)?;
+        let (rebuild, database, order) = told(|| {
+            let rebuild = rebuild_id(&body.rebuild_id)?;
+            let database = database_id(&body.database_id)?;
+            if body.caller_label.is_empty() || body.caller_label.len() > MAX_CALLER_LABEL {
+                return Err(invalid_request_status("A census disposal names a caller label of 1 to 256 bytes"));
+            }
+            Ok((rebuild, database, census_drop(body.frozen_writer_epoch, body.holds)?))
+        })?;
         let (_, member) = plane.dispose_fence_rebuild_member(operator, rebuild, database, body.caller_label.to_vec(), order).await
-            .map_err(edit_refusal)?;
+            .map_err(WriteStatus::edited)?;
         Ok(proto::FenceRebuildDisposal { rebuild_id: body.rebuild_id, member: Some(census_member(&member)) })
     }
 }

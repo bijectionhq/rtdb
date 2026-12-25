@@ -35,6 +35,7 @@ use class::Class;
 pub(crate) use effect::FeedPin;
 pub use order::Refused;
 pub use write::WriteRefused;
+pub(crate) use write::WriteStatus;
 
 /// Verb-derived refusal construction for [`Refusal`].
 pub trait RefusalVerbExt: Sized {

@@ -77,7 +77,7 @@
         "rust/crates/adapter-server/src/admin/operator.rs"
       ],
       "require": {
-        "each typed RPC advances its permit before release": "(?s)target: \\$target, effect: OperatorEffect::\\$effect, request: digest\\(\\$body\\).*?authorize_operator\\(\\$peer\\.actor\\.clone\\(\\), operation\\).*?let result: Result<_, Status> = async \\{ \\$call \\}\\.await;.*?advance_operator\\(\\&\\$p\\)\\.await.*?if \\$p\\.writes\\(\\) \\{ edit_refusal\\(error\\.with_prior_use_unknown\\(\\)\\) \\} else \\{ not_applied\\(error\\) \\}"
+        "each typed RPC advances its permit before release": "(?s)target: \\$target, effect: OperatorEffect::\\$effect, request: digest\\(\\$body\\).*?authorize_operator\\(\\$peer\\.actor\\.clone\\(\\), operation\\).*?let result: Result<_, \\$ended> = async \\{ \\$call \\}\\.await;.*?advance_operator\\(\\&\\$p\\)\\.await.*?if \\$p\\.writes\\(\\) \\{ WriteStatus::edited\\(MayStand::behind\\(error\\)\\.into_anomaly\\(\\)\\)\\.into_status\\(\\) \\} else \\{ not_applied\\(error\\) \\}"
       }
     },
     {
@@ -94,7 +94,7 @@
       ],
       "require": {
         "maintenance rechecks the Control registration before each action": "(?s)let peer = request\\.extensions\\(\\)\\.get::<Certified>\\(\\).*?if !self\\.agent\\.admits_control\\(peer\\)\\.await.*?match work\\.action",
-        "Control rechecks the operator permit before sending maintenance": "plane\\.advance_operator\\(permit\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*client\\.unary\\("
+        "Control rechecks the operator permit before sending maintenance": "plane\\.advance_operator\\(permit\\)\\.await\\.map_err\\(refused\\)\\?;\\s*client\\.unary\\("
       }
     },
     {
@@ -135,6 +135,31 @@
       ],
       "require": {
         "a read call of the operator service gets the read port alone": "authorized!\\(\\$message, Read, \\|\\$body\\| \\$target, \\|s, \\$r, permit, peer\\| \\{ let \\$reads = s\\.reads\\(\\); \\$call \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/operator.rs"
+      ],
+      "require": {
+        "a write call of the operator service ends as a typed write status": "authorized!\\(@ \\$message, Write, WriteStatus, WriteStatus::into_status, "
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/maintenance.rs"
+      ],
+      "require": {
+        "a node that ended a maintenance call without a typed error leaves it open": "CheckedReplyCodec::default\\(\\)\\)\\.await\\s*\\.map\\(Response::into_inner\\)\\.map_err\\(WriteStatus::of_node\\)",
+        "a move or a park that failed may have fenced the writer": "\\}\\.map_err\\(\\|error\\| rtdb_wire::grpc::anomaly\\(MayStand::behind\\(error\\)\\.into_anomaly\\(\\)\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/status/write.rs"
+      ],
+      "require": {
+        "only the owner of an edit can say that it was not applied": "let effect = match error\\.fate_after_send\\(\\) \\{\\s*Fate::Unknown \\{ \\.\\. \\} => RefusalEffect::MayHaveApplied,\\s*Fate::Refused \\| Fate::Transient => RefusalEffect::NotApplied,[\\s\\S]*?None => Self\\(unsettled_write_status\\(status\\)\\),"
       }
     },
     {

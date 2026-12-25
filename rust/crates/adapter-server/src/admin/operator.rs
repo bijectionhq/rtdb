@@ -3,14 +3,15 @@ use std::sync::Arc;
 use prost::Message;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
 use rtdb_cell_records::records::{Db, ReservationLimitEdit, StoreAdmissionEdit, StoreAdmissionRecord};
+use rtdb_value::error::MayStand;
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget as Target, Permit};
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status, body::Body, server::NamedService};
 use crate::protocol::decode::data::CheckedRequestCodec;
 
-use super::{cell_operator::{CellOperatorService, edit_refusal, not_applied}, grant_roots::{self, GrantRootAdmin},
+use super::{cell_operator::{CellOperatorService, not_applied, told}, grant_roots::{self, GrantRootAdmin},
     maintenance, operator_reads::OperatorReads, root_admin::OperatorPeer};
-use crate::protocol::{Verb, RefusalEffect, fences, status::{forbidden_status, internal_status, status_from_verb_anomaly, unsupported_status}};
+use crate::protocol::{Verb, RefusalEffect, fences, status::{WriteStatus, forbidden_status, internal_status, unsupported_status}};
 
 #[derive(Clone)]
 pub(super) struct OperatorService {
@@ -71,7 +72,13 @@ impl OperatorService {
             }};
         }
         macro_rules! authorized {
-            ($message:ident, $effect:ident, |$body:ident| $target:expr, |$s:ident, $r:ident, $p:ident, $peer:ident| $call:expr) => {
+            ($message:ident, Write, |$body:ident| $target:expr, |$s:ident, $r:ident, $p:ident, $peer:ident| $call:expr) => {
+                authorized!(@ $message, Write, WriteStatus, WriteStatus::into_status, |$body| $target, |$s, $r, $p, $peer| $call)
+            };
+            ($message:ident, Read, |$body:ident| $target:expr, |$s:ident, $r:ident, $p:ident, $peer:ident| $call:expr) => {
+                authorized!(@ $message, Read, Status, std::convert::identity, |$body| $target, |$s, $r, $p, $peer| $call)
+            };
+            (@ $message:ident, $effect:ident, $ended:ty, $into:path, |$body:ident| $target:expr, |$s:ident, $r:ident, $p:ident, $peer:ident| $call:expr) => {
                 unary!($message, |$s, $r, $peer| {
                     let $body = $r.get_ref();
                     let operation = OperatorOperation {
@@ -79,11 +86,11 @@ impl OperatorService {
                     };
                     let $p = $s.cell.plane.authorize_operator($peer.actor.clone(), operation).await.map_err(not_applied)?;
                     tracing::info!(operator = %$p.actor().principal(), rpc = stringify!($message), "Operator request");
-                    let result: Result<_, Status> = async { $call }.await;
+                    let result: Result<_, $ended> = async { $call }.await;
                     $s.cell.plane.advance_operator(&$p).await.map_err(|error| {
-                        if $p.writes() { edit_refusal(error.with_prior_use_unknown()) } else { not_applied(error) }
+                        if $p.writes() { WriteStatus::edited(MayStand::behind(error).into_anomaly()).into_status() } else { not_applied(error) }
                     })?;
-                    result
+                    result.map_err($into)
                 })
             };
         }
@@ -96,16 +103,16 @@ impl OperatorService {
         match http.uri().path() {
             path::ADMIN => unary!(AdminRequest, |s, r, peer| {
                 let request = serde_json::from_slice(&r.into_inner().json).map_err(|_| invalid_request_status("Malformed administrative request"))?;
-                let reply = s.cell.plane.handle_admin(peer.actor, request).await.map_err(rtdb_wire::grpc::anomaly)?;
+                let reply = s.cell.plane.handle_admin(peer.actor, request).await.map_err(WriteStatus::edited)?;
                 serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
                     .map_err(|e| internal_status(e.to_string(), RefusalEffect::MayHaveApplied))
             }),
             path::REBUILD_FENCE_REGISTERS => unary!(RebuildFenceRegistersRequest, |s, r, peer|
-                s.cell.rebuild_fence_registers(peer.actor, r.into_inner()).await),
+                s.cell.rebuild_fence_registers(peer.actor, r.into_inner()).await.map_err(WriteStatus::into_status)),
             path::READ_FENCE_REBUILD => unary!(ReadFenceRebuildRequest, |s, r, peer|
                 s.reads().read_fence_rebuild(peer.actor, r.into_inner()).await),
             path::DISPOSE_FENCE_REBUILD_MEMBER => unary!(DisposeFenceRebuildMemberRequest, |s, r, peer|
-                s.cell.dispose_fence_rebuild_member(peer.actor, r.into_inner()).await),
+                s.cell.dispose_fence_rebuild_member(peer.actor, r.into_inner()).await.map_err(WriteStatus::into_status)),
             path::SET_CELL_ACCOUNT => authorized!(SetCellAccountRequest, Write, |b| Target::Accounts { account: Some(b.account_id.clone()) },
                 |s, r, permit, peer| s.cell.set(r.into_inner()).await),
             path::GET_CELL_ACCOUNT => reads!(GetCellAccountRequest, |b| Target::Accounts { account: Some(b.account_id.clone()) },
@@ -140,10 +147,10 @@ impl OperatorService {
                 principal: b.principal.as_slice().try_into().map_err(|_| invalid_request_status("A revocation needs a 32-byte principal"))?,
             }, |s, r, permit, peer| {
                 let Target::Revocation { principal } = permit.operation().target else {
-                    return Err(internal_status("A revocation permit names another target", RefusalEffect::NotApplied));
+                    return Err(WriteStatus::refused(internal_status("A revocation permit names another target", RefusalEffect::NotApplied)));
                 };
                 let revocation_id = s.cell.plane.revoke_principal(principal).await
-                    .map_err(|e| status_from_verb_anomaly(Verb::RevokePrincipal, e, true))?;
+                    .map_err(|e| WriteStatus::answered(Verb::RevokePrincipal, e))?;
                 Ok(proto::PrincipalRevoked { principal: r.into_inner().principal, revocation_id: revocation_id.into_bytes().to_vec() })
             }),
             path::SWAP_FENCE_LINEAGE => authorized!(SwapFenceLineageRequest, Write,
@@ -160,7 +167,7 @@ impl OperatorService {
                 |s, r, permit, peer| s.admit_stores(r.into_inner()).await),
             path::MOVE => authorized!(MoveRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
                 let body = r.into_inner();
-                database_id(&body.database_id)?;
+                told(|| database_id(&body.database_id))?;
                 let action = Action::Transfer(Transfer { database_id: body.database_id, successor: body.to });
                 maintenance::dispatch(&s.cell.plane, &permit, action, None).await?;
                 Ok(proto::Completed {})
@@ -171,11 +178,11 @@ impl OperatorService {
             }),
             path::FINISH_BLOCK => authorized!(FinishBlockRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
                 if r.metadata().contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER) {
-                    return Err(forbidden_status("Block flush requires a configured account"));
+                    return Err(WriteStatus::refused(forbidden_status("Block flush requires a configured account")));
                 }
                 let mut values = r.metadata().get_all("authorization").iter();
                 let auth = values.next().cloned().filter(|_| values.next().is_none())
-                    .ok_or_else(|| forbidden_status("Exactly one configured account is required"))?;
+                    .ok_or_else(|| WriteStatus::refused(forbidden_status("Exactly one configured account is required")))?;
                 let action = Action::Flush(Flush { database: r.into_inner().database, client_ip: peer.ip.map(|ip| ip.to_string()) });
                 let result = maintenance::dispatch(&s.cell.plane, &permit, action, Some(auth)).await?;
                 Ok(proto::FinishBlockReply { flushed: result.flushed })
@@ -184,21 +191,23 @@ impl OperatorService {
         }
     }
 
-    async fn swap(&self, body: proto::SwapFenceLineageRequest) -> Result<rtdb_adapter_api::data::v1::SwapFenceLineageReply, Status> {
-        let actor = fences::operator_actor(&body)?;
-        let namespace = fences::operator_namespace(&body)?;
-        let proposal = fences::proposal(&rtdb_adapter_api::data::v1::SwapFenceLineageRequest {
-            next: body.next.into(), sealed_ids: body.sealed_ids.into_iter().map(Into::into).collect(),
-            sealed_below: body.sealed_below.into(), lineage: body.lineage,
+    async fn swap(&self, body: proto::SwapFenceLineageRequest) -> Result<rtdb_adapter_api::data::v1::SwapFenceLineageReply, WriteStatus> {
+        let (actor, namespace, proposal) = told(|| {
+            let (actor, namespace) = (fences::operator_actor(&body)?, fences::operator_namespace(&body)?);
+            let proposal = fences::proposal(&rtdb_adapter_api::data::v1::SwapFenceLineageRequest {
+                next: body.next.into(), sealed_ids: body.sealed_ids.into_iter().map(Into::into).collect(),
+                sealed_below: body.sealed_below.into(), lineage: body.lineage,
+            })?;
+            Ok((actor, namespace, proposal))
         })?;
         let swap = self.cell.plane.force_swap_fence_lineage(namespace, &proposal).await
-            .map_err(|error| status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
+            .map_err(|error| WriteStatus::answered(Verb::SwapFenceLineage, error))?;
         Ok(fences::reply(actor, namespace, swap))
     }
 
-    async fn limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, Status> {
+    async fn limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, WriteStatus> {
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};
-        let limits = body.limits.map(|l| {
+        let limits = told(|| body.limits.map(|l| {
             let invalid = |_| invalid_request_status("Reservation limits must be positive");
             Ok::<_, Status>(ChargingLimits {
                 attempt_lease_micros: l.attempt_lease_micros.try_into().map_err(invalid)?,
@@ -206,10 +215,10 @@ impl OperatorService {
                     count: l.count.try_into().map_err(invalid)?, lease_micros: l.lease_micros.try_into().map_err(invalid)?,
                 },
             })
-        }).transpose()?;
-        let db = Db(uuid::Uuid::from_bytes(database_id(&body.database_id)?));
+        }).transpose())?;
+        let db = Db(uuid::Uuid::from_bytes(told(|| database_id(&body.database_id))?));
         let desk = self.cell.plane.desk();
-        let edit = desk.records().set_reservation_limits(desk.cell(), db, body.expected_revision, limits).await.map_err(edit_refusal)?;
+        let edit = desk.records().set_reservation_limits(desk.cell(), db, body.expected_revision, limits).await.map_err(WriteStatus::edited)?;
         let (recorded, record) = match edit {
             ReservationLimitEdit::Recorded(record) => (true, Some(record)),
             ReservationLimitEdit::Conflict(record) => (false, record),
@@ -222,10 +231,10 @@ impl OperatorService {
         })
     }
 
-    async fn admit_stores(&self, body: proto::SetStoreAdmissionRequest) -> Result<proto::SetStoreAdmissionReply, Status> {
+    async fn admit_stores(&self, body: proto::SetStoreAdmissionRequest) -> Result<proto::SetStoreAdmissionReply, WriteStatus> {
         let revisions = rtdb_domain::revision::RevisionSet::new(body.revisions)
-            .ok_or_else(|| invalid_request_status("Expected one to eight full lowercase commits"))?;
-        let edit = self.cell.plane.set_store_admission(body.expected_generation, revisions).await.map_err(edit_refusal)?;
+            .ok_or_else(|| WriteStatus::refused(invalid_request_status("Expected one to eight full lowercase commits")))?;
+        let edit = self.cell.plane.set_store_admission(body.expected_generation, revisions).await.map_err(WriteStatus::edited)?;
         let (recorded, record) = match edit {
             StoreAdmissionEdit::Recorded(record) => (true, Some(record)),
             StoreAdmissionEdit::Conflict(record) => (false, record),
@@ -233,7 +242,7 @@ impl OperatorService {
         Ok(proto::SetStoreAdmissionReply { recorded, admission: Some(store_admission(self.cell.plane.desk().cell().as_str(), record)) })
     }
 
-    async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, Status> {
+    async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, WriteStatus> {
         use proto::retire_pool_reply::Outcome;
         use rtdb_adapter_api::data::v1::{Empty, Refusal, refusal::Reason};
         use rtdb_cell::lifecycle::desk::PoolRetirement;

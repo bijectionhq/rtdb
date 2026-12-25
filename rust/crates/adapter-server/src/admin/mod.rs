@@ -36,7 +36,7 @@ use tonic::{
 
 use crate::protocol::{
     RefusalEffect, Verb, decode::data::CheckedRequestCodec, requirement::require_known_features,
-    status::{cancelled_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_verb_anomaly, unsupported_status, write_of},
+    status::{WriteStatus, status_before_handoff, status_from_anomaly, status_from_external, unsupported_status, write_of},
 };
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -81,26 +81,26 @@ impl AdminService {
         Ok((lifecycle, actor))
     }
 
-    async fn create_installation(&self, request: Request<proto::CreateInstallationRequest>) -> Result<Response<proto::Installation>, Status> {
-        let before = |status| status_before_handoff(Verb::CreateInstallation, status);
+    async fn create_installation(&self, request: Request<proto::CreateInstallationRequest>) -> Result<Response<proto::Installation>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::CreateInstallation, status);
         let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
         let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation }).map_err(before)?;
         request.database_id.as_deref().map(database_id).transpose().map_err(before)?;
         let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, &actor)).await
-            .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
-            .map_err(|error| status_from_verb_anomaly(Verb::CreateInstallation, error, true))?;
+            .ok_or_else(|| WriteStatus::lost(Verb::CreateInstallation))?
+            .map_err(|error| WriteStatus::answered(Verb::CreateInstallation, error))?;
         Ok(Response::new(created))
     }
 
-    async fn delete_installation(&self, request: Request<proto::DeleteInstallationRequest>) -> Result<Response<proto::ErasureProof>, Status> {
-        let before = |status| status_before_handoff(Verb::DeleteInstallation, status);
+    async fn delete_installation(&self, request: Request<proto::DeleteInstallationRequest>) -> Result<Response<proto::ErasureProof>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::DeleteInstallation, status);
         let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
         let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation }).map_err(before)?;
         let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request, &actor)).await
-            .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
-            .map_err(|error| status_from_verb_anomaly(Verb::DeleteInstallation, error, true))?;
+            .ok_or_else(|| WriteStatus::lost(Verb::DeleteInstallation))?
+            .map_err(|error| WriteStatus::answered(Verb::DeleteInstallation, error))?;
         Ok(Response::new(proof))
     }
 }
