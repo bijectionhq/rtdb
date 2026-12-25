@@ -221,16 +221,16 @@ impl<W: AggregateWork> AggregateCursor<W> {
             let mut admitted = Vec::with_capacity(batch.len);
             let num_aggs = self.aggregates.len();
             let mut admit_row = |row: usize, ordinal: usize, first: bool| -> Result<bool> {
-                if first {
-                    let bytes = match admission {
+                let bytes = if first {
+                    match admission {
                         Admission::Room(_) => group_positions.iter().try_fold(192 + 64 * num_aggs, |bytes, &position| {
                             Ok::<_, rtdb_value::error::Anomaly>(bytes.saturating_add(2usize.saturating_mul(crate::column_at(&batch, position)?.bound(row)?)))
                         })?,
                         Admission::Free | Admission::Closed => 0,
-                    };
-                    admission = admission.after(ordinal == 0, bytes);
-                }
-                let keep = !(first && admission.is_closed());
+                    }
+                } else { 0 };
+                let (behind, keep) = admission.takes(first, ordinal == 0, bytes);
+                admission = behind;
                 admitted.push(keep);
                 if keep {
                     if ordinal >= i32::MAX as usize {

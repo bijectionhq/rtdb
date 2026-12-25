@@ -89,15 +89,12 @@ pub fn every_key_has_one_place(keys: &Vec<u64>, bytes: &Vec<usize>, rooms: &Vec<
         admission = admission.measured(rooms[row]);
         let key = keys[row];
         let ghost (earlier, kept) = (held@, out@);
-        let mut keeps = true;
-        if !holds(&held, key) {
-            admission = admission.after(held.len() == 0, bytes[row]);
-            if admission.is_closed() {
-                keeps = false;
-            } else {
-                held.push(key);
-                proof { one_more_key(earlier, key); }
-            }
+        let begins = !holds(&held, key);
+        let (behind, keeps) = admission.takes(begins, held.len() == 0, bytes[row]);
+        admission = behind;
+        if begins && keeps {
+            held.push(key);
+            proof { one_more_key(earlier, key); }
         }
         proof {
             one_more(kept, keeps);

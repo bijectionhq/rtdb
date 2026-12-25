@@ -1,5 +1,5 @@
 {
-  "summary": "Where the recorded cut of a head comes from, and how a fenced segment is read for it. A held cut is taken only at the same position, and a cut from a segment or an image only of a log whose records are frames and whose replaced head names its frame (cut_from). The walk takes its time from the newest batch or ended batch (the_newest_batch_gives_the_time) and reads each position of the segment once (the_walk_reads_every_position_once). An ended batch before the segment has the time that the replaced head carries for that very position (read).",
+  "summary": "Where the recorded cut of a head comes from, and how a fenced segment is read for it. A held cut is taken only at the same position, and a cut from a segment or an image only of a log whose records are frames and whose replaced head names its frame (cut_from). The walk takes its time from the newest batch or ended batch (the_newest_batch_gives_the_time) and reads each position of the segment once, by the walk that ships (Down, the_walk_reads_every_position_once). An ended batch before the segment has the time that the replaced head carries for that very position (read).",
   "flags": [
     "--edition",
     "2024",
@@ -16,7 +16,10 @@
     "proof::cut_walk::fenced_page": "rust/crates/log/src/scoped_head/cut_walk.rs",
     "proof::cut_walk::read": "rust/crates/log/src/scoped_head/cut_walk.rs",
     "proof::laws::the_newest_batch_gives_the_time": "verification/verus/head_cut/laws.rs",
-    "proof::laws::the_walk_reads_every_position_once": "verification/verus/head_cut/laws.rs"
+    "proof::laws::the_walk_reads_every_position_once": "verification/verus/head_cut/laws.rs",
+    "proof::cut_walk::Down::begin": "rust/crates/log/src/scoped_head/cut_walk.rs",
+    "proof::cut_walk::Down::asks": "rust/crates/log/src/scoped_head/cut_walk.rs",
+    "proof::cut_walk::Down::went": "rust/crates/log/src/scoped_head/cut_walk.rs"
   },
   "controls": {
     "a_cut_of_another_position_is_kept": {
@@ -172,13 +175,64 @@
         }
       ]
     },
-    "the_walk_misses_its_first_page": {
-      "defect": "The rows of the last page are not counted.",
+    "the_walk_begins_below_the_cut": {
+      "defect": "The walk leaves out the whole segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
+          "find": "Self { base, through: Some(cut) }",
+          "replace": "{ let _ = cut; Self { base, through: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_ends_above_the_first_position": {
+      "defect": "The walk is over while the first position is not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
+          "find": "if through < self.base { return None; }",
+          "replace": "if through <= self.base { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_reads_a_position_twice": {
+      "defect": "The next page begins at the last position that was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
+          "find": "Some(from - 1)",
+          "replace": "Some(from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
+          "function": "went",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_counts_no_rows": {
+      "defect": "The law reports no rows.",
       "mutate": [
         {
           "file": "verification/verus/head_cut/laws.rs",
-          "find": "        }\n    }\n    rows\n}",
-          "replace": "        }\n    }\n    rows - 1\n}"
+          "find": "if down.asks(page).is_none() { Some(rows) }",
+          "replace": "if down.asks(page).is_none() { Some(0) }"
         }
       ],
       "expect": [

@@ -34,36 +34,44 @@ pub fn the_newest_batch_gives_the_time(records: &[Record], base: u64, carried: O
     at
 }
 
-/// A walk takes each position of the segment once, whether the pages come whole or short. A short page is given up for its
-/// last row alone. The answer counts the rows.
-pub fn the_walk_reads_every_position_once(base: u64, cut: u64, page: u64, short: bool) -> (rows: u64)
+/// A walk takes each position of the segment once, whether its pages come whole or short. `short` says of each page in turn
+/// that it came short: such a page is given up for its last row alone. The answer counts the rows, and there is one only if
+/// `short` spoke of every page.
+pub fn the_walk_reads_every_position_once(base: u64, cut: u64, page: u64, short: &[bool]) -> (rows: Option<u64>)
     requires
         0 < base <= cut,
         0 < page,
     ensures
-        rows == cut - base + 1,
+        rows matches Some(rows) ==> rows == cut - base + 1,
+        short@.len() > cut - base ==> rows is Some,
 {
-    let mut through = cut;
+    let mut down = Down::begin(base, cut);
     let mut rows = 0u64;
-    while through >= base
+    let mut pages = 0usize;
+    while pages < short.len()
         invariant
             0 < base <= cut,
             0 < page,
-            base - 1 <= through <= cut,
-            rows == cut - through,
-        decreases through,
+            down.base() == base,
+            0 <= down.left(),
+            rows + down.left() == cut - base + 1,
+            pages <= rows,
+            pages <= short@.len(),
+        decreases short@.len() - pages,
     {
-        let from = if short { through } else { page_from(base, through, page) };
+        let Some((first, through)) = down.asks(page) else { return Some(rows); };
+        let from = if short[pages] { through } else { first };
         let read = through - from + 1;
         match fenced_page(from, read, from, through) {
             Some(FencedPage::Complete) => {
                 rows = rows + read;
-                through = from - 1;
+                down.went(from);
             }
-            _ => return 0,
+            _ => { assert(false); }
         }
+        pages = pages + 1;
     }
-    rows
+    if down.asks(page).is_none() { Some(rows) } else { None }
 }
 
 }

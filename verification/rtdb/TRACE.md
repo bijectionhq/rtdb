@@ -378,7 +378,7 @@ Each run also reopens one accepted trace below its newest acknowledgement and re
 | A timer's due bucket is its hash's own prefix: a route from its root by its next digits reaches the hash's first digits at every depth | `cell-due/src/bucket_bits.rs` `root_digits`, `child_digit`, `has_parent`, `has_children`, `is_bucket_depth` (Verus `due_bucket`), called by `cell-due/src/due_queue.rs` `DueMarker::prefix`, `DueBucket::{parent,children,child}` (so `DueBucketMap::route`) and `ArmedDeadlinePosition::from_parts` | `verification/verus/due_bucket` |
 | A pool arms what another pool asks for only from its own records, and a request never removes, delays or replaces an item | `cell/src/peer/node.rs` `NodeHandler::handle` -> `order_step::{needs,admitted}` (Verus `peer_order`) -> `Membership::admits_published_peer` -> `peer_step::{may_look_up,admits}` (Verus `peer_admission`), `NodeHandler::arm_asked_dues` -> `AskedWindows::take` -> `Seats::arm_asked_dues` -> `asked_step::{may_ask,closes_hold}` (Verus `due_asked`) -> `DueStore::arm_asked_dues`; the asking end is `DueStore::arm_database_dues` and `PeerPoolDues` | `Erase.AskedDues.{a_request_only_adds,what_a_request_adds_is_owed,done_means_armed_or_not_owed,one_window_is_bounded,an_old_answer_takes_no_later_due}` with seven controls, one for each of the four callers among them; source rules `pool-due-move`. Trust: a wrong node of the pool that holds the database can answer that all is armed. The link from `Seats::asker` to `Records` is by reading. |
 | A failing due item backs off by doubling to a cap and escalates, finally, after max_attempts failures (T34) | `cell-due/src/backoff.rs` `escalated`, `backoff_factor` (Verus `due_backoff`), called by `cell-due/src/due_runner/firing.rs` `DueRunner::retry_delay` and the failed-fire branch of `fire_work` | `verification/verus/due_backoff`, `shells/due-report.json` |
-| A page of armed row deadlines examines at most its scan budget of index keys | `cell-due/src/scan_step.rs` `scan_request` (Verus `due_scan`), called by `cell-due/src/due_queue.rs` `DueRegisters::armed_row_deadlines` | `verification/verus/due_scan` |
+| A page of armed row deadlines passes its scan budget of index keys only while it has no place to name where the next page resumes | `cell-due/src/scan_step.rs` `next_request` (Verus `due_scan`), called by `cell-due/src/due_queue.rs` `DueRegisters::armed_row_deadlines` | `verification/verus/due_scan` |
 | An arm for now is not absorbed by an item that waits as an earlier act asked, and an item leaves the queue only after its act ran, was superseded or was handed over | `cell-due/src/arm_step.rs` `brings_forward`, `fires_again_now`; `cell-due/src/due_queue.rs` `DueRegisters::{arm_indexed, retime_occurrence, settle}`; `cell-due/src/due_runner/firing.rs` `DueRunner::fire_work` | `RTDB.Due.Arming`, Verus `due_arming`, link `due_arming` and `shells/due-report.json` |
 | Pass C2: a stored due report never falls below what the committed head owes: version-first `ReportPosition` with `Cover < Sealed(lsn)`, the bracketed `SealPlan` cover `standing ⊔ exact` before the seal and the exact report after it, equal covers joined toward the earlier instant; a serving head owes no row-expiry wake; row deadlines are deferred while suspended and fire once after resume | `writer/src/due.rs` `ReportStage`, `ReportPosition`, `DuePurpose::join`, `DueSet::apply_report`, `derive`; `cell/src/lifecycle/acts.rs` `SealPlan`, `LifecycleActs::execute_seal_plan`; `cell/src/due_runner.rs` `report_due`, `DueRunnerConfig::new`; `cell/src/due_runner/firing.rs` `DueRunner::{fire_purpose, fire_work, run_claimed}`; `cell/src/due_runner/ranges.rs` `DueRunner::run_bucket`; `cell/src/due_queue.rs` `DueRegisters::{retime, arm_indexed}`; `cell/src/records/due_reports.rs` `ControlRecords::apply_due_report` | `RTDB.Due.Report` (laws and `Controls` ablations) and `shells/due-report.json` |
 | S3-R11 Home restore records the marker and surviving cap, keeps the chain through feed eviction, and refuses versions inside the undone interval | `DbHead::{restored, check_not_undone}` and `Lineage::{restore, record_restore, undone_restore, last_restore_marker}` | `shells/restore-chain.json` and `nested_restores_chain_predecessor_markers_and_refuse_undone_intervals` |
@@ -1082,7 +1082,7 @@ The table says what is registered. A run record says what passed.
 | [`due_room`](../verus/due_room/area.json) | 8 | 11 | `rust/crates/tx/src/index_derive/due_room.rs` |
 | [`due_route`](../verus/due_route/area.json) | 6 | 4 | `rust/crates/cell-due/src/route_step.rs` |
 | [`due_row`](../verus/due_row/area.json) | 17 | 10 | `rust/crates/cell-due/src/due_runner/row_step.rs` |
-| [`due_scan`](../verus/due_scan/area.json) | 3 | 2 | `rust/crates/cell-due/src/scan_step.rs` |
+| [`due_scan`](../verus/due_scan/area.json) | 4 | 5 | `rust/crates/cell-due/src/scan_step.rs` |
 | [`due_tenure`](../verus/due_tenure/area.json) | 3 | 12 | `rust/crates/cell-due/src/due_runner/tenure.rs`, `rust/crates/effects/src/actor/exclusive.rs` |
 | [`due_tries`](../verus/due_tries/area.json) | 6 | 6 | `rust/crates/cell-due/src/attempt_step.rs` |
 | [`due_units`](../verus/due_units/area.json) | 3 | 3 | `rust/crates/maintenance/src/held_step.rs` |
@@ -1218,7 +1218,7 @@ The table says what is registered. A run record says what passed.
 | [`given_back`](../verus/given_back/area.json) | 13 | 9 | `rust/crates/cell/src/lifecycle/started_step.rs`, `rust/crates/cell/src/residency/left_step.rs`, `rust/crates/keys/src/keyrings/slot_users.rs` |
 | [`gone_answer`](../verus/gone_answer/area.json) | 4 | 3 | `rust/crates/cell-records/src/gone_answer.rs` |
 | [`grant_step`](../verus/grant_step/area.json) | 3 | 2 | `rust/crates/cell/src/lifecycle/seats/grant_step.rs` |
-| [`group_admission`](../verus/group_admission/area.json) | 5 | 4 | `rust/crates/query-operators/src/group_admission.rs` |
+| [`group_admission`](../verus/group_admission/area.json) | 6 | 6 | `rust/crates/query-operators/src/group_admission.rs` |
 | [`group_budget`](../verus/group_budget/area.json) | 10 | 9 | `rust/crates/writer/src/pipeline/writer/submission/group_budget.rs` |
 | [`group_filter`](../verus/group_filter/area.json) | 3 | 2 | `rust/crates/plan/src/group_filter.rs` |
 | [`group_key`](../verus/group_key/area.json) | 8 | 8 | `rust/crates/typed/src/query/tuple_expr/group_key.rs` |
@@ -1229,7 +1229,7 @@ The table says what is registered. A run record says what passed.
 | [`handle_lease`](../verus/handle_lease/area.json) | 5 | 5 | `rust/crates/session/src/node_runtime/registry/lease_step.rs` |
 | [`hash_split`](../verus/hash_split/area.json) | 31 | 16 | `rust/crates/query-operators/src/hash_split.rs` |
 | [`head_choice`](../verus/head_choice/area.json) | 6 | 5 | `rust/crates/database/src/head_choice.rs` |
-| [`head_cut`](../verus/head_cut/area.json) | 6 | 10 | `rust/crates/log/src/scoped_head/cut_walk.rs` |
+| [`head_cut`](../verus/head_cut/area.json) | 9 | 13 | `rust/crates/log/src/scoped_head/cut_walk.rs` |
 | [`head_gives_way`](../verus/head_gives_way/area.json) | 11 | 12 | `rust/crates/log/src/database_scope/end_step.rs` |
 | [`head_round`](../verus/head_round/area.json) | 4 | 6 | `rust/crates/log/src/segment_log/round_step.rs` |
 | [`head_step`](../verus/head_step/area.json) | 12 | 21 | `rust/crates/log/src/scoped_head/head_step.rs` |
@@ -1796,7 +1796,7 @@ The table says what is registered. A run record says what passed.
 | [`sql_scoping`](../verus/sql_scoping/area.json) | 1 | 2 | `rust/crates/sql/src/scoping.rs` |
 | [`stable_order`](../verus/stable_order/area.json) | 9 | 6 | `rust/crates/query-operators/src/sort/stable.rs` |
 | [`staged_over`](../verus/staged_over/area.json) | 6 | 7 | `rust/crates/log/src/staged.rs` |
-| [`staged_payload`](../verus/staged_payload/area.json) | 44 | 33 | `rust/crates/fold-persisted/src/history/staging/extensions.rs`, `rust/crates/fold-persisted/src/history/staging/pages.rs`, `rust/crates/format/src/cow_page/reference.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/varint.rs`, `rust/crates/writer/src/publication/balance.rs` |
+| [`staged_payload`](../verus/staged_payload/area.json) | 44 | 34 | `rust/crates/fold-persisted/src/history/staging/extensions.rs`, `rust/crates/fold-persisted/src/history/staging/pages.rs`, `rust/crates/format/src/cow_page/reference.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/varint.rs`, `rust/crates/writer/src/publication/balance.rs` |
 | [`staged_write`](../verus/staged_write/area.json) | 7 | 8 | `rust/crates/fold-persisted/src/live/state/rebind_step.rs`, `rust/crates/fold-persisted/src/live/transaction/placing_step.rs` |
 | [`stale_nomination`](../verus/stale_nomination/area.json) | 2 | 4 | `rust/crates/log/src/segment_log/nomination_step.rs` |
 | [`stamp_page`](../verus/stamp_page/area.json) | 3 | 3 | `rust/crates/format/src/dod/page.rs` |

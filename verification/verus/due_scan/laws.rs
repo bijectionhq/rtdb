@@ -1,35 +1,39 @@
 // The bounded scan of `DueRegisters::armed_row_deadlines` (`rtdb_cell_due::scan_step`): a page of armed row deadlines
-// examines at most its `scan` budget of index keys, however its lists come back.
-use crate::scan_step::scan_request;
+// examines at most its `scan` budget of index keys, however its lists come back, except while it has no place to name where
+// the next page resumes.
+use crate::scan_step::{next_request, scan_request};
 use vstd::prelude::*;
 
 verus! {
 
-/// Whatever each list returns (at most what it asked for, as the store promises), the keys a page examines never pass
-/// its budget, and a page stops asking once the budget is spent or a list says that it is the last one.
-pub fn a_page_examines_at_most_its_budget(scan: usize, page: usize, returned: &Vec<(usize, bool)>) -> (examined: usize)
-    ensures examined <= scan,
+/// One list of a page: the keys that the store gave, whether it was the last one, and whether the page had a place to name
+/// when it asked.
+pub struct Listed { pub given: usize, pub last: bool, pub named: bool }
+
+/// Whatever each list returns (at most what it asked for, as the store promises), the keys that a page examined pass its
+/// budget only by a list that it asked for without a place to name. `out.1` counts the lists that it asked for.
+pub fn a_page_passes_its_budget_only_without_a_place_to_name(scan: usize, page: usize, lists: &Vec<Listed>) -> (out: (usize, usize))
+    ensures
+        out.1 <= lists@.len(),
+        out.0 > scan ==> out.1 > 0 && !lists@[out.1 - 1].named,
 {
     let mut examined: usize = 0;
     let mut i: usize = 0;
-    while i < returned.len()
-        invariant examined <= scan, i <= returned.len(),
-        decreases returned.len() - i,
+    while i < lists.len()
+        invariant i <= lists@.len(), examined > scan ==> i > 0 && !lists@[i - 1].named,
+        decreases lists@.len() - i,
     {
-        let request = scan_request(scan, examined, page);
-        if request == 0 {
-            break;
-        }
-        let (given, last) = returned[i];
-        let listed = if given < request { given } else { request };
-        assert(examined + listed <= scan);
-        examined = examined + listed;
-        if last {
-            break;
-        }
+        let list = &lists[i];
+        let request = next_request(scan, examined, page, list.named);
+        if request == 0 { return (examined, i); }
+        let listed = if list.given < request { list.given } else { request };
+        // No page lists more keys than can be counted.
+        let Some(more) = examined.checked_add(listed) else { return (examined, i); };
+        examined = more;
         i = i + 1;
+        if list.last { return (examined, i); }
     }
-    examined
+    (examined, i)
 }
 
 /// A list that came back whole leaves the scan room to continue only while the budget lasts: a full list of a page

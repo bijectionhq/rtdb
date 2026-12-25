@@ -30,6 +30,7 @@ mod extensions;
 #[path = "../../../rust/crates/writer/src/publication/balance.rs"]
 mod balance;
 
+use balance::{amount, nonnegative};
 use codec::Image;
 use vstd::prelude::*;
 
@@ -216,12 +217,6 @@ fn reference_stock(size: u64, rows: &[Source]) {
     assert(charge == 0 <==> size == 0);
 }
 
-spec fn amount(chunks: Seq<u64>) -> int
-    decreases chunks.len(),
-{
-    if chunks.len() == 0 { 0 } else { chunks.last() as int + amount(chunks.drop_last()) }
-}
-
 proof fn contribution(charges: Seq<u64>, slot: int, next: u64)
     requires 0 <= slot < charges.len(),
     ensures
@@ -236,13 +231,6 @@ proof fn contribution(charges: Seq<u64>, slot: int, next: u64)
         contribution(charges.drop_last(), slot, next);
         assert(charges.update(slot, next).drop_last() =~= charges.drop_last().update(slot, next));
     }
-}
-
-proof fn nonnegative(xs: Seq<u64>)
-    ensures amount(xs) >= 0,
-    decreases xs.len(),
-{
-    if xs.len() > 0 { nonnegative(xs.drop_last()); }
 }
 
 #[derive(Clone, Copy)]
@@ -342,48 +330,6 @@ fn contribution_witness(used: u64, low: u64, high: u64)
     let refused = balance::revise(used, low, high, used);
     assert(fits == Ok(used));
     assert(refused matches Err(balance::Refusal::Exhausted));
-}
-
-/// The projected retirement loop permits every affordable sequence of
-/// charges with a zero limit and returns precisely its total.
-fn retire(used: u64, charges: &[u64]) -> (out: Option<(u64, u64)>)
-    ensures
-        out is Some <==> amount(charges@) <= used,
-        out matches Some((left, released)) ==> released == amount(charges@) && left + released == used,
-{
-    let mut remaining = used;
-    let mut i = 0;
-    while i < charges.len()
-        invariant
-            i <= charges@.len(),
-            remaining <= used,
-            remaining + amount(charges@.take(i as int)) == used,
-        decreases charges.len() - i,
-    {
-        assert(charges@.take(i + 1).drop_last() =~= charges@.take(i as int));
-        assert(charges@.take(i + 1).last() == charges@[i as int]);
-        let Ok(next) = balance::revise(remaining, charges[i], 0, 0) else {
-            proof { prefix_cost(charges@, i + 1); }
-            return None;
-        };
-        remaining = next;
-        i += 1;
-    }
-    assert(charges@.take(i as int) =~= charges@);
-    Some((remaining, used - remaining))
-}
-
-proof fn prefix_cost(xs: Seq<u64>, n: int)
-    requires 0 <= n <= xs.len(),
-    ensures amount(xs.take(n)) <= amount(xs),
-    decreases xs.len() - n,
-{
-    if n < xs.len() {
-        prefix_cost(xs.drop_last(), n);
-        assert(xs.take(n) =~= xs.drop_last().take(n));
-    } else {
-        assert(xs.take(n) =~= xs);
-    }
 }
 
 proof fn capacity(chunks: Seq<u64>)

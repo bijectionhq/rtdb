@@ -1,5 +1,5 @@
 {
-  "summary": "A page of armed row deadlines asks each list for the smaller of a page and what its scan budget has left, stops once the budget is spent or a list says that it is the last one, and so never examines more index keys than its budget, however its lists come back.",
+  "summary": "A page of armed row deadlines asks each list for the smaller of a page and what its scan budget has left, and stops once the budget is spent or a list says that it is the last one. It passes its budget only while it has no place to name where the next page resumes but the one it began at, because no page would otherwise get behind that place.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -11,8 +11,9 @@
   ],
   "required_functions": {
     "proof::scan_step::scan_request": "rust/crates/cell-due/src/scan_step.rs",
-    "proof::laws::a_page_examines_at_most_its_budget": "verification/verus/due_scan/laws.rs",
-    "proof::laws::a_whole_list_continues_only_within_budget": "verification/verus/due_scan/laws.rs"
+    "proof::laws::a_whole_list_continues_only_within_budget": "verification/verus/due_scan/laws.rs",
+    "proof::scan_step::next_request": "rust/crates/cell-due/src/scan_step.rs",
+    "proof::laws::a_page_passes_its_budget_only_without_a_place_to_name": "verification/verus/due_scan/laws.rs"
   },
   "controls": {
     "asks_a_whole_page_past_the_budget": {
@@ -28,6 +29,57 @@
         {
           "file": "rust/crates/cell-due/src/scan_step.rs",
           "function": "scan_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_with_a_place_to_name_goes_past_its_budget": {
+      "defect": "A page asks on past its budget although it has a place to name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "find": "if request == 0 && !named { page }",
+          "replace": "if request == 0 { page }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "function": "next_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_where_it_began": {
+      "defect": "A page without a place to name ends at its budget, so the next one begins at the same place.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "find": "if request == 0 && !named { page }",
+          "replace": "if false { page }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "function": "next_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_budget_of_a_named_page_is_not_promised": {
+      "defect": "The request of a page with a place to name promises nothing about its budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "find": "        named ==> (examined as int + out as int <= scan as int || out == 0),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_scan/laws.rs",
+          "function": "a_page_passes_its_budget_only_without_a_place_to_name",
           "category": "postcondition not satisfied"
         }
       ]
@@ -48,9 +100,9 @@
       ],
       "expect": [
         {
-          "file": "verification/verus/due_scan/laws.rs",
-          "function": "a_page_examines_at_most_its_budget",
-          "category": "assertion failed"
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "function": "next_request",
+          "category": "postcondition not satisfied"
         },
         {
           "file": "verification/verus/due_scan/laws.rs",

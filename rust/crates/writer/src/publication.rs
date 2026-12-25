@@ -2,6 +2,7 @@
 
 use rtdb_typed::submit::{AdapterWriter, SubmitGrant};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod balance;
 mod directory;
 mod stock;

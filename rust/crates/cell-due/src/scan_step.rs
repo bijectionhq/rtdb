@@ -2,7 +2,8 @@
 //! within its examination budget.
 //!
 //! A scan may examine at most `scan` keys and lists at most `page` keys at a time. After `examined` keys it asks for the
-//! smaller of what the budget has left and a page, and stops when nothing is left. The page that a list gives says itself
+//! smaller of what the budget has left and a page, and stops when nothing is left. One page goes on past its budget: the one
+//! that has no place to resume at but the one it began at ([`next_request`]). The page that a list gives says itself
 //! whether more keys follow (`rtdb_value::page`). `verification/verus/due_scan` mounts this file; there is no Lean rule
 //! (a work bound).
 
@@ -25,6 +26,26 @@ pub fn scan_request(scan: usize, examined: usize, page: usize) -> usize {
     }
     let left = scan - examined;
     if left < page { left } else { page }
+}
+
+/// The keys that the next list asks for in a page that must name where the next page resumes. `named` says whether it has a
+/// place to name that lies behind the one it began at. Without one the page asks on past its budget, because the next page
+/// would begin at the same place and no page would ever get behind it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= page,
+        named ==> (examined as int + out as int <= scan as int || out == 0),
+        out == 0 <==> (page == 0 || (named && examined >= scan)),
+))]
+pub fn next_request(scan: usize, examined: usize, page: usize, named: bool) -> usize {
+    let request = scan_request(scan, examined, page);
+    if request == 0 && !named { page } else { request }
+}
+
+#[test]
+fn a_page_ends_at_its_budget_once_it_has_a_place_to_name() {
+    assert_eq!((next_request(8, 6, 4, true), next_request(8, 6, 4, false)), (2, 2));
+    assert_eq!((next_request(8, 8, 4, true), next_request(8, 8, 4, false)), (0, 4));
 }
 
 #[test]

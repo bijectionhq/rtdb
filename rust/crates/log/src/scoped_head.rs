@@ -1838,9 +1838,9 @@ async fn recovered_cut(
     if at < segment.genesis.base { return Err(malformed()); }
     let carried = previous.pending.map(|(position, time)| (position.0, time));
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
-    let mut through = at;
-    while through >= segment.genesis.base {
-        let from = cut_walk::page_from(segment.genesis.base.0, through.0, PAGE);
+    let mut down = cut_walk::Down::begin(segment.genesis.base.0, at.0);
+    while let Some((from, through)) = down.asks(PAGE) {
+        let through = Lsn(through);
         let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await.map_err(crate::log_error)?;
         let page = match fenced_page(page.from, page.records.len(), from, through).ok_or_else(malformed)? {
             FencedPage::Complete => page,
@@ -1872,7 +1872,7 @@ async fn recovered_cut(
             cut.time_micros = Some(time);
             return Ok(cut);
         }
-        through = Lsn(page.from.0 - 1);
+        down.went(page.from.0);
     }
     cut.pending = cut.pending.or(previous.pending);
     Ok(cut)

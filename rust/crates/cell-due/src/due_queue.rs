@@ -1480,13 +1480,11 @@ impl DueRegisters<'_> {
             // `after` walks the index. `told` is the furthest place that names nothing the caller may not see.
             let mut told = after.clone();
             'shard: loop {
-                let request = match crate::scan_step::scan_request(scan, examined, REPAIR_PAGE) {
-                    0 if resumed.as_ref().is_none_or(|start| told > *start) => {
-                        return Ok(ArmedDeadlinePage { deadlines, unjudged, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
-                    }
-                    0 => REPAIR_PAGE,
-                    request => request,
-                };
+                let named = resumed.as_ref().is_none_or(|start| told > *start);
+                let request = crate::scan_step::next_request(scan, examined, REPAIR_PAGE, named);
+                if request == 0 {
+                    return Ok(ArmedDeadlinePage { deadlines, unjudged, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
+                }
                 let page = self.store.list(&prefix, Some(&after), request).await?;
                 let complete = page.is_last();
                 for key in page.into_items() {

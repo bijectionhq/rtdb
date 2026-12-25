@@ -1,5 +1,5 @@
 {
-  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar. The same admission law governs replacing one held contribution, growth at installation and release. A slot-indexed replay conserves the total under arbitrary limit changes.",
+  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar. The same admission law governs replacing one held contribution, growth at installation and release. Retirement gives back each charge once and refuses more than was charged. A slot-indexed replay conserves the total under arbitrary limit changes.",
   "macros": [
     "codec-derive"
   ],
@@ -54,16 +54,16 @@
     "proof::balance::permits": "rust/crates/writer/src/publication/balance.rs",
     "proof::balance::revise": "rust/crates/writer/src/publication/balance.rs",
     "proof::contribution": "verification/verus/staged_payload/proof.rs",
-    "proof::nonnegative": "verification/verus/staged_payload/proof.rs",
     "proof::settlement": "verification/verus/staged_payload/proof.rs",
     "proof::balance_witness": "verification/verus/staged_payload/proof.rs",
     "proof::contribution_witness": "verification/verus/staged_payload/proof.rs",
     "proof::renew_balance": "verification/verus/staged_payload/proof.rs",
-    "proof::retire": "verification/verus/staged_payload/proof.rs",
-    "proof::prefix_cost": "verification/verus/staged_payload/proof.rs",
     "proof::varint::fits": "rust/crates/value/src/varint.rs",
     "proof::varint::width": "rust/crates/value/src/varint.rs",
-    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs"
+    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs",
+    "proof::balance::retire": "rust/crates/writer/src/publication/balance.rs",
+    "proof::balance::nonnegative": "rust/crates/writer/src/publication/balance.rs",
+    "proof::balance::prefix_cost": "rust/crates/writer/src/publication/balance.rs"
   },
   "controls": {
     "a_payload_has_no_length": {
@@ -576,23 +576,6 @@
         }
       ]
     },
-    "report_remainder": {
-      "defect": "Retirement reports what remains in the stock.",
-      "mutate": [
-        {
-          "file": "verification/verus/staged_payload/proof.rs",
-          "find": "Some((remaining, used - remaining))",
-          "replace": "Some((remaining, remaining))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/staged_payload/proof.rs",
-          "function": "retire",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "pages_consume_answers_false": {
       "defect": "`consume` answers `false` where it must answer `true`.",
       "mutate": [
@@ -624,6 +607,40 @@
           "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_reports_what_it_released": {
+      "defect": "Retirement reports what it released as what is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "    Some(remaining)\n}",
+          "replace": "    Some(used - remaining)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "retire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_part_keeps_its_charge": {
+      "defect": "A retired part gives nothing back.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "revise(remaining, charges[next], 0, 0)",
+          "replace": "revise(remaining, 0, 0, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "retire",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

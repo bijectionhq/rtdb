@@ -15,7 +15,7 @@ use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlace
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::{DecisionVisibility, RowAnswers}, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
 
-use super::{balance::{Refusal, revise}, stock::part_charge};
+use super::{balance::{Refusal, retire, revise}, stock::part_charge};
 use crate::pipeline::writer::publication_step::release_stands;
 
 pub struct Directory<'a> {
@@ -335,17 +335,17 @@ impl<'a> Directory<'a> {
     async fn remove_leaves<'p>(
         &self, root: &StagingRoot, parts: impl IntoIterator<Item = (Vec<u8>, &'p PartKey, &'p StagingPartRef)>,
     ) -> Result<(u64, StagingRootEdit)> {
-        let mut remaining = root.charged_bytes();
+        let mut charges = Vec::new();
         let mut keys = BTreeSet::new();
         let mut custody = BTreeSet::new();
         for (key, address, part) in parts {
-            let charge = stored_charge(address, &key, part)
-                .ok_or_else(|| invalid("The staged part charge overflowed"))?;
-            remaining = revise(remaining, charge, 0, 0)
-                .map_err(|_| invalid("The staged parts exceed their staging balance"))?;
+            charges.push(stored_charge(address, &key, part)
+                .ok_or_else(|| invalid("The staged part charge overflowed"))?);
             custody.extend(part.units().iter().map(|unit| custody_key(*unit, &key)));
             if !keys.insert(key) { return Err(invalid("The same staged part is being retired twice")); }
         }
+        let remaining = retire(root.charged_bytes(), &charges)
+            .ok_or_else(|| invalid("The staged parts exceed their staging balance"))?;
         let released = root.charged_bytes() - remaining;
         let edit = self.edit(
             root, keys.into_iter().map(Edit::Delete).collect(), custody.into_iter().map(Edit::Delete).collect(),

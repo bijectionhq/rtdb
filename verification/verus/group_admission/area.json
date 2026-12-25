@@ -11,7 +11,8 @@
     "proof::group_admission::Admission::after": "rust/crates/query-operators/src/group_admission.rs",
     "proof::group_admission::Admission::is_closed": "rust/crates/query-operators/src/group_admission.rs",
     "proof::group_admission::Admission::room": "rust/crates/query-operators/src/group_admission.rs",
-    "proof::laws::every_key_has_one_place": "verification/verus/group_admission/laws.rs"
+    "proof::laws::every_key_has_one_place": "verification/verus/group_admission/laws.rs",
+    "proof::group_admission::Admission::takes": "rust/crates/query-operators/src/group_admission.rs"
   },
   "controls": {
     "the_admission_opens_again": {
@@ -78,6 +79,40 @@
         {
           "file": "rust/crates/query-operators/src/group_admission.rs",
           "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_of_a_held_key_closes_the_admission": {
+      "defect": "A row of a key that is held is judged like a new key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "find": "        if !begins { return (self, true); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_without_room_is_held": {
+      "defect": "A new key is held although it closed the admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "find": "(behind, !behind.is_closed())",
+          "replace": "(behind, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "function": "takes",
           "category": "postcondition not satisfied"
         }
       ]

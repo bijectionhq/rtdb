@@ -85,6 +85,60 @@ pub(super) fn page_from(base: u64, through: u64, page: u64) -> u64 {
     if through - base < page { base } else { through - (page - 1) }
 }
 
+/// A walk of the segment from its cut down to its first position. It is over when no position is left.
+pub(super) struct Down {
+    base: u64,
+    /// The highest position that is not read. None once all are.
+    through: Option<u64>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Down {
+    pub closed spec fn base(self) -> int { self.base as int }
+
+    /// How many positions are not read. They are the lowest ones of the segment.
+    pub closed spec fn left(self) -> int {
+        match self.through { Some(through) => through - self.base + 1, None => 0 }
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Down {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires base <= cut,
+        ensures out.base() == base, out.left() == cut - base + 1,
+    ))]
+    pub(super) fn begin(base: u64, cut: u64) -> Self { Self { base, through: Some(cut) } }
+
+    /// The first and the last position of the next page, which holds at most `page` rows.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires 0 < page, 0 <= self.left(),
+        ensures match out {
+            Some((from, through)) => self.base() <= from <= through && through - from < page
+                && through == self.base() + self.left() - 1 && (from == self.base() || through - from == page - 1),
+            None => self.left() <= 0,
+        },
+    ))]
+    pub(super) fn asks(&self, page: u64) -> Option<(u64, u64)> {
+        let through = match self.through { Some(through) => through, None => return None };
+        if through < self.base { return None; }
+        Some((page_from(self.base, through, page), through))
+    }
+
+    /// Every position from `from` upward was read and gave no time.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).base() <= from < old(self).base() + old(self).left(),
+        ensures final(self).base() == old(self).base(), final(self).left() == from - old(self).base(),
+    ))]
+    pub(super) fn went(&mut self, from: u64) {
+        self.through = if from > self.base { Some(from - 1) } else { None };
+    }
+}
+
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum FencedPage {
     Complete,

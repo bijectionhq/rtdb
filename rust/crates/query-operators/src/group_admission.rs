@@ -10,6 +10,23 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Admission {
+    /// The admission after a new key that takes `bytes`.
+    pub open spec fn grown(self, first: bool, bytes: usize) -> Admission {
+        match self {
+            Admission::Room(left) if first || bytes <= left =>
+                Admission::Room(if bytes <= left { (left - bytes) as usize } else { 0 }),
+            Admission::Room(_) => Admission::Closed,
+            _ => self,
+        }
+    }
+}
+
+}
+
 #[derive(Clone, Copy)]
 pub enum Admission {
     /// Every key is held, because there is no disk to go to.
@@ -35,14 +52,7 @@ impl Admission {
 
     /// The admission after a new key that takes `bytes`. The key is held unless this is closed. The first group is held
     /// also without room, so that each pass over a file on disk holds one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (match self {
-            Admission::Room(left) if first || bytes <= left =>
-                Admission::Room(if bytes <= left { (left - bytes) as usize } else { 0 }),
-            Admission::Room(_) => Admission::Closed,
-            _ => self,
-        }),
-    ))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.grown(first, bytes)))]
     pub fn after(self, first: bool, bytes: usize) -> Self {
         match self {
             Self::Room(left) if bytes <= left => Self::Room(left - bytes),
@@ -51,6 +61,19 @@ impl Admission {
             Self::Free => Self::Free,
             Self::Closed => Self::Closed,
         }
+    }
+
+    /// What becomes of one row: the admission behind it, and whether it is held. `begins` says that no row of its key was held
+    /// before, `first` that there is no group yet, and `bytes` what a new group of its key takes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            !begins ==> out == (self, true),
+            begins ==> out.0 == self.grown(first, bytes) && out.1 == !(out.0 is Closed),
+    ))]
+    pub fn takes(self, begins: bool, first: bool, bytes: usize) -> (Self, bool) {
+        if !begins { return (self, true); }
+        let behind = self.after(first, bytes);
+        (behind, !behind.is_closed())
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Closed)))]
