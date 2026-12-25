@@ -562,7 +562,7 @@ impl BlobStore for FsBlobStore {
         self.io
             .run(ctx, move || {
                 let path = root.join(key.as_str());
-                let mut file = lock.lock(custody)?.find(&key, &worker, Step::Before)?
+                let mut file = lock.find(&key, &worker, custody)?
                     .ok_or_else(|| Error::MissingObject(key.to_string()))?;
                 let length = file.metadata().map_err(|error| Error::io(&path, error))?.len();
                 let Some(range) = range else {
@@ -605,7 +605,11 @@ impl BlobStore for FsBlobStore {
         let worker = Arc::downgrade(&caller);
         let custody = self.custody;
         let lock = self.cas_lock.clone();
-        self.io.run(ctx, move || lock.lock(custody)?.meta(&key, &worker, Step::Before)).await
+        let root = Arc::clone(&self.root);
+        self.io.run(ctx, move || {
+            let file = lock.find(&key, &worker, custody)?.ok_or_else(|| Error::MissingObject(key.to_string()))?;
+            object_metadata::read(&file, &root.join(key.as_str()), &key)
+        }).await
     }
 
     async fn get_tagged(
@@ -622,14 +626,10 @@ impl BlobStore for FsBlobStore {
         self.io
             .run(ctx, move || {
                 let path = root.join(key.as_str());
-                let (mut file, tag) = {
-                    let mut guard = lock.lock(custody)?;
-                    let Some(file) = guard.find(&key, &worker, Step::Before)? else {
-                        return Ok(None);
-                    };
-                    let tag = object_metadata::read(&file, &path, &key)?.tag;
-                    (file, tag)
+                let Some(mut file) = lock.find(&key, &worker, custody)? else {
+                    return Ok(None);
                 };
+                let tag = object_metadata::read(&file, &path, &key)?.tag;
                 let mut bytes = Vec::new();
                 let mut chunk = [0; 16 * 1024];
                 let mut interrupt = rtdb_effects::buggify!("store_fs::interrupt_tagged_read");
@@ -993,7 +993,7 @@ impl LocalFiles for FsBlobStore {
         let lock = self.cas_lock.clone();
         self.io
             .run(&ctx, move || {
-                let file = lock.lock(custody)?.find(&key, &worker, Step::Before)?
+                let file = lock.find(&key, &worker, custody)?
                     .ok_or_else(|| Error::MissingObject(key.to_string()))?;
                 let length = file.metadata().map_err(|error| Error::io(root.join(key.as_str()), error))?.len();
                 Ok(LocalFile::from_file(file, length))

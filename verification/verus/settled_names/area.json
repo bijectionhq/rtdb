@@ -1,5 +1,5 @@
 {
-  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects.",
+  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name.",
   "caller_sources": [
     "rust/crates/store-fs/src/names.rs"
   ],
@@ -19,7 +19,8 @@
     "proof::laws::a_failed_sync_after_a_change_is_unknown": "verification/verus/settled_names/laws.rs",
     "proof::laws::a_lock_forgets_what_others_changed": "verification/verus/settled_names/laws.rs",
     "proof::laws::an_announced_change_misleads_nobody": "verification/verus/settled_names/laws.rs",
-    "proof::laws::a_synced_directory_is_remembered": "verification/verus/settled_names/laws.rs"
+    "proof::laws::a_synced_directory_is_remembered": "verification/verus/settled_names/laws.rs",
+    "proof::laws::a_count_that_stands_covers_what_was_seen": "verification/verus/settled_names/laws.rs"
   },
   "controls": {
     "an_answer_follows_a_failed_sync": {

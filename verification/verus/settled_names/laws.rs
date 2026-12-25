@@ -51,6 +51,20 @@ fn a_lock_forgets_what_others_changed(
     if is_changed(held, count) { Ghost(Set::empty()) } else { Ghost(durable) }
 }
 
+/// NAMES-6: a read without the lock may rely on what the handle remembers while the count stands. It looked before it compared the
+/// count, so each change that it could see is one that was announced by then.
+fn a_count_that_stands_covers_what_was_seen(
+    held: u64, count: u64, Ghost(durable): Ghost<Set<int>>, Ghost(unsynced): Ghost<Set<int>>, Ghost(directory): Ghost<int>,
+) -> (out: bool)
+    requires
+        holds(held, durable, count, unsynced),
+        durable.contains(directory),
+    ensures
+        out ==> !unsynced.contains(directory),
+{
+    !is_changed(held, count)
+}
+
 /// NAMES-4: a change that is announced before it is made, and whose writer may die before the sync, misleads nobody: neither
 /// the handle that makes it nor any other.
 fn an_announced_change_misleads_nobody(
