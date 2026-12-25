@@ -24,6 +24,9 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod debt;
 mod decision;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod edits;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod enrolled;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -31,6 +34,7 @@ mod enrolled;
 mod key;
 mod layout;
 use debt::ReactionDebtSlot;
+use edits::{Given, Repartition, has_room, layout_fits, may_give_up, may_withdraw};
 pub use debt::{ReactionDebt, ReactionDebtCounts};
 pub use layout::{LayoutRead, LayoutToken, LayoutWitness};
 pub use decision::{EnrollmentEdit, InterestIndex, ReactionDecision, ReactionRegistry, ReactionSlotEdit};
@@ -39,7 +43,7 @@ pub const MAX_OWNER_INTERESTS: u32 = 32;
 pub const MAX_DATABASE_INTERESTS: u32 = 256;
 
 pub fn require_stock(owner: u32, database: u32) -> Result<()> {
-    if owner >= MAX_OWNER_INTERESTS || database >= MAX_DATABASE_INTERESTS {
+    if !has_room(owner, database, MAX_OWNER_INTERESTS, MAX_DATABASE_INTERESTS) {
         return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The reaction enrollment quota is full"));
     }
     Ok(())
@@ -76,9 +80,7 @@ impl AdmittedInterest {
 
     pub fn check(&self) -> Result<()> {
         self.interest.check()?;
-        if self.interest.keyed().is_some() != self.layout_generation.is_some()
-            || self.layout_generation.is_some_and(|generation| generation < self.enrolled_at || generation == Version(0))
-        {
+        if !layout_fits(self.interest.keyed().is_some(), self.layout_generation.map(|generation| generation.0), self.enrolled_at.0) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The enrollment does not have a valid keyed layout generation"));
         }
@@ -93,20 +95,20 @@ impl AdmittedInterest {
 
     pub fn repartition(&mut self, principal: Digest, expected: Version, count: LaneCount, at: Version) -> Result<()> {
         self.require_principal(principal)?;
-        let Some(keyed) = &mut self.interest.keyed else {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "Repartition requires a keyed enrollment"));
-        };
-        if self.layout_generation != Some(expected) {
-            return Err(stale_layout());
+        let layout = self.layout_generation.map(|generation| generation.0);
+        let same_count = self.interest.keyed().is_some_and(|keyed| keyed.count == count);
+        match (edits::repartition(self.interest.keyed().is_some(), layout, expected.0, same_count, at.0), &mut self.interest.keyed) {
+            (Repartition::Moves, Some(keyed)) => {
+                keyed.count = count;
+                self.layout_generation = Some(at);
+                Ok(())
+            }
+            (Repartition::NotKeyed, _) | (_, None) => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Repartition requires a keyed enrollment")),
+            (Repartition::Stale, _) => Err(stale_layout()),
+            (Repartition::Unchanged, _) => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Repartition must change the lane count at a later ordered version")),
         }
-        if count == keyed.count || at <= expected {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "Repartition must change the lane count at a later ordered version"));
-        }
-        keyed.count = count;
-        self.layout_generation = Some(at);
-        Ok(())
     }
 
     pub fn require_principal(&self, principal: Digest) -> Result<()> {
@@ -549,11 +551,10 @@ pub enum OwedWork {
 impl OwedWork {
     /// Judges a withdrawal against the slots its enrollment holds. A consumed wake holds none.
     pub fn admit(self, owes: bool) -> Result<()> {
-        match self {
-            Self::Refuse if owes => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
-                "The reaction enrollment still owes work")),
-            Self::Refuse | Self::GiveUp => Ok(()),
+        if !may_withdraw(owes, self == Self::GiveUp) {
+            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "The reaction enrollment still owes work"));
         }
+        Ok(())
     }
 }
 
@@ -611,7 +612,7 @@ impl ReactionMutation {
             Self::Advance { interest, place, event, through, lost } => {
                 let whole = lost.is_some_and(|lost| lost.reason == LossReason::Erased);
                 !interest.is_nil() && !event.is_nil() && key::advance_names(place, MAX_KEY_BYTES, whole)
-                    && lost.is_none_or(|lost| lost.through <= *through && (!whole || lost.through == *through))
+                    && may_give_up(lost.map(|lost| Given { whole, through: lost.through.0 }), through.0)
             }
             Self::Lane(edit) => {
                 let (lane, firing) = edit.commit.firing();

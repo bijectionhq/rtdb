@@ -13,6 +13,9 @@ use crate::fence::FenceIncarnation;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resume;
+use resume::{Resume, resume};
 
 const VERSIONS_PER_PAGE: usize = 16;
 
@@ -54,18 +57,15 @@ pub fn page<Versions: IntoIterator<Item = Version>>(
             "A named-global subscription selects one to 64 valid keys"));
     }
     let Some(after) = after else { return Ok(Page { cursor: head, changes: Vec::new() }); };
-    if after.incarnation != head.incarnation {
-        return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::IncarnationChanged).code(),
-            "The named-global subscription must reopen after restore"));
-    }
-    if after.position < floor {
-        return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(),
+    match resume(after.incarnation == head.incarnation, after.position.0, floor.0, head.position.0) {
+        Resume::Reads => {}
+        Resume::Reopened => return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::IncarnationChanged).code(),
+            "The named-global subscription must reopen after restore")),
+        Resume::Retired => return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(),
             "The named-global cursor is below the retained floor")
-            .with_context("position", after.position.0.into()).with_context("floor", floor.0.into()));
-    }
-    if after.position > head.position {
-        return Err(Anomaly::from_code(Kind::Busy(BusyKind::BasisAhead).code(),
-            "The named-global cursor is ahead of the applied head"));
+            .with_context("position", after.position.0.into()).with_context("floor", floor.0.into())),
+        Resume::Ahead => return Err(Anomaly::from_code(Kind::Busy(BusyKind::BasisAhead).code(),
+            "The named-global cursor is ahead of the applied head")),
     }
 
     let mut changes = Vec::new();
@@ -76,11 +76,10 @@ pub fn page<Versions: IntoIterator<Item = Version>>(
     changes.sort_unstable();
     let positions: Vec<_> = changes.iter().map(|(generation, _)| generation.0).collect();
     let count = page_cut::page_cut(&positions, VERSIONS_PER_PAGE);
-    let position = match changes.get(..count).and_then(<[_]>::last) {
-        Some(&(last, _)) if count < changes.len() => last,
-        _ => head.position,
-    };
-    let cursor = Cursor { position, ..head };
+    let last = changes.get(..count).and_then(<[_]>::last).map(|(last, _)| last.0);
+    // A page that leaves changes out holds one, by the contract of `page_cut`.
+    let position = resume::cursor(count >= changes.len(), last, head.position.0).unwrap_or(after.position.0);
+    let cursor = Cursor { position: Version(position), ..head };
     let changes = changes.into_iter().take(count).map(|(generation, key)| Change { generation, key: key.clone() }).collect();
     Ok(Page { cursor, changes })
 }

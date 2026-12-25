@@ -3155,6 +3155,12 @@
         "rtdb_typed::fence::issued::issued_form": "rust/crates/typed/src/fence/issued.rs",
         "rtdb_typed::fence::issued::issued_of": "rust/crates/typed/src/fence/issued.rs",
         "rtdb_typed::fence::issued::one_issued": "rust/crates/typed/src/fence/issued.rs",
+        "rtdb_typed::fence::issuer_order::admits": "rust/crates/typed/src/fence/issuer_order.rs",
+        "rtdb_typed::fence::issuer_order::enrolled": "rust/crates/typed/src/fence/issuer_order.rs",
+        "rtdb_typed::fence::issuer_order::follows": "rust/crates/typed/src/fence/issuer_order.rs",
+        "rtdb_typed::fence::issuer_order::place": "rust/crates/typed/src/fence/issuer_order.rs",
+        "rtdb_typed::fence::issuer_order::stands": "rust/crates/typed/src/fence/issuer_order.rs",
+        "rtdb_typed::fence::issuer_order::turned": "rust/crates/typed/src/fence/issuer_order.rs",
         "rtdb_typed::fence::lineage::FenceLineage::cmp": "rust/crates/typed/src/fence/lineage.rs",
         "rtdb_typed::fence::lineage::FenceLineage::eq": "rust/crates/typed/src/fence/lineage.rs",
         "rtdb_typed::fence::lineage::FenceLineage::first": "rust/crates/typed/src/fence/lineage.rs",
@@ -3313,7 +3319,6 @@
         "rtdb_typed::liveness::ends_by_time": "rust/crates/typed/src/liveness.rs",
         "rtdb_typed::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
         "rtdb_typed::liveness::judged_at": "rust/crates/typed/src/liveness.rs",
-        "rtdb_typed::maintained::byte_sums::a_prefix_is_no_larger": "rust/crates/typed/src/maintained/byte_sums.rs",
         "rtdb_typed::maintained::bags::a_count_fits": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::adjust": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::an_entry_has_the_copies": "rust/crates/typed/src/maintained/bags.rs",
@@ -3324,6 +3329,7 @@
         "rtdb_typed::maintained::bags::one_value_has_one_count": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::settle": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::the_change_is_added": "rust/crates/typed/src/maintained/bags.rs",
+        "rtdb_typed::maintained::byte_sums::a_prefix_is_no_larger": "rust/crates/typed/src/maintained/byte_sums.rs",
         "rtdb_typed::maintained::byte_sums::admit_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
         "rtdb_typed::maintained::byte_sums::one_part": "rust/crates/typed/src/maintained/byte_sums.rs",
         "rtdb_typed::maintained::byte_sums::sum_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
@@ -3549,6 +3555,8 @@
         "rtdb_typed::submit::fit::mask": "rust/crates/typed/src/submit/fit.rs",
         "rtdb_typed::submit::fit::project": "rust/crates/typed/src/submit/fit.rs",
         "rtdb_typed::submit::global_changes::page_cut::page_cut": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
+        "rtdb_typed::submit::global_changes::resume::cursor": "rust/crates/typed/src/submit/global_changes/resume.rs",
+        "rtdb_typed::submit::global_changes::resume::resume": "rust/crates/typed/src/submit/global_changes/resume.rs",
         "rtdb_typed::submit::guard_order::part_of": "rust/crates/typed/src/submit/guard_order.rs",
         "rtdb_typed::submit::guard_order::start": "rust/crates/typed/src/submit/guard_order.rs",
         "rtdb_typed::submit::instant::Instant::at_commit": "rust/crates/typed/src/submit/instant.rs",
@@ -3567,6 +3575,15 @@
         "rtdb_typed::submit::reaction::debt::ReactionDebtCounts::observation": "rust/crates/typed/src/submit/reaction/debt.rs",
         "rtdb_typed::submit::reaction::debt::ReactionDebtCounts::turned": "rust/crates/typed/src/submit/reaction/debt.rs",
         "rtdb_typed::submit::reaction::debt::ReactionDebtSlot::due": "rust/crates/typed/src/submit/reaction/debt.rs",
+        "rtdb_typed::submit::reaction::edits::first_within": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::has_room": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::layout_fits": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::lies_within": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::may_consume": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::may_edit": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::may_give_up": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::may_withdraw": "rust/crates/typed/src/submit/reaction/edits.rs",
+        "rtdb_typed::submit::reaction::edits::repartition": "rust/crates/typed/src/submit/reaction/edits.rs",
         "rtdb_typed::submit::reaction::enrolled::Enrolled::none": "rust/crates/typed/src/submit/reaction/enrolled.rs",
         "rtdb_typed::submit::reaction::enrolled::Enrolled::note": "rust/crates/typed/src/submit/reaction/enrolled.rs",
         "rtdb_typed::submit::reaction::enrolled::Enrolled::precedes": "rust/crates/typed/src/submit/reaction/enrolled.rs",
@@ -4158,6 +4175,108 @@
           "file": "rust/crates/typed/src/judge/held_account.rs",
           "find": "        if version.taken {\n            out.lost += 1;",
           "replace": "        if version.taken {\n            out.ahead += 1;"
+        },
+        "two_lineages_of_one_edition_are_one_issuer": {
+          "function": "rtdb_typed::fence::issuer_order::place",
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "    } else {\n        Place::Clash\n    }\n}\n\n/// Why",
+          "replace": "    } else {\n        Place::Same\n    }\n}\n\n/// Why"
+        },
+        "an_issuer_ahead_of_the_register_acts": {
+          "function": "rtdb_typed::fence::issuer_order::turned",
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "Place::Newer => Some(Turned::Behind),",
+          "replace": "Place::Newer => None,"
+        },
+        "a_newer_enrollment_inherits_the_claims_of_the_older_one": {
+          "function": "rtdb_typed::fence::issuer_order::enrolled",
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "Place::Older => Some(Enrolled { keeps: false, active }),",
+          "replace": "Place::Older => Some(Enrolled { keeps: false, active: was_active || active }),"
+        },
+        "a_later_stamp_forgets_a_sealed_ledger": {
+          "function": "rtdb_typed::fence::issuer_order::follows",
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "    if !ids_kept { return false; }\n",
+          "replace": ""
+        },
+        "a_stamp_seals_past_its_own_issuer": {
+          "function": "rtdb_typed::fence::issuer_order::stands",
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "    !lists_own && seal.ledger.same(issuer.ledger) && !matches!(issuer.cmp(&seal), Ordering::Less)",
+          "replace": "    !lists_own && seal.ledger.same(issuer.ledger)"
+        },
+        "an_issuer_seals_past_the_stamp": {
+          "function": "rtdb_typed::fence::issuer_order::admits",
+          "file": "rust/crates/typed/src/fence/issuer_order.rs",
+          "find": "        Asked::Seal { listed, own_ledger, within } => listed || (own_ledger && within),\n        Asked::Confirm { own_lineage } => own_lineage,\n        Asked::Stamp { same } => same,\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        Asked::Seal { listed, own_ledger, within: _ } => listed || own_ledger,\n        Asked::Confirm { own_lineage } => own_lineage,\n        Asked::Stamp { same } => same,\n    }\n}\n\n#[cfg(test)]"
+        },
+        "a_commit_registers_an_enrollment_that_it_advanced": {
+          "function": "rtdb_typed::submit::reaction::edits::may_edit",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {\n    match does {\n        Does::Registers => !registered && !advanced,",
+          "replace": "fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {\n    match does {\n        Does::Registers => !registered,"
+        },
+        "an_owner_enrolls_past_the_quota": {
+          "function": "rtdb_typed::submit::reaction::edits::has_room",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "    owner < most_of_owner && database < most_of_database\n",
+          "replace": "    owner <= most_of_owner && database < most_of_database\n"
+        },
+        "a_keyed_enrollment_has_no_layout": {
+          "function": "rtdb_typed::submit::reaction::edits::layout_fits",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "        None => !keyed,",
+          "replace": "        None => true,"
+        },
+        "a_stale_layout_is_repartitioned": {
+          "function": "rtdb_typed::submit::reaction::edits::repartition",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "        Some(generation) if generation == expected => {",
+          "replace": "        Some(generation) if generation <= expected => {"
+        },
+        "a_cursor_from_before_the_enrollment_is_taken": {
+          "function": "rtdb_typed::submit::reaction::edits::lies_within",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "    enrolled_at <= through && (whole || selected)\n",
+          "replace": "    whole || selected\n"
+        },
+        "part_of_the_loss_of_an_enrollment_is_settled": {
+          "function": "rtdb_typed::submit::reaction::edits::may_give_up",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "if given.whole { given.through == through } else { given.through <= through }",
+          "replace": "given.through <= through"
+        },
+        "a_cursor_is_consumed_through_its_own_commit": {
+          "function": "rtdb_typed::submit::reaction::edits::may_consume",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "{ names_event && through < at }",
+          "replace": "{ names_event && through <= at }"
+        },
+        "an_enrollment_that_owes_work_ends_unasked": {
+          "function": "rtdb_typed::submit::reaction::edits::may_withdraw",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "{ !owes || gives_up }",
+          "replace": "{ true }"
+        },
+        "a_change_past_the_range_wakes_its_interest": {
+          "function": "rtdb_typed::submit::reaction::edits::first_within",
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "    let met = at < hashes.len() && (hashes[at] as u64) < end;",
+          "replace": "    let met = at < hashes.len();"
+        },
+        "a_retired_cursor_reads_on": {
+          "function": "rtdb_typed::submit::global_changes::resume::resume",
+          "file": "rust/crates/typed/src/submit/global_changes/resume.rs",
+          "find": "    } else if after < floor {\n        Resume::Retired\n",
+          "replace": "    } else if after < floor {\n        Resume::Reads\n"
+        },
+        "a_cut_page_moves_its_cursor_to_the_head": {
+          "function": "rtdb_typed::submit::global_changes::resume::cursor",
+          "file": "rust/crates/typed/src/submit/global_changes/resume.rs",
+          "find": "{ if whole { Some(head) } else { last } }",
+          "replace": "{ Some(head) }"
         }
       }
     }

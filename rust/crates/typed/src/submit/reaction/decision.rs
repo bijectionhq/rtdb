@@ -13,7 +13,7 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
-use super::{enrolled::Enrolled, OwedWork, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
+use super::{edits::{Does, first_within, lies_within, may_consume, may_edit}, enrolled::Enrolled, OwedWork, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
 use crate::{changes::{LossReason, Lost, LostHistory, LostTo, lanes::{LaneCount, stale_layout}}, submit::Mutation};
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
@@ -90,7 +90,7 @@ impl ReactionRegistry {
             edit.check()?;
             let id = edit.id();
             if matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw { .. } | ReactionMutation::Repartition { .. })
-                && (advances.contains(&id) || !registry_edits.insert(id))
+                && !(may_edit(Does::Registers, registry_edits.contains(&id), advances.contains(&id)) && registry_edits.insert(id))
             {
                 return Err(invalid("The submission edits the same reaction enrollment twice"));
             }
@@ -107,7 +107,7 @@ impl ReactionRegistry {
                     });
                 }
                 ReactionMutation::Advance { interest, place, event, through, lost: _ } => {
-                    if registry_edits.contains(interest) {
+                    if !may_edit(Does::Advances, registry_edits.contains(interest), advances.contains(interest)) {
                         return Err(invalid("A cursor cannot advance in an edit of its enrollment"));
                     }
                     advances.insert(*interest);
@@ -118,9 +118,8 @@ impl ReactionRegistry {
                     if !whole && entry.interest.keyed().is_some() {
                         return Err(invalid("A keyed reaction requires a guarded lane advance"));
                     }
-                    if *through < entry.enrolled_at
-                        || !whole && entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place))
-                    {
+                    let selected = entry.interest.members.as_ref().is_none_or(|filter| filter.admits(place));
+                    if !lies_within(through.0, entry.enrolled_at.0, whole, selected) {
                         return Err(invalid("The cursor is outside its reaction enrollment"));
                     }
                     let table = entry.interest.table.table_ref();
@@ -129,7 +128,8 @@ impl ReactionRegistry {
                     decision.consume(address, *event, *through)?;
                 }
                 ReactionMutation::Lane(edit) => {
-                    if registry_edits.contains(&id) || !lane_places.insert((id, edit.place.as_slice())) {
+                    let lanes = Does::Lanes { again: !lane_places.insert((id, edit.place.as_slice())) };
+                    if !may_edit(lanes, registry_edits.contains(&id), advances.contains(&id)) {
                         return Err(invalid("A commit edits a reaction place's lane partition once, under an existing enrollment"));
                     }
                     advances.insert(id);
@@ -236,7 +236,7 @@ impl ReactionDecision {
     pub fn observe(&mut self, address: ReactionAddress) { self.edit(address).observed = true; }
 
     pub fn consume(&mut self, address: ReactionAddress, event: Uuid, through: Version) -> Result<()> {
-        if event.is_nil() || through >= self.version {
+        if !may_consume(!event.is_nil(), through.0, self.version.0) {
             return Err(invalid("The reaction cursor must name an event and a position before its commit"));
         }
         let version = self.version;
@@ -338,15 +338,14 @@ impl InterestIndex {
         }
         for ((table, place), (interests, mut hashes)) in groups {
             hashes.sort_unstable();
-            let mut hashes = hashes.into_iter().peekable();
+            let mut next = 0;
             for interest in &interests.ordered {
                 if interests.enrolled.precedes(&interest.id.into(), at) { continue; }
                 if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
                 if let Some(range) = interest.range {
-                    while hashes.peek().is_some_and(|key| *key < range.start()) {
-                        let _ = hashes.next();
-                    }
-                    if hashes.peek().is_none_or(|key| u64::from(*key) >= range.end()) { continue; }
+                    let (at, met) = first_within(&hashes, next, range.start(), range.end());
+                    next = at;
+                    if !met { continue; }
                 }
                 let address = ReactionAddress::new(table.clone(), place, interest.id).ok_or_else(invalid_key)?;
                 decision.observe(address);

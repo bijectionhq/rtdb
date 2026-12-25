@@ -15,6 +15,8 @@ mod authority;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod issued;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod issuer_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark;
@@ -406,19 +408,15 @@ impl FenceRegister {
     pub fn store_enrollment(
         &mut self, namespace: FenceNamespace, ledger: DatabaseId, issuer: FenceIssuer, active: bool,
     ) -> Result<bool, FenceAuthorityRefusal> {
-        let current = self.enrollment(namespace, ledger);
         let current_active = self.claim_enrollment(namespace, ledger).is_some();
-        let chosen = match current {
-            Some(current) => authority::pick_issuer(current, issuer)?,
-            None => issuer,
-        };
-        let next_active = (current == Some(chosen) && current_active) || (issuer == chosen && active);
-        if current == Some(chosen) && current_active == next_active {
+        let held = self.enrollment(namespace, ledger).map(|current| (current.stand(), current_active));
+        let next = issuer_order::enrolled(held, issuer.stand(), active).ok_or(FenceAuthorityRefusal::InconsistentGeneration)?;
+        if next.keeps && current_active == next.active {
             return Ok(false);
         }
         let group = self.ledger_mut(namespace, ledger);
-        group.enrollment = Some(chosen);
-        group.active_enrollment = next_active;
+        if !next.keeps { group.enrollment = Some(issuer); }
+        group.active_enrollment = next.active;
         Ok(true)
     }
 

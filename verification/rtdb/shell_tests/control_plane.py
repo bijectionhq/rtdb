@@ -5428,9 +5428,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_tenure_fences_refuse_a_different_issuer_and_keep_the_stamp_floor(self):
         for law, original, mutants in (
             ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
-             "if issuer != self.issuer {", ("if false {", "if issuer.edition() < self.issuer.edition() {")),
+             "issuer.acts_under(self.issuer)", ("Ok(())", "self.issuer.acts_under(issuer)")),
             ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
-             "return Err(FenceAuthorityRefusal::RegisterBehind);", ("return Ok(());",)),
+             "Some(Turned::Behind) => Err(FenceAuthorityRefusal::RegisterBehind),", ("Some(Turned::Behind) => Ok(()),",)),
             ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
              "self.admit_issuer(issuer)?;", ("let _ = issuer;",)),
             ("the issuer edition orders the store epoch before generation (R84 Appendix F)",

@@ -4524,8 +4524,8 @@ class TransactionShellTests(ShellCase):
             ("groups.entry((table, place))", ("groups.entry((table, key))",)),
             ("if interests.enrolled.precedes(&interest.id.into(), at) { continue; }", ("",)),
             ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
-            ("|key| *key < range.start()", ("|key| *key <= range.start()",)),
-            ("|key| u64::from(*key) >= range.end()", ("|key| u64::from(*key) > range.end()",)),
+            ("first_within(&hashes, next, range.start(), range.end())", ("first_within(&hashes, 0, range.start(), range.end())",)),
+            ("if !met { continue; }", ("",)),
             (".ok_or_else(invalid_key)?;\n                decision.observe(address);", (".ok_or_else(invalid_key)?;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
