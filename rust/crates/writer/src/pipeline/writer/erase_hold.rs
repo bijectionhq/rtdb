@@ -16,15 +16,12 @@ use std::time::Duration;
 /// How long past a refusal's excess the hold waits for the erase's retry, judged on keeper-witnessed lower bounds.
 pub(super) const ERASE_HOLD_GRACE: Duration = Duration::from_secs(1);
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum EraseHold {
-    /// No erase is waiting: members may take the append-bound path.
-    #[default]
-    Open,
-    /// An erase waits: the append-bound path is closed while the keeper-witnessed lower bound is below `lapses_at`.
-    Held { lapses_at: Timestamp },
-    /// An erase waits and its lapse could not be armed (past the timestamp range): held until an erase is decided.
-    UntilDecided,
+mod hold_step;
+pub(super) use hold_step::EraseHold;
+use hold_step::{Seen, next};
+
+impl Default for EraseHold {
+    fn default() -> Self { Self::Open }
 }
 
 impl EraseHold {
@@ -33,7 +30,7 @@ impl EraseHold {
     pub(super) fn closes_append_bound(self, lower: Option<WitnessedLower>) -> bool {
         match self {
             Self::Open => false,
-            Self::Held { lapses_at } => !rtdb_value::lapse::lapsed(lapses_at, lower),
+            Self::Held { lapses_at } => !rtdb_value::lapse::lapsed(Timestamp(lapses_at), lower),
             Self::UntilDecided => true,
         }
     }
@@ -42,19 +39,15 @@ impl EraseHold {
     /// hold past its excess plus [`ERASE_HOLD_GRACE`], by the one arming rule; a later refusal only extends it. A decided
     /// erase releases it.
     pub(super) fn observe(&mut self, may_erase: bool, outcome: Result<bool, &rtdb_value::error::Anomaly>, lower: Option<WitnessedLower>) {
-        match outcome {
+        let seen = match outcome {
             Err(error) if error.code == rtdb_tx::errors::ERASE_STAMP_PENDING => {
                 let wait = error.retry_after().unwrap_or_default().saturating_add(ERASE_HOLD_GRACE);
-                let armed = lower.and_then(|lower| rtdb_value::lapse::arm(lower.as_timestamp(), wait));
-                *self = match (*self, armed) {
-                    (Self::UntilDecided, _) | (_, None) => Self::UntilDecided,
-                    (Self::Held { lapses_at }, Some(armed)) => Self::Held { lapses_at: lapses_at.max(armed) },
-                    (Self::Open, Some(armed)) => Self::Held { lapses_at: armed },
-                };
+                Seen::Pending { until: lower.and_then(|lower| rtdb_value::lapse::arm(lower.as_timestamp(), wait)).map(|armed| armed.0) }
             }
-            Ok(true) if may_erase => *self = Self::Open,
-            _ => {}
-        }
+            Ok(true) if may_erase => Seen::Erased,
+            _ => Seen::Other,
+        };
+        *self = next(*self, seen);
     }
 }
 
@@ -74,7 +67,7 @@ mod tests {
         assert!(!hold.closes_append_bound(at_least(Timestamp(0))));
         hold.observe(true, Err(&pending(Duration::from_micros(10))), at_least(Timestamp(100)));
         let lapses_at = Timestamp(100 + 10 + 1_000_000);
-        assert_eq!(hold, EraseHold::Held { lapses_at });
+        assert_eq!(hold, EraseHold::Held { lapses_at: lapses_at.0 });
         assert!(hold.closes_append_bound(at_least(Timestamp(lapses_at.0 - 1))));
         assert!(hold.closes_append_bound(None), "only a keeper judgement lapses the hold");
         hold.observe(false, Ok(true), at_least(Timestamp(200)));
@@ -90,7 +83,7 @@ mod tests {
         let lapses_at = Timestamp(100 + 10 + 1_000_000);
         assert!(!hold.closes_append_bound(at_least(lapses_at)));
         hold.observe(true, Err(&pending(Duration::from_micros(5))), at_least(Timestamp(110)));
-        assert_eq!(hold, EraseHold::Held { lapses_at: Timestamp(110 + 5 + 1_000_000) }, "a later refusal only extends it");
+        assert_eq!(hold, EraseHold::Held { lapses_at: 110 + 5 + 1_000_000 }, "a later refusal only extends it");
     }
 
     #[test]

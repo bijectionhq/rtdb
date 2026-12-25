@@ -10413,3 +10413,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - `ephemeral.rs`, `AnswerHome`: keyed hashing and sealing, shell `answer-guard`.
   - `collection_kind.rs`, `require_removable`: a closed match over kinds that a macro declares, so Verus reads no enum there. A test goes through every kind, and the shell `deletion-sites` holds both callers.
   - `recovery_point.rs`, `SentCopies`: a set behind a lock. To forget a copy only sends it again. To remember one that was not sent is excluded by its one caller, read and not proved.
+- **The hold of a waiting erase has a contract (writer, 2026-12-25).** `erase_hold/hold_step.rs` says how each decided member changes the hold, and `EraseHold::observe` only reads the member's answer. LAW: a waiting erase keeps its hold for its whole wait, whatever other members and waiting erases follow, until an erase is decided.
+  Owes the area `erase_hold` (1 function, 3 laws, 4 controls) and the build and tests of `rtdb-writer`.
