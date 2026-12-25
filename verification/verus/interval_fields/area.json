@@ -1,0 +1,116 @@
+{
+  "summary": "The months, days and nanoseconds of an interval are the sum of its fields, each times its unit, under one sign, and an interval that does not fit is refused. Read, not proved: that interval_cast.rs gives each part of a text to its field, and that it reads nine digits behind the point.",
+  "caller_sources": [
+    "rust/crates/lang/src/interval_cast.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
+  },
+  "controls": {
+    "a_year_has_ten_months": {
+      "defect": "INTERVAL '1-2' YEAR TO MONTH is twelve months.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "fields.years as i128 * 12 +",
+          "replace": "fields.years as i128 * 10 +"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_hour_is_a_minute": {
+      "defect": "INTERVAL '1:00' HOUR TO MINUTE is a minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "fields.hours as i128 * 3600",
+          "replace": "fields.hours as i128 * 60"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_minute_is_a_second": {
+      "defect": "INTERVAL '1:00' MINUTE TO SECOND is a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "fields.minutes as i128 * 60",
+          "replace": "fields.minutes as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fraction_is_lost": {
+      "defect": "INTERVAL '0:00.5' MINUTE TO SECOND is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "seconds * 1_000_000_000 + fields.billionths as i128;",
+          "replace": "seconds * 1_000_000_000;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_sign_is_that_of_the_days": {
+      "defect": "INTERVAL '-1 2' DAY TO HOUR is a day less and two hours more.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "(-months, -days, -nanos)",
+          "replace": "(-months, -days, nanos)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "days_wrap": {
+      "defect": "2147483648 days are as many days before.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "|| days < i32::MIN as i128 || days > i32::MAX as i128",
+          "replace": "|| days < i32::MIN as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -13,14 +13,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{EvalContext, IntervalField as F, IntervalQualifier, errors::{self, overflow}};
-
-#[derive(Clone, Copy)]
-struct IntervalParts {
-    months: i32,
-    days: i32,
-    nanos: i64,
-}
+use crate::{EvalContext, IntervalField as F, IntervalQualifier, errors::{self, overflow}, interval_fields::{Fields, IntervalParts, measured}};
 
 const SECOND: i128 = 1_000_000_000;
 
@@ -96,34 +89,15 @@ pub(crate) fn cast(
 }
 
 fn integer_interval(value: i64, field: F) -> Result<IntervalParts> {
-    let mut result = IntervalParts {
-        months: 0,
-        days: 0,
-        nanos: 0,
-    };
-    match field {
-        F::Year => {
-            result.months = i32::try_from(value)
-                .map_err(|_| overflow())?
-                .checked_mul(12)
-                .ok_or_else(overflow)?
-        }
-        F::Month => result.months = i32::try_from(value).map_err(|_| overflow())?,
-        F::Day => result.days = i32::try_from(value).map_err(|_| overflow())?,
-        F::Hour | F::Minute | F::Second => {
-            result.nanos = i64::try_from(
-                i128::from(value)
-                    * SECOND
-                    * match field {
-                        F::Hour => 3600,
-                        F::Minute => 60,
-                        _ => 1,
-                    },
-            )
-            .map_err(|_| overflow())?
-        }
-    }
-    Ok(result)
+    let none = Fields::default();
+    measured(false, match field {
+        F::Year => Fields { years: value, ..none },
+        F::Month => Fields { months: value, ..none },
+        F::Day => Fields { days: value, ..none },
+        F::Hour => Fields { hours: value, ..none },
+        F::Minute => Fields { minutes: value, ..none },
+        F::Second => Fields { seconds: value, ..none },
+    }).ok_or_else(overflow)
 }
 
 fn single(text: &str, field: F) -> Result<IntervalParts> {
@@ -166,7 +140,10 @@ fn single(text: &str, field: F) -> Result<IntervalParts> {
 fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
     if qualifier.year_month() {
         let months = match (qualifier.start, qualifier.end) {
-            (F::Year, None) => parts.months / 12 * 12,
+            (F::Year, None) => {
+                let years = cut_tick(i64::from(parts.months), 12, Cut::TowardZero).ok_or_else(overflow)?;
+                i32::try_from(years).map_err(|_| overflow())?
+            }
             (F::Year, Some(F::Month)) | (F::Month, None) => parts.months,
             _ => return Err(invalid(qualifier)),
         };
@@ -225,46 +202,32 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
     let regex = Regex::new(pattern)
         .map_err(|error| Anomaly::from_code(errors::REGEX_LIMIT, error.to_string()))?;
     let captures = regex.captures(text).ok_or_else(|| invalid(qualifier))?;
-    let part = |index| -> Result<i128> {
+    let part = |index| -> Result<i64> {
         captures
             .get(index)
             .ok_or_else(|| invalid(qualifier))?
             .as_str()
             .parse::<i32>()
-            .map(i128::from)
+            .map(i64::from)
             .map_err(|_| overflow())
     };
-    let sign = if captures.get(1).is_some_and(|sign| sign.as_str() == "-") { -1i128 } else { 1 };
-    let (months, days, seconds, fraction): (i128, i128, i128, Option<regex::Match<'_>>) =
-        match (qualifier.start, qualifier.end) {
-            (F::Year, Some(F::Month)) => (part(2)? * 12 + part(3)?, 0, 0, None),
-            (F::Day, Some(F::Hour)) => (0, part(2)?, part(3)? * 3600, None),
-            (F::Day, Some(F::Minute)) => (0, part(2)?, part(3)? * 3600 + part(4)? * 60, None),
-            (F::Day, Some(F::Second)) => (
-                0,
-                part(2)?,
-                part(3)? * 3600 + part(4)? * 60 + part(5)?,
-                captures.get(6),
-            ),
-            (F::Hour, Some(F::Minute)) => (0, 0, part(2)? * 3600 + part(3)? * 60, None),
-            (F::Hour, Some(F::Second)) => (
-                0,
-                0,
-                part(2)? * 3600 + part(3)? * 60 + part(4)?,
-                captures.get(5),
-            ),
-            (F::Minute, Some(F::Second)) => (0, 0, part(2)? * 60 + part(3)?, captures.get(4)),
-            _ => return Err(invalid(qualifier)),
-        };
+    let negative = captures.get(1).is_some_and(|sign| sign.as_str() == "-");
+    let none = Fields::default();
+    let (fields, fraction): (Fields, Option<regex::Match<'_>>) = match (qualifier.start, qualifier.end) {
+        (F::Year, Some(F::Month)) => (Fields { years: part(2)?, months: part(3)?, ..none }, None),
+        (F::Day, Some(F::Hour)) => (Fields { days: part(2)?, hours: part(3)?, ..none }, None),
+        (F::Day, Some(F::Minute)) => (Fields { days: part(2)?, hours: part(3)?, minutes: part(4)?, ..none }, None),
+        (F::Day, Some(F::Second)) =>
+            (Fields { days: part(2)?, hours: part(3)?, minutes: part(4)?, seconds: part(5)?, ..none }, captures.get(6)),
+        (F::Hour, Some(F::Minute)) => (Fields { hours: part(2)?, minutes: part(3)?, ..none }, None),
+        (F::Hour, Some(F::Second)) => (Fields { hours: part(2)?, minutes: part(3)?, seconds: part(4)?, ..none }, captures.get(5)),
+        (F::Minute, Some(F::Second)) => (Fields { minutes: part(2)?, seconds: part(3)?, ..none }, captures.get(4)),
+        _ => return Err(invalid(qualifier)),
+    };
     // A digit behind the ninth is less than a nanosecond.
     let billionths = fraction.map_or(0, |fraction| {
         let digits = fraction.as_str().bytes().chain(std::iter::repeat(b'0'));
-        digits.take(9).fold(0i128, |value, digit| value * 10 + i128::from(digit - b'0'))
+        digits.take(9).fold(0i64, |value, digit| value * 10 + i64::from(digit - b'0'))
     });
-    let nanos = i64::try_from(sign * (seconds * SECOND + billionths)).map_err(|_| overflow())?;
-    Ok(IntervalParts {
-        months: i32::try_from(sign * months).map_err(|_| overflow())?,
-        days: i32::try_from(sign * days).map_err(|_| overflow())?,
-        nanos,
-    })
+    measured(negative, Fields { billionths, ..fields }).ok_or_else(overflow)
 }

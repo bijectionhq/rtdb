@@ -24,6 +24,7 @@ pub mod cast;
 mod cast_table;
 mod integer_result;
 mod interval_cast;
+mod interval_fields;
 pub mod catalog;
 mod common_type;
 pub mod context;
