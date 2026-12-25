@@ -38,12 +38,13 @@ use crate::{
     AttachmentHealth, DatabaseHandle, MinCut, ReadAdmission, ReplicaCut, ReplicaRead, Source,
     delivery::cleared::Cleared,
     feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
+    head_choice::{ReplicaSelection, replica_selection},
     held_read::HeldRead,
     confirmed_head::ConfirmedHead,
     read_capture::{CapturedHead, UnopenedHead},
     read_files::DatabaseFiles,
     read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase},
-    read_selector::{ReadPoint, ReadSelector},
+    read_selector::ReadSelector,
     read_tokens::ReadTokens,
     transaction::OrderedTransaction,
 };
@@ -1711,11 +1712,6 @@ fn interrupted() -> Anomaly {
 }
 
 impl HostedDatabase {
-    /// Refuses unless this node's state covers every commit now.
-    pub async fn confirm_linearizable(&self) -> Result<()> {
-        self.handle.confirm_linearizable().await
-    }
-
     pub async fn linearizable_head(&self) -> Result<ConfirmedHead> {
         self.handle.linearizable_head().await
     }
@@ -1747,8 +1743,8 @@ impl HostedFollower {
         -> Result<Option<MultiFollowerProgress>> {
         if !observe { return Ok(None); }
         cancellation.run_until_cancelled(async {
-            let (writer_head, writer_head_position) = self.serving.handle.follower_progress().await?;
-            Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
+            let progress = self.serving.handle.follower_progress().await?;
+            Ok(Some(MultiFollowerProgress::selected(cut, progress)?))
         }).await.ok_or_else(interrupted)?
     }
 
@@ -1757,14 +1753,23 @@ impl HostedFollower {
         cancellation.run_until_cancelled(self.admitted(at)).await.ok_or_else(interrupted)?
     }
 
+    /// A linearizable read waits until the replica shows the cut that the writer confirmed after the read began, and then
+    /// takes the newest cut.
     async fn admitted(&self, at: ReadSelector) -> Result<HeldRead> {
-        let at = self.confirmed(at).await?;
-        if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
-            return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
-        }
+        let confirmed = if at.is_linearizable() {
+            Some(self.serving.linearizable_head().await?.cut().basis)
+        } else {
+            None
+        };
+        let Some(ReplicaSelection { at, least }) = replica_selection(at, confirmed) else {
+            return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower answers no read as of a time"));
+        };
         self.serving.wait_for_statement_cut(READ_CUT_WAIT, || async {
             let floor = self.serving.handle.read_floor(at.required_basis().map(|basis| basis.position())).await?;
-            let head = self.follower_head()?;
+            let head = match least {
+                Some(least) => self.serving.handle.admitted_head(least.position(), self.serving.handle.monotonic.now()).await?,
+                None => self.follower_head()?,
+            };
             let admission = self.serving.handle.admit_head(floor, &head).await?;
             let head = admission.mask(&head);
             let selected = crate::read_capture::admit(&head, &self.serving.storage, at).await?;
@@ -1780,18 +1785,6 @@ impl HostedFollower {
             let admission = self.serving.handle.admit_replica_read(&head, Some(basis.position())).await?;
             crate::read_capture::exact(&admission.mask(&head), &self.serving.storage, basis).await.map(drop)
         }).await.ok_or_else(interrupted)?
-    }
-}
-
-impl HostedFollower {
-    /// The selector a follower reads at: `Linearizable` waits for the follower to apply the committed head and then
-    /// reads the latest cut.
-    async fn confirmed(&self, at: ReadSelector) -> Result<ReadSelector> {
-        if !at.is_linearizable() {
-            return Ok(at);
-        }
-        self.serving.confirm_linearizable().await?;
-        Ok(ReadSelector { point: ReadPoint::Head, ..at })
     }
 }
 

@@ -91,7 +91,7 @@ async fn a_replica_that_reads_no_log_drops_its_rows_in_ten_minutes_however_often
     tokio::time::timeout(Duration::from_secs(30), async {
         while !replica.applied().ended { tokio::time::sleep(Duration::from_millis(5)).await; }
     }).await.expect("the fenced replica ends");
-    replica.progress().await.expect("it still answers the prefix it holds");
+    assert!(replica.progress().await.expect("it still answers the prefix it holds").ended, "which is no head of the writer");
 
     clock.1.store(601, std::sync::atomic::Ordering::SeqCst);
     let closed = tokio::time::timeout(Duration::from_secs(30), async {
@@ -141,7 +141,7 @@ async fn a_replica_answers_at_its_cut_before_an_erase_until_its_masks_hold_the_e
 
     cell.pass_writes();
     let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
-    let (folded, _) = replica.progress().await.unwrap();
+    let folded = replica.progress().await.unwrap().cut;
     assert_eq!(folded.position(), erased, "it folded the erase");
     let before = replica.applied().cut_position();
     assert!(0 < before && before < erased, "and shows no cut that holds it: {before}");
@@ -181,7 +181,7 @@ async fn a_replica_that_waits_for_the_mask_of_an_erase_drops_its_rows_in_ten_min
     let (_reader, _owner, replica) = follow_marks(&cell, &unraised(&cell).await, Arc::clone(&clock) as Arc<dyn Monotonic>).await;
     cell.pass_writes();
     let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
-    assert_eq!(replica.progress().await.unwrap().0.position(), erased);
+    assert_eq!(replica.progress().await.unwrap().cut.position(), erased);
 
     clock.1.store(400, std::sync::atomic::Ordering::SeqCst);
     replica.progress().await.expect("it still reads its log");
@@ -286,7 +286,7 @@ async fn a_replica_never_shows_a_position_whose_claim_was_refused_even_once_it_e
 
     claims.0.store(true, std::sync::atomic::Ordering::SeqCst);
     let second = writer.transact(put(2, 2, 0)).await.unwrap();
-    let (folded, _) = handle.follower_progress().await.unwrap();
+    let folded = handle.follower_progress().await.unwrap().cut;
     assert!(folded.position() >= second.basis.position(), "the replica folded the commit");
     assert!(handle.follower_head().unwrap().cut().basis.position() < second.basis.position());
     let stale = handle.caught_up_follower_head().await.unwrap_err();

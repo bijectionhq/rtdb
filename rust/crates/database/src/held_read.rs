@@ -10,6 +10,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::{
     DatabaseHandle,
+    head_choice::{InstantHead, instant_head},
     read_capture::{self, UnopenedHead},
     read_files::DatabaseFiles,
     read_selector::{ReadPoint, ReadSelector},
@@ -101,7 +102,7 @@ impl DatabaseHandle {
     /// The head that a statement at `at` may read, scoped or not.
     ///
     /// A linearizable statement takes the confirmed head. One as of a time promises every commit up to that time, so it
-    /// takes the applied head only if that head settles the time ([`rtdb_tx::system_time::settled`]). Otherwise the
+    /// takes the applied head only if that head settles the time ([`crate::head_choice::instant_head`]). Otherwise the
     /// writer confirms its head, and a deposed one refuses `DATABASE_NOT_HELD`. A time that the clock has not reached, and
     /// one past the head of a replica or a cut view, is refused `rtdb/basis-ahead`. Every other statement takes the applied
     /// head and names its cut.
@@ -112,13 +113,11 @@ impl DatabaseHandle {
         let applied = self.coalesced_head().await?;
         let ReadPoint::AsOf(asked) = at.point else { return Ok(applied) };
         let last = applied.cut().predecessor_time().map(|time| time.0);
-        if rtdb_tx::system_time::settled(last, asked.0) {
-            return Ok(applied);
+        match instant_head(last, asked.0, self.is_seat(), self.wall.now().as_micros()) {
+            InstantHead::Applied => Ok(applied),
+            InstantHead::Confirmed => Ok(Arc::new(self.linearizable_head().await?.into_head())),
+            InstantHead::Ahead => Err(rtdb_fold_persisted::persisted::basis_ahead()),
         }
-        if !self.is_seat() || self.wall.now().as_micros() < asked.0 {
-            return Err(rtdb_fold_persisted::persisted::basis_ahead());
-        }
-        Ok(Arc::new(self.linearizable_head().await?.into_head()))
     }
 
     /// The admitted cut from this seated writer's locally published durable head, without a

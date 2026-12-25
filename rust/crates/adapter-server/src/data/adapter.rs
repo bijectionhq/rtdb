@@ -3599,7 +3599,7 @@ mod tests {
             let page = chunks.next().await.expect("the replica answers once it applied the position").unwrap();
             assert_eq!(page.cut.unwrap().position, defined);
 
-            let (_, applied) = follower.handle().follower_progress().await.unwrap();
+            let applied = follower.handle().follower_progress().await.unwrap().position;
             let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(applied + 1)), wait_millis: 0, ..typed_read() };
             assert_eq!(read_on(&ahead).await.err(), basis_ahead_refusal());
         }

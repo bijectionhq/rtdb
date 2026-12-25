@@ -12,6 +12,7 @@ use super::read_capture::{CapturedHead, UnopenedHead};
 use super::DatabaseHandle;
 use super::delivery::cleared::Cleared;
 use super::read_progress::{self, InflightBasis};
+use super::replica::ReplicaProgress;
 
 use rtdb_value::cut_selection::{self, FloorHeld};
 
@@ -197,9 +198,8 @@ impl DatabaseHandle {
         Ok(head)
     }
 
-    /// Catches the followed database's replica up to the log head now, and answers the writer head's basis and stream
-    /// version.
-    pub async fn follower_progress(&self) -> Result<(Basis, u64)> {
+    /// Catches the followed database's replica up to the log head now, and answers the prefix that it holds then.
+    pub async fn follower_progress(&self) -> Result<ReplicaProgress> {
         self.followed_handle()?.replica.progress().await
     }
 
@@ -233,10 +233,11 @@ impl DatabaseHandle {
 
     /// The followed head at or above the cut a round of the log answers after this call. The replica may fold that cut and
     /// not publish it, when no claim on it can be kept or no mask hides an erase in it yet, so the published head is held to
-    /// the cut: it is refused below it, as [`Self::admitted_head`] refuses, and never handed out stale.
+    /// the cut: it is refused below it, as [`Self::admitted_head`] refuses, and never handed out stale. A replica that ended
+    /// answers its own prefix, so a caller that claims the present still has to confirm the segment.
     pub async fn caught_up_follower_head(&self) -> Result<UnopenedHead> {
-        let (cut, _) = self.follower_progress().await?;
-        self.admitted_head(cut.position(), self.monotonic.now()).await
+        let progress = self.follower_progress().await?;
+        self.admitted_head(progress.cut.position(), self.monotonic.now()).await
     }
 
     fn followed_handle(&self) -> Result<&super::Followed> {

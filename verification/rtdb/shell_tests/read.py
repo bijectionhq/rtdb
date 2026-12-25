@@ -326,9 +326,9 @@ class ReadShellTests(ShellCase):
             ("a scoped statement takes the head of an unscoped one",
              "placed.handle().statement_head(at).await?", "placed.applied_head().await?"),
             ("a statement as of a time takes a head that settles it or that the writer confirmed",
-             "if rtdb_tx::system_time::settled(last, asked.0) {", "if true {"),
+             "InstantHead::Confirmed => Ok(Arc::new(self.linearizable_head().await?.into_head())),", "InstantHead::Confirmed => Ok(applied),"),
             ("a statement as of a time takes a head that settles it or that the writer confirmed",
-             "!self.is_seat() || self.wall.now().as_micros() < asked.0", "!self.is_seat()"),
+             "instant_head(last, asked.0, self.is_seat(),", "instant_head(last, asked.0, true,"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("view-cache", law, original, (mutant,))

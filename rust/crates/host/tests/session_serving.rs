@@ -227,6 +227,26 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
 
 }
 
+/// The replica folds each commit a moment after its writer acknowledged it.
+#[tokio::test]
+async fn a_linearizable_query_of_a_follower_holds_every_commit_acknowledged_before_it() {
+    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    writer.transact(write(1, "one", None)).await.unwrap();
+    let handle = DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap();
+    let follower = Attachment::new(HostedDatabase::new(handle, Arc::clone(&cell.memory))).follower().unwrap();
+    let cancellation = CancellationToken::new();
+    for key in 2..10 {
+        let written = writer.transact(write(key, "next", None)).await.unwrap();
+        let (read, _) = follower.query(ReadSelector::linearizable(), Timestamp(10), false, &cancellation).await.unwrap();
+        assert!(read.cut().basis.position() >= written.basis.position());
+    }
+    let error = follower.query(ReadSelector::as_of(Timestamp(5)), Timestamp(10), false, &cancellation).await.err().unwrap();
+    assert_eq!(error.code, rtdb_database::errors::FOLLOWER_SOURCE);
+}
+
 #[tokio::test]
 async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));

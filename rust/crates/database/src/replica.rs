@@ -459,8 +459,19 @@ async fn wait_for_cut(
     }
 }
 
+/// The prefix of the log that a replica holds after a read of the log's end.
+#[derive(Clone, Copy, Debug)]
+pub struct ReplicaProgress {
+    pub cut: Basis,
+    /// The stream version of the prefix.
+    pub position: u64,
+    /// The replica follows no further: a successor fenced its segment, or it opened on a parked database. The writer can have
+    /// committed past this prefix, so it is no writer head.
+    pub ended: bool,
+}
+
 enum ReplicaCommand {
-    Progress(oneshot::Sender<Result<(Basis, u64)>>),
+    Progress(oneshot::Sender<Result<ReplicaProgress>>),
     CutEvidence { position: u64, reply: oneshot::Sender<Result<Option<rtdb_log::sealed_frame::SealedFrame>>> },
     ReadCutOpening { position: u64, reply: oneshot::Sender<Result<Option<rtdb_writer::cut_evidence::CutOpening>>> },
     Promote(oneshot::Sender<Follower>),
@@ -788,21 +799,22 @@ impl Replica {
         Ok(())
     }
 
-    /// Catches up to the log head now and answers the writer head's basis and stream version. A fenced log still
-    /// answers the prefix the follower holds: a successor's records are not this follower's to wait for.
-    async fn progress(&mut self) -> Result<(Basis, u64)> {
+    /// Catches up to the log head now and answers the prefix the follower holds then, which is the writer's head unless the
+    /// replica ended. A fenced log still answers: a successor's records are not this follower's to wait for.
+    async fn progress(&mut self) -> Result<ReplicaProgress> {
         self.observed = self.follower.db_log().observe();
         let started = HeldSince::now(self.monotonic.as_ref());
+        let mut ended = self.ended;
         match self.follower.catch_up_head().await.map(drop) {
             Ok(()) => self.last_seen.saw(started),
             // A successor's erases are not in this segment, so its prefix keeps the age it had.
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.follower.committed().is_some() => {}
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.follower.committed().is_some() => ended = true,
             Err(error) => return Err(error),
         }
         let committed = self.follower.committed().ok_or_else(replica_closed)?;
         let cut = committed.transactions.head().cut();
         let position = committed.stream.version(committed.head)?.0;
-        Ok((cut.basis, position))
+        Ok(ReplicaProgress { cut: cut.basis, position, ended })
     }
 }
 
@@ -938,10 +950,10 @@ impl ReplicaHandle {
         self.applied.clone()
     }
 
-    /// Asks the replica to catch up to the log head now, and answers the writer head's basis and stream version. It says
+    /// Asks the replica to catch up to the log head now, and answers the prefix that it holds then. It says
     /// nothing of the published head, which stays below that basis while no claim on it can be kept or an erase in it has no
     /// mask yet.
-    pub async fn progress(&self) -> Result<(Basis, u64)> {
+    pub async fn progress(&self) -> Result<ReplicaProgress> {
         let (tx, rx) = oneshot::channel();
         if rtdb_effects::buggify!("database::delay_progress_request") {
             rtdb_effects::yield_now().await;

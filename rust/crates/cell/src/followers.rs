@@ -341,7 +341,7 @@ impl PushFollowedReplica {
         self.replica.admitted(min_cut, until).await
     }
 
-    pub async fn progress(&self) -> Result<(rtdb_value::coord::Cut, u64)> {
+    pub async fn progress(&self) -> Result<rtdb_database::replica::ReplicaProgress> {
         self.replica.progress().await
     }
 

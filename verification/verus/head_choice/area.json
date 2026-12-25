@@ -1,0 +1,166 @@
+{
+  "summary": "Which head a read is answered from, and what a node says of a database that it holds: a statement as of a time takes the applied head only if nothing can be added up to that time, no statement about the present is answered from a retained head, a follower answers a linearizable read only once it shows the cut that the writer confirmed, a replica that ended names no head of the writer, and a node whose writes are stopped does not say that it writes. That a head really is confirmed is proved with the seat (`seat_serving`, `fresh_cut`), and that a replica shows no head below the cut it is told in `replica_publication`.",
+  "caller_sources": [
+    "rust/crates/database/src/lib.rs",
+    "rust/crates/database/src/held_read.rs",
+    "rust/crates/database/src/serving.rs",
+    "rust/crates/database/src/feeds/follower_read.rs",
+    "rust/crates/database/src/read_selector.rs",
+    "rust/crates/tx/src/system_time.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::head_choice::instant_head": "rust/crates/database/src/head_choice.rs",
+    "proof::head_choice::retained_cut": "rust/crates/database/src/head_choice.rs",
+    "proof::head_choice::replica_selection": "rust/crates/database/src/head_choice.rs",
+    "proof::head_choice::tells_the_writer_head": "rust/crates/database/src/head_choice.rs",
+    "proof::head_choice::health": "rust/crates/database/src/head_choice.rs",
+    "proof::laws::a_lagging_head_answers_no_time_that_can_still_change": "verification/verus/head_choice/laws.rs",
+    "proof::laws::the_present_is_never_read_from_a_retained_head": "verification/verus/head_choice/laws.rs",
+    "proof::laws::a_linearizable_read_of_a_follower_misses_no_acknowledged_commit": "verification/verus/head_choice/laws.rs",
+    "proof::laws::an_ended_replica_names_no_writer_head": "verification/verus/head_choice/laws.rs",
+    "proof::laws::a_stopped_writer_does_not_say_that_it_writes": "verification/verus/head_choice/laws.rs"
+  },
+  "controls": {
+    "a_time_past_the_last_commit_passes_for_settled": {
+      "defect": "A statement as of a time later than the last applied commit is answered at once, so a commit that takes this time next is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "if rtdb_tx::system_time::settled(last, asked) {",
+          "replace": "if last.is_some() || rtdb_tx::system_time::settled(last, asked) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "instant_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_follower_confirms_a_time": {
+      "defect": "A node that is not the seat takes its own head for a confirmed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "    } else if seat && asked <= now {",
+          "replace": "    } else if asked <= now {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "instant_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_to_come_is_answered": {
+      "defect": "A statement as of a time that the clock has not reached is answered, and a later commit changes the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "    } else if seat && asked <= now {",
+          "replace": "    } else if seat {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "instant_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_linearizable_read_takes_a_retained_head": {
+      "defect": "A linearizable statement with a floor is answered from a retained head that covers the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "        ReadPoint::Head | ReadPoint::Exact(_) => at.required_basis(),\n        ReadPoint::Linearizable | ReadPoint::AsOf(_) => None,",
+          "replace": "        ReadPoint::Head | ReadPoint::Exact(_) | ReadPoint::Linearizable => at.required_basis(),\n        ReadPoint::AsOf(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "retained_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_follower_answers_a_linearizable_read_at_once": {
+      "defect": "The cut that the writer confirmed is dropped, and the replica answers a linearizable read from the head that it happens to show.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "            least: Some(confirmed),",
+          "replace": "            least: { let _ = confirmed; None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "replica_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_of_a_reader_is_lost_at_a_follower": {
+      "defect": "A linearizable read of a follower forgets the floor of its reader, so a restore that undid it is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "            at: ReadSelector { floor: at.floor, point: ReadPoint::Head, cap: at.cap },",
+          "replace": "            at: ReadSelector { floor: None, point: ReadPoint::Head, cap: at.cap },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "replica_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_prefix_passes_for_the_writer_head": {
+      "defect": "A replica whose segment a successor fenced reports its own prefix as the head of the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "    !ended && read.database",
+          "replace": "    read.database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "tells_the_writer_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopped_writer_says_that_it_writes": {
+      "defect": "A node whose recovery is refused reports that it writes the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "        (None, Some(refused), _) => Health::WritesStopped(refused),\n        (None, None, Some(writer)) => Health::Writing(writer),\n        (None, None, None)",
+          "replace": "        (None, _, Some(writer)) => Health::Writing(writer),\n        (None, Some(refused), None) => Health::WritesStopped(refused),\n        (None, None, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "health",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

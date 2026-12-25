@@ -30,6 +30,7 @@ pub mod transaction;
 pub mod visibility;
 
 mod adapter;
+mod head_choice;
 mod head_source;
 mod read;
 pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};
@@ -51,10 +52,11 @@ use uuid::Uuid;
 
 use self::{
     confirmed_head::ConfirmedHead,
+    head_choice::{Health, health, retained_cut},
     head_source::Source,
     read_capture::UnopenedHead,
     read_progress::{AppliedProgress, MirrorEvidence},
-    read_selector::{ReadPoint, ReadSelector},
+    read_selector::ReadSelector,
     view_cache::FreshViewCoalescer,
 };
 
@@ -242,13 +244,15 @@ impl DatabaseHandle {
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn status(&self) -> AttachmentHealth {
         let status = self.writes.status();
-        if let Some(failure) = status.failure { return AttachmentHealth::Failed(failure); }
-        if let Some(refused) = status.recovery_refused() { return AttachmentHealth::WritesStopped { refused }; }
-        match status.role {
-            Role::Writer(epoch) => AttachmentHealth::Writing {
-                writer_epoch: epoch.0, unflushed_bytes: status.unflushed_bytes,
-            },
-            Role::Follower => AttachmentHealth::Following,
+        let writer = match status.role {
+            Role::Writer(epoch) => Some(epoch.0),
+            Role::Follower => None,
+        };
+        match health(status.failure.clone(), status.recovery_refused(), writer) {
+            Health::Failed(failure) => AttachmentHealth::Failed(failure),
+            Health::WritesStopped(refused) => AttachmentHealth::WritesStopped { refused },
+            Health::Writing(writer_epoch) => AttachmentHealth::Writing { writer_epoch, unflushed_bytes: status.unflushed_bytes },
+            Health::Following => AttachmentHealth::Following,
         }
     }
 
@@ -288,10 +292,7 @@ impl DatabaseHandle {
     /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
     /// since the head read it, so the read then takes the confirmed path however old its basis.
     pub async fn mirrored_head(&self, selector: ReadSelector) -> Result<Option<UnopenedHead>> {
-        if !matches!(selector.point, ReadPoint::Head | ReadPoint::Exact(_)) {
-            return Ok(None);
-        }
-        let Some(basis) = selector.required_basis() else { return Ok(None) };
+        let Some(basis) = retained_cut(selector) else { return Ok(None) };
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
         let live = self.quorum_head.run(false, |_| {
             let probe = mirrored.probe.clone();
