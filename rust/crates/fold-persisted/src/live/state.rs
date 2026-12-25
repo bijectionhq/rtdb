@@ -31,6 +31,8 @@ use rtdb_format::relation_types::{absent_type, declare_column_types, merge_colum
 mod cut_step;
 mod index;
 mod masked_row;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rebind_step;
 mod staged;
 mod table;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

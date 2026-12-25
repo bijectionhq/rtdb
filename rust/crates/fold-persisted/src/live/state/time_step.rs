@@ -69,6 +69,17 @@ pub(super) fn predecessors<T: Copy>(times: &[(u64, T)], boundary: u64) -> Vec<(u
     out
 }
 
+/// Whether rows of a transaction at `next` can follow those of a table whose last transaction was at `last`. The rows of a
+/// table are read in the order of their appends, so an earlier time would put a row below one that it replaced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (last is Some ==> last->0 <= next)))]
+pub(super) fn may_follow(last: Option<i64>, next: i64) -> bool {
+    match last { Some(last) => last <= next, None => true }
+}
+
+/// Whether an erase at `erase` can reach a version. An erase of exact versions writes no event, so its own position counts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (version <= erase)))]
+pub(super) fn reached(version: u64, erase: u64) -> bool { version <= erase }
+
 /// The end of a range after the same batch was found for `through` too.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if end < through { through } else { end }))]
 pub(super) fn reaches(end: u64, through: u64) -> u64 { if end < through { through } else { end } }

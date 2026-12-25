@@ -1,4 +1,5 @@
 use super::*;
+use super::rebind_step::{Beside, NOTHING, loses_nothing, stands_at};
 use crate::live::boundary::{self, BatchOrder};
 
 #[derive(Clone, Debug)]
@@ -106,13 +107,29 @@ impl StagedWrite {
     }
     pub fn tx_key(&self) -> TransactionKey { self.order.key() }
 
+    /// What this write carries beside its tables. Every field of the write is named here, so a new one must say how a rebind
+    /// treats it.
+    fn beside(&self) -> Beside {
+        let Self {
+            order: _, tables: _, labels, renewed, index_changes, sql_tables, index, automatic_expiries, erased_series, segments: _,
+        } = self;
+        Beside {
+            labels: !labels.is_empty(), renewed: !renewed.is_empty(), index_changes: !index_changes.is_empty(),
+            sql_tables: !sql_tables.is_empty(), index: !index.is_empty(), automatic_expiries: !automatic_expiries.is_empty(),
+            erased_series: !erased_series.is_empty(),
+        }
+    }
+
+    /// The ordinal of an event that states a position in this write's transaction.
+    fn own_ordinal(&self, header: &EventHeader) -> Option<u64> {
+        header.position.filter(|position| position.transaction == self.tx_key().tx_id).map(|position| position.ordinal)
+    }
+
     /// Only a single-table application batch (all puts or all deletes) and its receipt have a bounded order patch.
     /// The caller checks the request, table definition and transaction sections.
     pub fn can_rebind_order(&self, table: &TableRef) -> bool {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-        if self.tables.len() != 2 || *table == receipts || !self.labels.is_empty() || !self.renewed.is_empty()
-            || !self.index_changes.is_empty() || !self.index.is_empty() || !self.automatic_expiries.is_empty()
-        {
+        if self.tables.len() != 2 || *table == receipts || !loses_nothing(self.beside(), NOTHING) {
             return false;
         }
         let (Some(user), Some(ledger)) = (self.tables.get(table), self.tables.get(&receipts)) else { return false };
@@ -126,15 +143,11 @@ impl StagedWrite {
         }
         user.placement.is_home() && user.declared_columns.is_empty() && !user_batch.view().has_origin_column()
             && user_headers.iter().enumerate().all(|(ordinal, header)| {
-                header.op == user_op
-                    && header.position == Some(EventPosition { transaction: self.tx_key().tx_id, ordinal: ordinal as u64 })
+                header.op == user_op && stands_at(self.own_ordinal(header), ordinal as u64)
             })
             && ledger.placement.is_home() && ledger.declared_columns.is_empty() && !receipt_batch.view().has_origin_column()
             && receipt_header.op == EventOp::Put
-            && receipt_header.position == Some(EventPosition {
-                transaction: self.tx_key().tx_id,
-                ordinal: user_headers.len() as u64,
-            })
+            && stands_at(self.own_ordinal(receipt_header), user_headers.len() as u64)
     }
 
     /// Rebind order headers and basis/receipt cells in place, sharing every unchanged Arrow payload buffer.
@@ -235,7 +248,9 @@ impl StagedWrite {
 
         let receipts = receipts_table();
         let expected_tables = data_tables.len() + index_tables.len() + changes_tables.len();
-        if !self.renewed.is_empty() || !self.index_changes.is_empty() || !self.automatic_expiries.is_empty()
+        // The last step hands on the labels and the index entries.
+        let handed_on = Beside { labels: true, index: true, ..NOTHING };
+        if !loses_nothing(self.beside(), handed_on)
             || self.tables.len() != expected_tables + 1 || !self.tables.contains_key(&receipts)
         {
             return Ok(None);

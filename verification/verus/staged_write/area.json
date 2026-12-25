@@ -1,0 +1,143 @@
+{
+  "summary": "What a staged write keeps. A write moves to a later position only if the rebind hands on all that it carries beside its tables (loses_nothing, a_rebuilt_write_is_whole) and its events stand in their own order (stands_at, the_order_of_events_stays). Otherwise it is decided afresh. A table that has a placement class keeps it (placing, a_placed_table_never_moves).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/staged.rs",
+    "rust/crates/fold-persisted/src/live/transaction.rs"
+  ],
+  "required_functions": {
+    "proof::rebind_step::loses_nothing": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+    "proof::rebind_step::stands_at": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+    "proof::placing_step::placing": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
+    "proof::laws::a_rebuilt_write_is_whole": "verification/verus/staged_write/laws.rs",
+    "proof::laws::the_order_of_events_stays": "verification/verus/staged_write/laws.rs",
+    "proof::laws::a_placed_table_never_moves": "verification/verus/staged_write/laws.rs"
+  },
+  "controls": {
+    "a_rebind_drops_the_erased_series": {
+      "defect": "A write moves and the reactions never hear which series lost a sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "find": "        && (!carried.erased_series || handed_on.erased_series)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "function": "loses_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebind_drops_a_created_table": {
+      "defect": "A write moves and its CREATE TABLE is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "find": " && (!carried.sql_tables || handed_on.sql_tables)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "function": "loses_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_of_another_transaction_is_renumbered": {
+      "defect": "An event that states no position of its own is numbered by its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "find": "Some(ordinal) => ordinal == at, None => false",
+          "replace": "Some(ordinal) => ordinal == at, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
+          "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placed_table_is_placed_again": {
+      "defect": "A second class is taken, so the rows of the first one are not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
+          "find": "else if held_home && !home { Placing::Place }",
+          "replace": "else if held_home || !home { Placing::Place }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
+          "function": "placing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_rebuilds_with_the_index": {
+      "defect": "The law hands on the index entries that a rebuild drops.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "find": "    loses_nothing(carried, NOTHING)\n",
+          "replace": "    loses_nothing(carried, Beside { index: true, ..NOTHING })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "function": "a_rebuilt_write_is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_looks_at_one_event": {
+      "defect": "The law asks for the first event only.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "find": "    one && other\n",
+          "replace": "    { let _ = other; one }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "function": "the_order_of_events_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_places_an_unplaced_table": {
+      "defect": "The law asks about a table that no class holds.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "find": "placing(same, false, home)",
+          "replace": "placing(same, true, home)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "function": "a_placed_table_never_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

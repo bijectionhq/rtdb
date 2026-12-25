@@ -28,6 +28,8 @@ use rtdb_format::relation_types::{declare_column_types, merge_column_types};
 mod index_step;
 mod pending;
 mod placement;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placing_step;
 #[cfg(test)]
 mod tests;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -37,6 +39,7 @@ mod write_order;
 pub use self::placement::*;
 use self::index_step::{Edit, Standing};
 use self::pending::*;
+use self::placing_step::{Placing, placing};
 use self::write_order::WritePosition;
 
 pub trait TransactionBase: Clone {
@@ -150,12 +153,16 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn declare_placement(&mut self, table: TableRef, class: PlacementClass) -> Result<()> {
         class.validate_catalog()?;
         let held = self.placement(&table);
-        if held == class { return Ok(()); }
-        if !held.is_home() || class.is_home() {
-            return Err(Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, format!("Table {table} keeps the placement class it was declared with")));
+        match placing(held == class, held.is_home(), class.is_home()) {
+            Placing::Keep => Ok(()),
+            Placing::Place => {
+                self.tables.entry(table).or_default().placement = class;
+                Ok(())
+            }
+            Placing::Immutable => Err(Anomaly::from_code(
+                rtdb_catalog::errors::PLACEMENT_IMMUTABLE, format!("Table {table} keeps the placement class it was declared with"),
+            )),
         }
-        self.tables.entry(table).or_default().placement = class;
-        Ok(())
     }
 
     /// Declares a side index on `declaration.table`, which staging carries to the table catalog.

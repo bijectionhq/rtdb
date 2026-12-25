@@ -8,7 +8,8 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/fold-persisted/src/live/state/index.rs"
+    "rust/crates/fold-persisted/src/live/state/index.rs",
+    "rust/crates/fold-persisted/src/live/state/table.rs"
   ],
   "required_functions": {
     "proof::cut_step::frozen": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
@@ -31,7 +32,9 @@
     "proof::laws::what_leaves_is_proven": "verification/verus/live_cut/laws.rs",
     "proof::laws::a_known_batch_is_the_predecessor": "verification/verus/live_cut/laws.rs",
     "proof::laws::a_full_history_gives_one_up": "verification/verus/live_cut/laws.rs",
-    "proof::laws::the_files_answer_for_the_position": "verification/verus/live_cut/laws.rs"
+    "proof::laws::the_files_answer_for_the_position": "verification/verus/live_cut/laws.rs",
+    "proof::time_step::may_follow": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+    "proof::time_step::reached": "rust/crates/fold-persisted/src/live/state/time_step.rs"
   },
   "controls": {
     "a_cut_inside_a_segment_freezes_it": {
@@ -438,6 +441,40 @@
         {
           "file": "verification/verus/live_cut/laws.rs",
           "function": "a_tail_takes_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_of_an_earlier_time_is_appended": {
+      "defect": "A transaction of an earlier time puts its rows above later ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "match last { Some(last) => last <= next, None => true }",
+          "replace": "match last { Some(_) => { let _ = next; true }, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_misses_its_own_position": {
+      "defect": "A version at the position of the erase counts as out of its reach.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "-> bool { version <= erase }",
+          "replace": "-> bool { version < erase }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "function": "reached",
           "category": "postcondition not satisfied"
         }
       ]

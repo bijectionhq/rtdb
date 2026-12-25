@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "Located leaves are looked up by address and never walked.")]
 
-use super::{*, masked_row::{MaskedRow, masked_row}};
+use super::{*, masked_row::{MaskedRow, masked_row}, time_step::{may_follow, reached}};
 
 #[derive(Clone, Debug)]
 pub struct LiveTable {
@@ -431,7 +431,7 @@ impl LiveTable {
     }
 
     pub(super) fn with_appended_schema(&self, column_types: &StructFields<LogicalType>, system_time: Timestamp) -> Result<Self> {
-        if self.last_system_time.is_some_and(|previous| previous > system_time) {
+        if !may_follow(self.last_system_time.map(|last| last.0), system_time.0) {
             return Err(invalid("Live table system time moved backwards"));
         }
         let column_types = if absorbs_column_types(&self.column_types, column_types) {
@@ -555,7 +555,7 @@ impl LiveTable {
     pub fn may_hold_erased_by(&self, erase: Version) -> Result<bool> {
         for batch in self.batches() {
             for row in 0..batch.len() {
-                if batch.header(row)?.version().transaction_version() <= erase { return Ok(true); }
+                if reached(batch.header(row)?.version().transaction_version().0, erase.0) { return Ok(true); }
             }
         }
         Ok(false)

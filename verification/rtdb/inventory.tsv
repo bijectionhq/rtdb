@@ -12083,3 +12083,14 @@ verification/verus/key_sides/area.json	-	verus	keep	r-w4-query	An equality of a 
 verification/verus/key_sides/area.json	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
 verification/verus/key_sides/proof.rs	-	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
 verification/verus/key_sides/proof.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
+rust/crates/fold-persisted/src/live/state/rebind_step.rs	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+rust/crates/fold-persisted/src/live/transaction/placing_step.rs	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+rust/crates/fold-persisted/src/live/state/staged.rs	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+rust/crates/fold-persisted/src/live/transaction.rs	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+verification/verus/staged_write/area.json	-	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+verification/verus/staged_write/area.json	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+verification/verus/staged_write/laws.rs	-	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+verification/verus/staged_write/laws.rs	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+verification/verus/staged_write/proof.rs	-	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+verification/verus/staged_write/proof.rs	staged_write	verus	keep	r-w2-fold	A staged write moves to a later position only whole and in order, and a placed table keeps its class	design	active
+rust/crates/fold-persisted/src/live/state/table.rs	live_cut	verus	keep	r-w2-fold	What a cut takes from a live index: the frozen segment holds every live row through the cut, a replayed tail finds the same one, rows leave once, and a batch time that left answers only up to the next batch	design	active
