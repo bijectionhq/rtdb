@@ -236,7 +236,7 @@
         "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs"
       ],
       "require": {
-        "recovery consumes its own host read before selecting either fold": "pub\\(crate\\) async fn recover_fences\\(&self, read: HostLifecycleRead<FenceRecoveryRequest>, wall: &dyn WallClock\\) -> Result<FenceRecoveryAnswer> \\{\\s*use FenceRecoveryRequest::\\*;\\s*match read\\.into_request\\(\\) \\{[\\s\\S]*?Ledger \\{ database, namespace, through, after \\} => \\{\\s*let \\(read, register\\) = self\\.read_fence_fold\\(Db\\(database\\.uuid\\(\\)\\), Some\\(namespace\\)\\)\\.await\\?;[\\s\\S]*?Directory \\{ database, namespace, after \\} => \\{\\s*let \\(_, register\\) = self\\.read_fence_fold\\(Db\\(database\\.uuid\\(\\)\\), None\\)\\.await\\?;"
+        "recovery consumes its own host read before selecting either fold": "pub\\(crate\\) async fn recover_fences\\(&self, read: HostLifecycleRead<FenceRecoveryRequest>, wall: &dyn WallClock\\) -> Result<FenceRecoveryAnswer> \\{\\s*use FenceRecoveryRequest::\\*;\\s*match read\\.into_request\\(\\) \\{[\\s\\S]*?Ledger \\{ database, namespace, through, after \\} => \\{\\s*let \\(read, register\\) = self\\.read_fence_fold\\(Db\\(database\\.uuid\\(\\)\\), Some\\(namespace\\)\\)\\.await\\?;[\\s\\S]*?Directory \\{ database, namespace, through, after \\} => \\{\\s*let \\(read, register\\) = self\\.read_fence_fold\\(Db\\(database\\.uuid\\(\\)\\), None\\)\\.await\\?;\\s*if read < through \\{ return Err\\(registers_unavailable\\(\\)\\); \\}"
       }
     },
     {

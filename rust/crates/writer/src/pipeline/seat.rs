@@ -160,7 +160,7 @@ mod view;
 mod warm_prefix;
 use opening_step::{Reached, clean_wake, passed_over, work};
 use roll_step::{AfterFailure, after_failure};
-use tenure_step::{RollCause, read_stands, reads_on, roll_starts};
+use tenure_step::{EndHeard, RollCause, read_stands, read_through, reads_on, roll_starts};
 use view::Departure;
 use warm_prefix::{Branch, Warm, WonLog, reusable};
 pub(super) use mode::{ServesNow, WriterMode};
@@ -544,7 +544,9 @@ impl WriterCore {
 }
 
 impl SeatLifecycle<'_> {
-    /// Opens a read-only seat from the checked Cold head or the root selected by the Hot predecessor walk.
+    /// Opens a read-only seat from the checked Cold head or the root selected by the Hot predecessor walk. A reader of the
+    /// latest head holds every commit that was acknowledged before it opened, or refuses `rtdb/head-moved` where its segment
+    /// was replaced since `head` was read. The caller then reads the head again: this head can answer no more.
     pub(crate) async fn open_reader(
         &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
         read_head: ReadHead,
@@ -584,14 +586,17 @@ impl SeatLifecycle<'_> {
         let (opening, mut state) = database.hydrate_reader(log.database(), root).await?;
         state.set_recorded_cut(recorded_cut);
         let seated = database.db_log.seat().map(|_| &database.db_log);
-        let through = match (read_head, seated) {
-            (ReadHead::Latest, Some(log)) => match log.head().await {
-                Ok(end) => end,
-                Err(rtdb_log::SegmentLogError::Fenced) => state.head,
+        let heard = match (read_head, seated) {
+            (ReadHead::Latest, Some(log)) => Some(match log.head().await {
+                Ok(end) => EndHeard::At(end.0),
+                Err(rtdb_log::SegmentLogError::Fenced) => EndHeard::Replaced,
                 Err(error) => return Err(rtdb_log::segment_log::segment_log_error(error)),
-            },
-            _ => recorded,
+            }),
+            _ => None,
         };
+        let through = read_through(read_head == ReadHead::Recorded, seated.is_some(), recorded.0, heard).map(Lsn).ok_or_else(|| {
+            Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The segment was replaced while a reader opened on it; read the head again")
+        })?;
         database.hold_birth_erases(opening.root.root())?;
         database.seat.opening_root = Some(opening);
         database.install_committed(state, observed).await?;

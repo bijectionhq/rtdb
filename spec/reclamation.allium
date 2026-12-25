@@ -1267,7 +1267,7 @@ rule AnswerLogicalCensus {
     -- An awake database is read on a copy at the durable end of its log, which a fresh quorum round names. No writer waits for the read.
     -- Its as_of is the moment of the last batch in the totals. The clock proves nothing there, since a batch that was granted earlier can still land.
     -- A quiet database is asked for a Beacon where that moment lies before the one that the caller needs. The writer orders it with nothing in flight and grants no later batch a moment below it.
-    -- Where a successor has fenced the segment, the totals can end before an acknowledged batch, and as_of ends with them.
+    -- Where a roll or a successor replaced the segment meanwhile, the totals are not told. The head is read again, a bounded number of times, and then the read refuses.
     -- A parked or suspended database has nothing in flight. Its as_of is the keeper time of the read, which a durable fence holds against the next writer.
     -- The fence is durable first, and then the head must be found again at the parked version. A writer moves the head first and then reads the fence, so it reads the fence of every census that answered.
     -- The caller names a head only for a park or a suspension that it holds. Without one a moving head does not end the read.

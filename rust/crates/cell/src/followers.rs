@@ -227,15 +227,35 @@ pub(crate) struct CheckedReader {
 /// Opens a read-only seat at the database's live head register, or at the live version `observed` when the caller
 /// already read it, after the one scope check (CV6): the follower's open and a cut view's `HeadSelector::Latest` and
 /// `HeadSelector::Observed` share it.
+///
+/// A segment that is replaced meanwhile, as every roll does, refuses the open. Without `observed` the register is then read
+/// again, [`HEAD_READS`] times in all, and the last refusal says that nobody was found to write the database. An `observed`
+/// head refuses at once, because its caller goes on with that version.
 pub(crate) async fn checked_reader(
     pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId, observed: Option<logkeeper_contract::Versioned<logkeeper_contract::Head>>,
 ) -> Result<CheckedReader> {
     let db = Db(db_id.uuid());
     let read = log.database(db.0);
-    let head = match observed {
-        Some(head) => head,
-        None => read.head().await.map_err(log_error)?,
-    };
+    if let Some(head) = observed {
+        return checked_at(pool, log, opener, db, head).await;
+    }
+    for _ in 0..HEAD_READS {
+        let head = read.head().await.map_err(log_error)?;
+        match checked_at(pool, log, opener, db, head).await {
+            Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => {}
+            opened => return opened,
+        }
+    }
+    Err(rtdb_log::no_writer())
+}
+
+/// How often an open of the latest head reads the register, where each head it read was replaced before it was open.
+const HEAD_READS: usize = 4;
+
+async fn checked_at(
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db: Db, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+) -> Result<CheckedReader> {
+    let read = log.database(db.0);
     if head.pool != read.db.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;

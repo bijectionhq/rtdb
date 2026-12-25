@@ -15,7 +15,8 @@ pub enum FenceRecoveryRequest {
     Resume { database: DatabaseId, epoch: u64, namespace: FenceNamespace, rebuild: Uuid },
     SealAbsent { database: DatabaseId, epoch: u64 },
     Ledger { database: DatabaseId, namespace: FenceNamespace, through: Lsn, after: Option<DatabaseId> },
-    Directory { database: DatabaseId, namespace: FenceNamespace, after: Option<DatabaseId> },
+    /// The answer was read at `through` or above.
+    Directory { database: DatabaseId, namespace: FenceNamespace, through: Lsn, after: Option<DatabaseId> },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -41,5 +42,5 @@ pub enum FenceRecoveryAnswer {
     Through(Lsn),
     Resumed,
     Ledger(LedgerScan),
-    Directory { ledgers: Vec<DatabaseId>, next: Option<DatabaseId> },
+    Directory { through: Lsn, ledgers: Vec<DatabaseId>, next: Option<DatabaseId> },
 }

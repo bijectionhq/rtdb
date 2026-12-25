@@ -382,4 +382,53 @@ mod tests {
             .expect("foreign database id must be refused");
         assert_eq!(foreign_err.code, rtdb_database::errors::FOREIGN_BASIS);
     }
+
+    /// A head that the caller read before a successor sealed over it is refused, and the latest head holds every commit.
+    #[tokio::test]
+    async fn a_view_at_a_replaced_head_is_refused_and_the_latest_one_misses_no_commit() {
+        use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
+        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x702);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let named = cell.logs().observer(id).head().await.unwrap();
+        let acknowledged = writer.transact(GuardedWrite {
+            adapter: None,
+            request_digest: None,
+            request_memory: None,
+            client_admission_tag: None,
+            write_admission: None,
+            anchor: Default::default(),
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
+            require: vec![],
+            window: Window::default(),
+            guards: vec![],
+            otherwise: Effects::default(),
+            requires: vec![],
+            then: RowEffect::Put {
+                table: TableRef::new("public", "analytics_t"),
+                rows: vec![Row {
+                    id: EntityId::Integer(1),
+                    valid: None,
+                    cells: [("k".into(), TxCell::Value(Value::Utf8("v".into())))].into(),
+                }],
+                if_absent: false,
+            }
+            .into(),
+        }).await.unwrap();
+        let _successor = cell.writer(id, 2).await;
+
+        let memory = MemoryBudget::new(4 << 20);
+        let views = CutViews::new(
+            Pool::new(CellLogs::scope().pool.name.as_str()), cell.logs().observer_pool(), cell.storage().clone(),
+            Arc::clone(&memory), 2 << 20, 2,
+        );
+        let refused = views.open_cut_view(db_id, HeadSelector::Observed(named)).await.err().expect("another segment took its place");
+        assert_eq!(refused.code, rtdb_log::errors::HEAD_MOVED);
+        let (hosted, _view) = views.open_cut_view(db_id, HeadSelector::Latest).await.unwrap().into_hosted(memory);
+        assert!(hosted.handle().applied_head().await.unwrap().cut().basis.position() >= acknowledged.basis.position());
+    }
 }

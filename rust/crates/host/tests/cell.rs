@@ -399,6 +399,8 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let LifecycleReadAnswer::RestoreTime { cut: to, .. } = node.acts().read(LifecycleRead::RestoreTime { db, as_of_micros: at }).await.unwrap() else {
         panic!("expected restore time");
     };
+    let to_come = node.seats().resolve_restore_time(db, at + 3_600_000_000).await.unwrap_err();
+    assert_eq!(to_come.code, rtdb_fold_persisted::errors::BASIS_AHEAD, "a commit can still land before that time");
     let LifecycleReadAnswer::RestorePoints(points) = node.acts().read(LifecycleRead::RestorePoints { db }).await.unwrap() else {
         panic!("expected restore points");
     };

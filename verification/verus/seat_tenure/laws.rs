@@ -1,7 +1,7 @@
 // What the judgements of a tenure give together. Each law calls the shipped functions.
 use crate::occupancy::move_keeps_writer;
 use crate::recovery_cause::RecoveryCause;
-use crate::tenure_step::{fence_sent, next_cause, read_stands, reads_on};
+use crate::tenure_step::{EndHeard, fence_sent, next_cause, read_stands, read_through, reads_on};
 use vstd::prelude::*;
 
 verus! {
@@ -33,6 +33,18 @@ fn a_reader_past_its_cut_is_refused(seated: bool, head: u64, through: u64)
     let on = reads_on(true, seated, head, through);
     let stands = read_stands(true, head, through);
     assert(!on && !stands);
+}
+
+/// A reader that opens on the segment of an awake database and answers holds every commit that was acknowledged before the
+/// round. The premise is the log's: the end that a round names on a segment that still stands holds them all.
+fn an_opened_reader_misses_no_acknowledged_commit(cut: u64, heard: Option<EndHeard>, head: u64, acknowledged: u64)
+    requires heard matches Some(EndHeard::At(end)) ==> acknowledged <= end,
+{
+    if let Some(through) = read_through(false, true, cut, heard) {
+        if read_stands(false, head, through) {
+            assert(acknowledged <= head);
+        }
+    }
 }
 
 }

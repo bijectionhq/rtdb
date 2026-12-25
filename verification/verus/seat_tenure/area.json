@@ -1,5 +1,5 @@
 {
-  "summary": "The small judgements of a writer's tenure. A reservation that the head is owed stays the cause of a recovery. A roll starts only when it is due and never waits for the cut that it ends. A reader at a recorded cut answers at exactly that cut. A fence that may still land is never told as one that was not sent, so no writer stays behind it.",
+  "summary": "The small judgements of a writer's tenure. A reservation that the head is owed stays the cause of a recovery. A roll starts only when it is due and never waits for the cut that it ends. A reader at a recorded cut answers at exactly that cut. A reader of the latest head reads through the end that a round named, and does not open on a segment that was replaced. A fence that may still land is never told as one that was not sent, so no writer stays behind it.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/park.rs",
     "rust/crates/writer/src/pipeline/seat.rs"
@@ -11,13 +11,15 @@
     "proof::tenure_step::next_cause": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::tenure_step::roll_waits": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::tenure_step::roll_starts": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "proof::tenure_step::read_through": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::tenure_step::reads_on": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::tenure_step::read_stands": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::tenure_step::fence_sent": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::laws::a_marked_fence_leaves_no_writer": "verification/verus/seat_tenure/laws.rs",
     "proof::laws::a_move_without_a_fence_keeps_its_writer": "verification/verus/seat_tenure/laws.rs",
     "proof::laws::a_reservation_outlasts_later_failures": "verification/verus/seat_tenure/laws.rs",
-    "proof::laws::a_reader_past_its_cut_is_refused": "verification/verus/seat_tenure/laws.rs"
+    "proof::laws::a_reader_past_its_cut_is_refused": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::an_opened_reader_misses_no_acknowledged_commit": "verification/verus/seat_tenure/laws.rs"
   },
   "controls": {
     "a_later_failure_hides_a_reservation": {
@@ -110,8 +112,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-          "find": "!recorded || head == through",
-          "replace": "!recorded || head >= through"
+          "find": "if recorded { head == through }",
+          "replace": "if recorded { head >= through }"
         }
       ],
       "expect": [
@@ -135,6 +137,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
           "function": "fence_sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_segment_ends_at_the_root": {
+      "defect": "A reader whose segment was replaced takes the position of its head register for the end and misses the commits above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "Some(EndHeard::Replaced) | None => None,",
+          "replace": "Some(EndHeard::Replaced) | None => Some(cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "read_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_answers_short_of_the_end": {
+      "defect": "A reader that did not reach the end of the log answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "else { head >= through }",
+          "replace": "else { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "read_stands",
           "category": "postcondition not satisfied"
         }
       ]

@@ -963,7 +963,7 @@ mod tests {
         let namespace = rtdb_typed::fence::FenceNamespace([5; 32]);
         for recovery in [
             FenceRecoveryRequest::SealAbsent { database, epoch: 1 },
-            FenceRecoveryRequest::Directory { database, namespace, after: None },
+            FenceRecoveryRequest::Directory { database, namespace, through: logkeeper_contract::Lsn(10), after: None },
             FenceRecoveryRequest::Ledger { database, namespace, through: logkeeper_contract::Lsn(10), after: None },
         ] {
             let request = Request::FenceRecovery(recovery);

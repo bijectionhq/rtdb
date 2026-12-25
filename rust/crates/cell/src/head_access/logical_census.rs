@@ -81,7 +81,8 @@ impl Counted {
     /// The order of the log proves `as_of`: `RecordOrder::check` refuses a batch whose census time lies below the one of its
     /// predecessor, so no batch above the cut has an earlier time than the last one in the totals. That holds for a batch
     /// in flight and for one of a later writer. The end itself is a fresh quorum round, so it holds every commit that was
-    /// acknowledged before. Where a new writer has fenced the segment, the totals end earlier and `as_of` with them.
+    /// acknowledged before. Where the segment was replaced meanwhile the read refuses `rtdb/head-moved`, and the head is read
+    /// again.
     async fn awake(log: &DatabaseLog, observed: &HeadObservation, inventory: Option<&FootprintInventory>) -> Result<Self> {
         let opener = &inventory.ok_or_else(no_inventory)?.0;
         let reader = opener.reader_at_head(log.clone(), observed.head.clone(), opener.store().as_ref()).await?;
@@ -159,7 +160,10 @@ impl HeadAccess {
             }
             self.ended_or_moved(&here, db, &observed.head).await?;
             if matches!(observed.head.value, Head::Hot { .. }) {
-                return self.awake_census(&here, &pool, db, &observed, ask, inventory).await;
+                match self.awake_census(&here, &pool, db, &observed, ask, inventory).await {
+                    Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => continue,
+                    census => return census,
+                }
             }
             if let Some(census) = self.recorded_census(&here, &pool, db, &observed, ask, inventory).await? {
                 return Ok(census);

@@ -383,7 +383,9 @@ impl LocalPreWarmTarget {
             self.opener
                 .reader_at_head(read_log.clone(), head, buffers.object_store().as_ref())
                 .await
-                .map_err(PreWarmAbort::Failed)?,
+                .map_err(|error| {
+                    if error.code == rtdb_log::errors::HEAD_MOVED { PreWarmAbort::SegmentFenced } else { PreWarmAbort::Failed(error) }
+                })?,
         );
         debug_assert_eq!(handle.status().role, Role::Follower);
         let probe = FreshProbe::new(self.log.database(db.0));

@@ -1043,6 +1043,7 @@ class TrustShellTests(ShellCase):
             (fold, "read: HostLifecycleRead<FenceRecoveryRequest>", "read: &HostLifecycleRead<FenceRecoveryRequest>"),
             (fold, "match read.into_request()", "match other"),
             (fold, "self.read_fence_fold(Db(database.uuid()), None)", "self.read_fence_fold(other, None)"),
+            (fold, "None).await?;\n                if read < through { return Err(registers_unavailable()); }", "None).await?;"),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
         for law, original, mutant in (

@@ -1702,7 +1702,7 @@ The table says what is registered. A run record says what passed.
 | [`seat_recovery`](../verus/seat_recovery/area.json) | 12 | 16 | `rust/crates/writer/src/pipeline/writer/recovery/answers.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/recovery/machine.rs` |
 | [`seat_run`](../verus/seat_run/area.json) | 10 | 15 | `rust/crates/cell/src/lifecycle/seats/seat_run.rs` |
 | [`seat_serving`](../verus/seat_serving/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/seat/serving.rs` |
-| [`seat_tenure`](../verus/seat_tenure/area.json) | 10 | 7 | `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
+| [`seat_tenure`](../verus/seat_tenure/area.json) | 12 | 9 | `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
 | [`seat_turn`](../verus/seat_turn/area.json) | 19 | 19 | `rust/crates/log/src/seat/turn.rs` |
 | [`seat_view`](../verus/seat_view/area.json) | 17 | 17 | `rust/crates/writer/src/pipeline/seat/view.rs` |
 | [`secret_run`](../verus/secret_run/area.json) | 3 | 5 | `rust/crates/keys/src/database_secret/secret_run.rs` |
@@ -1746,6 +1746,7 @@ The table says what is registered. A run record says what passed.
 | [`settle_claims`](../verus/settle_claims/area.json) | 4 | 4 | `rust/crates/log/src/seat/settle_claims.rs` |
 | [`settle_run`](../verus/settle_run/area.json) | 6 | 16 | `rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs` |
 | [`settled_erases`](../verus/settled_erases/area.json) | 36 | 35 | `rust/crates/erase-ledger/src/retirement/window.rs`, `rust/crates/erase-ledger/src/settled/family.rs`, `rust/crates/erase-ledger/src/settled/opening.rs`, `rust/crates/erase-ledger/src/settled/order.rs`, `rust/crates/erase-ledger/src/settled/page.rs`, `rust/crates/erase-ledger/src/settled/roots.rs`, `rust/crates/fold-core/src/erasure/left_step.rs` |
+| [`settled_instant`](../verus/settled_instant/area.json) | 3 | 3 | `rust/crates/cell/src/lifecycle/seats/instant_step.rs` |
 | [`settled_keys`](../verus/settled_keys/area.json) | 5 | 10 | `rust/crates/value/src/order/settled.rs` |
 | [`settled_names`](../verus/settled_names/area.json) | 10 | 6 | `rust/crates/store-fs/src/settled.rs` |
 | [`settled_run`](../verus/settled_run/area.json) | 13 | 14 | `rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs` |

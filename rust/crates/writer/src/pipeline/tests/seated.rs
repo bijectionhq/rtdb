@@ -2946,6 +2946,36 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     assert_eq!(super::visible_docs(&writer).await, 2);
 }
 
+/// A reader opens on a head that was read before the segment was replaced. Its root lies below the acknowledged commit, so it
+/// refuses, and the head read again holds the commit. A roll of the same writer does this as well as a successor.
+#[tokio::test]
+async fn a_reader_whose_segment_was_replaced_refuses_and_never_ends_at_its_root() {
+    for takeover in [false, true] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let mut writer = wake(&cell, &handle, cold).await;
+        let named = handle.head().await.unwrap();
+        let acknowledged = writer.apply_transaction(&put(1, 1, "acknowledged")).await.unwrap().basis;
+        let reader = cell.storage.reader_state_at_head(handle.clone(), named.clone(), cell.store.as_ref()).await.unwrap();
+        assert_eq!(reader.head().cut().basis, acknowledged, "the segment still stands");
+
+        if takeover {
+            fail_over(&cell, &log, [2; 32]).await;
+        } else {
+            log.lose_member(segment(&handle).await.id);
+            assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+        }
+        let refused = cell.storage.reader_state_at_head(handle.clone(), named, cell.store.as_ref()).await
+            .err().expect("the end of a replaced segment is not known");
+        assert_eq!(refused.code, rtdb_log::errors::HEAD_MOVED);
+        let current = handle.head().await.unwrap();
+        let reader = cell.storage.reader_state_at_head(handle.clone(), current, cell.store.as_ref()).await.unwrap();
+        assert!(reader.head().cut().basis.position() >= acknowledged.position());
+        assert_eq!(super::visible_docs(&reader).await, 1);
+    }
+}
+
 #[tokio::test]
 async fn a_fenced_writer_never_rolls_in_place() {
     let cell = Cell::new();

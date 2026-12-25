@@ -633,15 +633,19 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         let mut scans = stream::iter(candidates).map(|home| async move {
             let mut found = Vec::new();
             let mut after = None;
+            // No page is read below the head that named this database, nor below the page before it.
+            let mut through = home.observed.head.value.recorded();
             loop {
-                let request = FenceRecoveryRequest::Directory { database: home.database, namespace, after };
+                let request = FenceRecoveryRequest::Directory { database: home.database, namespace, through, after };
                 let page = self.ask_pool(&home.pool, home.database, request).await;
                 if self.budget.expired() { return Err(registers_unavailable()); }
-                let (ledgers, next) = match page {
-                    Ok(FenceRecoveryAnswer::Directory { ledgers, next }) => (ledgers, next),
+                let (read, ledgers, next) = match page {
+                    Ok(FenceRecoveryAnswer::Directory { through, ledgers, next }) => (through, ledgers, next),
                     Ok(_) => return Err(invalid_record()),
                     Err(_) => return Err(census_unsettled("A census member's directory is unreadable")),
                 };
+                if read < through { return Err(census_unsettled("A census member's directory is older than its head")); }
+                through = read;
                 if next.is_some_and(|next| Some(&next) != ledgers.last() || after.is_some_and(|after| next <= after)) {
                     return Err(invalid_record());
                 }

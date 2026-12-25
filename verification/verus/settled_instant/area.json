@@ -1,0 +1,69 @@
+{
+  "summary": "When a restore or a fork may go back to a time: only if the end of the history that its cut was found in was seen to lie past that time, by a commit at the time or after it, or by a clock that had passed it before the end was read. Otherwise the caller is refused and asks again. That commit times grow, and that the end of the log holds every commit acknowledged before it was read, are the premises. A commit acknowledged later can take a time a little behind the clock, and is no part of the claim.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/restore.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::instant_step::instant_settled": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+    "proof::laws::a_short_history_settles_no_time": "verification/verus/settled_instant/laws.rs",
+    "proof::laws::no_missed_commit_was_acknowledged_by_the_time": "verification/verus/settled_instant/laws.rs"
+  },
+  "controls": {
+    "a_short_history_settles_a_time": {
+      "defect": "The cut found in a history that ends before the time is told as the state at that time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "find": "        Some(last) => last >= asked,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "function": "instant_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_history_settles_a_time": {
+      "defect": "A database whose commits were not read is told as empty at the time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "function": "instant_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_to_come_is_settled": {
+      "defect": "A time that the clock has only reached is settled, though a commit can still be granted it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "find": "    if began > asked {",
+          "replace": "    if began >= asked {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "function": "instant_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

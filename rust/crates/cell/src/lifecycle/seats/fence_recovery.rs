@@ -45,11 +45,12 @@ impl Seats {
                     }),
                 }))
             }
-            Directory { database, namespace, after } => {
-                let (_, register) = self.read_fence_fold(Db(database.uuid()), None).await?;
+            Directory { database, namespace, through, after } => {
+                let (read, register) = self.read_fence_fold(Db(database.uuid()), None).await?;
+                if read < through { return Err(registers_unavailable()); }
                 let ledgers = register.ledgers().filter_map(|(ns, ledger, _)| (ns == namespace).then_some(ledger));
                 let (ledgers, next) = scan_page(ledgers, after);
-                Ok(FenceRecoveryAnswer::Directory { ledgers, next })
+                Ok(FenceRecoveryAnswer::Directory { through: read, ledgers, next })
             }
         }
     }

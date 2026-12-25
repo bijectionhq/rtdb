@@ -427,8 +427,14 @@ impl Seats {
     /// The exact cut `db` restores to as of `as_of_micros`, read from a restore's pending basis if one stands,
     /// else from the head, with that head's writer epoch. Only a head this node may seal answers: an ended one
     /// has nothing to restore, and one another node writes is its writer's to restore.
+    ///
+    /// The cut leaves out no commit up to that time that was acknowledged before the call: the end of the history that it was
+    /// found in was seen to lie past the time ([`instant_step::instant_settled`]). Otherwise it refuses `rtdb/basis-ahead`, as
+    /// it does for a time that has not certainly passed.
     pub async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
         let log = self.log(db);
+        // Asked before the head is read, so the end that is read below holds every commit acknowledged up to then.
+        let began = rtdb_log::KeeperTime::new(&log).witness().await?.lower();
         let observed = match &log.scoped_heads {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
@@ -450,6 +456,10 @@ impl Seats {
         } else {
             storage.recorded_reader_at_head(log.clone(), head.clone()).await?
         };
+        let last = database.applied_head().await?.cut().predecessor_time().map(|time| time.0);
+        if !instant_step::instant_settled(last, as_of_micros, began.0) {
+            return Err(rtdb_fold_persisted::persisted::basis_ahead());
+        }
         Ok((observed.writer_epoch.0, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?))
     }
 

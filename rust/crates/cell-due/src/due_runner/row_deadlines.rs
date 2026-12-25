@@ -695,10 +695,17 @@ pub async fn convert_reaction_due(
         if index.reaction_firing_slot(roots, &firing).await?.is_none_or(|slot| slot.schedule().event_id != event_id) {
             return Ok(true);
         }
-        let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
+        let cursor = match opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await {
+            Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => continue,
+            opened => opened?,
+        };
         let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).applied_head().await?;
         let at = head.cut().basis.version();
-        let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, &CapturedLanes { head: &head, table: &named.row.table, place }).await? else { return Ok(true); };
+        let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, &CapturedLanes { head: &head, table: &named.row.table, place }).await? else {
+            // Nothing is written here, so no compare-and-swap checks the head. The wake is consumed only at the head that stands.
+            if log.head().await.map_err(rtdb_log::log_error)?.version != observed.version { continue; }
+            return Ok(true);
+        };
         // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.
         for successor in &converted.armed {
             arm(registers, &Cell::new(log.db.cell.as_str()), pool, db, successor, "keyed-reaction-conversion").await?;
