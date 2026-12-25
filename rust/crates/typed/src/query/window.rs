@@ -34,7 +34,7 @@ mod recharge;
 use super::{
     equijoin::Fold,
     resumable::SeekColumn,
-    tuple_expr::{NoOrder, ScalarError, ScalarExpr, compare_values, in_order},
+    tuple_expr::{NoOrder, ScalarError, ScalarExpr, compare_values, compare_written, in_order},
     whole_answer,
 };
 use crate::{
@@ -116,7 +116,7 @@ pub fn compare_window_keys(a: &[Value], b: &[Value]) -> Ordering {
 /// `Decimal(12.50)`), ensuring canonical representative selection never depends
 /// on physical scan order.
 fn compare_raw_representation(a: &[Value], b: &[Value]) -> Ordering {
-    componentwise(a, b, Value::cmp)
+    componentwise(a, b, compare_written)
 }
 
 /// Window operation capturing Bijection's exact public semantics (`ties: complete_row`).

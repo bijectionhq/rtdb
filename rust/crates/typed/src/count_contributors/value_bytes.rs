@@ -148,18 +148,18 @@ pub(crate) open spec fn means(said: Said, value: Value, one_nan: bool) -> bool
         (Said::Word { tag, word }, Value::Int64(number)) => tag == INT64 && word == big_endian::bytes(number as u64),
         (Said::Word { tag, word }, Value::Timestamp(at)) => tag == TIMESTAMP && word == big_endian::bytes(at as u64),
         (Said::Word { tag, word }, Value::Float64(number)) =>
-            tag == FLOAT64 && word == big_endian::bytes(shown64(number.word(), one_nan)),
+            tag == FLOAT64 && word == big_endian::bytes(shown64(number.raw(), one_nan)),
         (Said::Word { tag, word }, Value::Decimal { scale, unscaled }) =>
             tag == DECIMAL && word == seq![scale] + signed_bytes::bytes(unscaled),
         (Said::Word { tag, word }, Value::Point { lon, lat }) => tag == POINT
-            && word == big_endian::bytes(shown64(lon.word(), one_nan)) + big_endian::bytes(shown64(lat.word(), one_nan)),
+            && word == big_endian::bytes(shown64(lon.raw(), one_nan)) + big_endian::bytes(shown64(lat.raw(), one_nan)),
         (Said::Text { tag, text }, Value::Utf8(held)) => tag == UTF8 && text == encode_utf8(held@),
         (Said::Text { tag, text }, Value::Binary(held)) => tag == BINARY && text == held@,
         (Said::Text { tag, text }, Value::Id(held)) => tag == ID && text == held@,
         (Said::Text { tag, text }, Value::Geometry(held)) => tag == GEOMETRY && text == held@,
         (Said::Numbers(numbers), Value::Vector(of)) => {
             &&& numbers.len() == of.len()
-            &&& forall|i: int| 0 <= i < numbers.len() ==> #[trigger] numbers[i] == shown32(of[i].word(), one_nan)
+            &&& forall|i: int| 0 <= i < numbers.len() ==> #[trigger] numbers[i] == shown32(of[i].raw(), one_nan)
         },
         (Said::List(parts), Value::List(of)) => {
             &&& parts.len() == of.len()
@@ -247,7 +247,7 @@ proof fn tag_and_rest(before: Frame, tagged: Frame, after: Frame, value: Value, 
 }
 
 /// What a list holds behind its first values does not change their bytes.
-proof fn list_code_kept(one: Seq<Said>, other: Seq<Said>, upto: nat)
+pub(crate) proof fn list_code_kept(one: Seq<Said>, other: Seq<Said>, upto: nat)
     requires upto <= one.len(), upto <= other.len(), forall|i: int| 0 <= i < upto ==> #[trigger] one[i] == other[i],
     ensures list_code(one, upto) == list_code(other, upto),
     decreases upto,
@@ -322,6 +322,25 @@ pub(crate) fn shown_columns(columns: &BTreeMap<String, Value>) -> Option<Vec<u8>
         let parts = choose|parts: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(parts, *columns, true) && fields_formed(parts)
             && bytes@ == Seq::<u8>::empty() + fields_block(parts);
         assert(Seq::<u8>::empty() + fields_block(parts) =~= fields_block(parts));
+    }
+    Some(bytes)
+}
+
+/// The bytes of one value, with one NaN: they tell apart what the order of [`Value`] tells apart. No reader opens them.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires sound(*value),
+    ensures out matches Some(bytes) ==> exists|said: Said| #[trigger] means(said, *value, true) && formed(said)
+        && bytes@ == code(said),
+))]
+pub(crate) fn shown_value(value: &Value) -> Option<Vec<u8>> {
+    let mut frame = Frame::keeping();
+    put_value(&mut frame, value, usize::MAX, true)?;
+    let bytes = frame.into_bytes();
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        let said = choose|said: Said| #[trigger] means(said, *value, true) && formed(said)
+            && bytes@ == Seq::<u8>::empty() + code(said);
+        assert(Seq::<u8>::empty() + code(said) =~= code(said));
     }
     Some(bytes)
 }
@@ -427,7 +446,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
             frame.put(&big_endian::encode(number(held.bits(), one_nan)))?;
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                let word = big_endian::bytes(shown64(held.word(), one_nan));
+                let word = big_endian::bytes(shown64(held.raw(), one_nan));
                 tag_and_rest(before, tagged, *frame, *value, one_nan, Said::Word { tag: kind, word }, kind, word);
             }
         }
@@ -458,7 +477,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
             frame.put(&big_endian::encode(number(lat.bits(), one_nan)))?;
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                let (east, north) = (big_endian::bytes(shown64(lon.word(), one_nan)), big_endian::bytes(shown64(lat.word(), one_nan)));
+                let (east, north) = (big_endian::bytes(shown64(lon.raw(), one_nan)), big_endian::bytes(shown64(lat.raw(), one_nan)));
                 adds_both(tagged, halved, *frame, east, north);
                 tag_and_rest(before, tagged, *frame, *value, one_nan, Said::Word { tag: kind, word: east + north }, kind, east + north);
             }
@@ -483,7 +502,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
             put_count(frame, items.len())?;
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof_decl! {
-                let ghost numbers = Seq::new(items@.len(), |i: int| shown32(items[i].word(), one_nan));
+                let ghost numbers = Seq::new(items@.len(), |i: int| shown32(items[i].raw(), one_nan));
                 let ghost count = counted(items@.len());
             }
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -493,7 +512,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
                 invariant
                     at <= items.len(),
                     numbers.len() == items.len(),
-                    forall|i: int| 0 <= i < numbers.len() ==> #[trigger] numbers[i] == shown32(items[i].word(), one_nan),
+                    forall|i: int| 0 <= i < numbers.len() ==> #[trigger] numbers[i] == shown32(items[i].raw(), one_nan),
                     adds(tagged, *frame, count + numbers_code(numbers, at as nat)),
                 decreases items.len() - at,
             ))]

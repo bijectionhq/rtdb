@@ -53,7 +53,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `cell-records`, `trust` |
 | [`authz-signed-pools`](shells/authz-signed-pools.json) | 8 | 0 | - | `adapter-server`, `trust` |
 | [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 8 | 0 | - | `domain`, `wire` |
-| [`automatic-expiry`](shells/automatic-expiry.json) | 4 | 1 | - | `row-deadlines`, `writer` |
+| [`automatic-expiry`](shells/automatic-expiry.json) | 7 | 1 | - | `row-deadlines`, `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |
 | [`binding-cross-owner`](shells/binding-cross-owner.json) | 4 | 0 | - | `tx`, `typed` |
@@ -108,7 +108,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`distance-rings`](shells/distance-rings.json) | 2 | 0 | - | `typed` |
 | [`drop-deadline`](shells/drop-deadline.json) | 47 | 8 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `erasure`, `fold-persisted`, `host`, `maintenance`, `tx`, `writer` |
 | [`due-coordinates`](shells/due-coordinates.json) | 3 | 0 | - | `adapter-server`, `cell` |
-| [`due-report`](shells/due-report.json) | 59 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
+| [`due-report`](shells/due-report.json) | 58 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
 | [`durable-writes`](shells/durable-writes.json) | 14 | 14 | - | `catalog`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`edep-birth-stamp`](shells/edep-birth-stamp.json) | 3 | 0 | - | `fold-persisted`, `tx` |
 | [`edep-carried-on-place`](shells/edep-carried-on-place.json) | 1 | 0 | - | `fold-persisted` |
@@ -335,7 +335,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`retained-root-after-purge`](shells/retained-root-after-purge.json) | 3 | 0 | - | `fold-persisted`, `lineage` |
 | [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 18 | 0 | - | `erasure`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer` |
 | [`retirement-gate`](shells/retirement-gate.json) | 7 | 4 | - | `cell`, `erase-ledger`, `erasure`, every crate |
-| [`reverse-birth`](shells/reverse-birth.json) | 73 | 4 | - | `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `writer` |
+| [`reverse-birth`](shells/reverse-birth.json) | 74 | 4 | - | `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `writer` |
 | [`root-chain`](shells/root-chain.json) | 13 | 0 | - | `tx`, `writer` |
 | [`root-publication-exclusive`](shells/root-publication-exclusive.json) | 8 | 0 | - | `lineage`, `writer` |
 | [`root-ranking-coordinates`](shells/root-ranking-coordinates.json) | 2 | 0 | - | `erasure`, `reclaim` |
@@ -363,7 +363,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`scoped-progress`](shells/scoped-progress.json) | 6 | 0 | - | `adapter-server`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 8 | 0 | - | `host`, `query`, `text-epochs`, `typed` |
 | [`seal-evidence`](shells/seal-evidence.json) | 162 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
-| [`sealed-changes`](shells/sealed-changes.json) | 68 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
+| [`sealed-changes`](shells/sealed-changes.json) | 67 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
 | [`seat-roll`](shells/seat-roll.json) | 49 | 1 | - | `cell`, `host`, `log`, `writer` |
 | [`section-coverage`](shells/section-coverage.json) | 35 | 3 | - | `adapter-server`, `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed` |

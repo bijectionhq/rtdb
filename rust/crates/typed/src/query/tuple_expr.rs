@@ -26,12 +26,14 @@ pub(super) mod connective;
 mod kind;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rescale;
+mod group_key;
 mod number_form;
 mod value_order;
 mod written_order;
 
 use alike::alike;
 use connective::Connective;
+pub use group_key::{GroupKey, distinct_bytes, group_key, whole_key};
 pub use kind::Kind;
 pub use number_form::number_form;
 pub use value_order::compare_values;
@@ -508,101 +510,16 @@ pub fn compare_truth(op: Compare, left: &Value, right: &Value) -> Result<Option<
     Ok(truth::compared(op.relation(), (!left.is_null() && !right.is_null()).then(|| order.into())))
 }
 
-/// Compare two composite key tuples componentwise under [`compare_values`].
+/// Compare two composite key tuples componentwise under [`compare_values`]. An answer lists its groups in this order.
 pub fn compare_key(left: &[Value], right: &[Value]) -> Ordering {
     componentwise(left, right, compare_values)
 }
 
-/// Canonical value wrapper whose `Ord`/`Eq` follows the relation IR's total
-/// value order ([`compare_values`]: cross-scale decimals compare numerically
-/// equal, floats follow binary64 total order, and `Null` is lowest).
-///
-/// Shared across snapshot folding (`MeasureFold::CountDistinct`), incremental
-/// maintenance (`MaintainedRelation`), and group-key indexing so snapshot and
-/// maintained operators always agree on value equality.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct RelationValue(pub Value);
-
-impl RelationValue {
-    /// The value in its canonical form, which a group key and a distinct count keep: one NaN, and two zeros.
-    pub(crate) fn canonical(value: Value) -> Self { Self(value.canonical()) }
-
-    pub fn as_value(&self) -> &Value {
-        &self.0
-    }
-
-    pub fn into_inner(self) -> Value {
-        self.0
-    }
-
-    pub fn held_bytes(&self) -> usize {
-        self.0.held_bytes()
-    }
-}
-
-impl PartialEq for RelationValue {
-    fn eq(&self, other: &Self) -> bool {
-        compare_values(&self.0, &other.0).is_eq()
-    }
-}
-
-impl Eq for RelationValue {}
-
-impl PartialOrd for RelationValue {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for RelationValue {
-    fn cmp(&self, other: &Self) -> Ordering {
-        compare_values(&self.0, &other.0)
-    }
-}
-
-/// Composite group key comparing componentwise via [`RelationValue`] /
-/// [`compare_values`], ensuring numerically equal cross-scale decimals
-/// (`12.5` vs `12.50`) collapse into one group in both snapshot and maintained
-/// operators.
-///
-/// This is grouping in the native typed profile: null groups with null, every NaN is one group, and the two zeros are two
-/// groups. A SQL group holds both zeros and is another relation (`rtdb_value::order::OrderKey::same_sql_group`).
-/// [`Self::from_values`] keeps one form of each NaN. Which form a group shows of a number that its rows write in several is
-/// for the owner of the groups to settle: in each column the first by [`compare_written`].
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub struct GroupKey(pub Vec<RelationValue>);
-
-impl GroupKey {
-    pub fn empty() -> Self {
-        Self(Vec::new())
-    }
-
-    pub fn from_values(values: Vec<Value>) -> Self {
-        Self(values.into_iter().map(RelationValue::canonical).collect())
-    }
-
-    pub fn to_values(&self) -> Vec<Value> {
-        self.0.iter().map(|v| v.0.clone()).collect()
-    }
-
-    pub fn into_values(self) -> Vec<Value> {
-        self.0.into_iter().map(|v| v.0).collect()
-    }
-
-    pub fn held_bytes(&self) -> u64 {
-        self.0
-            .iter()
-            .fold(std::mem::size_of::<Vec<RelationValue>>() as u64, |acc, v| {
-                acc.saturating_add(v.held_bytes() as u64)
-            })
-    }
-
-    pub fn checked_held_bytes(&self) -> Option<u64> {
-        let base = u64::try_from(std::mem::size_of::<Vec<RelationValue>>()).ok()?;
-        self.0.iter().try_fold(base, |acc, v| {
-            acc.checked_add(u64::try_from(v.held_bytes()).ok()?)
-        })
-    }
+/// What was held by the bytes of its key, in the order in which an answer lists it: ascending by [`compare_key`]. What one
+/// key told stays in its order.
+pub(crate) fn in_key_order<T>(mut held: Vec<T>, key: impl Fn(&T) -> &[Value]) -> Vec<T> {
+    held.sort_by(|left, right| compare_key(key(left), key(right)));
+    held
 }
 
 fn eval_apply<'v, C>(

@@ -2575,11 +2575,12 @@ fn aggregate_page(
                             let entry = workspace::entry_bytes::<InputKey, i64>() as u64;
                             let bytes = workspace::checked_add_bytes(entry, workspace::checked_fields_bytes(&prefix.fields)?)?;
                             let bytes = group_keys.iter().try_fold(bytes, |total, name| {
-                                let value = prefix.fields.get(name).unwrap_or(&TypedValue::Null);
-                                workspace::checked_add_bytes(total, value.held_bytes() as u64)
+                                // The key keeps the value and the bytes by which its group is found, which are not longer.
+                                let held = prefix.fields.get(name).unwrap_or(&TypedValue::Null).held_bytes() as u64;
+                                workspace::checked_add_bytes(workspace::checked_add_bytes(total, held)?, held)
                             })?;
                             budget.charge(bytes)?;
-                            let group = crate::summary_witness::input_group(group_keys, &prefix.fields);
+                            let group = crate::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(workspace::exhausted)?;
                             let key = (group, prefix.fields.clone());
                             if let Some(input) = group_inputs.get_mut(&key) {
                                 *input = input.checked_add(rows).ok_or_else(invalid_count)?;

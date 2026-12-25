@@ -27,7 +27,8 @@
     "proof::laws::one_row": "verification/verus/value_bytes/laws.rs",
     "proof::laws::one_writing": "verification/verus/value_bytes/laws.rs",
     "proof::laws::one_row_writing": "verification/verus/value_bytes/laws.rs",
-    "proof::laws::equal_bytes_are_equal_rows": "verification/verus/value_bytes/laws.rs"
+    "proof::laws::equal_bytes_are_equal_rows": "verification/verus/value_bytes/laws.rs",
+    "proof::value_bytes::shown_value": "rust/crates/typed/src/count_contributors/value_bytes.rs"
   },
   "controls": {
     "each_nan_keeps_its_bits": {
@@ -298,6 +299,23 @@
         {
           "file": "verification/verus/value_bytes/laws.rs",
           "function": "equal_bytes_are_equal_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grouped_value_keeps_each_nan": {
+      "defect": "The bytes of one value tell two NaNs apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "put_value(&mut frame, value, usize::MAX, true)?;",
+          "replace": "put_value(&mut frame, value, usize::MAX, false)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "shown_value",
           "category": "postcondition not satisfied"
         }
       ]

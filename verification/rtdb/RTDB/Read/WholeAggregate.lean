@@ -24,8 +24,9 @@ cursor at one cut, merged in page order, they are those of the whole answer.
 * `a_finished_grouping`: the groups are those of `Query.Operators.together`, null with null at any depth, for one equality
   `same` of scalars. Every group has one `form`, so equal forms are one group and no other (`together_iff_form`).
 
-`K` is the group key, and `order` is the one order of values (Rust `tuple_expr::compare_values`, which `RelationValue`
-follows). Premises, by reading: that order is total, and Rust `GroupKey` compares by `form`.
+`K` is the group key, and `order` is the one order of values (Rust `tuple_expr::compare_values`, in
+which an answer lists its groups). Premise, by reading: that order is total. Rust `GroupKey` compares by the bytes of `form`,
+and two of them are one group exactly where these are the same (Verus `group_key`).
 
 Two profiles choose `canon` and `same`, and they differ (`a_typed_group_keeps_the_zeros_apart`). A native typed read takes
 a float's order word, `Binary64.word`, so the two zeros are two groups. SQL takes its numeric form, `Binary64.numeric`, so

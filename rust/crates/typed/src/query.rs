@@ -757,7 +757,7 @@ impl<'a> AggregateFold<'a> {
         }).collect();
         // The empty key's one group is bounded by the query's measures alone.
         let groups = if keys.is_empty() {
-            BTreeMap::from([(tuple_expr::GroupKey::empty(), OpenGroup::new(&empty))])
+            BTreeMap::from([(tuple_expr::whole_key(), OpenGroup::new(&empty))])
         } else {
             BTreeMap::new()
         };
@@ -808,15 +808,15 @@ impl<'a> AggregateFold<'a> {
     }
 
     pub fn finish(self) -> Vec<Group> {
-        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
+        tuple_expr::in_key_order(self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
             key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
-        }).collect()
+        }).collect(), |group| &group.key)
     }
 
     /// An integer sum stays exact in its fragment and narrows only after merging.
     /// A floating sum's rounded value is never mergeable and the merger refuses it.
     pub fn finish_fragment(self) -> Vec<GroupFragment> {
-        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| GroupFragment {
+        tuple_expr::in_key_order(self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| GroupFragment {
             key,
             measures: measures.into_iter().map(|measure| match measure {
                 MeasureFold::Sum(sum) => match sum.total() {
@@ -825,7 +825,7 @@ impl<'a> AggregateFold<'a> {
                 },
                 other => MeasureFragment::Value(other.finish()),
             }).collect(),
-        }).collect()
+        }).collect(), |group| &group.key)
     }
 }
 
@@ -870,7 +870,7 @@ impl OpenGroup {
     /// The key and the measures of an entry. In each column the key is the first by [`tuple_expr::compare_written`] that a row
     /// of the group holds.
     fn shown((key, group): (tuple_expr::GroupKey, Self)) -> (Vec<Value>, Vec<MeasureFold>) {
-        (if group.written.is_empty() { key.into_values() } else { group.written }, group.measures)
+        (if group.written.is_empty() { key.into_parts().0 } else { group.written }, group.measures)
     }
 }
 
@@ -884,10 +884,16 @@ fn admit_group<'g, 'v>(
 ) -> error::Result<Option<&'g mut Vec<MeasureFold>>> {
     use std::collections::btree_map::Entry;
 
-    let key_bytes = key.clone().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
+    let shown_bytes = key.clone().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
+    // The bytes by which a group is found are never more than those in which its values are held.
+    let key_bytes = shown_bytes.saturating_mul(2);
     budget.charge(key_bytes)?;
     let held = groups.len();
-    match groups.entry(tuple_expr::GroupKey::from_values(key.clone().cloned().collect())) {
+    let Some(name) = tuple_expr::group_key(key.clone().cloned().collect()) else {
+        budget.release(key_bytes);
+        return Err(crate::workspace::exhausted());
+    };
+    match groups.entry(name) {
         Entry::Occupied(mut entry) => {
             let first = |held: &Value, value: &Value| tuple_expr::is_written_before(value, held);
             if !entry.get().written.is_empty() {
@@ -895,10 +901,11 @@ fn admit_group<'g, 'v>(
                 for (held, value) in entry.get_mut().written.iter_mut().zip(key) {
                     if first(held, value) { *held = value.clone(); }
                 }
-            } else if entry.key().0.iter().zip(key.clone()).any(|(held, value)| first(&held.0, value)) {
-                let written = entry.key().0.iter().zip(key)
-                    .map(|(held, value)| if first(&held.0, value) { value.clone() } else { held.0.clone() }).collect();
+            } else if entry.key().held().iter().zip(key.clone()).any(|(held, value)| first(held, value)) {
+                let written = entry.key().held().iter().zip(key)
+                    .map(|(held, value)| if first(held, value) { value.clone() } else { held.clone() }).collect();
                 entry.get_mut().written = written;
+                budget.release(key_bytes - shown_bytes);
             } else {
                 budget.release(key_bytes);
             }
@@ -924,9 +931,9 @@ enum MeasureFold {
     Count(Option<i64>),
     /// Non-null value count; increments only when the measured value is present.
     CountNonNull(Option<i64>),
-    /// Distinct non-null value count under the canonical order of [`tuple_expr::RelationValue`],
-    /// tracking exact transient bytes charged to the request [`Admission`] budget.
-    CountDistinct { seen: BTreeSet<tuple_expr::RelationValue>, bytes: u64 },
+    /// Distinct non-null value count by [`tuple_expr::distinct_bytes`], tracking the transient bytes charged to the
+    /// request [`Admission`] budget.
+    CountDistinct { seen: BTreeSet<Vec<u8>>, bytes: u64 },
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
     Sum(LinearSum),
     /// Exact decimal sum at a uniform declared scale backed by 256-bit
@@ -960,9 +967,14 @@ impl MeasureFold {
             (Self::Count(total), _) => *total = total.and_then(|total| total.checked_add(count)),
             (Self::CountNonNull(total), Some(_)) => *total = total.and_then(|total| total.checked_add(count)),
             (Self::CountDistinct { seen, bytes }, Some(value)) => {
-                let entry_bytes = (workspace::entry_bytes::<tuple_expr::RelationValue, ()>() + value.heap_bytes()) as u64;
+                // What tells a value apart is never longer than the value is held in.
+                let entry_bytes = (workspace::entry_bytes::<Vec<u8>, ()>() + value.held_bytes()) as u64;
                 budget.charge(entry_bytes)?;
-                if seen.insert(tuple_expr::RelationValue::canonical(value.clone())) {
+                let Some(name) = tuple_expr::distinct_bytes(value) else {
+                    budget.release(entry_bytes);
+                    return Err(crate::workspace::exhausted());
+                };
+                if seen.insert(name) {
                     *bytes = bytes.saturating_add(entry_bytes);
                 } else {
                     budget.release(entry_bytes);

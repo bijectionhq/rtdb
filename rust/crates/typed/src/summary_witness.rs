@@ -16,7 +16,7 @@ use crate::{
     filter::Filter,
     maintained::coverage::patch_counts,
     model::Value,
-    query::{AggregateFold, LiveRows, Measure, tuple_expr::{GroupKey, compare_values}},
+    query::{AggregateFold, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, group_key}},
     workspace::Workspace,
     seek::AggregateFields,
 };
@@ -24,8 +24,9 @@ use crate::{
 type Fields = BTreeMap<String, Value>;
 pub(crate) type GroupInputs = imbl::OrdMap<(GroupKey, Fields), i64>;
 
-pub(crate) fn input_group(keys: &[String], fields: &Fields) -> GroupKey {
-    GroupKey::from_values(keys.iter().map(|name| fields.get(name).cloned().unwrap_or(Value::Null)).collect())
+/// The group of one tuple. Only a key that no memory holds has none.
+pub(crate) fn input_group(keys: &[String], fields: &Fields) -> Option<GroupKey> {
+    group_key(keys.iter().map(|name| fields.get(name).cloned().unwrap_or(Value::Null)).collect())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,8 +148,9 @@ fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, meas
 
 fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], deltas: Option<GroupDelta>) -> bool {
     let Some(deltas) = deltas else { return false; };
-    let changes: Changes = deltas.into_iter().filter(|(_, rows)| *rows != 0)
-        .map(|(fields, rows)| ((input_group(keys, &fields), fields), rows)).collect();
+    let changes: Option<Changes> = deltas.into_iter().filter(|(_, rows)| *rows != 0)
+        .map(|(fields, rows)| Some(((input_group(keys, &fields)?, fields), rows))).collect();
+    let Some(changes) = changes else { return false; };
     if changes.is_empty() { return true; }
     let mut affected: BTreeSet<_> = changes.keys().map(|(group, _)| group.clone()).collect();
     affected.retain(|group| !tail_is_quiet(inputs, &changes, group, measures));
@@ -220,7 +222,7 @@ mod tests {
     use rtdb_index_witness::witness::witness_encoding;
 
     fn seed(keys: &[String], rows: impl IntoIterator<Item = (Fields, i64)>) -> GroupInputs {
-        rows.into_iter().map(|(fields, n)| ((input_group(keys, &fields), fields), n)).collect()
+        rows.into_iter().map(|(fields, n)| ((input_group(keys, &fields).unwrap(), fields), n)).collect()
     }
 
     #[test]
@@ -243,7 +245,7 @@ mod tests {
         let row = |n| Fields::from([("n".into(), Value::Int64(n))]);
         let measures = [Measure::Count, Measure::Min("n".into())];
         let original = seed(&[], (0..4096).map(|n| (row(n), 1)));
-        let group = GroupKey::empty();
+        let group = crate::query::tuple_expr::whole_key();
         let delta = |n, m| GroupDelta::from([(row(n), -1), (row(m), 1)]);
         let changes = |n, m| Changes::from([((group.clone(), row(n)), -1), ((group.clone(), row(m)), 1)]);
         assert!(tail_is_quiet(&original, &changes(1, 5000), &group, &measures));

@@ -40,7 +40,7 @@ mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod shown;
+pub(crate) mod shown;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seed_tranche;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -746,7 +746,8 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         self.standing.withheld()
     }
 
-    /// Currently published live groups in key order, refusing [`Refusal::Overflow`] whenever
+    /// Currently published live groups in the order of `K`, which for a [`crate::query::tuple_expr::GroupKey`] is the one of
+    /// its bytes. An owner that lists them by value sorts them. Refuses [`Refusal::Overflow`] whenever
     /// an uncommitted overflow is pending so stale pre-overflow groups are never served.
     pub fn live_groups_checked(&self) -> Result<impl Iterator<Item = (&K, &[Cell<V>])>, Refusal> {
         if self.standing.withheld() {

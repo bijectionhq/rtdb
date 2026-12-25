@@ -1,0 +1,170 @@
+{
+  "summary": "The key of a group in the native typed profile. A key keeps its values and the bytes of the one form of each, and every map of groups is ordered by those bytes, whose order is lawful whatever the values are. Two keys of one query have the same bytes exactly where they are one group: null with null, a number at every scale, every NaN, the two zeros apart, and other values where nothing tells them apart. A distinct count takes two values for one by the same bytes. Premise, stated and left open: each map in a value was built by the order of its names. NOT proved: that the values which a key keeps are the given ones with one NaN (`Value::canonical`).",
+  "caller_sources": [
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/typed/src/query/aggregate.rs",
+    "rust/crates/typed/src/query/equijoin.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/maintained/relational.rs",
+    "rust/crates/typed/src/summary_witness.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "group_key",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::group_key::distinct_bytes": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::key_bytes": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::group_key": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::whole_key": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+    "proof::laws::one_form": "verification/verus/group_key/laws.rs",
+    "proof::laws::one_group_is_said_once": "verification/verus/group_key/laws.rs",
+    "proof::laws::equal_keys_are_one_group": "verification/verus/group_key/laws.rs",
+    "proof::laws::a_distinct_value_is_counted_once": "verification/verus/group_key/laws.rs"
+  },
+  "controls": {
+    "a_decimal_keeps_its_places": {
+      "defect": "5.0 and 5 are found apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "find": "number_form(Value::Decimal { scale: *scale, unscaled: *unscaled })",
+          "replace": "Value::Decimal { scale: *scale, unscaled: *unscaled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "function": "distinct_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_column_is_left_out": {
+      "defect": "The first column of a key leaves no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "find": "        bytes.extend_from_slice(piece.as_slice());",
+          "replace": "        if at > 0 { bytes.extend_from_slice(piece.as_slice()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "function": "key_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_has_no_bytes": {
+      "defect": "Every key has the same bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "find": "    Some(Shown::new(held, bytes))",
+          "replace": "    Some(Shown::new(held, Vec::new()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "function": "group_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_whole_has_a_byte": {
+      "defect": "The one group of a query without keys is found by a byte that no key has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "find": "    let bytes: Vec<u8> = Vec::new();\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()",
+          "replace": "    let mut bytes: Vec<u8> = Vec::new();\n    bytes.push(0);\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "function": "whole_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_form_will_do": {
+      "defect": "A number is shown by any form that ties with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
+          "find": "    &&& is_form(form)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "function": "one_form",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "numbers_group_as_they_are_written": {
+      "defect": "Two numbers stand in one group only where they are written alike.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "find": "if number(x) is Some && number(y) is Some { order(x, y) == Ordering::Equal } else { alike(x, y, true) }",
+          "replace": "alike(x, y, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "function": "one_group_is_said_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_are_equal_where_a_column_is": {
+      "defect": "Two keys count as one group where some column does.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "find": "<==> forall|i: int| 0 <= i < one.len() ==> same_group(#[trigger] one@[i], other@[i])),",
+          "replace": "<==> exists|i: int| 0 <= i < one.len() && same_group(#[trigger] one@[i], other@[i])),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "function": "equal_keys_are_one_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "different_bytes_are_one_value": {
+      "defect": "A distinct count takes two values for one where their bytes differ.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "find": "left.as_slice(), right.as_slice()), Ordering::Equal)",
+          "replace": "left.as_slice(), right.as_slice()), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "function": "a_distinct_value_is_counted_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

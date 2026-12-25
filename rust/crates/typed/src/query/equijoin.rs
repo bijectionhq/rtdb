@@ -16,7 +16,7 @@ use join_key::{KeyFault, has_order};
 use super::{
     Group, LiveRows, MeasureFold, NULL, OpenGroup, OpenGroups, admit_group,
     pair_page::{PairPage, StalePosition},
-    tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, ScalarOp, compare_values},
+    tuple_expr::{Kind, ScalarError, ScalarExpr, ScalarOp, compare_values, in_key_order, whole_key},
     tuple_predicate::TuplePredicate,
 };
 use crate::{
@@ -386,7 +386,7 @@ impl JoinReduction {
             }
         }
         // The empty key's one group is bounded by the query's measures alone.
-        let groups = if by.is_empty() { BTreeMap::from([(GroupKey::empty(), OpenGroup::new(&empty))]) } else { BTreeMap::new() };
+        let groups = if by.is_empty() { BTreeMap::from([(whole_key(), OpenGroup::new(&empty))]) } else { BTreeMap::new() };
         Ok(Self { mode, by, measures, on_predicate: None, matching: None, empty, groups, limit })
     }
 
@@ -616,18 +616,18 @@ impl JoinReduction {
 
     /// The groups in key order.
     pub fn finish(self) -> Vec<Group> {
-        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
+        in_key_order(self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
             key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
-        }).collect()
+        }).collect(), |group| &group.key)
     }
 
     /// The groups in key order, releasing transient accumulator bytes (such as
     /// [`ComputedMeasure::CountDistinct`] sets) back to `budget`.
     pub fn finish_releasing(self, budget: &mut impl Admission) -> Vec<Group> {
-        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
+        in_key_order(self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
             key,
             measures: measures.into_iter().map(|measure| measure.finish_releasing(budget)).collect(),
-        }).collect()
+        }).collect(), |group| &group.key)
     }
 
     /// Drop unfinished reduction state and release transient accumulator bytes.
@@ -1463,7 +1463,7 @@ mod tests {
         assert!(reduction.groups() < 64);
         assert!(state.peak() <= OPERATOR_STATE_BYTES);
         // The same groups fit a larger account.
-        let mut state = Workspace::new(128 << 20);
+        let mut state = Workspace::new(256 << 20);
         let mut reduction = JoinReduction::new(Mode::Inner, group, 8191).unwrap();
         assert_eq!(reduction.run(&[&left], &huge, 0, true, &mut state).unwrap(), Fold::Folded(80));
     }

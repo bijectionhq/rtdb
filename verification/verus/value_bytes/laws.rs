@@ -22,17 +22,17 @@ pub(crate) open spec fn alike(a: Value, b: Value, one_nan: bool) -> bool
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Int64(x), Value::Int64(y)) => x == y,
         (Value::Timestamp(x), Value::Timestamp(y)) => x == y,
-        (Value::Float64(x), Value::Float64(y)) => shown64(x.word(), one_nan) == shown64(y.word(), one_nan),
+        (Value::Float64(x), Value::Float64(y)) => shown64(x.raw(), one_nan) == shown64(y.raw(), one_nan),
         (Value::Decimal { scale: s, unscaled: x }, Value::Decimal { scale: t, unscaled: y }) => s == t && x == y,
         (Value::Point { lon: e, lat: n }, Value::Point { lon: f, lat: o }) =>
-            shown64(e.word(), one_nan) == shown64(f.word(), one_nan) && shown64(n.word(), one_nan) == shown64(o.word(), one_nan),
+            shown64(e.raw(), one_nan) == shown64(f.raw(), one_nan) && shown64(n.raw(), one_nan) == shown64(o.raw(), one_nan),
         (Value::Utf8(x), Value::Utf8(y)) => x@ == y@,
         (Value::Binary(x), Value::Binary(y)) => x@ == y@,
         (Value::Id(x), Value::Id(y)) => x@ == y@,
         (Value::Geometry(x), Value::Geometry(y)) => x@ == y@,
         (Value::Vector(x), Value::Vector(y)) => {
             &&& x.len() == y.len()
-            &&& forall|i: int| 0 <= i < x.len() ==> shown32((#[trigger] x[i]).word(), one_nan) == shown32(y[i].word(), one_nan)
+            &&& forall|i: int| 0 <= i < x.len() ==> shown32((#[trigger] x[i]).raw(), one_nan) == shown32(y[i].raw(), one_nan)
         },
         (Value::List(x), Value::List(y)) => {
             &&& x.len() == y.len()
@@ -151,7 +151,7 @@ pub(crate) proof fn the_bytes_of_a_value_end(a: Said, b: Said, x: Seq<u8>, y: Se
     }
 }
 
-proof fn values_end(a: Seq<Said>, b: Seq<Said>, upto: nat, x: Seq<u8>, y: Seq<u8>)
+pub(crate) proof fn values_end(a: Seq<Said>, b: Seq<Said>, upto: nat, x: Seq<u8>, y: Seq<u8>)
     requires
         upto <= a.len(),
         upto <= b.len(),
@@ -245,16 +245,16 @@ pub(crate) proof fn one_meaning(said: Said, a: Value, b: Value, one_nan: bool)
             assert(p == q) by (bit_vector) requires p as u64 == q as u64;
         },
         (_, Value::Float64(p), Value::Float64(q)) => {
-            big_endian::value_bytes(shown64(p.word(), one_nan));
-            big_endian::value_bytes(shown64(q.word(), one_nan));
+            big_endian::value_bytes(shown64(p.raw(), one_nan));
+            big_endian::value_bytes(shown64(q.raw(), one_nan));
         },
         (_, Value::Decimal { scale: s, unscaled: p }, Value::Decimal { scale: t, unscaled: q }) => {
             behind_one_byte(s, t, signed_bytes::bytes(p), signed_bytes::bytes(q));
             signed_bytes::one_number(p, q);
         },
         (_, Value::Point { lon: e, lat: n }, Value::Point { lon: f, lat: o }) => {
-            let (e, n) = (shown64(e.word(), one_nan), shown64(n.word(), one_nan));
-            let (f, o) = (shown64(f.word(), one_nan), shown64(o.word(), one_nan));
+            let (e, n) = (shown64(e.raw(), one_nan), shown64(n.raw(), one_nan));
+            let (f, o) = (shown64(f.raw(), one_nan), shown64(o.raw(), one_nan));
             big_endian::ends(e, f, big_endian::bytes(n), big_endian::bytes(o));
             big_endian::value_bytes(n);
             big_endian::value_bytes(o);
@@ -262,8 +262,8 @@ pub(crate) proof fn one_meaning(said: Said, a: Value, b: Value, one_nan: bool)
         (_, Value::Utf8(p), Value::Utf8(q)) => { one_text(p@, q@); },
         (Said::Numbers(numbers), Value::Vector(p), Value::Vector(q)) => {
             assert forall|i: int| 0 <= i < p.len() implies
-                shown32((#[trigger] p[i]).word(), one_nan) == shown32(q[i].word(), one_nan) by {
-                assert(numbers[i] == shown32(p[i].word(), one_nan));
+                shown32((#[trigger] p[i]).raw(), one_nan) == shown32(q[i].raw(), one_nan) by {
+                assert(numbers[i] == shown32(p[i].raw(), one_nan));
             }
         },
         (Said::List(parts), Value::List(p), Value::List(q)) => {
@@ -376,7 +376,7 @@ pub(crate) proof fn one_writing(s: Said, t: Said, a: Value, b: Value, one_nan: b
     match (s, t, a, b) {
         (Said::Numbers(one), Said::Numbers(other), Value::Vector(p), Value::Vector(q)) => {
             assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {
-                assert(shown32(p[i].word(), one_nan) == shown32(q[i].word(), one_nan));
+                assert(shown32(p[i].raw(), one_nan) == shown32(q[i].raw(), one_nan));
             }
             assert(one =~= other);
         },

@@ -27,7 +27,7 @@ mod row;
 mod value_bytes;
 
 use row::Projected;
-pub(crate) use value_bytes::shown_columns;
+pub(crate) use value_bytes::{shown_columns, shown_value};
 
 /// A held count is redeemed alone at the exact cut of the observation.
 pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Request)>> {

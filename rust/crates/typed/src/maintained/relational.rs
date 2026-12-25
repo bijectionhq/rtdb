@@ -36,7 +36,7 @@ use crate::{
         equijoin::{JoinKey, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS, Mode, row_key},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, StageStep, TupleColumn, stages_for_steps},
-        tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, WrittenValue, in_order},
+        tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, WrittenValue, group_key, in_key_order, in_order, whole_key},
         tuple_predicate::TuplePredicate,
     },
     workspace::fields_bytes,
@@ -154,7 +154,7 @@ impl JoinStepSpec {
 pub enum RelationMeasure {
     Count,
     CountField(ScalarExpr<TupleColumn>),
-    /// Distinct non-null value count under the canonical order of [`crate::query::tuple_expr::RelationValue`] (cross-scale decimal equality,
+    /// Distinct non-null value count by [`crate::query::tuple_expr::distinct_bytes`] (cross-scale decimal equality,
     /// one NaN, two zeros), bounded by
     /// `RelationSpec::distinct_limit` and `RelationSpec::max_bytes`.
     CountDistinct(ScalarExpr<TupleColumn>),
@@ -386,7 +386,10 @@ fn checked_join_key_bytes(key: &JoinKey) -> Result<u64, Refusal> {
 }
 
 fn checked_group_key_bytes(key: &GroupKey) -> Result<u64, Refusal> {
-    key.checked_held_bytes().ok_or(Refusal::Overflow)
+    let own = checked_add_u64(size_of::<GroupKey>() as u64, key.bytes().len() as u64)?;
+    key.held().iter().try_fold(own, |bytes, value| {
+        checked_add_u64(bytes, u64::try_from(value.held_bytes()).map_err(|_| Refusal::Overflow)?)
+    })
 }
 
 fn checked_written_value_bytes(value: &WrittenValue) -> Result<u64, Refusal> {
@@ -455,11 +458,11 @@ fn validate_emitted_relation(relation: usize, steps: &[JoinStepSpec]) -> Result<
 fn shown_key<'g>(
     key: &'g GroupKey, cells: &'g [Cell<WrittenValue>], measures: usize, tied: &'g [usize],
 ) -> impl Iterator<Item = &'g Value> {
-    key.0.iter().enumerate().map(move |(column, held)| {
+    key.held().iter().enumerate().map(move |(column, held)| {
         let cell = tied.iter().position(|named| *named == column).and_then(|at| cells.get(measures.checked_add(at)?));
         match cell {
             Some(Cell::Ordered(first)) => first.as_value(),
-            _ => held.as_value(),
+            _ => held,
         }
     })
 }
@@ -634,7 +637,7 @@ impl MaintainedRelation {
             .chain(tied_keys.iter().map(|_| Reduction::Min)).collect();
         let mut groups = Groups::with_bounds(reductions, spec.group_limit, spec.distinct_limit)?;
         if spec.group_by.is_empty() && spec.empty_global {
-            groups.finish(Some(GroupKey::empty()), |_, _, _| ())?.readable()?;
+            groups.finish(Some(whole_key()), |_, _, _| ())?.readable()?;
         }
         let mut relation = Self { spec, stages, failing_stages, joins, partner_scopes, groups, tied_keys, retained: 0, poisoned: false };
         relation.retained = relation.measure_retained_bytes()?;
@@ -703,7 +706,7 @@ impl MaintainedRelation {
             }
         }
         bytes = bytes.saturating_add(self.groups.retained_bytes(
-            GroupKey::held_bytes,
+            |key| checked_group_key_bytes(key).unwrap_or(u64::MAX),
             |value| value.held_bytes() as u64,
         ));
         bytes
@@ -969,13 +972,13 @@ impl MaintainedRelation {
                             .map_err(scalar_error_to_refusal)
                     })
                     .collect::<Result<_, _>>()?;
-                let key = GroupKey::from_values(key_values);
+                let key = group_key(key_values).ok_or(Refusal::Overflow)?;
                 cells.clear();
                 for measure in &self.spec.measures {
                     cells.push(measure_cell(tuple, measure)?);
                 }
                 for column in &self.tied_keys {
-                    let held = key.0.get(*column).ok_or(Refusal::InvalidPlan)?.as_value();
+                    let held = key.held().get(*column).ok_or(Refusal::InvalidPlan)?;
                     // Only a number has several forms, and a group that holds one holds no value of another kind.
                     let number = matches!(held, Value::Int64(_) | Value::Decimal { .. });
                     cells.push(if number { Cell::Ordered(WrittenValue::canonical(held.clone())) } else { Cell::Null });
@@ -992,7 +995,7 @@ impl MaintainedRelation {
             }
         }
 
-        let global = (self.spec.group_by.is_empty() && self.spec.empty_global).then(GroupKey::empty);
+        let global = (self.spec.group_by.is_empty() && self.spec.empty_global).then(whole_key);
         let published = self.groups.finish_with_budget(
             global,
             &mut used_bytes,
@@ -1005,7 +1008,13 @@ impl MaintainedRelation {
         if used_bytes > self.spec.max_bytes {
             return Err(Refusal::MemoryBound);
         }
-        Ok(published.answer())
+        // The groups are found by the bytes of their keys, and a publication lists them as a fresh read does.
+        let listed = |told| in_key_order(told, |(group, _): &(Group, i64)| &group.key);
+        Ok(match published.answer() {
+            BatchAnswer::Applied(told) => BatchAnswer::Applied(listed(told)),
+            BatchAnswer::Restored(told) => BatchAnswer::Restored(listed(told)),
+            answer => answer,
+        })
     }
 
     /// Current live groups in key order, identical to a fresh `JoinReduction::finish()`.
@@ -1014,11 +1023,11 @@ impl MaintainedRelation {
         if self.poisoned {
             return Err(Refusal::Poisoned);
         }
-        Ok(self
+        Ok(in_key_order(self
             .groups
             .live_groups_checked()?
             .map(|(key, cells)| shown_group(key, cells, self.spec.measures.len(), &self.tied_keys))
-            .collect())
+            .collect(), |group| &group.key))
     }
 
     /// Order and page the current maintained groups using RTDB's canonical

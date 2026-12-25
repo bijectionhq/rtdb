@@ -14,11 +14,8 @@ pub mod signed_bytes;
 #[path = "../../../rust/crates/value/src/text_order.rs"]
 pub mod text_order;
 
-/// The shipped `Value` as `stored_values` declares it. The files here name every variant and every field, so they compile
-/// against this declaration and the crate's only while both have the same.
-#[path = "../stored_values/messages.rs"]
-mod messages;
-pub mod model { pub use crate::messages::model::*; }
+#[path = "model.rs"]
+pub mod model;
 
 #[path = "../../../rust/crates/typed/src/count_contributors/frame.rs"]
 mod frame;

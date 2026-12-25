@@ -4,7 +4,7 @@ use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 use crate::{read::Admission, workspace};
 
-use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, NoOrder, takes_over}};
+use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, NoOrder, group_key, in_key_order, takes_over}};
 
 /// The finished value of a paged count or grouped aggregate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,7 +80,7 @@ impl<'a> AggregateMerger<'a> {
                     if key.len() != *key_width || terms.len() != measures.len() {
                         return Err(invalid_fragment());
                     }
-                    let key = GroupKey::from_values(key);
+                    let key = group_key(key).ok_or_else(workspace::exhausted)?;
                     // A merged slot is one of its two inputs, so both cover it.
                     budget.charge(group_bytes(&key, &terms) as u64)?;
                     let slots = match updates.entry(key) {
@@ -126,16 +126,16 @@ impl<'a> AggregateMerger<'a> {
     pub fn finish(self) -> MergedAggregate {
         match self.0 {
             State::Count(count) => MergedAggregate::Count(count),
-            State::Groups { groups, .. } => MergedAggregate::Groups(groups.into_iter()
-                .map(|(key, measures)| GroupFragment { key: key.into_values(), measures }.into_group())
-                .collect()),
+            State::Groups { groups, .. } => MergedAggregate::Groups(in_key_order(groups.into_iter()
+                .map(|(key, measures)| GroupFragment { key: key.into_parts().0, measures }.into_group())
+                .collect(), |group| &group.key)),
         }
     }
 }
 
 /// One merged group's bytes, with the finished [`Group`] it becomes.
 fn group_bytes(key: &GroupKey, measures: &[MeasureFragment]) -> usize {
-    let values = key.0.iter().map(|value| value.held_bytes()).chain(measures.iter().map(|measure| {
+    let values = key.held().iter().map(Value::held_bytes).chain([key.bytes().len()]).chain(measures.iter().map(|measure| {
         size_of::<MeasureFragment>() + size_of::<Value>() + match measure {
             MeasureFragment::IntegerSum(_) => 0,
             MeasureFragment::Value(value) => value.heap_bytes(),
@@ -243,7 +243,7 @@ mod tests {
         let floats = [(0, -0.0), (1, 0.0), (2, f64::NAN), (2, nan), (3, 1.0), (4, -1.0), (5, f64::INFINITY)];
         for (at, left) in floats {
             for (other, right) in floats {
-                let keys = [left, right].map(|value| GroupKey::from_values(vec![float(value)]));
+                let keys = [left, right].map(|value| group_key(vec![float(value)]).unwrap());
                 assert_eq!(keys[0] == keys[1], at == other, "{left} {right}");
                 let sql = OrderKey::Float(TotalF64::new(left)).same_sql_group(&OrderKey::Float(TotalF64::new(right)));
                 assert_eq!(sql, at == other || (left == 0.0 && right == 0.0), "{left} {right}");
