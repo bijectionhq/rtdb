@@ -50,6 +50,7 @@
         "point and range resolvers use the same policy basis": "(?s)let admitted = self\\.read\\.policy\\.basis;.*?match admitted \\{\\s*Some\\(basis\\) => HistoryResolver::new_with_basis\\(bounds, self\\.read\\.scan\\.clamp_valid_time, memory, basis\\),.*?let mut as_of = point_resolver\\(bounds, self\\.read\\.scan\\.clamp_valid_time, admitted\\)\\?;",
         "only an admitted covering event can skip the remaining entity": "if covers_history\\(header, self\\.read\\.bounds\\)\\s*&& admitted\\.is_none_or\\(\\|basis\\| basis\\.admit\\(header\\.system_from, header\\.op == EventOp::Erase, false\\)\\s*== rtdb_fold_core::temporal::basis::Admission::Apply\\)\\s*\\{\\s*row_heads::leave_row\\(",
         "range scan uses the shared admitted fold": "\\bHistoryResolver::new_with_basis\\(bounds,",
+        "only a file page whose key is lost, and whose rows the erases explain, counts as absent": "(?s)match self\\.load_page\\(index, wire\\)\\.await \\{\\s*Err\\(error\\) if error\\.is\\(&rtdb_value::error::Kind::Fault\\(rtdb_value::error::FaultKind::KeyLost\\)\\) => \\{.*?rtdb_fold_persisted::read::explain_missing_page_remasked\\((?:(?!Absent).)*?\\}\\)\\?;(?:(?!explain_missing).)*?ActiveRows::Absent.*?\\}\\s*loaded => loaded,\\s*\\}",
         "admitted point resolution shares the temporal point-cell fold": "\\bAsOfResolver::new_with_basis\\(bounds,\\s*clamp_valid_time,\\s*basis\\)"
       }
     },

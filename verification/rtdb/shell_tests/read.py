@@ -30,6 +30,16 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scan", law, original, (replacement,))
 
+    def test_a_missing_page_never_counts_as_absent(self):
+        law = "only a file page whose key is lost, and whose rows the erases explain, counts as absent"
+        lost = "Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {\n                let page"
+        for original, replacement in (
+            (lost, "Err(error) => {\n                let page"),
+            (lost, lost.replace("Err(error) if ", "Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) || ")),
+            ("_ => refused,\n                    })?;", "_ => refused,\n                    }).ok();"),
+        ):
+            self.check_rejected_replacements("scan", law, original, (replacement,))
+
     def test_signed_slice_replacement_mutants(self):
         geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
         signs = "original retractions and surviving fragments carry the source image at the replacing position"

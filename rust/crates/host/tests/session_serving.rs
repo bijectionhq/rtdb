@@ -1658,6 +1658,50 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     assert_eq!(attempts, 2, "the read on the superseded root lost its file and restarted once");
 }
 
+/// An operator sets a short window, and the collector deletes a file that running reads still have to open.
+#[tokio::test]
+async fn a_read_that_outlives_a_short_window_answers_whole_or_ends_with_an_error() {
+    const ROUNDS: u8 = 10;
+    let (cell, clock, writer, seat) = clocked_writer().await;
+    let id = Uuid::from_u128(1);
+    let cancellation = CancellationToken::new();
+    seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
+    for (row, title) in [(1, "erased"), (2, "kept"), (3, "kept too")] {
+        writer.write().transact(note(row, i64::from(row), title).into(), &cancellation).await.unwrap();
+    }
+    seat.maintenance().retained_root(None).await.unwrap();
+    cell.pass_writes();
+    writer.write().transact(erase_note(4, 1).into(), &cancellation).await.unwrap();
+    let mut running = Vec::new();
+    for _ in 0..=ROUNDS { running.push(writer.query().admit(latest(), clock.now(), &cancellation).await.unwrap()); }
+    let replaced = cell.stored_units().await;
+    rewrite_erasures(&cell, id, &seat).await;
+
+    let mut deleted = false;
+    for round in 0..ROUNDS {
+        clock.advance_by(100_000_000_000);
+        writer.write().transact(note(10 + round, 100 + i64::from(round), "later").into(), &cancellation).await.unwrap();
+        seat.maintenance().retained_root(None).await.unwrap();
+        cell.past_lease();
+        cell.collect(id).await.unwrap();
+        deleted = cell.stored_units().await.is_disjoint(&replaced);
+        match scanned_titles(running.pop().unwrap(), &cell).await {
+            Ok(titles) => {
+                assert!(!deleted, "a read answered without the file that it needs: {titles:?}");
+                assert_eq!(titles.len(), 2, "a running read lost rows: {titles:?}");
+            }
+            Err(error) => {
+                let mut restarts = rtdb_session::restart::ReadRestarts::default();
+                restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap();
+            }
+        }
+        if deleted { break; }
+    }
+    assert!(deleted, "the collector never deleted the replaced file");
+    let fresh = writer.query().admit(latest(), clock.now(), &cancellation).await.unwrap();
+    assert!(scanned_titles(fresh, &cell).await.unwrap().len() > 2, "a new read has every row, from the file that replaced the old one");
+}
+
 #[tokio::test]
 async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_answers_from_the_newer_root() {
     let (cell, _clock, writer, seat) = clocked_writer().await;

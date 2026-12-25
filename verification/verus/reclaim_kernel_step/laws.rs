@@ -235,6 +235,45 @@ pub(crate) proof fn the_anchor_serves_a_hold_it_never_saw(point: RootPoint, floo
 {
 }
 
+/// LAW ROOT-WINDOW. A published root goes only under a later root that stays, and the window has passed that later root: it
+/// was cut at least one window before the newest publication, or lies at or below the folded floor. So every instant inside
+/// the window has a root that stays. The window counts the times of commits, not how long ago a file was replaced. A replaced
+/// history ([`replaced`]) and a birth or empty root are left out: they have their own evidence.
+pub(crate) proof fn a_replaced_root_goes_only_under_a_later_one_that_the_window_passed<K>(
+    listing: RootListing<K>, floor: RestoreFloor, policy: RootRetention, target: usize,
+    annex: Option<i64>, folded: i64, published: i64, window: Option<u128>, lease: i64, restore: i64,
+)
+    requires
+        listing.publications.len() == listing.points.len() == listing.holds.len() == listing.objects.len(),
+        target < listing.points.len() <= usize::MAX,
+        selected_policy(listing, floor, policy),
+        policy.superseding is None,
+        floor.time == Some(restore),
+        root_time_permitted(annex, folded, published, window, lease, restore as int),
+        listing.publications[target as int],
+        forall|i: int| target < i < listing.points.len() ==> !(#[trigger] listing.points[i]).birth_or_empty,
+        root_may_retire(
+            policy, target, listing.points[target as int], listing.objects[target as int].1,
+            listing.objects[target as int].2, listing.holds[target as int],
+        ),
+    ensures
+        policy.anchor matches Some(a) && target < a < listing.points.len()
+            && !root_may_retire(
+                policy, a, listing.points[a as int], listing.objects[a as int].1, listing.objects[a as int].2,
+                listing.holds[a as int],
+            )
+            && (listing.points[a as int].time matches Some(at) && at <= lease
+                && root_time_permitted(annex, folded, published, window, lease, at as int)),
+{
+    let roots = policy.published.unwrap();
+    assert(covered_by(listing.points[target as int], floor));
+    assert(candidate(listing.points, listing.publications, listing.holds, roots, floor, target as int));
+    let a = policy.anchor.unwrap();
+    assert(target <= a);
+    assert(candidate(listing.points, listing.publications, listing.holds, roots, floor, a as int));
+    assert(!listing.points[a as int].birth_or_empty);
+}
+
 /// Instantiate the complete production pass on arbitrary aligned slices.
 /// The ordinal used for the anchor, the decision and the collector key is
 /// the same. The key itself need not equal the ordinal or physical position.
