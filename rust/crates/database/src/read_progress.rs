@@ -8,7 +8,11 @@ use rtdb_fold_persisted::{HeadState, history::AddressCoverage};
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
-use rtdb_value::{error::{Anomaly, BusyKind, ConflictKind, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::error::{
+    Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind,
+    Kind, NotFoundKind, Result, RouteRefusal, UnavailableKind, UnsupportedKind,
+};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_typed::read::{PageLoss, PageTold, page_told};
 use rtdb_value::id::{Iid, TableRef};
 use tokio::sync::watch;
@@ -385,14 +389,72 @@ pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
 /// An error that came over gRPC has the code of its kind and keeps the name of this one beside it, so the name decides.
 pub fn erased_since_basis(error: &Anomaly) -> bool { error.busy_code() == Some(ERASED_SINCE_BASIS.name) }
 
-/// What `error` says of the state behind a page that a reader wants to continue, if it says something of it.
+/// What `error` says of the state behind a page that a reader wants to continue, if it says something of it. Every kind is
+/// listed, so a new one is judged where it is added.
 fn page_loss(error: &Anomaly) -> Option<PageLoss> {
     if erased_since_basis(error) { return Some(PageLoss::Erased); }
-    match error.kind {
-        Kind::NotFound(NotFoundKind::CutRetired | NotFoundKind::NotRetained) => Some(PageLoss::Retired),
+    match &error.kind {
+        // An entry retires only after its erase, so a page that needs one is older than an erase.
+        Kind::Conflict(ConflictKind::EraseRetired) => Some(PageLoss::Erased),
+        Kind::NotFound(NotFoundKind::CutRetired | NotFoundKind::NotRetained)
+        | Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Some(PageLoss::Retired),
         Kind::Conflict(ConflictKind::CutUndone | ConflictKind::IncarnationChanged) => Some(PageLoss::Restored),
         Kind::Conflict(ConflictKind::RankedContinuationStale) => Some(PageLoss::Differs),
-        _ => None,
+        Kind::Incorrect(IncorrectKind::Invalid | IncorrectKind::ProtocolViolation
+            | IncorrectKind::TransactionCharacteristicsFixed | IncorrectKind::NumericValueOutOfRange
+            | IncorrectKind::InputOutOfOrder | IncorrectKind::InvalidEntityId | IncorrectKind::UnindexedTx
+            | IncorrectKind::InvalidArgText | IncorrectKind::InvalidArgBinary | IncorrectKind::UnknownBasis
+            | IncorrectKind::LimitExceeded(_) | IncorrectKind::InvalidPredicate | IncorrectKind::ErasedAggregateField
+            | IncorrectKind::PinConflict | IncorrectKind::OutOfWindow | IncorrectKind::NotDisposed | IncorrectKind::NotEnded
+            | IncorrectKind::UnitIdTooShort | IncorrectKind::MemberIpv4 | IncorrectKind::KeyColumnChanged
+            | IncorrectKind::ReservedColumn | IncorrectKind::PublicationWrongDatabase | IncorrectKind::StaleWorkBoundLowered
+            | IncorrectKind::FounderAuthorityIntegrity | IncorrectKind::NotAFounder
+            | IncorrectKind::ClientAdmissionTagInvalid | IncorrectKind::ClientAdmissionTagTooLarge) => None,
+        Kind::Unsupported(UnsupportedKind::Unsupported | UnsupportedKind::BehindSchema | UnsupportedKind::ReservationDisabled) => None,
+        Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::FounderUndeclared | NotFoundKind::FenceRebuildUnknown
+            | NotFoundKind::Database | NotFoundKind::Table | NotFoundKind::MissingObject | NotFoundKind::KeyExpired
+            | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory | NotFoundKind::NoHead) => None,
+        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule
+            | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
+            | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
+            | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
+            | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => None,
+        Kind::Conflict(ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure
+            | ConflictKind::AssertFailed | ConflictKind::PreparedQueryOutOfDate | ConflictKind::FusionImageConflict
+            | ConflictKind::ReadExpired | ConflictKind::KeyConflict | ConflictKind::PublicationMoved { .. }
+            | ConflictKind::PublicationAbandoned { .. } | ConflictKind::StagedErased { .. }
+            | ConflictKind::StagedRestored { .. } | ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryBirthRebound
+            | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace | ConflictKind::Suspended
+            | ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::Quarantined
+            | ConflictKind::NameTaken | ConflictKind::ForkNeverAdmitted | ConflictKind::ForkAttachSelected
+            | ConflictKind::ForkDiscardSelected | ConflictKind::ForkIdSpent | ConflictKind::BirthEndedUnborn
+            | ConflictKind::BirthPoolUncovered | ConflictKind::RestoreGivenUp | ConflictKind::LedgerOvertaken
+            | ConflictKind::ClockRefused | ConflictKind::SuccessorMoved | ConflictKind::LossRefuted
+            | ConflictKind::StandingState | ConflictKind::Erased { .. } | ConflictKind::GenerationBelowFloor
+            | ConflictKind::UnitErasedSinceDecision | ConflictKind::Expired | ConflictKind::RowAbsent
+            | ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::ReservationStockExhausted(_)
+            | ConflictKind::GenerationEnded | ConflictKind::PoolNotEmpty | ConflictKind::PoolClosed
+            | ConflictKind::GrantRootRotationStale | ConflictKind::ShardLate | ConflictKind::FenceValueChanged
+            | ConflictKind::FencesUnconfirmed | ConflictKind::FenceLineageSuperseded | ConflictKind::GlobalChanged
+            | ConflictKind::ReactionFiringNotPending | ConflictKind::ReactionSourcesRetired
+            | ConflictKind::LayoutGenerationStale | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict) => None,
+        Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::StagingExhausted
+            | BusyKind::BasisAhead | BusyKind::ErasurePending | BusyKind::ErasureBehind | BusyKind::EraseStagingHeld
+            | BusyKind::ErasureFenced | BusyKind::FlushPressure | BusyKind::LogFull | BusyKind::NeedReads
+            | BusyKind::UncertifiedCoverage | BusyKind::ParkUnsettled | BusyKind::FencesUnenrolled
+            | BusyKind::FenceRegistersUnavailable | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt
+            | BusyKind::FenceCensusUnsettled | BusyKind::SpanBusy | BusyKind::NoBirthPool) => None,
+        Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::Stopping | UnavailableKind::PeerIo
+            | UnavailableKind::TerminalUnsealed | UnavailableKind::ReadRestartsExhausted
+            | UnavailableKind::VectorUncalibrated | UnavailableKind::KeyMissing | UnavailableKind::OutcomeUnknown
+            | UnavailableKind::LogUnavailable | UnavailableKind::SegmentExpired) => None,
+        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded
+            | InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) => None,
+        Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed
+            | FaultKind::PlainCommitment | FaultKind::NonEraseRecord | FaultKind::DisposedMarkLost
+            | FaultKind::ErasureIncident | FaultKind::UnrecordableDecision) => None,
+        Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. }
+            | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat) => None,
     }
 }
 

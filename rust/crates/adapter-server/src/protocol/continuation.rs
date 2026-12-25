@@ -14,15 +14,55 @@ use super::{
     status::{RefusalVerbExt as _, decode_status_refusal, status_from_refusal},
 };
 
-/// What `reason` says of the state behind a page, if it says something of it.
+/// What `reason` says of the state behind a page, if it says something of it. Every reason is listed, so a new one is judged
+/// where it is added.
 fn page_loss(reason: &Reason) -> Option<PageLoss> {
     match reason {
         Reason::Busy(busy) if busy.code == ERASED_SINCE_BASIS.name => Some(PageLoss::Erased),
-        Reason::ReadOvertaken(_) => Some(PageLoss::Erased),
+        // An entry retires only after its erase, so a page that needs one is older than an erase.
+        Reason::ReadOvertaken(_) | Reason::EraseRetired(_) => Some(PageLoss::Erased),
         Reason::CutRetired(_) | Reason::BasisRetired(_) | Reason::HistoryLost(_) | Reason::InvalidReadWitness(_) => Some(PageLoss::Retired),
         Reason::Undone(_) | Reason::IncarnationChanged(_) => Some(PageLoss::Restored),
         Reason::RankedContinuationStale(_) => Some(PageLoss::Differs),
-        _ => None,
+        Reason::Busy(_) => None,
+        Reason::Unavailable(_) | Reason::Cancelled(_) | Reason::Internal(_) | Reason::UnrecordableDecision(_)
+        | Reason::SealUnavailable(_) | Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_)
+        | Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) | Reason::Fenced(_) | Reason::WriterEpochStale(_)
+        | Reason::LogRegressed(_) | Reason::HistoryTruncated(_) | Reason::Gone(_) | Reason::Moved(_) | Reason::NotWriter(_)
+        | Reason::Redirect(_) | Reason::AppendEnvelopeExceeded(_) | Reason::Unauthorized(_)
+        | Reason::FenceEnrolledCellMove(_) | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_)
+        | Reason::LifecycleCapabilityRequired(_) | Reason::ConfigurationDrift(_) | Reason::Forbidden(_)
+        | Reason::DatabaseIdTaken(_) | Reason::LedgerClass(_) | Reason::ConstraintAboveWriter(_)
+        | Reason::GrantRootRotationNotAuthorized(_) | Reason::ProtectedRowUnreadable(_)
+        | Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_) | Reason::ClientAdmissionTagInvalid(_)
+        | Reason::ClientAdmissionTagTooLarge(_) | Reason::OutOfWindow(_) | Reason::InvalidPredicate(_)
+        | Reason::KeyColumnChanged(_) | Reason::MemberIpv4(_) | Reason::UnitIdTooShort(_) | Reason::ErasedAggregateField(_)
+        | Reason::VectorWork(_) | Reason::LimitExceeded(_) | Reason::InvalidRequest(_) | Reason::Unsupported(_)
+        | Reason::ReservationDisabled(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_) | Reason::Overloaded(_)
+        | Reason::SpanBusy(_) | Reason::ReservationStockExhausted(_) | Reason::ScopedEvidenceMoved(_)
+        | Reason::UnitErasedSinceDecision(_) | Reason::FounderUndeclared(_) | Reason::UnknownTable(_)
+        | Reason::CutUnsealable(_) | Reason::Withdrawn(_) | Reason::FencesUnenrolled(_) | Reason::NoBirthPool(_)
+        | Reason::Unindexed(_) | Reason::IncompleteHistory(_) | Reason::NotSeat(_) | Reason::NotResident(_)
+        | Reason::VectorUncalibrated(_) | Reason::CertificateRequired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_)
+        | Reason::FencesUnconfirmed(_) | Reason::LayoutGenerationStale(_) | Reason::ReactionFiringNotPending(_)
+        | Reason::ReactionSourcesRetired(_) | Reason::NothingLost(_) | Reason::GlobalChanged(_)
+        | Reason::FusionImageConflict(_) | Reason::BindingClosed(_) | Reason::BindingConflict(_)
+        | Reason::BindingProposalExpired(_) | Reason::FenceLineageSuperseded(_) | Reason::NotAfterPredecessor(_)
+        | Reason::LeadsTooFar(_) | Reason::AssertFailed(_) | Reason::KeyConflict(_) | Reason::PublicationMoved(_)
+        | Reason::PublicationWrongDatabase(_) | Reason::RetryBirthRebound(_) | Reason::PublicationAbandoned(_)
+        | Reason::StagedErased(_) | Reason::StagedRestored(_) | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_)
+        | Reason::CounterBound(_) | Reason::Withheld(_) | Reason::ClockExhausted(_) | Reason::BasisAfterPredecessor(_)
+        | Reason::CounterType(_) | Reason::EpochExhausted(_) | Reason::GenerationEnded(_) | Reason::GenerationBelowFloor(_)
+        | Reason::NotErasable(_) | Reason::PinConflict(_) | Reason::FeedPinLapsed(_) | Reason::NameTaken(_)
+        | Reason::ErasureIssuedByAncestor(_) | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_)
+        | Reason::Terminal(_) | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::OutsideWindow(_)
+        | Reason::ForkNeverAdmitted(_) | Reason::SplitChildRejected(_) | Reason::ForkAttachSelected(_)
+        | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_)
+        | Reason::BirthPoolUncovered(_) | Reason::RestoreGivenUp(_) | Reason::PoolHeadReplayHistoryLoss(_)
+        | Reason::InvalidMutation(_) | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_)
+        | Reason::HoldUnfound(_) | Reason::Erased(_) | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::Duplicate(_)
+        | Reason::CapacityExceeded(_) | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::GrantRootRotationStale(_)
+        | Reason::EpochMismatch(_) => None,
     }
 }
 
@@ -71,6 +111,7 @@ mod tests {
     fn a_continued_read_hears_one_refusal_for_each_cause() {
         let causes = || [
             Reason::Busy(Busy { code: ERASED_SINCE_BASIS.name.to_owned() }), Reason::CutRetired(refusal::CutRetired { cut: None }),
+            Reason::EraseRetired(Empty {}),
             Reason::BasisRetired(Default::default()), Reason::IncarnationChanged(Empty {}), Reason::RankedContinuationStale(Empty {}),
         ];
         let one = Refusal::for_verb(Verb::Read, Reason::RankedContinuationStale(Empty {}), true);
