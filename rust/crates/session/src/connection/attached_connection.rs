@@ -11,7 +11,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext
 use rtdb_sql::RowUse;
 use rtdb_tx::values::{ArrowDocumentWrite, TxOp};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::transaction_result::SubmittedTx;
+use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use {
     rtdb_value::{error::{Anomaly, Result, WriteEnd}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
@@ -294,6 +294,30 @@ impl Node {
         let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key, recorded).await? else { return Ok(None) };
         let result = crate::connection::receipt_result(receipt, self.memory())?;
         Ok(Some(SubmittedTx { database: decided_at, result }))
+    }
+
+    /// What was decided under `key`, which it leaves unbound. A refusal says whether the key is open, and one without doubt says
+    /// that the database the key was first used at has ended without a receipt.
+    async fn look_key_up(&self, key: ClientKey, database: &str, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> std::result::Result<Option<TransactionResult>, WriteEnd> {
+        let key = SubmissionKey::Client(key);
+        self.admit_write(database, open_session_rights(), principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
+        let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
+        let (ledger_key, namespace) = (key.ledger_key(), principal.receipt_namespace().into_bytes());
+        let writer = database.serving().write();
+        let own = || writer.tx_status_at(&ledger_key, namespace, rtdb_value::id::Place::Home, cancellation);
+        let elsewhere = match self.key_births() {
+            Some(births) => {
+                let origin = births.resolve(principal, &ledger_key, database.database_id(), None).await.map_err(|error| key.unasked(error))?;
+                let recorded = async { crate::key_births::own_receipt(own().await?, database.database_id()) };
+                settle_origin(origin, births.as_ref(), principal, &ledger_key, recorded).await?
+            }
+            None => None,
+        };
+        let receipt = match elsewhere {
+            Some(receipt) => Some(receipt),
+            None => rtdb_tx::transact::optional_receipt(own().await).map_err(|error| key.unasked(error))?,
+        };
+        Ok(receipt.map(|receipt| crate::connection::receipt_result(receipt, self.memory())).transpose()?)
     }
 
     fn row_use(&self, operations: &[TxOp]) -> Result<RowUse> {
@@ -609,6 +633,10 @@ impl SessionPlacement {
     }
     pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, mode: WriteReadMode, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.node.open_write(database, options, mode, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    }
+
+    pub(crate) async fn look_key_up(&self, database: &str, key: ClientKey, cancellation: &CancellationToken) -> std::result::Result<Option<TransactionResult>, WriteEnd> {
+        self.node.look_key_up(key, database, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
 
     pub(crate) async fn admit_staged_erasure(&self, database: &str, operation: &SessionWrites<TxOp>, cancellation: &CancellationToken) -> Result<()> {

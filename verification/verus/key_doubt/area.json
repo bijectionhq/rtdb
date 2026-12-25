@@ -1,5 +1,5 @@
 {
-  "summary": "A transaction under a client key that ends before its commit was sent leaves open whether an earlier transaction of that key was applied, and its end is never answered as a mere rollback. That each refusal on the way to the commit passes this step is read.",
+  "summary": "A transaction under a client key that ends before its commit was sent leaves open whether an earlier transaction of that key was applied, unless a lookup found that none was, and its end is never answered as a mere rollback while the key is open. That each refusal on the way to the commit passes this step is read.",
   "caller_sources": [
     "rust/crates/session/src/txn.rs",
     "rust/crates/session/src/session/state.rs",
@@ -11,6 +11,7 @@
   "required_functions": {
     "proof::unasked_step::unasked": "rust/crates/session/src/txn/unasked_step.rs",
     "proof::unasked_step::ends_as_rollback": "rust/crates/session/src/txn/unasked_step.rs",
+    "proof::unasked_step::stays_open": "rust/crates/session/src/txn/unasked_step.rs",
     "proof::laws::a_mere_rollback_leaves_no_key_open": "verification/verus/key_doubt/laws.rs"
   },
   "controls": {
@@ -78,6 +79,40 @@
         {
           "file": "verification/verus/key_doubt/laws.rs",
           "function": "a_mere_rollback_leaves_no_key_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_committed_transaction_closes_the_key": {
+      "defect": "The failure of a repeated write says that nothing was applied, although the lookup found its first send committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "Found::Decided { committed } => committed",
+          "replace": "Found::Decided { .. } => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "function": "stays_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_lookup_closes_the_key": {
+      "defect": "A lookup that failed is taken for one that found nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "Found::Unread => true",
+          "replace": "Found::Unread => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "function": "stays_open",
           "category": "postcondition not satisfied"
         }
       ]

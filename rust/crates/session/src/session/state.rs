@@ -12,7 +12,7 @@ use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, OutcomeEffect, Result, WriteEnd}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{ends_as_rollback, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, ends_as_rollback, stays_open, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -154,8 +154,9 @@ struct Scope {
     access: Opens,
     /// The transaction's own `TIME ZONE` characteristic, which its commit does not keep.
     timezone: Option<RetainedText>,
-    /// Whether the client gave the transaction a retry key, which its failure does not make forgotten.
-    client_key: bool,
+    /// Whether the client gave the transaction a retry key under which an earlier one may have been applied. A failure does not
+    /// make it forgotten, and only a lookup closes it.
+    key_open: bool,
 }
 
 impl WriteTxn {
@@ -301,7 +302,7 @@ impl SessionState {
         let access = has_access(open.map(|scope| scope.access), self.clock().is_fixed(), self.set_read_only());
         match open {
             Some(scope) => Scope { access, ..scope.clone() },
-            None => Scope { before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None, access, client_key: false },
+            None => Scope { before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None, access, key_open: false },
         }
     }
     /// Starts an implicit transaction with the statement that runs next, unless one or an explicit one is under way. Until
@@ -362,10 +363,11 @@ impl SessionState {
     /// Whether the end of the open transaction is answered as a mere rollback: it has failed and its client was told. Under a
     /// client key it is an error that leaves open whether an earlier transaction of that key was applied.
     pub fn failure_is_told(&self) -> bool {
-        ends_as_rollback(self.txn.failed_by() == Some(FailedBy::Statement), self.txn.scope().is_some_and(|scope| scope.client_key))
+        ends_as_rollback(self.txn.failed_by() == Some(FailedBy::Statement), self.key_open())
     }
+    fn key_open(&self) -> bool { self.txn.scope().is_some_and(|scope| scope.key_open) }
     /// What is known of the key of the open transaction, whose commit was not sent.
-    fn key_unasked(&self) -> Key { unasked(self.txn.scope().is_some_and(|scope| scope.client_key)) }
+    fn key_unasked(&self) -> Key { unasked(self.key_open()) }
     pub fn database(&self) -> &str { self.settings().database() }
     pub fn set_database(&mut self, database: impl rtdb_value::error::Wording) -> Result<()> {
         let next = self.settings().clone().with_database(database);
@@ -630,11 +632,21 @@ impl SessionState {
         Ok(())
     }
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
-        self.begin()?;
+        let left = self.key_left_by(&settings);
+        self.begin().map_err(|error| error.with_key(left))?;
         if let Err(error) = self.set_transaction(settings) { self.abandon(); return Err(error); }
         Ok(())
     }
     pub fn set_transaction(&mut self, settings: TransactionSettings) -> Result<()> {
+        let left = self.key_left_by(&settings);
+        self.set_characteristics(settings).map_err(|error| error.with_key(left))
+    }
+    /// What a refusal of `settings` says of the key that they name, or else of the open transaction's.
+    fn key_left_by(&self, settings: &TransactionSettings) -> Key {
+        let names = matches!(&settings.access, Some(AccessSettings::ReadWrite(settings)) if settings.key.is_some());
+        unasked(names || self.key_open())
+    }
+    fn set_characteristics(&mut self, settings: TransactionSettings) -> Result<()> {
         self.ensure_open()?;
         if matches!(&settings.access, Some(AccessSettings::ReadWrite(_))) { self.require_live_clock()?; }
         if settings.access.is_none() && settings.timezone.is_unchanged() { return Ok(()); }
@@ -656,7 +668,7 @@ impl SessionState {
         match &settings.access {
             None => {}
             Some(AccessSettings::ReadOnly(_)) => scope.access = Opens::ReadOnly,
-            Some(AccessSettings::ReadWrite(settings)) => { scope.access = Opens::ReadWrite; scope.client_key |= settings.key.is_some(); }
+            Some(AccessSettings::ReadWrite(settings)) => { scope.access = Opens::ReadWrite; scope.key_open |= settings.key.is_some(); }
         }
         match &settings.timezone {
             OptionUpdate::Unchanged => {}
@@ -705,11 +717,27 @@ impl SessionState {
     pub fn fail_transaction(&mut self) {
         if self.txn.is_open() { self.txn.fail(FailedBy::Statement); } else { self.abandon(); }
     }
-    /// Fails the open transaction by `error` of a statement, which the client is told as this returns it.
-    fn failed_by(&mut self, error: Anomaly) -> Anomaly {
-        let told = self.of_transaction(error).with_key(self.key_unasked());
+    /// Fails the open transaction by `error` of a write, which the client is told as this returns it. A client that repeats a
+    /// transaction whose write always fails would never come to the commit that asks for its key, so the key is looked up here.
+    async fn failed_by(&mut self, error: Anomaly) -> Anomaly {
+        let told = self.watch.of_transaction(error);
+        let key = match &self.txn { TxnState::Writing(tx) => tx.key.clone(), _ => None };
         self.txn.fail(FailedBy::Statement);
-        told
+        let Some(key) = key else { return told };
+        let looked = self.service.look_key_up(self.database(), key, &self.work).await;
+        let (found, recorded) = match looked {
+            Ok(None) => (Found::Nothing, None),
+            Ok(Some(result)) => (Found::Decided { committed: result.committed() }, Some(result.tx_key())),
+            Err(end) if end.effect() == OutcomeEffect::NotApplied => (Found::Nothing, None),
+            Err(_) => (Found::Unread, None),
+        };
+        if let Some(scope) = self.txn.scope_mut() { scope.key_open = stays_open(found); }
+        let told = told.with_key(self.key_unasked());
+        match recorded {
+            // The transaction that was committed under the key. It ends the client's question where this write can never be staged again.
+            Some(at) if self.key_open() => told.with_context("recorded-tx-id", at.tx_id.0.into()),
+            _ => told,
+        }
     }
     fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
         match &self.txn {
@@ -726,8 +754,9 @@ impl SessionState {
     pub fn held_watch(&self) -> HeldWatch { self.watch.clone() }
     /// What another attempt of a statement would read from.
     pub fn snapshot(&self) -> crate::restart::Snapshot { self.watch.snapshot() }
-    /// `error` of a statement as its client is told it ([`HeldWatch::of_transaction`]). It is asked before the transaction fails.
-    pub fn of_transaction(&self, error: Anomaly) -> Anomaly { self.watch.of_transaction(error) }
+    /// `error` of a statement as its client is told it ([`HeldWatch::of_transaction`]), also a read. It is asked before the
+    /// transaction fails. While the transaction has an open key, no error in it denies an earlier one of that key.
+    pub fn of_transaction(&self, error: Anomaly) -> Anomaly { self.watch.of_transaction(error).with_key(self.key_unasked()) }
     fn watch_transaction(&self) { if let Some(held) = self.held_read() { self.watch.keeps(held); } }
     /// Judges the read the open transaction keeps against the erases that followed it, and fails the transaction, with
     /// its snapshot and its writes, once an erase it misses has run out or no judgement answers.
@@ -913,7 +942,7 @@ impl SessionState {
     fn schedule_sql_dml<'state>(
         &'state mut self, statement: &crate::PreparedSql, arguments: Option<SqlArguments>, _reuse_plan: bool,
     ) -> Result<impl Future<Output = Result<Option<TransactionResult>>> + use<'state>> {
-        let operation = statement.scheduled_dml(arguments, self.effective_timezone())?;
+        let operation = statement.scheduled_dml(arguments, self.effective_timezone()).map_err(|error| error.with_key(self.key_unasked()))?;
         Ok(self.execute_session_operation(operation))
     }
 
@@ -934,10 +963,16 @@ impl SessionState {
         Arc::new(SqlBinding { search_path: self.settings().search_path().to_vec(), timezone: timezone.to_owned(), tables: Vec::new() })
     }
 
+    /// Every refusal of the write leaves here, and says what is known of the transaction's key. A commit without a transaction
+    /// has no key of its client, and its own end says what became of it.
     async fn execute_session_operation(&mut self, operation: SessionWrites<TxOp>) -> Result<Option<TransactionResult>> {
-        let left = self.key_unasked();
-        self.revalidate().await.map_err(|error| error.with_key(left))?;
-        self.service.require_writable().map_err(|error| error.with_key(left))?;
+        let ended = self.write_session_operation(operation).await;
+        ended.map_err(|error| error.with_key(self.key_unasked()))
+    }
+
+    async fn write_session_operation(&mut self, operation: SessionWrites<TxOp>) -> Result<Option<TransactionResult>> {
+        self.revalidate().await?;
+        self.service.require_writable()?;
         self.require_usable_transaction()?;
         self.require_write()?;
         if self.auto_commit && !self.txn.is_open() {
@@ -952,6 +987,13 @@ impl SessionState {
     }
 
     pub(crate) async fn stage_bound_returning(
+        &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>,
+    ) -> Result<rtdb_tx::resolution::ReturnedRows> {
+        let staged = self.stage_returning(statement, arguments).await;
+        staged.map_err(|error| error.with_key(self.key_unasked()))
+    }
+
+    async fn stage_returning(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>,
     ) -> Result<rtdb_tx::resolution::ReturnedRows> {
         if statement.prepared_schema().is_none() {
@@ -984,7 +1026,10 @@ impl SessionState {
         }
         let mut staging = Staging { state: self, under_way: true };
         let staged = staging.state.stage_whole(operation, returning).await;
-        let told = staged.map_err(|error| staging.state.failed_by(error));
+        let told = match staged {
+            Ok(rows) => Ok(rows),
+            Err(error) => Err(staging.state.failed_by(error).await),
+        };
         staging.under_way = false;
         told
     }

@@ -643,14 +643,27 @@ async fn a_refusal_before_the_commit_leaves_the_client_key_open() {
     let not_after = in_ten_minutes();
     assert!(commit_keyed(&mut session, b"order-11", not_after, insert()).await.committed());
     let broken = || TxOp::sql("INSERT INTO".into(), None);
-    for (settings, effect) in [(keyed_until(b"order-11", not_after), OutcomeEffect::MayHaveApplied), (read_write(), OutcomeEffect::NotApplied)] {
+    // The failure of a write has the key looked up, so a key that nobody used says that nothing was applied.
+    for (settings, effect) in [
+        (keyed_until(b"order-11", not_after), OutcomeEffect::MayHaveApplied), (keyed_until(b"order-12", not_after), OutcomeEffect::NotApplied),
+        (read_write(), OutcomeEffect::NotApplied),
+    ] {
         let state = session.state_mut();
         state.begin_with(settings).unwrap();
-        assert_eq!(state.execute_operation(broken()).await.unwrap_err().effect(), effect, "a write that is not staged");
+        let failed = state.execute_operation(broken()).await.unwrap_err();
+        assert_eq!(failed.effect(), effect, "a write that is not staged");
+        assert_eq!(failed.context.contains_key("recorded-tx-id"), effect == OutcomeEffect::MayHaveApplied, "the transaction that stands");
         assert_eq!(state.execute_operation(insert()).await.unwrap_err().effect(), effect, "a write after the failure");
         assert_eq!(state.failure_is_told(), effect == OutcomeEffect::NotApplied);
         assert_eq!(state.commit_tx(None).await.unwrap_err().effect(), effect, "the commit of a failed transaction");
     }
+    let state = session.state_mut();
+    state.begin_with(keyed_until(b"order-12", not_after)).unwrap();
+    assert_eq!(state.set_transaction(read_only()).unwrap_err().effect(), OutcomeEffect::MayHaveApplied, "nobody has looked the key up");
+    assert_eq!(state.begin_with(keyed_until(b"order-13", not_after)).unwrap_err().effect(), OutcomeEffect::MayHaveApplied);
+    let lost = rtdb_value::error::Anomaly::from_code(rtdb_session::errors::STATEMENT_KIND, "a read");
+    assert_eq!(state.of_transaction(lost).effect(), OutcomeEffect::MayHaveApplied, "a read that fails in the transaction");
+    state.abandon();
     assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
     drop(session);
     placed.stop().await;
