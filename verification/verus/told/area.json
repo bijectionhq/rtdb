@@ -3229,7 +3229,7 @@
         {
           "file": "rust/crates/native-api/src/native_fields.rs",
           "find": "requires, guards, then: ops, otherwise, anchor, conditions }",
-          "replace": "requires, guards, then: otherwise, otherwise: ops, anchor }"
+          "replace": "requires, guards, then: otherwise, otherwise: ops, anchor, conditions }"
         }
       ],
       "expect": [
@@ -3246,7 +3246,7 @@
         {
           "file": "rust/crates/native-api/src/native_fields.rs",
           "find": "requires, guards, then: ops, otherwise, anchor, conditions }",
-          "replace": "requires: guards, guards: requires, then: ops, otherwise, anchor }"
+          "replace": "requires: guards, guards: requires, then: ops, otherwise, anchor, conditions }"
         }
       ],
       "expect": [
