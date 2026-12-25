@@ -98,19 +98,19 @@ rtdb-trust = { path = "rust/crates/trust" }
 # round of opening a segment waits one more call timeout for a silent keeper. From 6333ac229 up to the commit before
 # 3c0e326f8, restoring the feed index of a keeper can take quadratic time.
 # Later pins also end the match of some source patterns under verification/rtdb/dependencies; VERIFY-DEBT.md lists them.
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-logkeeper-durable = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98", default-features = false }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+logkeeper-durable = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b", default-features = false }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
 # The simulation engine and the fault sites have no tie to the other crates of that repository, so they have a revision of
 # their own, which must be one: the engine decides for the sites of the crate that it links.
-dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "0ff7223fc48e3541ae573f244148d203eb515a98" }
+dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1bbe7fca3f3a8164f2d8743ae6363844d38e3f4b" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
