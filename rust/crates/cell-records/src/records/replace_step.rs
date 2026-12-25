@@ -22,7 +22,7 @@ pub(crate) enum NameState {
 verus! {
 
 impl NameState {
-    pub open spec fn names(self) -> u128 {
+    pub(crate) open spec fn names(self) -> u128 {
         match self {
             Self::Bound(db) | Self::Dropped(db) | Self::Moved { db, .. } | Self::Retiring(db) => db,
         }
@@ -30,7 +30,7 @@ impl NameState {
 }
 
 /// What may stand after `held`.
-pub open spec fn follows(held: Option<NameState>, next: NameState) -> bool {
+pub(crate) open spec fn follows(held: Option<NameState>, next: NameState) -> bool {
     match held {
         None => next is Bound,
         Some(NameState::Bound(db)) => match next {
@@ -53,7 +53,7 @@ pub open spec fn follows(held: Option<NameState>, next: NameState) -> bool {
 }
 
 /// Whether a receipt of this time is neither forgotten nor too far ahead.
-pub open spec fn admitted(issued: i64, now: i64, skew: i64, expired_through: i64) -> bool {
+pub(crate) open spec fn admitted(issued: i64, now: i64, skew: i64, expired_through: i64) -> bool {
     expired_through < issued && issued <= now + skew
 }
 
@@ -85,7 +85,7 @@ pub(crate) struct NewerPark;
     held is None ==> out == Ruling::<u64, NewerPark>::Write(epoch),
     out is Keep <==> held is Some && same,
     out matches Ruling::Write(written) ==> written == epoch && (held matches Some(held) ==> held < epoch),
-    out is Refuse ==> held matches Some(held) && !same && held >= epoch,
+    out is Refuse ==> (held matches Some(held) && !same && held >= epoch),
 ))]
 pub(crate) fn parking(held: Option<u64>, same: bool, epoch: u64) -> Ruling<u64, NewerPark> {
     match held {

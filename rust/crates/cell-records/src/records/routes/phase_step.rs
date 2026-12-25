@@ -48,7 +48,7 @@ pub(crate) enum Count { First, Same, Next }
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn after(phase: Phase, act: Act) -> Option<Phase> {
+pub(crate) open spec fn after(phase: Phase, act: Act) -> Option<Phase> {
     match phase {
         Phase::Vacant => match act {
             Act::Claim => Some(Phase::Routed),
@@ -81,7 +81,7 @@ pub open spec fn after(phase: Phase, act: Act) -> Option<Phase> {
 }
 
 /// Whether the act brings a database into the pool that commits it.
-pub open spec fn enters(act: Act) -> bool {
+pub(crate) open spec fn enters(act: Act) -> bool {
     act is Claim || act is ReserveBirth || act is Replace || act is Admit
 }
 

@@ -38,7 +38,7 @@ pub(crate) enum Create {
 verus! {
 
 /// Whether a birth, and no born database, has the name.
-pub open spec fn reserved(held: Held) -> bool {
+pub(crate) open spec fn reserved(held: Held) -> bool {
     held is Claimed || held is Replacing
 }
 
