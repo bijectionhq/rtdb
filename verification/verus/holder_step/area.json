@@ -1,5 +1,5 @@
 {
-  "summary": "Whom a position of an inherited history is named after. The database behind the listed ancestors is named for exactly the positions that pass all of them and lie in what was taken in, and it is told as unknown where the record that names it is gone.",
+  "summary": "Whom a position of an inherited history is named after. The database behind the listed ancestors is named for exactly the positions that pass all of them and lie in what was taken in, and it is told as unknown where the record that names it is gone. The law speaks of the shipped search of the line.",
   "flags": [
     "--edition",
     "2024",
@@ -13,7 +13,8 @@
   "required_functions": {
     "proof::holder_step::looks_behind": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
     "proof::holder_step::names": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
-    "proof::laws::the_name_is_that_of_the_whole_line": "verification/verus/holder_step/laws.rs"
+    "proof::laws::the_name_is_that_of_the_whole_line": "verification/verus/holder_step/laws.rs",
+    "proof::laws::the_most_distant": "verification/verus/holder_step/laws.rs"
   },
   "controls": {
     "nobody_looks_behind_an_empty_list": {
@@ -67,19 +68,36 @@
         }
       ]
     },
-    "a_line_that_nobody_checked": {
-      "defect": "The law is asked of a list that was not searched.",
+    "two_lines_that_have_nothing_in_common": {
+      "defect": "The law is asked of two lines that have nothing in common.",
       "mutate": [
         {
           "file": "verification/verus/holder_step/laws.rs",
-          "find": "        found == at_most(line, position),\n",
-          "replace": ""
+          "find": "        longer@.len() == line@.len() + 1,\n        forall|i: int| 0 <= i < line@.len() ==> #[trigger] longer@[i] == line@[i],\n",
+          "replace": "        longer@.len() == line@.len() + 1,\n"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/holder_step/laws.rs",
           "function": "the_name_is_that_of_the_whole_line",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_ancestor_is_the_most_distant": {
+      "defect": "The law is asked of an ancestor that the position reaches past.",
+      "mutate": [
+        {
+          "file": "verification/verus/holder_step/laws.rs",
+          "find": "        !reaches(rows, p, i + 1),\n        match",
+          "replace": "        match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/holder_step/laws.rs",
+          "function": "the_most_distant",
           "category": "postcondition not satisfied"
         }
       ]
