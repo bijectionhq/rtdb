@@ -20,6 +20,7 @@ mod nulls;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_cut;
 pub mod pages;
+mod patch_room;
 mod projection;
 pub mod read;
 mod record_spans;

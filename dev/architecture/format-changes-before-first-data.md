@@ -26,6 +26,11 @@ Databases that a build before `3872593b5c` wrote were refused already, because t
 All need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
 This comes from reading. Nobody opened an old database with the new build.
 
+**Pages of events.** Two later changes of a page's bytes need the reset too. The opening does not tell such a page.
+
+- A page that a build before `a4255c9082` wrote can hold bytes under a null. A read or an erase that meets such a page is refused with the name of the file.
+- A page that a build before the area `patch_room` wrote has no bitmap for the evidence of its events where no event lacks it. An erase that needs that room is refused as `rtdb.format/patched-page-outgrown`, counts `rtdb_patch_outgrown_total` with the name of the file, and waits.
+
 A later change raised the fold encoder to 9. Some fields of these records could not say that they were missing, so a field that was lost was read as zero or as false.
 
 | Record | What changed | What a lost field did before |

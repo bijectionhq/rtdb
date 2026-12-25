@@ -11,7 +11,8 @@
         "a slot drops its operation payload and blanks its entity key": "let\\s+slotted:\\s+Vec<bool>\\s+=\\s+kinds\\.iter\\(\\)\\.map\\(Option::is_some\\)\\.collect\\(\\);[\\s\\S]*?replace\\(&mut\\s+columns,\\s+index\\(\\\"op\\\"\\)\\?,\\s+\\|column\\|\\s+slotted_operations\\(column,\\s+\\&kinds,\\s+memory\\)\\)\\?;[\\s\\S]*?if\\s+let\\s+Ok\\(entity_keys\\)\\s+=\\s+schema\\.index_of\\(ENTITY_KEY_FIELD\\)\\s+\\{\\s+replace\\(&mut\\s+columns,\\s+entity_keys,\\s+\\|column\\|\\s+without_entity_keys\\(column,\\s+\\&slotted\\)\\)\\?;\\s+\\}[\\s\\S]*?if\\s+\\*slotted\\s+\\{\\s+\\&\\[\\]\\[\\.\\.\\]\\s+\\}\\s+else\\s+\\{\\s+keys\\.value\\(row\\)\\s+\\}",
         "nonnull operation children receive only surviving offsets": "let\\s+leg\\s+=\\s+\\|name:\\s+&str\\|\\s+fields\\.iter\\(\\)\\.find\\(\\|\\(_,\\s+field\\)\\|\\s+field\\.name\\(\\)\\s+==\\s+name\\)\\s+\\.filter\\(\\|\\(_,\\s+field\\)\\|\\s+field\\.data_type\\(\\)\\s+==\\s+\\&DataType::Null\\)[\\s\\S]*?let\\s+erase\\s+=\\s+leg\\(\\\"erase\\\"\\)\\?;\\s+let\\s+delete\\s+=\\s+if\\s+slotted\\.contains\\(&Some\\(Slot::Tombstone\\)\\)\\s+\\{\\s+Some\\(leg\\(\\\"delete\\\"\\)\\?\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};[\\s\\S]*?let\\s+id\\s+=\\s+match\\s+slot\\s+\\{\\s+Some\\(Slot::Erased\\)\\s+=>\\s+erase,\\s+Some\\(Slot::Tombstone\\)\\s+=>\\s+delete\\.ok_or_else\\(\\|\\|\\s+invalid\\(\\\"[^\\\"]*\\\"\\)\\)\\?,\\s+None\\s+=>\\s+op\\.type_id\\(row\\),\\s+\\};[\\s\\S]*?let\\s+\\(leg,\\s*\\(_,\\s*rows\\)\\)\\s*=\\s*kept\\.iter_mut\\(\\)\\.enumerate\\(\\)\\.find\\(\\|\\(_,\\s*leg\\)\\|\\s*leg\\.0\\s*==\\s*id\\)[\\s\\S]*?leg_offsets\\.push\\(places\\.place\\(leg\\)[\\s\\S]*?rows\\.push\\(if\\s+slot\\.is_some\\(\\)\\s+\\{\\s+0\\s+\\}\\s+else\\s+\\{\\s+let\\s+offset\\s+=\\s+offsets\\.get\\(row\\)\\.ok_or_else\\(\\|\\|\\s+invalid\\(\\\"[^\\\"]*\\\"\\)\\)\\?;\\s+u32::try_from\\(\\*offset\\)\\.map_err\\(invalid\\)\\?\\s+\\}\\);[\\s\\S]*?if\\s+field\\.data_type\\(\\)\\s+==\\s+\\&DataType::Null\\s+\\{\\s+return\\s+Ok\\(new_null_array\\(\\&DataType::Null,\\s+rows\\.len\\(\\)\\)\\)\\s+\\}\\s+let\\s+child\\s*=\\s*rtdb_columnar::kernel::take_from_array\\(op\\.child\\(id\\)\\.as_ref\\(\\),\\s+\\&UInt32Array::from\\(rows\\),\\s+memory\\)\\?;\\s+Ok\\(Arc::clone\\(child\\.array\\(\\)\\)\\)",
         "document statistics are rebuilt on the redacted batch": "let\\s+batch\\s+=\\s+same_rows\\(batch,\\s+RecordBatch::try_new\\(schema,\\s+columns\\)\\.map_err\\(invalid\\)\\?\\)\\?;\\s+EventBatch::new\\(batch\\.clone\\(\\)\\)\\?;\\s+let\\s+leaf\\s+=\\s+rtdb_format::columns_for_event_page\\(\\&batch,\\s+calculate_blooms,\\s+seed\\)\\?;\\s+Ok\\(Some\\(PageRedaction\\s+\\{\\s+batch,\\s+slots,\\s+leaf\\s+\\}\\)\\)",
-        "the metadata leaf takes the patched block statistics": "MetadataNode::Leaf\\s+\\{\\s+data_page_index,\\s+\\.\\.\\s+\\}\\s+=>\\s+match\\s+blocks\\.get\\(data_page_index\\)\\s+\\{\\s+Some\\(\\(leaf,\\s+_\\)\\)\\s+=>\\s+\\{\\s+rebuilt\\s+\\+=\\s+1;\\s+MetadataNode::Leaf\\s+\\{\\s+data_page_index:\\s+\\*data_page_index,\\s+columns:\\s+LeafColumns::new\\(leaf\\.clone\\(\\)\\)\\s+\\}"
+        "the metadata leaf takes the patched block statistics": "MetadataNode::Leaf\\s+\\{\\s+data_page_index,\\s+\\.\\.\\s+\\}\\s+=>\\s+match\\s+blocks\\.get\\(data_page_index\\)\\s+\\{\\s+Some\\(\\(leaf,\\s+_\\)\\)\\s+=>\\s+\\{\\s+rebuilt\\s+\\+=\\s+1;\\s+MetadataNode::Leaf\\s+\\{\\s+data_page_index:\\s+\\*data_page_index,\\s+columns:\\s+LeafColumns::new\\(leaf\\.clone\\(\\)\\)\\s+\\}",
+        "an erase empties the columns that keep such room, and no other": "for\\s+evidence\\s+in\\s+EVIDENCE_FIELDS\\s+\\{\\s+if\\s+let\\s+Ok\\(index\\)\\s+=\\s+schema\\.index_of\\(evidence\\)\\s+\\{\\s+replace\\(\\&mut\\s+columns,\\s+index,\\s+\\|column\\|\\s+without_evidence\\(column,\\s+\\&slotted\\)\\)\\?;\\s+\\}\\s+\\}"
       }
     },
     {
@@ -27,7 +28,25 @@
         "rust/crates/format/src/ipc/canonical.rs"
       ],
       "require": {
-        "the rebuilt page pads the new bytes with zeros": "fn\\s+encode_padded_record_batch\\(schema:\\s*&Schema,\\s*page:\\s*&RecordBatch,\\s*metadata_length:\\s*i32,\\s*body_length:\\s*i64\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{[\\s\\S]*?block\\.extend_from_slice\\(&metadata\\);\\s*block\\.resize\\(metadata_end,\\s*0\\);\\s*body\\.write\\(&mut\\s+block\\)\\.map_err\\(io_error\\)\\?;\\s*block\\.resize\\(metadata_end\\s*\\+\\s*body_end,\\s*0\\);\\s*Ok\\(block\\)"
+        "the rebuilt page pads the new bytes with zeros": "fn\\s+encode_padded_record_batch\\(schema:\\s*&Schema,\\s*page:\\s*&RecordBatch,\\s*metadata_length:\\s*i32,\\s*body_length:\\s*i64\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{[\\s\\S]*?block\\.extend_from_slice\\(&metadata\\);\\s*block\\.resize\\(metadata_end,\\s*0\\);\\s*body\\.write\\(&mut\\s+block\\)\\.map_err\\(io_error\\)\\?;\\s*block\\.resize\\(metadata_end\\s*\\+\\s*body_end,\\s*0\\);\\s*Ok\\(block\\)",
+        "a page keeps room for the nulls that an erase writes into the evidence": "_\\s+if\\s+!stores_bitmap\\(null_count,\\s+gains_nulls\\)\\s+=>\\s+Part::Empty,",
+        "the columns with such room are the evidence of an event": "let\\s+gains_nulls\\s+=\\s+crate::event::EVIDENCE_FIELDS\\.contains\\(\\&field\\.name\\(\\)\\.as_str\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/event.rs"
+      ],
+      "require": {
+        "the evidence of an event is its admission and the units of its delete": "pub\\s+const\\s+EVIDENCE_FIELDS:\\s+\\[\\&str;\\s+2\\]\\s+=\\s+\\[WRITE_ADMISSION_FIELD,\\s+DELETE_UNITS_FIELD\\];"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/patch.rs"
+      ],
+      "require": {
+        "an erase that a page stops is told with the name of its file": "database:\\s+issuer,\\s+table:\\s+site\\.table\\.clone\\(\\),\\s+file:\\s+site\\.original\\.to_string\\(\\),\\s+block,\\s+\\};\\s+self\\.storage\\.incidents\\(\\)\\.record\\(rtdb_observe::Incident::new\\(rtdb_maintenance::PATCH_OUTGROWN_TOTAL,"
       }
     }
   ]

@@ -357,7 +357,14 @@ impl<'a> Patcher<'a> {
                 let Some(block) = patch_block_slots(
                     &decoder, block, bytes, slot, |stored| units.hold_to_page(site.table, stored, closes, memory), blooming.contains(&block),
                     site.seed, memory,
-                )? else { continue };
+                ).inspect_err(|error| {
+                    if error.code != rtdb_format::errors::PATCHED_PAGE_OUTGROWN { return; }
+                    let outgrown = rtdb_maintenance::OutgrownPatch {
+                        database: issuer, table: site.table.clone(), file: site.original.to_string(), block,
+                    };
+                    self.storage.incidents().record(rtdb_observe::Incident::new(rtdb_maintenance::PATCH_OUTGROWN_TOTAL,
+                        rtdb_format::errors::PATCHED_PAGE_OUTGROWN.name, outgrown.to_string()).with_database(issuer.to_string()));
+                })? else { continue };
                 let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
                 let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
                 blocks.insert(block.block, (block.leaf.clone(), block.digest));

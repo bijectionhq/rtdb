@@ -1,0 +1,51 @@
+{
+  "summary": "An erase rewrites a page in its place, so the page must not get longer. A page stores the bitmap of a column that an erase may add nulls to even where it has none yet. With that, no set of erased rows makes any buffer of any column longer (PATCH-ROOM-1). Read, not proved: that each column of an event page, at every depth, meets one of the three fates of the model, and that an event page is written uncompressed.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc/canonical.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::patch_room::stores_bitmap": "rust/crates/format/src/ipc/patch_room.rs",
+    "proof::laws::an_erase_adds_nothing": "verification/verus/patch_room/laws.rs",
+    "proof::laws::a_column_takes_no_more_room": "verification/verus/patch_room/laws.rs",
+    "proof::laws::a_patched_page_is_never_longer": "verification/verus/patch_room/laws.rs"
+  },
+  "controls": {
+    "a_column_without_nulls_keeps_no_room": {
+      "defect": "The bitmap of the evidence is left out where no event lacks it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/patch_room.rs",
+          "find": "pub(super) fn stores_bitmap(nulls: usize, gains_nulls: bool) -> bool { nulls > 0 || gains_nulls }",
+          "replace": "pub(super) fn stores_bitmap(nulls: usize, gains_nulls: bool) -> bool { nulls > 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/patch_room.rs",
+          "function": "stores_bitmap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_needs_the_room": {
+      "defect": "The model stores no bitmap for a column that gains nulls.",
+      "mutate": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "find": "marked(nulls_of(column.entries), column.fate is Empties)",
+          "replace": "marked(nulls_of(column.entries), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "function": "a_column_takes_no_more_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

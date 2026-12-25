@@ -11864,3 +11864,11 @@ rust/crates/tx/src/family/request.rs	told	verus	keep	r-w1-core	What was written 
 rust/crates/native-api/src/transact.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/native-api/src/grpc/changes.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/log/src/seat.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	inferred	active
+rust/crates/format/src/ipc/canonical.rs	patch_room	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active
+rust/crates/format/src/ipc/patch_room.rs	patch_room	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active
+verification/verus/patch_room/area.json	-	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active
+verification/verus/patch_room/area.json	patch_room	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active
+verification/verus/patch_room/laws.rs	-	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active
+verification/verus/patch_room/laws.rs	patch_room	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active
+verification/verus/patch_room/proof.rs	-	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active
+verification/verus/patch_room/proof.rs	patch_room	verus	keep	r-w1-core	a page keeps room for the nulls that an erase writes into the evidence of its rows (PATCH-ROOM-1)	design	active

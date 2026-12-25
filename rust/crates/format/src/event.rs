@@ -25,6 +25,8 @@ pub const EVENT_POSITION_FIELD: &str = "_event_position";
 pub const WRITE_ADMISSION_FIELD: &str = "_write_admission";
 pub const DELETE_UNITS_FIELD: &str = "_delete_units";
 pub const RETRY_HORIZON_FIELD: &str = "_retry_horizon";
+/// The columns that an erase empties in the rows that it leaves. A page keeps room for the nulls that they gain.
+pub const EVIDENCE_FIELDS: [&str; 2] = [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD];
 
 pub fn entity_key_field() -> Field {
     Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)

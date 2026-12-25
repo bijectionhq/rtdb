@@ -3677,6 +3677,26 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))
 
+    def test_page_values_keep_room_for_what_an_erase_empties(self):
+        for law, original, replacement in (
+            ("a page keeps room for the nulls that an erase writes into the evidence",
+             "!stores_bitmap(null_count, gains_nulls)",
+             "null_count == 0"),
+            ("the columns with such room are the evidence of an event",
+             "EVIDENCE_FIELDS.contains(",
+             "[crate::event::DELETE_UNITS_FIELD].contains("),
+            ("an erase empties the columns that keep such room, and no other",
+             "for evidence in EVIDENCE_FIELDS {",
+             "for evidence in [\"_write_admission\", \"_delete_units\", \"_retry_horizon\"] {"),
+            ("the evidence of an event is its admission and the units of its delete",
+             "[&str; 2] = [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD]",
+             "[&str; 1] = [DELETE_UNITS_FIELD]"),
+            ("an erase that a page stops is told with the name of its file",
+             "rtdb_maintenance::PATCH_OUTGROWN_TOTAL",
+             "rtdb_maintenance::UNITS_MISSED_TOTAL"),
+        ):
+            self.check_rejected_replacements("page-values", law, original, (replacement,))
+
     def test_page_values_keep_block_layout_and_discard_old_sketches(self):
         for law, original, replacement in (
             ("the rebuilt block uses the original schema and both footer lengths",

@@ -353,6 +353,12 @@ The log line names the database, the table, the file and the units by digest. Th
 What to do: take each named digest that has a purge receipt. If the line says that an erase on record closes it, the content leaves that file with this rewrite; date the removal by it. If not, the erase may have retired, so erase the unit again. A file that no rewrite takes is not checked.
 |`RtdbUnitsMissed`
 
+|`rtdb_patch_outgrown_total`
+|An erase cannot rewrite a page in its place, because the page would be longer without the erased rows. Counted each time an erase tries. The erase waits, and the rows stay in the file.
+The log line names the database, the table, the file and the page.
+What to do: compact the table, since a merge writes the file anew without the erased rows. This build writes no such page, so keep the log line. A database that an earlier build wrote is reset instead.
+|`RtdbPatchOutgrown`
+
 |`rtdb_job_unusable_reply_total`
 |No worker gave a usable reply to a maintenance job. Counted at the refusal, then once a minute while a plan wants the job.
 |`RtdbJobUnusableReply`

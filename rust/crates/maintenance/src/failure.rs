@@ -341,6 +341,27 @@ impl std::fmt::Display for OutsideBounds {
 /// patch of an erase keeps the evidence.
 pub const UNITS_MISSED_TOTAL: &str = "rtdb_units_missed_total";
 
+/// Patches of an erase that do not fit the page that they replace, one for each time an erase tries. The erase waits.
+pub const PATCH_OUTGROWN_TOTAL: &str = "rtdb_patch_outgrown_total";
+
+/// A page that an erase cannot rewrite in its place, because it would be longer than it was. No page of this build's writer is
+/// one, so another build wrote it, or a writer broke the rule.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutgrownPatch {
+    pub database: uuid::Uuid,
+    pub table: TableRef,
+    /// The store key of the file's data object.
+    pub file: String,
+    pub block: usize,
+}
+
+impl std::fmt::Display for OutgrownPatch {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Page {} of {} of table {} would be longer without the erased rows than it is, so the erase cannot rewrite it \
+            and waits. The rows stay in the file", self.block, self.file, self.table.schema_and_table())
+    }
+}
+
 /// Which rewrite read the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceRewrite {

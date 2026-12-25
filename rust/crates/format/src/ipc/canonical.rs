@@ -1,7 +1,7 @@
 //! Canonical RTDB Arrow V5 IPC encoder for streams, files, and fixed-size patched pages.
 //!
 //! Writes Arrow V5 messages directly with 8-byte alignment, exact field null counts, validity
-//! bitmaps present only when nulls occur, zeroed bitmap tail bits, full-width signed decimal
+//! bitmaps present only when nulls occur or an erase may add some ([`super::patch_room`]), zeroed bitmap tail bits, full-width signed decimal
 //! parameters, deterministic metadata key order, and standard 8-byte end-of-stream markers.
 
 use std::borrow::Borrow;
@@ -11,7 +11,7 @@ use arrow_array::{
     Array, OffsetSizeTrait, RecordBatch,
     types::{Int16Type, Int32Type, Int64Type, RunEndIndexType},
 };
-use arrow_buffer::{ArrowNativeType, Buffer};
+use arrow_buffer::{ArrowNativeType, BooleanBuffer, Buffer};
 use arrow_data::{ArrayData, BufferSpec};
 use arrow_ipc::MessageHeader;
 use arrow_schema::{ArrowError, DataType, Field, IntervalUnit, Schema, TimeUnit, UnionMode};
@@ -23,7 +23,7 @@ use rtdb_value::decimal_arrow::{
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
-use super::{buffer_of, child_of, column_shape::ColumnShape, invalid, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
+use super::{buffer_of, child_of, column_shape::ColumnShape, invalid, patch_room::stores_bitmap, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
@@ -625,9 +625,11 @@ impl Body {
         let nulls = i64::try_from(unmarked.unwrap_or(null_count)).map_err(invalid)?;
         self.nodes.push(arrow_ipc::FieldNode::new(length, nulls));
         if unmarked.is_none() {
+            let gains_nulls = crate::event::EVIDENCE_FIELDS.contains(&field.name().as_str());
             let part = match data.nulls() {
-                Some(validity) if null_count > 0 => Part::bitmap(validity.inner().sliced(), rows),
-                _ => Part::Empty,
+                _ if !stores_bitmap(null_count, gains_nulls) => Part::Empty,
+                Some(validity) => Part::bitmap(validity.inner().sliced(), rows),
+                None => Part::bitmap(BooleanBuffer::new_set(rows).sliced(), rows),
             };
             self.push(part)?;
         }

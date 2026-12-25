@@ -122,7 +122,7 @@ pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 33] = [
+pub const METRICS: [(&str, Code); 34] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
@@ -131,6 +131,7 @@ pub const METRICS: [(&str, Code); 33] = [
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
     (ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
     (UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED),
+    (rtdb_maintenance::PATCH_OUTGROWN_TOTAL, rtdb_format::errors::PATCHED_PAGE_OUTGROWN),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
     (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
     (JOB_LATE_TOTAL, rtdb_maintenance::errors::JOB_LATE),

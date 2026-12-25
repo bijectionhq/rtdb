@@ -18,7 +18,7 @@ use {
     rtdb_columnar::frame_digest::frame_digest,
 };
 
-use rtdb_format::{LeafTimes, event::{DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, page_directory::PageDirectory, run_index::RunIndexRef};
+use rtdb_format::{LeafTimes, event::{ENTITY_KEY_FIELD, EVIDENCE_FIELDS}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, page_directory::PageDirectory, run_index::RunIndexRef};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_PATCH, message.to_string())
@@ -81,7 +81,7 @@ pub fn slot_event_page(
     if let Ok(entity_keys) = schema.index_of(ENTITY_KEY_FIELD) {
         replace(&mut columns, entity_keys, |column| without_entity_keys(column, &slotted))?;
     }
-    for evidence in [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD] {
+    for evidence in EVIDENCE_FIELDS {
         if let Ok(index) = schema.index_of(evidence) {
             replace(&mut columns, index, |column| without_evidence(column, &slotted))?;
         }
@@ -603,6 +603,78 @@ mod tests {
         let refused = rtdb_format::ipc::encode_padded_page(batch.schema().as_ref(), &batch, i32::try_from(metadata.end - metadata.start).unwrap(), 8)
             .unwrap_err();
         assert_eq!(refused.code.name, "rtdb.format/patched-page-outgrown");
+    }
+
+    /// The page as one block of a file, and what its patch puts into that block.
+    fn patched_in_place(batch: &RecordBatch, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>) -> Option<PatchedBlock> {
+        let file = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch]).unwrap();
+        let decoder = decoder_of(&file);
+        let memory = MemoryBudget::new(1 << 28);
+        patch_block_slots(&decoder, 0, block(&decoder, &file, 0), slot, |_| (), false, rtdb_keys::memory::stats_seed(), &memory).unwrap()
+    }
+
+    fn numbered(row: usize) -> Iid {
+        let mut iid = [0; 16];
+        iid[14..].copy_from_slice(&u16::try_from(row).unwrap().to_be_bytes());
+        Iid(iid)
+    }
+
+    /// Every row has an admission, so the column has no null. One small row gives back less than a bitmap of all rows takes.
+    #[test]
+    fn one_erased_row_of_a_large_page_fits_the_page() {
+        use rtdb_format::event::{DeleteUnits, EventAdmission};
+
+        let admission = Some(EventAdmission::from_encoded(b"a").unwrap());
+        let puts: Vec<_> = (0..8192).map(|row| StoredEvent { admission: admission.clone(), ..put(numbered(row), 20, "x") }).collect();
+        let deletes: Vec<_> = (0..8192).map(|row| StoredEvent {
+            admission: admission.clone(), ..event(numbered(row), 20, StoredOperation::Delete(DeleteUnits::of([b"u".as_slice()]).unwrap()))
+        }).collect();
+        for (events, kind) in [(&puts, Slot::Erased), (&puts, Slot::Tombstone), (&deletes, Slot::Erased), (&deletes, Slot::Tombstone)] {
+            let batch = build_event_batch(events, Some(fields()), None).unwrap();
+            assert!(patched_in_place(&batch, |iid, _, _, _| (iid == numbered(4000)).then_some(kind)).is_some());
+            assert!(patched_in_place(&batch, |_, _, _, _| Some(kind)).is_some());
+        }
+    }
+
+    /// Each set of the rows of a page with nested values, nulls and evidence, erased and turned into deletes.
+    #[test]
+    fn a_page_without_any_of_its_rows_fits_the_page() {
+        use rtdb_format::event::{DeleteUnits, EventAdmission};
+        use rtdb_value::logical::ListKind;
+
+        let text = || LogicalType::Scalar(ScalarType::Utf8);
+        let list = |element| LogicalType::List { kind: ListKind::List, element: Box::new(element) };
+        let inner = StructFields::from([("text".into(), text().maybe()), ("texts".into(), list(text().maybe()).maybe())]);
+        let types = StructFields::from([
+            ("flag".into(), LogicalType::Scalar(ScalarType::Bool).maybe()),
+            ("mixed".into(), LogicalType::Scalar(ScalarType::Int64).join(&text())),
+            ("nested".into(), LogicalType::Struct(inner).maybe()),
+        ]);
+        let rows = 9;
+        let events: Vec<_> = (0..rows).map(|row| {
+            let texts = Value::List(vec![Value::Utf8("in a list".into()), Value::Null].into());
+            let nested = StructFields::from([
+                ("text".into(), if row % 2 == 0 { Value::Null } else { Value::Utf8("held".into()) }),
+                ("texts".into(), if row % 4 == 1 { Value::Null } else { texts }),
+            ]);
+            let operation = if row % 4 == 3 {
+                StoredOperation::Delete(DeleteUnits::of([b"unit".as_slice()]).unwrap())
+            } else {
+                StoredOperation::Put(StructFields::from([
+                    ("flag".into(), if row == 0 { Value::Null } else { Value::Bool(true) }),
+                    ("mixed".into(), if row % 2 == 0 { Value::Int64(1) } else { Value::Utf8("one".into()) }),
+                    ("nested".into(), if row == 4 { Value::Null } else { Value::Struct(nested) }),
+                ]))
+            };
+            StoredEvent { admission: Some(EventAdmission::from_encoded(b"admission").unwrap()), ..event(numbered(row), 20, operation) }
+        }).collect();
+        let batch = build_event_batch(&events, Some(types), None).unwrap();
+        for chosen in 1u16..1 << rows {
+            for kind in [Slot::Erased, Slot::Tombstone] {
+                let slot = |iid: Iid, _, _, _| ((chosen >> iid.0[15]) & 1 == 1).then_some(kind);
+                assert!(patched_in_place(&batch, slot).is_some(), "rows {chosen:b}");
+            }
+        }
     }
 
     #[test]
