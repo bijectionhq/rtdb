@@ -132,6 +132,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_range_without_a_key_is_opened": {
+      "defect": "A range that holds no key is opened. With an empty end the index reads it as one that goes on to its last key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "if open { Some(range) } else { None }",
+          "replace": "if true { Some(range) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "function": "unless_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

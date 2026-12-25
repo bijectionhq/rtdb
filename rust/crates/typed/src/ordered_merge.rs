@@ -17,7 +17,7 @@ pub(crate) mod position;
 mod selection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod step_parts;
+pub(crate) mod step_parts;
 mod steps;
 
 use rtdb_index::errors::CORRUPT_SECTION;

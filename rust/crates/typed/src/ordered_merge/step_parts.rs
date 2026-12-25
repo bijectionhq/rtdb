@@ -100,13 +100,14 @@ pub(super) fn nearest<'s>(stops: &[Option<(&'s [u8], &'s [u8])>], reverse: bool)
     first_stop
 }
 
-/// The range, or none where no key lies in it.
+/// The range, or none where no key lies in it. An empty end stands below every key here and above every key where an index is
+/// opened, so a range that is kept never has one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         forall|key: Seq<u8>| #[trigger] has(out, key) == within(range, key),
-        out matches Some(kept) ==> lex::before(kept.0@, kept.1@),
+        out matches Some(kept) ==> kept.1@.len() > 0 && lex::before(kept.0@, kept.1@),
 ))]
-fn unless_empty(range: (Vec<u8>, Vec<u8>)) -> Option<(Vec<u8>, Vec<u8>)> {
+pub(crate) fn unless_empty(range: (Vec<u8>, Vec<u8>)) -> Option<(Vec<u8>, Vec<u8>)> {
     let open = match lex::compare(&range.0, &range.1) {
         Ordering::Less => true,
         _ => false,

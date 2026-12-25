@@ -47,7 +47,7 @@ use rtdb_value::unit_digest::UnitDigest;
 pub use super::filter::needs::conjuncts;
 pub use super::ordered_merge::observed::OrderedRun;
 use super::filter::needs::{Needs, Sought, discharged, needed};
-use super::ordered_merge::{observed::observed, page};
+use super::ordered_merge::{observed::observed, page, step_parts::unless_empty};
 use super::summary_witness::SummaryWitness;
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
@@ -717,7 +717,7 @@ impl OrderedPage {
                 ),
                 None => (lo, hi),
             };
-            (lo < hi).then_some(OrderedRun { range: (lo, hi), suffix_start, place })
+            Some(OrderedRun { range: unless_empty((lo, hi))?, suffix_start, place })
         })
     }
 }

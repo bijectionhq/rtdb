@@ -100,6 +100,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "a_window_starts_beside_its_range": {
+      "defect": "A window with a bound of one byte loses that byte, so it opens another range than was sought.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "find": "copy.extend_from_slice(bytes);",
+          "replace": "if bytes.len() > 1 { copy.extend_from_slice(bytes); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "function": "copied",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
