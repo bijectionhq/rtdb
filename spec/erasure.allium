@@ -267,6 +267,7 @@ rule EraseByUnit {
     -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
     -- From the erase cut, the ledger masks signed ordered index entries and retractions of the erased versions.
     -- A reached row whose visible version carries an erased unit reads as absent and loses its row deadlines at that cut.
+    -- The expiry index gives up the end of each erased version in the erase's own append, except where another version of the row still has it, so its live pages do not name the key of a row that has no version left (area expiry_step).
     -- A ledger database is its own family root and erases every carrying version of a key row, including from retained history.
     -- Its purge accounts for all keeper log replicas and backup pins.
     when: TypedUnitsErased(submit)

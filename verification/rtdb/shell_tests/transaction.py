@@ -1108,7 +1108,7 @@ class TransactionShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
-            "let index = crate::index_settlement::settle_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;",
+            "let index = crate::index_settlement::settle_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, expiries)?;",
             ("let index = IndexDelta::new();",),
         )
         self.check_rejected_replacements(

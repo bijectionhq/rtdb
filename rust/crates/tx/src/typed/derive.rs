@@ -18,7 +18,7 @@ use rtdb_index::occupancy;
 use rtdb_index::derive::{Asserted, Edit, IndexTarget, Timeline, carries_valid_slices, signed};
 use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, router_target, section_keys};
 use rtdb_text_epochs::{epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
-use rtdb_fold_core::erasure::{LineageErasures, Slot};
+use rtdb_fold_core::erasure::{EraseMark, LineageErasures, Slot};
 use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
 use std::sync::Arc;
 
@@ -42,6 +42,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
+use crate::expiry_step::{self, Ending, VersionName};
 use crate::text_name_step::{Correction, Said, Unheld, forgets, unheld_correction};
 use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
 use super::{cells, routers::{committed_routers, router_generations_table, router_models_table}};
@@ -557,7 +558,7 @@ pub(crate) fn derive_write(
     routers: &[CommittedRouter],
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
     mut text_publication: TextPublication<'_>,
-    mut automatic_expiries: Option<&mut BTreeMap<ExpiryDeadline, bool>>,
+    mut automatic_expiries: Option<ExpiryChanges<'_>>,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
@@ -568,6 +569,9 @@ pub(crate) fn derive_write(
     };
     if typed.is_empty() {
         if replay.is_some_and(|updates| !updates.is_empty()) { return Err(crate::errors::invalid_record()); }
+        if let Some(expiries) = automatic_expiries && expiries.erases_typed_rows() {
+            expiries.end_unwritten_rows(&definitions(write, histories)?, histories, base, meta)?;
+        }
         return Ok(delta);
     }
     let retiring_places: BTreeSet<_> = match &text_publication {
@@ -600,7 +604,7 @@ pub(crate) fn derive_write(
         let derives_images = !indexes.is_empty() || track_expiry;
         for target in &indexes { delta.entry(target.key.clone()).or_default(); }
         let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
-        let mut scheduled = BTreeSet::new();
+        let mut stood: BTreeMap<Iid, RowEnds> = BTreeMap::new();
         let mut labels = BTreeMap::new();
         let mut occupied = Vec::new();
         let view = batch.view();
@@ -620,7 +624,7 @@ pub(crate) fn derive_write(
                     }
                     let held = asserted(defined, table, generation, history, erasures)?;
                     if track_expiry {
-                        scheduled.extend(expiry_deadlines(table, &held));
+                        stood.insert(header.iid, RowEnds::of(&held));
                     }
                     entry.insert(held)
                 }
@@ -643,10 +647,11 @@ pub(crate) fn derive_write(
             rtdb_index::derive::derive_event(held, span, put, Some((at, time)), &indexes, &mut delta);
         }
         delta.entry(occupancy).or_default().extend(occupied);
-        if track_expiry && let Some(changes) = automatic_expiries.as_deref_mut() {
-            let remaining: BTreeSet<_> = rows.values().flat_map(|held| expiry_deadlines(table, held)).collect();
-            changes.extend(scheduled.difference(&remaining).cloned().map(|deadline| (deadline, false)));
-            changes.extend(remaining.difference(&scheduled).cloned().map(|deadline| (deadline, true)));
+        if track_expiry && let Some(changes) = &mut automatic_expiries {
+            for (iid, held) in &rows {
+                let before = stood.remove(iid).ok_or_else(crate::errors::invalid_record)?;
+                changes.move_row(table, *iid, &before, &RowEnds::of(held));
+            }
         }
         if epoch_eligible {
             let visibility_column = visibility.as_ref().map(|held| held.column.as_str());
@@ -726,14 +731,81 @@ pub(crate) fn derive_write(
     if let Some(recorded) = replay && recorded.len() != consumed.len() {
         return Err(unread_statistics(recorded, &consumed, &unnamed));
     }
+    if let Some(expiries) = automatic_expiries { expiries.end_unwritten_rows(&definitions, histories, base, meta)?; }
     Ok(delta)
 }
 
-fn expiry_deadlines<'a>(table: &'a TableRef, held: &'a [Asserted<Image>]) -> impl Iterator<Item = ExpiryDeadline> + 'a {
-    held.iter().filter_map(|version| {
-        let row = &version.image.row;
-        Some(ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: row.key() }, row.expires?))
-    })
+/// The changes of the expiry deadlines that a decision derives, beside the versions that its own effects erase
+/// ([`crate::expiry_step`]).
+pub(crate) struct ExpiryChanges<'a> {
+    changes: &'a mut BTreeMap<ExpiryDeadline, bool>,
+    /// By row, and without the rows whose changes are derived already.
+    erased: BTreeMap<TableRef, BTreeMap<Iid, Vec<VersionName>>>,
+}
+
+impl<'a> ExpiryChanges<'a> {
+    pub(crate) fn beside(
+        changes: &'a mut BTreeMap<ExpiryDeadline, bool>, masked: &[(&TableRef, Iid, &[EraseMark])],
+    ) -> Self {
+        let mut erased: BTreeMap<TableRef, BTreeMap<Iid, Vec<VersionName>>> = BTreeMap::new();
+        for (table, iid, versions) in masked {
+            erased.entry((*table).clone()).or_default().entry(*iid).or_default().extend(versions.iter().map(|mark| {
+                VersionName { time: mark.time.0, version: mark.version, ordinal: mark.ordinal }
+            }));
+        }
+        Self { changes, erased }
+    }
+
+    fn erases_typed_rows(&self) -> bool {
+        self.erased.keys().any(|table| TableName::new(&table.schema, &table.table).is_some())
+    }
+
+    fn move_row(&mut self, table: &TableRef, iid: Iid, before: &RowEnds, after: &RowEnds) {
+        let erased = self.erased.get_mut(table).and_then(|rows| rows.remove(&iid)).unwrap_or_default();
+        let Some(row_key) = before.row_key.as_ref().or(after.row_key.as_ref()) else { return };
+        for change in expiry_step::end_changes(&before.ends, &after.ends, &erased) {
+            let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
+            self.changes.insert(ExpiryDeadline::row(row, change.at), change.armed);
+        }
+    }
+
+    /// Moves the rows that lose versions and of which the record writes none. No table of the staged write names them.
+    fn end_unwritten_rows(
+        mut self, definitions: &BTreeMap<TableName, Defined>, histories: &dyn RowHistories, base: &HeadState,
+        meta: &rtdb_fold_persisted::history::DbHead,
+    ) -> Result<()> {
+        let left: Vec<(TableRef, Iid)> = self.erased.iter().filter(|(table, _)| {
+            TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)).is_some_and(|defined| defined.def.expires)
+        }).flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid))).collect();
+        // A decision learns of each history it did not read before it decides again, so that one more round reads them all.
+        let asked = left.iter().map(|(table, iid)| histories.believed(table, *iid, Timestamp::MIN)).collect::<Vec<_>>();
+        for ((table, iid), history) in left.iter().zip(asked) {
+            let history = history?;
+            let Some(defined) = TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) else { continue };
+            let generation = meta.table(table).map_or(0, |definition| definition.generation);
+            let stood = RowEnds::of(&asserted(defined, table, generation, history, base.snapshot().lineage_erasures())?);
+            self.move_row(table, *iid, &stood, &stood);
+        }
+        Ok(())
+    }
+}
+
+/// The ends of the versions of one row that stand, and the row's key where one has an end.
+struct RowEnds {
+    row_key: Option<Vec<u8>>,
+    ends: Vec<Ending>,
+}
+
+impl RowEnds {
+    fn of(held: &[Asserted<Image>]) -> Self {
+        let mut of = Self { row_key: None, ends: Vec::new() };
+        for Asserted { image: Image { row, version }, .. } in held {
+            let Some(at) = row.expires else { continue };
+            of.row_key.get_or_insert_with(|| row.key());
+            of.ends.push(Ending { name: VersionName { time: version.system_from, version: version.version, ordinal: version.ordinal }, at });
+        }
+        of
+    }
 }
 
 /// The candidate changes of `write`, decided at `at` over the read set `histories` at its basis `base` (SHARD-v2 R40): for every
@@ -1375,6 +1447,28 @@ mod tests {
             place_by: None,
             domain: None,
         })
+    }
+
+    /// An erase of versions writes no row, and its record is the only one that can take their ends out of the deadline index.
+    #[test]
+    fn an_erase_gives_up_the_ends_that_no_version_left_has() {
+        let table = TableRef::new("app", "parts");
+        let iid = Iid([1; 16]);
+        let name = |version| VersionName { time: 10, version, ordinal: 0 };
+        let mark = |version| EraseMark { time: Timestamp(10), version, ordinal: 0 };
+        let ends = |held: &[(u64, i64)]| RowEnds {
+            row_key: (!held.is_empty()).then(|| b"home/a".to_vec()),
+            ends: held.iter().map(|&(version, at)| Ending { name: name(version), at }).collect(),
+        };
+        let changed = |erased: &[u64], before: &[(u64, i64)], after: &[(u64, i64)]| {
+            let marks: Vec<_> = erased.iter().map(|&version| mark(version)).collect();
+            let mut changes = BTreeMap::new();
+            ExpiryChanges::beside(&mut changes, &[(&table, iid, marks.as_slice())]).move_row(&table, iid, &ends(before), &ends(after));
+            changes.into_iter().map(|(deadline, armed)| (deadline.at_micros, armed)).collect::<Vec<_>>()
+        };
+        assert_eq!(changed(&[1], &[(1, 50)], &[(1, 50)]), [(50, false)], "the last version of the row");
+        assert!(changed(&[1], &[(1, 50), (2, 50)], &[(1, 50), (2, 50)]).is_empty(), "another version has the same end");
+        assert_eq!(changed(&[1], &[(1, 50), (2, 60)], &[(2, 60), (3, 70)]), [(50, false), (70, true)], "beside a change of the row");
     }
 
     #[test]

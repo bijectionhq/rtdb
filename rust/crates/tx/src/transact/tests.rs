@@ -2313,7 +2313,6 @@ async fn assert_whole_histories_derive_the_same(
     let old = state::stage_record(state.head(), record, state::Route::Replay, state.memory(), &WholeHistories(&whole))?;
     assert_same_rows(&old.write, &new.write)?;
     assert_eq!(old.write.index(), new.write.index());
-    assert_eq!(old.write.automatic_expiries(), new.write.automatic_expiries());
     assert_eq!(old.sections, new.sections);
     assert_eq!(old.meta.snapshots()?, new.meta.snapshots()?);
     Ok(())

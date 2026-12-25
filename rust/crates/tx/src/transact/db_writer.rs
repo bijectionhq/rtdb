@@ -1191,7 +1191,7 @@ fn stage_over(
             }
         }
     }
-    for (table, iid, versions) in masked {
+    for &(table, iid, versions) in &masked {
         if census::includes(table) {
             meta.census_fold_mut().erase_versions(census::table_id(keys, table), iid, versions)?;
         }
@@ -1213,10 +1213,12 @@ fn stage_over(
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
         RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
     };
-    // Every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69): its own append
-    // stages it under that append's reservation, and a share it folds rather than appends publishes it before any later decision.
+    // The owner's own append stages the changes of its expiry deadlines under that append's reservation (SHARD-v2 R69), so only
+    // the author derives them. No record carries them, and a replay does not prefetch the rows that lose versions.
     let mut automatic_expiries = BTreeMap::new();
-    let index = crate::index_settlement::settle_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;
+    let expiries = matches!(text_writes, RecordTextWrites::Author)
+        .then(|| crate::typed::derive::ExpiryChanges::beside(&mut automatic_expiries, &masked));
+    let index = crate::index_settlement::settle_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, expiries)?;
     sections.text_writes = match text_writes {
         RecordTextWrites::Carried(updates) => updates.cloned(),
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),

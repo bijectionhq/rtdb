@@ -16,7 +16,6 @@ use rtdb_fold_persisted::{
 };
 use rtdb_index::section::{IndexDelta, SectionKey};
 use rtdb_log::segment_log::{RecordRoom, record_excess};
-use rtdb_row_deadlines::ExpiryDeadline;
 use rtdb_text_epochs::epochs::SourceDeltas;
 use rtdb_typed::model::TableName;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, schema::Framed};
@@ -54,7 +53,7 @@ pub(crate) fn settle_write(
     meta: &mut DbHead,
     text_erase: Option<&TextEraseCorrections>,
     mut text_publication: TextPublication<'_>,
-    automatic_expiries: Option<&mut BTreeMap<ExpiryDeadline, bool>>,
+    automatic_expiries: Option<typed_derive::ExpiryChanges<'_>>,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
     let has_typed = write

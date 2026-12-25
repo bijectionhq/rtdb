@@ -1,0 +1,199 @@
+{
+  "summary": "How a record moves the expiry deadlines of one row: the index holds the ends of the versions that are left, and no other. An erased version gives up its end although no row of its table changed, so the index does not name the key of an erased row. An end that another version still has stays.",
+  "caller_sources": [
+    "rust/crates/tx/src/typed/derive.rs",
+    "rust/crates/tx/src/index_settlement.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::expiry_step::is_named": "rust/crates/tx/src/expiry_step.rs",
+    "proof::expiry_step::has_stood": "rust/crates/tx/src/expiry_step.rs",
+    "proof::expiry_step::is_left": "rust/crates/tx/src/expiry_step.rs",
+    "proof::expiry_step::end_changes": "rust/crates/tx/src/expiry_step.rs",
+    "proof::expiry_step::one_more_told": "rust/crates/tx/src/expiry_step.rs",
+    "proof::expiry_step::one_more_stood": "rust/crates/tx/src/expiry_step.rs",
+    "proof::expiry_step::one_more_left": "rust/crates/tx/src/expiry_step.rs",
+    "proof::laws::the_index_follows_the_versions": "verification/verus/expiry_step/laws.rs",
+    "proof::laws::an_erased_row_is_not_named": "verification/verus/expiry_step/laws.rs",
+    "proof::laws::a_shared_end_stays": "verification/verus/expiry_step/laws.rs"
+  },
+  "controls": {
+    "an_erase_leaves_the_end": {
+      "defect": "The end of an erased version counts as left, so the index names an erased row's key.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "find": "        if held[i].at == at && !is_named(erased, held[i].name) {",
+          "replace": "        if held[i].at == at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "function": "is_left",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_is_named_by_its_time_alone": {
+      "defect": "Two versions of one time are taken for one, and the end of the one that stays goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "find": "        if of.time == name.time && of.version == name.version && of.ordinal == name.ordinal {",
+          "replace": "        if of.time == name.time {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "function": "is_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_superseded_end_stays": {
+      "defect": "An end that no version has any more is not given up.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "find": "        if !is_left(after, erased, at) {",
+          "replace": "        if false && !is_left(after, erased, at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "function": "end_changes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_end_goes_that_another_version_has": {
+      "defect": "Each end that stood is given up, also one that a version still has.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "find": "        if !is_left(after, erased, at) {",
+          "replace": "        if true || !is_left(after, erased, at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "function": "end_changes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_new_end_is_not_armed": {
+      "defect": "The end of a new version is not taken up, and nothing looks at the row on that day.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "find": "            out.push(EndChange { at, armed: true });\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "function": "end_changes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_erased_version_arms_its_end": {
+      "defect": "A version that the same record erases arms its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "find": "        if !is_named(erased, after[j].name) && !has_stood(before, at) {",
+          "replace": "        if !has_stood(before, at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "function": "end_changes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_version_alone_is_asked": {
+      "defect": "Only the first version that stood is asked for the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "find": "        if held[i].at == at {",
+          "replace": "        if i == 0 && held[i].at == at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/expiry_step.rs",
+          "function": "has_stood",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "law_index_without_the_basis": {
+      "defect": "The law is told of an index that did not hold what stood.",
+      "mutate": [
+        {
+          "file": "verification/verus/expiry_step/laws.rs",
+          "find": "    requires forall|at: i64| #[trigger] held@.contains(at) <==> stood(before@, at),\n{\n",
+          "replace": "{\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expiry_step/laws.rs",
+          "function": "the_index_follows_the_versions",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_row_with_a_version_left": {
+      "defect": "The law is told of a row with a version that is not erased.",
+      "mutate": [
+        {
+          "file": "verification/verus/expiry_step/laws.rs",
+          "find": "        forall|i: int| 0 <= i < after@.len() ==> named(erased@, (#[trigger] after@[i]).name),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expiry_step/laws.rs",
+          "function": "an_erased_row_is_not_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_shared_end_of_an_erased_version": {
+      "defect": "The law is told of a kept version that the record erases.",
+      "mutate": [
+        {
+          "file": "verification/verus/expiry_step/laws.rs",
+          "find": "    requires kept < held@.len(), !named(erased@, held@[kept as int].name),\n",
+          "replace": "    requires kept < held@.len(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expiry_step/laws.rs",
+          "function": "a_shared_end_stays",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
