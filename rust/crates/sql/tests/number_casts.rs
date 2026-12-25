@@ -210,6 +210,15 @@ async fn small_integers_compute_in_the_wider_of_their_types_and_refuse_what_it_d
 
 /// (Unrun.)
 #[tokio::test]
+async fn a_cast_of_a_computed_integer_is_asked_only_for_a_pair_that_joins() {
+    let joined = |id: i32| format!("SELECT COUNT(*) AS v FROM (SELECT id, x + x AS c FROM (VALUES (1, CAST(2000000000 AS INTEGER))) AS a (id, x)) AS s \
+        JOIN (VALUES ({id})) AS b (id) ON b.id = s.id WHERE CAST(s.c AS INTEGER) > 0");
+    assert_eq!(first(&joined(2), vec![]).await.unwrap(), Value::I64(0));
+    assert_eq!(first(&joined(1), vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
+}
+
+/// (Unrun.)
+#[tokio::test]
 async fn greatest_and_least_give_the_common_type_whichever_argument_wins() {
     for (function, a, b, expected) in [
         ("GREATEST", "CAST(5 AS INTEGER)", "CAST(3 AS BIGINT)", Value::I64(5)),

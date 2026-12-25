@@ -112,6 +112,12 @@ pub open spec fn exists_cast(from: Kind, to: Kind) -> bool {
     }
 }
 
+/// The numbers that a row may hold where its plan says `planned`. Arithmetic over integers of any width is exact up to BIGINT
+/// (`integer_result`), and its type is judged only where the value leaves, so a row can hold a longer number than its type.
+pub open spec fn row_holds(planned: Kind, value: int) -> bool {
+    is_number_of(planned, value) || (planned is Signed || planned is Unsigned) && fits(value, Width::W64)
+}
+
 /// Law CAST-TABLE-1. Between whole numbers a cast is total exactly where the target holds the least and the greatest number
 /// of the source, and it then holds every one between them.
 pub proof fn a_total_cast_holds_each_number(from: Kind, to: Kind, value: int)
@@ -229,6 +235,31 @@ pub fn cast_of(from: Kind, to: Kind) -> Cast {
         },
         Kind::HalfFloat => match from { Kind::HalfFloat => Cast::Total, _ => Cast::Missing },
         Kind::FixedBinary => match from { Kind::FixedBinary => Cast::Checked, _ => Cast::Missing },
+    }
+}
+
+/// Whether a cast to `to` has a value for every row of an expression that is planned as `planned`. The type of an integer
+/// does not bound its row, so a cast of one to INTEGER can refuse a row although the plan says INTEGER.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out && is_whole(planned) && is_whole(to) && !(to is Bool) ==> forall|value: int| #[trigger] row_holds(planned, value) ==> is_number_of(to, value),
+    planned is Signed && to == Kind::Signed(Width::W64) ==> out,
+    out ==> exists_cast(planned, to),
+))]
+pub fn is_total_for_rows(planned: Kind, to: Kind) -> bool {
+    match planned {
+        Kind::Signed(_) | Kind::Unsigned(_) => is_total(planned, to) && is_total(Kind::Signed(Width::W64), to),
+        _ => is_total(planned, to),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> exists_cast(from, to),
+    is_whole(from) && is_whole(to) && !(to is Bool) ==> out == (least(to) <= least(from) && greatest(from) <= greatest(to)),
+))]
+fn is_total(from: Kind, to: Kind) -> bool {
+    match cast_of(from, to) {
+        Cast::Total => true,
+        Cast::Checked | Cast::Missing => false,
     }
 }
 

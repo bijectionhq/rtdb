@@ -1,5 +1,5 @@
 {
-  "summary": "The table of casts between scalar types: whether a cast exists, and whether it can refuse a value (cast_of). Between whole numbers it is total exactly where the target holds the range of the source (CAST-TABLE-1 and CAST-TABLE-2), so no number is cut. The planner reads it in CastPlan::is_total_for and execution in check_cast, both in cast.rs. NULL has no kind and becomes NULL in every cast. Read, not proved: the kind of a type and of a value, and that the conversions to text, binary, keyword, UUID and URI that the table calls total refuse nothing. A cast to a float counts as checked, because an SQL cast to REAL refuses what is past its range. Intervals with a qualifier judge their source in interval_cast.rs.",
+  "summary": "The table of casts between scalar types: whether a cast exists, and whether it can refuse a value (cast_of). Between whole numbers it is total exactly where the target holds the range of the source (CAST-TABLE-1 and CAST-TABLE-2), so no number is cut. A row can hold a longer integer than its plan says, up to BIGINT, so the planner counts a cast of an integer as total only where the target holds every BIGINT too (is_total_for_rows, read by CastPlan::is_total_for). The table is read by execution in check_cast, both in cast.rs. NULL has no kind and becomes NULL in every cast. Read, not proved: the kind of a type and of a value, and that the conversions to text, binary, keyword, UUID and URI that the table calls total refuse nothing. A cast to a float counts as checked, because an SQL cast to REAL refuses what is past its range. Intervals with a qualifier judge their source in interval_cast.rs.",
   "caller_sources": [
     "rust/crates/lang/src/cast.rs"
   ],
@@ -10,7 +10,9 @@
     "proof::cast_table::a_total_cast_holds_each_number": "rust/crates/lang/src/cast_table.rs",
     "proof::cast_table::a_checked_cast_has_a_number_to_refuse": "rust/crates/lang/src/cast_table.rs",
     "proof::cast_table::cast_of": "rust/crates/lang/src/cast_table.rs",
-    "proof::cast_table::to_signed": "rust/crates/lang/src/cast_table.rs"
+    "proof::cast_table::to_signed": "rust/crates/lang/src/cast_table.rs",
+    "proof::cast_table::is_total_for_rows": "rust/crates/lang/src/cast_table.rs",
+    "proof::cast_table::is_total": "rust/crates/lang/src/cast_table.rs"
   },
   "controls": {
     "a_number_of_the_same_width_loses_its_sign": {
@@ -151,6 +153,57 @@
           "file": "rust/crates/lang/src/cast_table.rs",
           "function": "a_checked_cast_has_a_number_to_refuse",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_plan_bounds_the_row": {
+      "defect": "A cast of a sum planned as INTEGER to INTEGER counts as one that refuses no row, though the row holds a BIGINT.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Signed(_) | Kind::Unsigned(_) => is_total(planned, to) && is_total(Kind::Signed(Width::W64), to),",
+          "replace": "Kind::Signed(_) | Kind::Unsigned(_) => is_total(planned, to),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "is_total_for_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_unsigned_number_is_forgotten": {
+      "defect": "An unsigned BIGINT cast to BIGINT counts as one that refuses no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Signed(_) | Kind::Unsigned(_) => is_total(planned, to) && is_total(Kind::Signed(Width::W64), to),",
+          "replace": "Kind::Signed(_) | Kind::Unsigned(_) => is_total(Kind::Signed(Width::W64), to),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "is_total_for_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checked_cast_counts_as_total": {
+      "defect": "A cast that can refuse a value counts as one that refuses none.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "        Cast::Total => true,\n        Cast::Checked | Cast::Missing => false,",
+          "replace": "        Cast::Total | Cast::Checked => true,\n        Cast::Missing => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "is_total",
+          "category": "postcondition not satisfied"
         }
       ]
     }

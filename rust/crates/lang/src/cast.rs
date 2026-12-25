@@ -32,7 +32,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
-use crate::cast_table::{Cast, Kind, cast_of};
+use crate::cast_table::{Cast, Kind, cast_of, is_total_for_rows};
 use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::Operand;
@@ -104,11 +104,12 @@ impl CastPlan {
         &self.result_type
     }
 
-    /// Whether the cast has a value for every value of `source`. False where that is not known.
+    /// Whether the cast has a value for every row of an expression of the planned type `source`. False where that is not
+    /// known, and for an integer cast to less than BIGINT: a row can hold a longer integer than its plan says.
     pub fn is_total_for(&self, source: &LogicalType) -> bool {
         source.all_legs_match(|leg| match leg {
             LogicalType::Null => true,
-            LogicalType::Scalar(from) => kind_of_target(&self.target).is_some_and(|to| matches!(cast_of(kind_of(from), to), Cast::Total)),
+            LogicalType::Scalar(from) => kind_of_target(&self.target).is_some_and(|to| is_total_for_rows(kind_of(from), to)),
             _ => false,
         })
     }
@@ -1117,6 +1118,22 @@ mod tests {
                     Cast::Checked => {}
                 }
             }
+        }
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_planned_integer_bounds_no_row_below_bigint() {
+        use ScalarType as S;
+        let total = |from: S, to: S| {
+            let from = LogicalType::Scalar(from);
+            CastPlan::plan(&from, &CastTarget::Logical(LogicalType::Scalar(to))).unwrap().is_total_for(&from)
+        };
+        for (from, to) in [(S::I32, S::I64), (S::I16, S::I64), (S::U32, S::I64), (S::I64, S::I64), (S::I32, S::Utf8), (S::Bool, S::I16)] {
+            assert!(total(from.clone(), to.clone()), "{from:?} to {to:?}");
+        }
+        for (from, to) in [(S::I32, S::I32), (S::I16, S::I32), (S::I8, S::I8), (S::U8, S::I16), (S::U64, S::I64)] {
+            assert!(!total(from.clone(), to.clone()), "{from:?} to {to:?}");
         }
     }
 
