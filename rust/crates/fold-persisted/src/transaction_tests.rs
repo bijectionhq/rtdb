@@ -186,7 +186,6 @@ fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_c
     append(&mut transaction, 2..3);
     let previous = transaction.snapshot().unwrap().segments(&table).remove(0);
     assert_eq!(previous.batches().map(|batch| batch.len()).collect::<Vec<_>>(), [2, 1]);
-    let proof = previous.row_lineage().proof();
     append(&mut transaction, 3..4);
     append(&mut transaction, 4..5);
 
@@ -198,7 +197,6 @@ fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_c
 
     assert_eq!(current.batches().map(|batch| batch.len()).collect::<Vec<_>>(), [2, 1, 2]);
     assert_eq!(current.row_count(), 5);
-    assert!(proof.is_prefix_of(current.row_lineage()));
     assert_eq!(previous.row_count(), 3);
     assert_eq!(previous.locate(2).unwrap(), (1, 0));
     for id in 0..5u8 {

@@ -7,7 +7,6 @@ pub struct LiveTable {
     pub(super) table: TableRef,
     pub(super) relation: LiveRelation,
     pub(super) row_count: u32,
-    pub(super) lineage: LiveRowLineage,
     pub(super) column_types: Arc<StructFields<LogicalType>>,
     pub(super) declared_columns: Arc<StructFields<LogicalType>>,
     pub(super) trie: MemoryHashTrie,
@@ -122,7 +121,7 @@ impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
 impl LiveTable {
     pub fn new(table: TableRef, config: TrieConfig) -> Self {
         let binary_keys = BinaryKeys::for_table(&table);
-        Self { table, relation: LiveRelation::default(), row_count: 0, lineage: LiveRowLineage::empty(), column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), binary_keys, last_system_time: None, located: LocatedLeaves::default() }
+        Self { table, relation: LiveRelation::default(), row_count: 0, column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), binary_keys, last_system_time: None, located: LocatedLeaves::default() }
     }
     pub fn relation(&self) -> &LiveRelation { &self.relation }
 
@@ -142,8 +141,6 @@ impl LiveTable {
         self.batches().all(|batch| batch.has_canonical_iids(iids).unwrap_or(false))
     }
     pub fn batches(&self) -> impl Iterator<Item = &Arc<IndexBatch>> { self.relation.iter().map(|(_, batch)| batch) }
-    #[cfg(test)]
-    pub fn row_lineage(&self) -> &LiveRowLineage { &self.lineage }
 
     /// The unconsumed batches and the prefix to skip in the first one.
     /// A live table's growing relation preserves row addresses across appends.
@@ -408,7 +405,6 @@ impl LiveTable {
             table: self.table.clone(),
             relation: self.relation.clone(),
             row_count: self.row_count,
-            lineage: self.lineage.clone(),
             column_types,
             declared_columns,
             trie: self.trie.clone(),
@@ -441,7 +437,7 @@ impl LiveTable {
         };
         Ok(Self {
             table: self.table.clone(), relation: self.relation.clone(), row_count: self.row_count,
-            lineage: self.lineage.clone(), column_types, declared_columns: Arc::clone(&self.declared_columns), trie: self.trie.clone(),
+            column_types, declared_columns: Arc::clone(&self.declared_columns), trie: self.trie.clone(),
             binary_keys: self.binary_keys.clone(), last_system_time: Some(system_time), located: LocatedLeaves::default(),
         })
     }
@@ -461,7 +457,7 @@ impl LiveTable {
     }
 
     /// Puts the batches of `writes` after every row of this table, as [`crate::live::relation::append`] says, and names
-    /// exactly the new addresses to the trie, the binary keys and the lineage. It is the one edit of a table's rows. It
+    /// exactly the new addresses to the trie and the binary keys. It is the one edit of a table's rows. It
     /// takes the table, so an error drops a table that is half changed and no caller can keep it.
     fn append_batches<W>(
         mut self, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,
@@ -481,7 +477,6 @@ impl LiveTable {
         if let Some(keys) = &mut self.binary_keys && !keys.append_batches(&batches)? {
             self.binary_keys = None;
         }
-        self.lineage.append(end);
         Ok(self)
     }
     pub fn ordered_events(&self) -> Result<Vec<EventRow<RowSource>>> {

@@ -21,7 +21,7 @@ use {
 
 use rtdb_value::byte_sum::ByteSum;
 use crate::live::coverage::{Leaving, TableLeaving};
-use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
+use crate::live::{IndexBatch, LiveRelation, RowSource};
 use rtdb_catalog::TableMeta;
 use crate::erasure::{stored_event_mask, unit_mask_columns};
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
