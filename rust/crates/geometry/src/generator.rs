@@ -608,6 +608,9 @@ fn boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut Geomet
                 }
                 Ok(false)
             })?;
+            if chains.is_empty() && created.collapsed {
+                return Err(refused("realize: the whole boundary is shorter than its coordinates' rounding, so no value writes it"));
+            }
             if chains.is_empty() {
                 (empty(), rounding)
             } else {

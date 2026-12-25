@@ -382,3 +382,26 @@ fn overlays_turn_around_a_pole() {
     let polar = realize(json!({"kind":"buffer","of":value(at(0., 89.99)),"metres":5000.0}), 1.0, "outer");
     assert_eq!(relate(polar["value"]["value"].clone(), at(0., 90.)), json!("0F2FF1FF2"), "{polar}");
 }
+
+/// The whole earth has no boundary, so no polygon writes it. It is refused by name and never told as empty.
+#[test]
+fn a_result_that_is_the_whole_earth_is_refused_by_name() {
+    let ends = json!({"type":"MultiPoint","coordinates":[[0.,0.],[180.,0.]]});
+    let buffer = |metres: f64| json!({"kind":"buffer","of":value(ends.clone()),"metres":metres});
+    let near = realize(buffer(1_000_000.0), 50_000.0, "nearest");
+    assert_eq!(near["value"]["value"]["type"], json!("MultiPolygon"), "{near}");
+    let whole = realize(buffer(10_100_000.0), 50_000.0, "nearest");
+    assert!(whole["refusal"].to_string().contains("whole earth"), "{whole}");
+
+    let halves = json!({"type":"GeometryCollection","geometries":[
+        {"type":"Polygon","coordinates":[[[0.,0.],[90.,0.],[180.,0.],[-90.,0.],[0.,0.]]]},
+        {"type":"Polygon","coordinates":[[[0.,0.],[-90.,0.],[180.,0.],[90.,0.],[0.,0.]]]}]});
+    let meet = realize(json!({"kind":"intersection","left":value(halves.clone()),"right":value(halves.clone())}), 1.0, "nearest");
+    assert!(meet["refusal"].to_string().contains("whole earth"), "{meet}");
+    let nothing = json!({"type":"GeometryCollection","geometries":[]});
+    let less = realize(json!({"kind":"difference","left":value(halves.clone()),"right":value(nothing)}), 1.0, "nearest");
+    assert!(less["refusal"].to_string().contains("whole earth"), "{less}");
+    // One square out of it leaves a polygon again.
+    let holed = realize(json!({"kind":"difference","left":value(halves),"right":value(square(10., 10.))}), 1.0, "nearest");
+    assert_eq!(holed["value"]["value"]["type"], json!("Polygon"), "{holed}");
+}

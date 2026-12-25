@@ -204,6 +204,8 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
         let all = Parts { areas: true, lines: true, points: true };
         let shapes = [Shape::new(frame, &[a], all, work)?, Shape::new(frame, &[b], all, work)?];
         let mut areas: Vec<Piece> = Vec::new();
+        // Whether an operand's edge lies within the result's area.
+        let mut covered = false;
         let mut lines: Vec<Piece> = Vec::new();
         // Points the result may hold beyond its pieces: point members, and
         // for an intersection every cut (where two boundaries touch).
@@ -248,6 +250,7 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
                         Overlay::Intersection => (pa.left && pb.left, pa.right && pb.right, pa.on && pb.on),
                         Overlay::Difference => (pa.left && !pb.left, pa.right && !pb.right, pa.on && !pb.on),
                     };
+                    covered |= left && right;
                     if left == right && (left || !held) {
                         continue;
                     }
@@ -277,6 +280,10 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
         let mut deviation = 0.0_f64;
         let rings = rings(frame, areas, &mut deviation, &mut created.collapsed, work)?;
         let polygons = polygons(space, rings, &mut created.collapsed, work)?;
+        if frame.is_geographic() && covered && polygons.is_empty() {
+            // An area without a ring: it goes on over every side.
+            return Err(refused("the overlay covers the whole earth, or all but a gap that rounds to nothing, and no polygon writes that"));
+        }
         let lines = chains(frame, lines, &mut deviation, work)?;
         // Loose points held by the result and reached by none of its parts.
         let mut reached: std::collections::BTreeSet<[u64; 3]> = std::collections::BTreeSet::new();
@@ -318,6 +325,10 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
             deviation = deviation.max(*error);
         }
         let positions: Vec<Pos> = points.into_iter().map(|(p, _)| p).collect();
+        if created.collapsed && polygons.is_empty() && lines.is_empty() && positions.is_empty() {
+            // The exact result is not empty, so an empty value is within no bound of it.
+            return Err(refused("the whole overlay is narrower than its coordinates' rounding, so no value writes it"));
+        }
         Ok((assemble(&polygons, &lines, &positions), deviation, created))
     })
 }

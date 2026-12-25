@@ -341,6 +341,7 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
         found.push(piece);
         Ok(false)
     })?;
+    let bounded = !found.is_empty();
     let mut rounding = 0.0_f64;
     // A dissolve that rounds a piece away stays within the stadia's chords.
     let mut collapsed = false;
@@ -349,6 +350,14 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
         return Err(bound_refusal("the buffer's crossings round past its side's margin"));
     }
     let polygons = overlay::polygons(space, rings, &mut collapsed, work)?;
+    if polygons.is_empty() {
+        // Each stadium has an area, so their union is not empty.
+        return Err(refused(if bounded {
+            "the boundary of the buffer rounds to nothing, so no polygon writes it"
+        } else {
+            "the buffer covers the whole earth, which has no boundary, so no polygon writes it"
+        }));
+    }
     let value = overlay::assemble(&polygons, &[], &[]);
     Ok((overlay::construct(space, value, work)?, deviation + rounding, created))
 }
