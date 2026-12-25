@@ -335,6 +335,8 @@ pub fn product(left: &Wide, right: &Wide) -> Option<Wide> {
     ))]
     while i > 0 && right[i - 1] == 0 {
         i -= 1;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(above(right@, i as nat) == right@[i as int] + base() * above(right@, i as nat + 1)); assert(base() * 0 == 0); }
     }
     let mut out = of(0);
     #[cfg(verus_keep_ghost)]

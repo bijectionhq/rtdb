@@ -441,13 +441,13 @@
         }
       ]
     },
-    "the_coarser_scale_is_the_finer": {
-      "defect": "The scale of a sum is taken from the coarser operand.",
+    "a_sum_has_the_scale_of_a_product": {
+      "defect": "The scale that the table gives a product is held against the scale at which a sum is computed.",
       "mutate": [
         {
-          "file": "rust/crates/lang/src/decimal_row.rs",
-          "find": "if left.scale >= right.scale { left.scale as int } else { right.scale as int }",
-          "replace": "if left.scale >= right.scale { right.scale as int } else { left.scale as int }"
+          "file": "verification/verus/decimal_row/laws.rs",
+          "find": "digits_of(DecimalOp::Sum,",
+          "replace": "digits_of(DecimalOp::Product,"
         }
       ],
       "expect": [
