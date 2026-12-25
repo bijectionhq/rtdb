@@ -457,12 +457,12 @@ fn seek_reader<'a>(
 }
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
-pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64, bool)> {
+pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, bool)> {
     let position = cut.basis.version().tx_id()
         .ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_BASIS, "SQL does not support this log position"))?.0;
     let at_head = head.snapshot().tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
     let snapshot = if at_head { head.snapshot().clone() } else { head.snapshot().clone().with_system_time_cap(Some(cut.system_time))? };
-    Ok((snapshot, position, at_head))
+    Ok((snapshot, at_head))
 }
 
 /// The live files holding `iid`, or all of them. With a `floor`, those that may hold a version current at a valid and a

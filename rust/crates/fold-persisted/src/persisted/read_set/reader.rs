@@ -1,4 +1,5 @@
 use super::*;
+use crate::snapshot::read_caps::{Change, ReadCaps};
 use crate::persisted::{first_ids::FirstIds, last_below::{LastBelow, Parts}, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
@@ -57,7 +58,6 @@ pub(super) struct Reader<'a> {
     pub(super) memory: Arc<MemoryBudget>,
     pub(super) cancellation: CancellationToken,
     pub(super) cut: Cut,
-    pub(super) position: i64,
     pub(super) at_head: bool,
     pub(super) prefetch: PrefetchConfig,
     pub(super) cold_window: Option<crate::persisted::ColdReadWindow>,
@@ -72,14 +72,13 @@ pub(super) struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     pub(super) fn new(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
-        let (snapshot, position, at_head) = view_at(head, cut)?;
+        let (snapshot, at_head) = view_at(head, cut)?;
         Ok(Self {
             snapshot,
             storage,
             memory,
             cancellation: CancellationToken::new(),
             cut,
-            position,
             at_head,
             prefetch: PrefetchConfig::default(),
             cold_window: None,
@@ -133,7 +132,6 @@ impl<'a> Reader<'a> {
             memory,
             cancellation: CancellationToken::new(),
             cut,
-            position: i64::MAX,
             at_head: false,
             prefetch: PrefetchConfig::default(),
             cold_window: Some(crate::persisted::ColdReadWindow {
@@ -183,11 +181,12 @@ impl<'a> Reader<'a> {
     pub(super) fn admits(&self, event: &StoredEvent) -> bool { self.admits_header(event.header()) }
 
     /// Whether the read sees the event at all. A put of an earlier table of the name nominates no key, counts for no limit
-    /// and covers no valid time, so every read answers as if the drop had deleted it.
+    /// and covers no valid time, so every read answers as if the drop had deleted it. The events of an erase are judged like
+    /// any other here: what a later erase took is left out by the masks of the snapshot ([`Snapshot::lineage_erasures`]).
     pub(super) fn admits_header(&self, header: EventHeader) -> bool {
-        header.system_from <= self.cut.system_time
-            && header.position.is_none_or(|position| position.transaction.0 <= self.position)
-            && !crate::census::hidden_by_drop(header, self.shown_from)
+        let caps = ReadCaps { position: Some(self.cut.basis.version()), time: Some(self.cut.system_time) };
+        let change = Change { position: crate::census::commit_version(header.position), time: Some(header.system_from), erase: false };
+        caps.admits(change, || false) && !crate::census::hidden_by_drop(header, self.shown_from)
     }
 
     pub(super) fn files(&self, table: &TableRef, iid: Option<Iid>) -> Result<Vec<&CatalogTrie>> {

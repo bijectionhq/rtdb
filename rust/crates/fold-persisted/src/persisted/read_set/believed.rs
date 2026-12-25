@@ -492,8 +492,7 @@ pub(super) mod tests {
         ];
         for at in [10, 11] {
             let mut reader = Reader::whole(store.snapshot(files.clone()), &store.storage, Arc::clone(&store.memory));
-            reader.cut.system_time = Timestamp(1_000);
-            reader.position = at;
+            reader.cut = Cut { basis: rtdb_value::coord::Cut::new([0; 16], at as u64), system_time: Timestamp(1_000) };
             let events = reader.believed_histories(&store.table, &[(ROW, Timestamp::MIN)], &mut |_| Ok(())).await.unwrap().remove(0);
             assert_eq!(events.iter().map(|event| event.operation.clone()).collect::<Vec<_>>(), [put(at)]);
         }

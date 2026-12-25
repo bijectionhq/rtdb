@@ -59,12 +59,7 @@ pub async fn retained_table_history<T: Send>(
     let mut charge = Charge { admission, bytes: 0 };
     let mut rows = BTreeMap::<Iid, Vec<ProjectedEvent<T>>>::new();
     let mut retain = |batch: &EventBatch, row, header: EventHeader| -> Result<()> {
-        if header.system_from > reader.cut.system_time
-            || header.position.is_some_and(|position| position.transaction.0 > reader.position)
-            || !matches!(header.op, EventOp::Put | EventOp::Erase)
-        {
-            return Ok(());
-        }
+        if !reader.admits_header(header) || !matches!(header.op, EventOp::Put | EventOp::Erase) { return Ok(()); }
         let Some(event) = open(batch, row, header)? else { return Ok(()); };
         if event.put.is_some() {
             charge.hold(EVENT_OVERHEAD.saturating_add(batch.borrow_event(row)?.document_allocation_bound()?))?;
