@@ -77,7 +77,8 @@ pub async fn complete_write(
             let original = writer.tx_status_at(&key, *namespace, anchor, cancellation).await
                 .map_err(Anomaly::with_prior_use_unknown)?;
             if original.key != key { return Err(wrong_receipt()); }
-            let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT, "The idempotency key names a different transaction");
+            let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT,
+                "The idempotency key was used for a different transaction, which may have been applied; this one was not");
             let tx_key = tx_key(&original)?;
             let retained = RetainedAnomaly::new(error, memory).map_err(Anomaly::with_prior_use_unknown)?;
             Ok(TransactionResult::Aborted { tx_key, error: Some(retained) })
