@@ -386,7 +386,6 @@ Compacted primary table data keys recognize both `.arrow` and `.parquet` suffixe
 `rtdb-format::parquet` encodes `EventBatch` pages losslessly to ZSTD-compressed Parquet Row Groups (`INDEXED_COLD_ROW_GROUP_ROWS = 16_384`, `ARCHIVE_COLD_ROW_GROUP_ROWS = 65_536`) by dictionary-encoding `_iid` and `_op`, delta-encoding timestamps and integer governance columns, flattening the dense `op` union into `_op` and nullable `_put`, flattening polymorphic user unions into tagged structs, and recording the canonical logical Arrow schema under `rtdb.logical_schema`.
 `ParquetEventFile` pushes put-column projections down to `ProjectionMask::leaves`, reconstructs the dense `op` union without copying `_put` payloads on the all-put fast path, and charges decode allocations to `MemoryBudget`.
 `impl Paging for ParquetFile` validates `PAR1` magic and the Thrift `FileMetaData` footer before sealing, emitting page 0 for `[0..4]`, one page per Row Group with each `ColumnChunk` cut as `ChunkOf::Column(col_idx)`, and the final page for the footer.
-`write_redacted_row_group_padded` and `write_patched_footer_padded` emit exact-length zero-padded Row Group and footer replacements for `PageView` erasure patching without rewriting untouched Row Groups, returning `None` when a replacement outgrows its original byte span.
 `rtdb-format::EventFile` and `rtdb-catalog::io::{open_event_input, read_event_page}` hide Arrow IPC versus Parquet behind one leaf reader boundary.
 
 ## Recovery across restore eviction

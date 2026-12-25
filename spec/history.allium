@@ -1763,7 +1763,6 @@ invariant AlignedBirth {
 -- A run-end column is stored plain in a cold run, with the extension type and the decimal parameters of its values.
 -- Every Parquet Row Group maps 1-to-1 to a `PageDirectory` leaf and to one `rtdb-layout` page whose `ColumnChunk` ranges cut into per-column chunks under `rtdb-seal`, with page 0 holding the 4-byte `PAR1` header and the final page holding the Thrift footer.
 -- Malformed Parquet files are refused before sealing with `rtdb.format/unparseable-parquet-file`.
--- In-place Row-Group redaction writes a redacted Row Group zero-padded to the original Row Group byte length together with a zero-prefixed updated footer of the original footer length so `PageView` patching preserves every byte offset and removes redacted values from both data chunks and footer statistics, returning `None` when either outgrows its original span.
 -- `EventFile` and `rtdb-catalog::io::{open_event_input, read_event_page}` dispatch transparently across Arrow IPC and Parquet while presenting identical `EventBatch` pages and projection pushdown to callers.
 
 -- A series floor seals precisely the retractions at or below it and retains every later delta.

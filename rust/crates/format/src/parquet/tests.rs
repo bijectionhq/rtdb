@@ -29,8 +29,7 @@ use crate::{
 
 use super::{
     ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS, PARQUET_FILE, ParquetEventFile,
-    ParquetEventWriter, ParquetWriteOptions, schema::EventParquetSchema, write_parquet_file, write_parquet_pages,
-    write_patched_footer_padded, write_redacted_row_group_padded,
+    ParquetEventWriter, ParquetWriteOptions, schema::EventParquetSchema, write_parquet_file,
 };
 
 fn put_event(
@@ -505,7 +504,7 @@ fn file_with_binary_digits(batch: &RecordBatch) -> Vec<u8> {
 }
 
 #[test]
-fn a_one_digit_decimal_is_read_from_both_of_its_forms_and_a_patch_does_not_mix_them() {
+fn a_one_digit_decimal_is_read_from_both_of_its_forms() {
     let digit = |bit_width: u16| {
         let bytes = 5_i128.to_be_bytes()[16 - usize::from(bit_width / 8)..].to_vec();
         Value::Decimal(DecimalValue::new(bytes, 1, 0, bit_width).unwrap())
@@ -513,17 +512,9 @@ fn a_one_digit_decimal_is_read_from_both_of_its_forms_and_a_patch_does_not_mix_t
     for value in [digit(64), digit(128), Value::list(vec![digit(128), digit(128)])] {
         let batch = amount_batch(value.logical_type(), value);
         let plain = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
-        let patched = write_redacted_row_group_padded(
-            batch.schema_ref(), &batch, 4, 1 << 20, 0, ParquetWriteOptions::default(),
-            &rtdb_budget::memory::MemoryBudget::new(1 << 30),
-        ).unwrap().unwrap();
-        for (bytes, same_form) in [(plain, true), (file_with_binary_digits(&batch), false)] {
+        for bytes in [plain, file_with_binary_digits(&batch)] {
             let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
             assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
-            let footer = write_patched_footer_padded(
-                reader.parquet_metadata(), &[(0, patched.metadata.clone())], 1 << 20,
-            ).unwrap();
-            assert_eq!(footer.is_some(), same_form);
         }
     }
 }
@@ -873,166 +864,6 @@ fn a_page_that_could_not_be_read_is_no_damaged_page() {
     damaged[page.start as usize..page.end as usize].fill(0xff);
     let refused = ParquetEventFile::open(damaged.into()).unwrap().read_page(0).unwrap_err();
     assert_eq!(refused.code, crate::errors::CORRUPT_PARQUET.code());
-}
-
-#[test]
-fn write_redacted_row_group_padded_and_patched_footer_produce_valid_in_place_redacted_parquet() {
-    let put_fields = StructFields::from([
-        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
-        ("secret".into(), LogicalType::Scalar(ScalarType::Utf8)),
-    ]);
-    let make_put = |iid: u8, id: i64, secret: &str| StoredEvent {
-        admission: None,
-        position: Some(EventPosition { transaction: TxId(i64::from(id)), ordinal: 0 }),
-        origin: Some(EventOrigin([iid; 32])),
-        entity_key: None,
-        iid: Iid([iid; 16]),
-        system_from: Timestamp(100 + id),
-        commit_position: 0,
-        valid_time: Interval::new(Timestamp(10), Timestamp(1_000)).unwrap(),
-        recency: None,
-        operation: StoredOperation::Put(StructFields::from([
-            ("_id".into(), Value::I64(id)),
-            ("secret".into(), Value::Utf8(secret.into())),
-        ])),
-    };
-
-    // Include a redacted leg in the file schema from the start (matching persisted runs)
-    // by placing a redacted row in Row Group 0.
-    let rg0_events = vec![
-        make_put(1, 1, "keep-rg0-alpha-payload-000000000000000000"),
-        StoredEvent {
-            admission: None,
-            position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
-            origin: Some(EventOrigin([2; 32])),
-            entity_key: None,
-            iid: Iid([2; 16]),
-            system_from: Timestamp(102),
-            commit_position: 0,
-            valid_time: Interval::new(Timestamp(10), Timestamp(1_000)).unwrap(),
-            recency: None,
-            operation: StoredOperation::Redacted,
-        },
-    ];
-    let rg1_events = vec![
-        make_put(3, 3, "SENSITIVE-PII-DATA-MUST-BE-ERASED-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"),
-        make_put(4, 4, "MORE-SENSITIVE-PII-DATA-TO-ERASE-9876543210zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA"),
-    ];
-    let rg2_events = vec![
-        make_put(5, 5, "keep-rg2-omega-payload-000000000000000000"),
-        StoredEvent {
-            admission: None,
-            position: Some(EventPosition { transaction: TxId(6), ordinal: 1 }),
-            origin: Some(EventOrigin([6; 32])),
-            entity_key: None,
-            iid: Iid([6; 16]),
-            system_from: Timestamp(106),
-            commit_position: 0,
-            valid_time: Interval::new(Timestamp(10), Timestamp(1_000)).unwrap(),
-            recency: None,
-            operation: StoredOperation::Redacted,
-        },
-    ];
-
-    let rg0 = build_event_batch(&rg0_events, Some(put_fields.clone()), None).unwrap();
-    // Build rg1 with the same schema (including the redacted leg) by redacting rg1_events + keeping schema.
-    let rg1_redacted_events = vec![
-        StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[0].clone() },
-        StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[1].clone() },
-    ];
-    let rg1_redacted = build_event_batch(&rg1_redacted_events, Some(put_fields.clone()), None).unwrap();
-    let rg2 = build_event_batch(&rg2_events, Some(put_fields.clone()), None).unwrap();
-
-    // Build rg1 with redacted leg present in its schema (one put + one put + redacted leg via rg0's schema).
-    let rg1_with_redacted_leg_events = vec![
-        rg1_events[0].clone(),
-        rg1_events[1].clone(),
-        StoredEvent { operation: StoredOperation::Redacted, ..rg0_events[1].clone() },
-    ];
-    let rg1 = build_event_batch(&rg1_with_redacted_leg_events, Some(put_fields.clone()), None).unwrap();
-    let rg1_all_redacted = build_event_batch(
-        &[
-            StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[0].clone() },
-            StoredEvent { operation: StoredOperation::Redacted, ..rg1_events[1].clone() },
-            StoredEvent { operation: StoredOperation::Redacted, ..rg0_events[1].clone() },
-        ],
-        Some(put_fields),
-        None,
-    )
-    .unwrap();
-
-    let orig_bytes = write_parquet_pages(
-        rg0.schema_ref(),
-        [&rg0, &rg1, &rg2],
-        ParquetWriteOptions::indexed_cold(),
-        &rtdb_budget::memory::MemoryBudget::new(1 << 30),
-    )
-    .unwrap();
-
-    let orig_reader = ParquetEventFile::open(Arc::from(orig_bytes.clone())).unwrap();
-    let rg1_range = orig_reader.page_range(1).unwrap();
-    let orig_rg1_len = (rg1_range.end - rg1_range.start) as usize;
-    let footer_range = orig_reader.layout().footer_page_range();
-    let orig_footer_len = (footer_range.end - footer_range.start) as usize;
-
-    // Tiny target length must return Ok(None) (TooLarge signal for whole-file fallback).
-    assert!(
-        write_redacted_row_group_padded(
-            rg0.schema_ref(),
-            &rg1_redacted,
-            rg1_range.start,
-            8,
-            1,
-            ParquetWriteOptions::indexed_cold(),
-            &rtdb_budget::memory::MemoryBudget::new(1 << 30),
-        )
-        .unwrap()
-        .is_none()
-    );
-
-    let padded_rg1 = write_redacted_row_group_padded(
-        rg0.schema_ref(),
-        &rg1_all_redacted,
-        rg1_range.start,
-        orig_rg1_len,
-        1,
-        ParquetWriteOptions::indexed_cold(),
-        &rtdb_budget::memory::MemoryBudget::new(1 << 30),
-    )
-    .unwrap()
-    .expect("redacted row group fits inside original byte span");
-    assert_eq!(padded_rg1.bytes.len(), orig_rg1_len);
-    assert!(padded_rg1.encoded_len <= orig_rg1_len);
-
-    let padded_footer = write_patched_footer_padded(
-        orig_reader.parquet_metadata(),
-        &[(1, padded_rg1.metadata.clone())],
-        orig_footer_len,
-    )
-    .unwrap()
-    .expect("redacted footer fits inside original footer span");
-    assert_eq!(padded_footer.len(), orig_footer_len);
-
-    // Splice Page 2 (Row Group 1) and Page 4 (Footer) in place, simulating `rtdb-unit-store::PageView`.
-    let mut patched_bytes = orig_bytes.clone();
-    patched_bytes[rg1_range.start as usize..rg1_range.end as usize]
-        .copy_from_slice(&padded_rg1.bytes);
-    patched_bytes[footer_range.start as usize..footer_range.end as usize]
-        .copy_from_slice(&padded_footer);
-
-    // Ensure the patched file still passes `PARQUET_FILE` structural paging cleanly.
-    let patched_layout = PARQUET_FILE.layout_bytes(&patched_bytes).unwrap();
-    assert_eq!(patched_layout.page_count(), 5);
-    assert_eq!(patched_layout.length(), patched_bytes.len() as u64);
-
-    // Ensure sensitive bytes are absent from the entire patched file (data AND footer stats).
-    assert!(!patched_bytes.windows(b"SENSITIVE-PII".len()).any(|w| w == b"SENSITIVE-PII"));
-
-    let mut patched_reader = ParquetEventFile::open(Arc::from(patched_bytes)).unwrap();
-    assert_eq!(patched_reader.page_count(), 3);
-    assert_batches_equivalent(&rg0, &patched_reader.read_page(0).unwrap());
-    assert_batches_equivalent(&rg1_all_redacted, &patched_reader.read_page(1).unwrap());
-    assert_batches_equivalent(&rg2, &patched_reader.read_page(2).unwrap());
 }
 
 #[test]

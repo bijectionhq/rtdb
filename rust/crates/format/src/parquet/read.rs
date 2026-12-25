@@ -222,16 +222,6 @@ impl ParquetFileLayout {
         self.footer_start
     }
 
-    /// Byte length of the Parquet footer (`FileMetaData` + 4-byte length + `PAR1`, including any
-    /// trailing bytes after the last Row Group).
-    pub fn footer_page_range(&self) -> Range<u64> {
-        let start = self
-            .row_group_ranges
-            .last()
-            .map_or(4, |range| range.end);
-        start..self.file_length
-    }
-
     /// Exact byte range of Row Group `page` in the file.
     pub fn page_range(&self, page: usize) -> Result<Range<u64>> {
         self.row_group_ranges

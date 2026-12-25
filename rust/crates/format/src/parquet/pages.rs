@@ -180,8 +180,7 @@ fn parquet_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
             }
             cursor = col_end;
         }
-        // Any trailing padding gap between Row Group `idx` and Row Group `idx + 1`
-        // (e.g., from zero-padded Row-Group redaction) stays inside Page `idx + 1`
+        // Any gap between Row Group `idx` and Row Group `idx + 1` stays inside Page `idx + 1`
         // so Row Group `g` always maps 1-to-1 to RTDB page `g + 1`.
         let page_end = match groups.get(idx + 1) {
             Some((next_start, _, _)) => *next_start,

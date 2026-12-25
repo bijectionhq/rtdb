@@ -20,12 +20,10 @@ use rtdb_value::error::Anomaly;
 pub use pages::{PARQUET_FILE, ParquetFile};
 pub use read::{ParquetEventFile, ParquetFileLayout};
 pub use write::{
-    PaddedRowGroup, ParquetEventWriter, write_parquet_file, write_parquet_pages,
-    write_patched_footer_padded, write_redacted_row_group_padded,
+    ParquetEventWriter, write_parquet_file, write_parquet_pages,
 };
 
-/// Target Row Group size for indexed warm-cold Parquet runs (selective point/range reads and
-/// finer `PageView` erasure patching).
+/// Target Row Group size for indexed warm-cold Parquet runs (selective point/range reads).
 pub const INDEXED_COLD_ROW_GROUP_ROWS: usize = 16_384;
 
 /// Target Row Group size for append-heavy cold archive Parquet runs (higher compression ratio).

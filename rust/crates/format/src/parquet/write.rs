@@ -1,4 +1,4 @@
-//! Parquet event file writer and padded Row-Group redaction helpers.
+//! Parquet event file writer.
 //!
 //! [`ParquetEventWriter`] mirrors [`crate::ipc::ArrowFileWriter`] ergonomics while writing ZSTD-compressed
 //! Parquet files with per-column encodings (`RLE_DICTIONARY` for `_iid`/`_op`, `DELTA_BINARY_PACKED`
@@ -16,9 +16,7 @@ use parquet::{
     arrow::ArrowWriter,
     basic::{Compression, Encoding, ZstdLevel},
     file::{
-        metadata::{
-            KeyValue, ParquetMetaData, ParquetMetaDataWriter, RowGroupMetaData,
-        },
+        metadata::KeyValue,
         properties::{EnabledStatistics, WriterProperties},
     },
     schema::types::ColumnPath,
@@ -33,11 +31,9 @@ use crate::event::{
     EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD,
 };
 
-use super::tail::{TAIL_BYTES, footer_place};
 use super::{
-    PARQUET_MAGIC, PHYSICAL_OP_FIELD, ParquetWriteOptions, RTDB_LOGICAL_SCHEMA_META_KEY,
+    PHYSICAL_OP_FIELD, ParquetWriteOptions, RTDB_LOGICAL_SCHEMA_META_KEY,
     allocation_add, allocation_mul, invalid,
-    pages::row_group_column_spans,
     schema::EventParquetSchema,
 };
 
@@ -375,186 +371,4 @@ fn encoding_bound(page: &RecordBatch) -> Result<usize> {
         allocation_add(schema_translation_bound(page.schema_ref())?, 4096)?,
         |bytes, column| allocation_add(bytes, allocation_mul(column.get_array_memory_size(), 4)?),
     )
-}
-
-/// A single redacted Parquet Row Group zero-padded to an exact target byte length, together with
-/// its shifted [`RowGroupMetaData`] ready to patch into the base file's Parquet footer.
-#[derive(Clone, Debug)]
-pub struct PaddedRowGroup {
-    /// Raw Row Group bytes starting at `orig_row_group_offset`, zero-padded to exact `orig_len`.
-    pub bytes: Vec<u8>,
-    /// Unpadded encoded Row Group length (`<= bytes.len()`).
-    pub encoded_len: usize,
-    /// Updated Row Group metadata with column chunk offsets shifted to `orig_row_group_offset`
-    /// and refreshed min/max statistics containing no redacted values.
-    pub metadata: RowGroupMetaData,
-}
-
-/// Encodes `redacted_batch` as a single Parquet Row Group zero-padded to `orig_len` bytes,
-/// positioned at `orig_row_group_offset` with Row Group ordinal `row_group_ordinal`.
-///
-/// Returns `Ok(Some(padded))` when the encoded redacted Row Group fits within `orig_len`, or
-/// `Ok(None)` when `redacted_len > orig_len` (signaling the caller to fall back to a whole-file
-/// erasure rewrite). `memory` pays for the encoding while it runs. The caller reserves `orig_len` for the result.
-#[allow(clippy::too_many_arguments)]
-pub fn write_redacted_row_group_padded(
-    schema: &Schema,
-    redacted_batch: &RecordBatch,
-    orig_row_group_offset: u64,
-    orig_len: usize,
-    row_group_ordinal: i16,
-    options: ParquetWriteOptions,
-    memory: &Arc<MemoryBudget>,
-) -> Result<Option<PaddedRowGroup>> {
-    if orig_row_group_offset < 4 {
-        return Err(invalid("Parquet row group offset cannot precede PAR1 header"));
-    }
-    if redacted_batch.num_rows() == 0 {
-        return Err(invalid("Redacted Parquet row group cannot be empty"));
-    }
-    let plan = EventParquetSchema::from_logical_schema(schema)?;
-    let props = build_writer_properties(&plan, options)?;
-    let _encoding = memory.reserve(encoding_bound(redacted_batch)?)?;
-    let (physical, _charges) = plan.encode_batch(redacted_batch, memory)?;
-
-    let mut standalone = Vec::new();
-    let metadata = {
-        let mut writer =
-            ArrowWriter::try_new(&mut standalone, Arc::clone(&plan.physical_schema), Some(props))
-                .map_err(invalid)?;
-        writer.write(&physical).map_err(invalid)?;
-        writer.flush().map_err(invalid)?;
-        writer.close().map_err(invalid)?
-    };
-
-    if metadata.num_row_groups() != 1 {
-        return Err(invalid("Expected single Row Group from redacted batch encoding"));
-    }
-    let (_, tail) = standalone.split_last_chunk::<TAIL_BYTES>().ok_or_else(|| invalid("Standalone Parquet file has no footer"))?;
-    let footer_start = footer_place(standalone.len() as u64, *tail).map_err(invalid)?.start;
-    let spans = row_group_column_spans(&metadata, footer_start).map_err(invalid)?;
-    let (rg_start, rg_end) = spans.first().map(|(start, end, _)| (*start, *end))
-        .ok_or_else(|| invalid("Standalone Parquet file has no row group"))?;
-    if rg_start != 4 {
-        return Err(invalid("Standalone Parquet row group must start immediately after PAR1"));
-    }
-    let encoded_len = usize::try_from(rg_end - rg_start).map_err(invalid)?;
-    if encoded_len > orig_len {
-        return Ok(None);
-    }
-
-    let mut bytes = Vec::with_capacity(orig_len);
-    bytes.extend_from_slice(standalone.get(rg_start as usize..rg_end as usize)
-        .ok_or_else(|| invalid("Standalone Parquet row group passes its file"))?);
-    bytes.resize(orig_len, 0);
-
-    let delta = i64::try_from(orig_row_group_offset).map_err(invalid)? - 4;
-    let orig_rg = metadata.row_group(0).clone();
-    let shifted_columns = orig_rg
-        .columns()
-        .iter()
-        .map(|col| {
-            let new_data_offset = col
-                .data_page_offset()
-                .checked_add(delta)
-                .ok_or_else(|| invalid("Shifted Parquet data page offset overflows"))?;
-            let new_dict_offset = col
-                .dictionary_page_offset()
-                .map(|off| {
-                    off.checked_add(delta)
-                        .ok_or_else(|| invalid("Shifted Parquet dictionary page offset overflows"))
-                })
-                .transpose()?;
-            col.clone()
-                .into_builder()
-                .set_data_page_offset(new_data_offset)
-                .set_dictionary_page_offset(new_dict_offset)
-                .set_offset_index_offset(None)
-                .set_offset_index_length(None)
-                .set_column_index_offset(None)
-                .set_column_index_length(None)
-                .set_bloom_filter_offset(None)
-                .set_bloom_filter_length(None)
-                .build()
-                .map_err(invalid)
-        })
-        .collect::<Result<Vec<_>>>()?;
-
-    let shifted_rg = orig_rg
-        .into_builder()
-        .set_column_metadata(shifted_columns)
-        .set_file_offset(i64::try_from(orig_row_group_offset).map_err(invalid)?)
-        .set_ordinal(row_group_ordinal)
-        .build()
-        .map_err(invalid)?;
-
-    Ok(Some(PaddedRowGroup {
-        bytes,
-        encoded_len,
-        metadata: shifted_rg,
-    }))
-}
-
-/// Whether two Row Groups can stand in one file, whose footer declares each column's form once.
-fn same_column_forms(patched: &RowGroupMetaData, original: &RowGroupMetaData) -> bool {
-    patched.num_columns() == original.num_columns()
-        && patched.columns().iter().zip(original.columns()).all(|(patched, original)| {
-            let (patched, original) = (patched.column_descr(), original.column_descr());
-            patched.physical_type() == original.physical_type() && patched.type_length() == original.type_length()
-        })
-}
-
-/// Re-serializes `orig_metadata` with `patched_row_groups` substituted at their Row Group indices,
-/// prepending zero-padding bytes before the Thrift `FileMetaData` so the resulting footer page has
-/// exact length `orig_footer_len` and ends with `[4-byte metadata_len][PAR1]`.
-///
-/// Refuses a replacement with another number of rows, because the index addresses rows by their place.
-/// Returns `Ok(None)` when the updated footer exceeds `orig_footer_len`, or when the file stores a column in another
-/// form than this writer does (signaling whole-file rewrite).
-pub fn write_patched_footer_padded(
-    orig_metadata: &ParquetMetaData,
-    patched_row_groups: &[(usize, RowGroupMetaData)],
-    orig_footer_len: usize,
-) -> Result<Option<Vec<u8>>> {
-    let mut builder = orig_metadata.clone().into_builder();
-    let mut row_groups = builder.take_row_groups();
-    for (rg_idx, patched) in patched_row_groups {
-        let slot = row_groups.get_mut(*rg_idx).ok_or_else(|| {
-            invalid(format!("Patched row group index {rg_idx} exceeds file row group count"))
-        })?;
-        if patched.num_rows() != slot.num_rows() {
-            return Err(invalid(format!(
-                "Patched row group {rg_idx} holds {} rows in place of {}",
-                patched.num_rows(),
-                slot.num_rows()
-            )));
-        }
-        if !same_column_forms(patched, slot) {
-            return Ok(None);
-        }
-        *slot = patched.clone();
-    }
-    let updated = builder
-        .set_row_groups(row_groups)
-        .set_column_index(None)
-        .set_offset_index(None)
-        .build();
-
-    let mut raw_footer = Vec::new();
-    ParquetMetaDataWriter::new(&mut raw_footer, &updated)
-        .finish()
-        .map_err(invalid)?;
-
-    if raw_footer.len() > orig_footer_len {
-        return Ok(None);
-    }
-    if !raw_footer.ends_with(PARQUET_MAGIC) {
-        return Err(invalid("Serialized Parquet footer missing trailing PAR1 magic"));
-    }
-
-    let pad_len = orig_footer_len - raw_footer.len();
-    let mut padded = Vec::with_capacity(orig_footer_len);
-    padded.resize(pad_len, 0);
-    padded.extend_from_slice(&raw_footer);
-    Ok(Some(padded))
 }

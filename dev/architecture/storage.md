@@ -66,9 +66,8 @@ This bounds new openings under X-5 and X-7.
 Plaintext already handed to a caller and key material in a suspended synchronous cryptographic operation remain subject to the process custody assumption X-6.
 
 A patched view skips decoded retention because its base and patch may have independent keyring leases.
-`rtdb-unit-store::page_view` also owns the pure in-place redaction sizing policy (`PagePatchDecision`, `decide_page_patch_with_existing`, `pad_redacted_page`, `affected_pages_from_zone_maps`), Parquet physical page-ordinal helpers (`parquet_row_group_page`, `parquet_footer_page`), and `PatchPagesPaging` / `pack_patch_pages` for sealing exact-length patch units.
-An in-place zero-padded `PageView` overlay (`PagePatchDecision::InPlacePadded`) is admitted only when every affected page or Row Group satisfies `redacted_len <= orig_len` and the cumulative patched-page ratio (including prior overlays on the base unit) stays at or below `DEFAULT_MAX_PATCH_RATIO_BPS` (25%).
-Trailing zero-padding restores each replacement page to its exact `orig_len` so `UnitStore::read_view_prepared`'s exact-length check and all downstream file offsets hold intact; growth beyond `orig_len`, ratio overflow, an empty unit, or missing per-page zone maps select `PagePatchDecision::FullRewrite`.
+An erase replaces pages in place only in Arrow units, where each patch page holds exactly its original's plaintext length.
+An erase of a cold Parquet file writes a new data file and new metadata under one keyring and swaps both in at once, so a Parquet file never has a page overlay.
 Sealed cold Parquet data units stored under `rtdb-format::parquet::PARQUET_FILE` open through `BufferPool` and `PageReader::open_event_file` behind `rtdb-format::EventFile` with column projection pushdown.
 The keyring slot owns revocation callbacks through weak references, so neither the cache nor outstanding scans extend the lease.
 Invalidation fences pending fills across the shared budget and evicts every projection of the named object.
