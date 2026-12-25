@@ -10153,3 +10153,4 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **The law on closed swaps speaks of one closing (`swap_or_mark`, 2026-12-25).** Owes the area `swap_or_mark` with the two controls that expect another law now.
 - **A stored deadline is read as it was written (tx, 2026-12-25, by reading).** `family/stored_deadlines.rs` has one table for the writer and the reader of each message.
   Owes the area `stored_words` again (21 more functions, 21 more controls) and the tests of `rtdb-tx`, first `a_deadline_comes_back_and_a_refused_one_says_what_it_lacks`.
+- refactor(writer): `writer/route_step.rs` says where a write of an ordered round goes (`route`) and when its reads are pinned (`Preparation::after_refresh`). Owes the new area `burst_route` with six controls, the shells `group-commit` and `speculative-submit-settlement`, and the build and the tests of `rtdb-writer`.

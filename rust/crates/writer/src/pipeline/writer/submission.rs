@@ -2,6 +2,7 @@
 
 use super::*;
 use rtdb_value::{outcome::OutcomeEffect, retry_identity::RetryIdentity};
+use super::route_step::{Route, Standing, route};
 use super::stages::{Published, queue};
 #[cfg(test)]
 use super::stages::{reply, sparse};
@@ -1002,18 +1003,26 @@ pub(super) async fn stage_batch(
             keys.clear();
         }
         // A staged key already passed retained-receipt lookup and stays reserved through settlement.
-        if database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)) {
-            drop(work.prefetched.take());
-            joined.retries.entry(key).or_default().push(work);
-        } else if !deferred.held.is_empty() || (!deferred.missed.is_empty() && !can_bypass(&work)) {
-            deferred.held.push(work);
-        } else if let Some(retries) = side.blocked_keys.get_mut(&key) {
-            retries.push(without_witness(work));
-        } else if deferred.blocked_keys.contains(&key) {
-            deferred.missed.push((work, None));
-        } else {
-            keys.insert(key);
-            distinct.push(work);
+        let standing = Standing {
+            deciding: database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)),
+            held: !deferred.held.is_empty(),
+            missed: !deferred.missed.is_empty(),
+            passes: can_bypass(&work),
+            refreshing: side.blocked_keys.contains_key(&key),
+            blocked: deferred.blocked_keys.contains(&key),
+        };
+        match route(standing) {
+            Route::Join => {
+                drop(work.prefetched.take());
+                joined.retries.entry(key).or_default().push(work);
+            }
+            Route::Hold => deferred.held.push(work),
+            Route::Wait => side.blocked_keys.entry(key).or_default().push(without_witness(work)),
+            Route::Miss => deferred.missed.push((work, None)),
+            Route::Decide => {
+                keys.insert(key);
+                distinct.push(work);
+            }
         }
     }
     if !distinct.is_empty() {
@@ -1134,10 +1143,7 @@ impl SideRefresh {
                 let (snapshot, cohort, wall, buffers, memory) = (&snapshot, &cohort, &wall, &buffers, &memory);
                 async move {
                     work.prefetched = work.refresh(snapshot, cohort, partial, wall.as_ref(), features, buffers, memory).await.ok();
-                    work.preparation = match (work.preparation, work.prefetched.is_some()) {
-                        (Preparation::Initial, true) => Preparation::Refreshed,
-                        _ => Preparation::Pinned,
-                    };
+                    work.preparation = work.preparation.after_refresh(work.prefetched.is_some());
                     work
                 }
             })).buffered(remaining).ready_chunks(remaining);

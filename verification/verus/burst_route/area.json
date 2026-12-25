@@ -1,0 +1,140 @@
+{
+  "summary": "Where a write of an ordered round goes. A repeat of a key that is being decided, refreshed or missed is never decided beside it, nothing passes a held write, and the reads of a write are refreshed twice at most.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::route_step::route": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+    "proof::route_step::Preparation::after_refresh": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+    "proof::laws::one_key_has_one_decision": "verification/verus/burst_route/laws.rs",
+    "proof::laws::nothing_passes_a_held_write": "verification/verus/burst_route/laws.rs",
+    "proof::laws::a_write_is_refreshed_twice_at_most": "verification/verus/burst_route/laws.rs"
+  },
+  "controls": {
+    "a_repeat_misses_its_order": {
+      "defect": "A repeat goes to the refresh of its key although a write before it is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "} else if at.held || (at.missed && !at.passes) {",
+          "replace": "} else if at.missed && !at.passes {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_is_decided_beside_its_refresh": {
+      "defect": "A repeat is decided while the write of its key refreshes its reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "    } else if at.refreshing {\n        Route::Wait\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refreshed_write_is_refreshed_again": {
+      "defect": "A write goes back to a refresh every time that one found its reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "(Self::Initial, true) => Self::Refreshed,",
+          "replace": "(Self::Initial | Self::Refreshed, true) => Self::Refreshed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "function": "after_refresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_decide_a_missed_key": {
+      "defect": "Code and contract decide a repeat of a key that missed in the same round.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "    } else if at.blocked {\n        Route::Miss\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "    out is Miss <==> !at.deciding && !waits_in_order(at) && !at.refreshing && at.blocked,\n",
+          "replace": "    !(out is Miss),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/burst_route/laws.rs",
+          "function": "one_key_has_one_decision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_let_a_repeat_pass": {
+      "defect": "Code and contract let a write that may pass a miss also pass a held one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "} else if at.held || (at.missed && !at.passes) {",
+          "replace": "} else if (at.held || at.missed) && !at.passes {"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "    at.held || (at.missed && !at.passes)\n}",
+          "replace": "    (at.held || at.missed) && !at.passes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/burst_route/laws.rs",
+          "function": "nothing_passes_a_held_write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_refresh_for_ever": {
+      "defect": "Code and contract send a refreshed write to one more refresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "(Self::Initial, true) => Self::Refreshed,",
+          "replace": "(Self::Initial | Self::Refreshed, true) => Self::Refreshed,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "out is Refreshed <==> self is Initial && found,",
+          "replace": "out is Refreshed <==> !(self is Pinned) && found,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/route_step.rs",
+          "find": "out is Pinned <==> !(self is Initial && found),",
+          "replace": "out is Pinned <==> self is Pinned || !found,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/burst_route/laws.rs",
+          "function": "a_write_is_refreshed_twice_at_most",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

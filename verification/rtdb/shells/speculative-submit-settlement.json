@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
-        "the queued retry joins a deciding key before any fresh basis check": "(?s)async fn stage_batch\\(.*?for mut work in queued \\{\\s*work\\.observe_queue\\(deciding\\);\\s*let key = work\\.key\\(\\);\\s*if keys\\.contains\\(&key\\) \\{\\s*Box::pin\\(stage_distinct_batch\\(database, staged, joined, std::mem::take\\(&mut distinct\\), &mut deferred\\)\\)\\.await;\\s*keys\\.clear\\(\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if database\\.seat\\.phase\\.writer\\(\\)\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&key\\)\\) \\{\\s*drop\\(work\\.prefetched\\.take\\(\\)\\);\\s*joined\\.retries\\.entry\\(key\\)\\.or_default\\(\\)\\.push\\(work\\);"
+        "the queued retry joins a deciding key before any fresh basis check": "(?s)async fn stage_batch\\(.*?for mut work in queued \\{\\s*work\\.observe_queue\\(deciding\\);\\s*let key = work\\.key\\(\\);\\s*if keys\\.contains\\(&key\\) \\{\\s*Box::pin\\(stage_distinct_batch\\(database, staged, joined, std::mem::take\\(&mut distinct\\), &mut deferred\\)\\)\\.await;\\s*keys\\.clear\\(\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let standing = Standing \\{\\s*deciding: database\\.seat\\.phase\\.writer\\(\\)\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&key\\)\\),[^;]*\\};\\s*match route\\(standing\\) \\{\\s*Route::Join => \\{\\s*drop\\(work\\.prefetched\\.take\\(\\)\\);\\s*joined\\.retries\\.entry\\(key\\)\\.or_default\\(\\)\\.push\\(work\\);"
       }
     },
     {

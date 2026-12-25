@@ -23,6 +23,7 @@ mod commit_run;
 pub(super) mod record_sections;
 mod recovery;
 mod revocations;
+mod route_step;
 mod stages;
 mod submission;
 mod submission_time;
@@ -45,6 +46,7 @@ use turns::{CutBar, Gates, Turns, WriterAct, WriterEvent, WriterSource};
 use witness_time::WitnessTime;
 use record_sections::RecordSections;
 use revocations::{Observation, RevocationPoll};
+use route_step::Preparation;
 use super::fences::{EnrollmentObservation, FenceEnrollmentPoll};
 #[cfg(test)]
 use submission::{JoinedRetries, Staged, stage_batch};
@@ -349,15 +351,6 @@ impl<'a> TransactionOrder<'a> {
             Self::Local | Self::Maintenance(_) | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
         }
     }
-}
-
-/// A second pass covers an acknowledgement racing the first.
-/// Further misses pin the ordered turn.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Preparation {
-    Initial,
-    Refreshed,
-    Pinned,
 }
 
 struct Work {
