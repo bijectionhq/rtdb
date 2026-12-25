@@ -995,3 +995,12 @@ class StorageShellTests(ShellCase):
         self.check_forbidden_replacements(
             "synced-answers", "no object is opened past the door", opening,
             (opening + "    let _ = crate::member_directory::open_regular(root, key, caller);\n",))
+
+    def test_an_edit_of_the_root_register_ends_when_nobody_answers(self):
+        for law, original, mutant in (
+            ("an edit counts the creates that nobody answered before it sends again",
+             "if matches!(next, Next::Unknown) {", "if false {"),
+            ("a refusal after a create that can still land is told as unknown",
+             "Err(error) if creates.is_open() => return", "Err(error) if false => return"),
+        ):
+            self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))

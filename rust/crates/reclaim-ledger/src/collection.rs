@@ -850,6 +850,8 @@ pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
 }
 
+mod create_doubt;
+use create_doubt::{CREATES, CreateDoubt, Next};
 mod demand_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod disposal_step;
@@ -1112,7 +1114,9 @@ impl<'a> CollectionRecords<'a> {
     ///   write persisted and return its answer. Another write or absence after a replace proves its
     ///   predecessor gone for good, since no stored bytes recur, so the send is dead and the edit is recomputed.
     ///   Absence after a create leaves that create live, but the recomputed send is again a create, so at most one
-    ///   of them lands and the loser's next pass observes the winner. The exact predecessor still standing leaves
+    ///   of them lands and the loser's next pass observes the winner. After [`CREATES`] of them without an answer the
+    ///   edit ends with `OUTCOME_UNKNOWN`, and so does any failure while one can still land. It leaves nothing behind
+    ///   that stops the next caller, who reads the register again: absent, or as one of these creates left it. The exact predecessor still standing leaves
     ///   the send in flight and surfaces `OUTCOME_UNKNOWN` to the caller, whose retry schedules another identity
     ///   under the same predecessor, of which at most one lands.
     ///
@@ -1128,6 +1132,7 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         let empty = RootRegister::default();
         let mut in_doubt: Option<(RootWrite, (Option<RegisteredRoot>, Option<StagedRoot>))> = None;
+        let mut creates = CreateDoubt::none();
         loop {
             backoff.wait().await;
             if rtdb_effects::buggify!("reclaim_ledger::delay_root_edit") {
@@ -1135,12 +1140,14 @@ impl<'a> CollectionRecords<'a> {
             }
             let observed = match observe_root(self.store, &key).await {
                 Ok(observed) => observed,
-                Err(error) if in_doubt.is_some() => return Err(Anomaly::from_code(
+                Err(error) if in_doubt.is_some() || creates.is_open() => return Err(Anomaly::from_code(
                     rtdb_store::errors::OUTCOME_UNKNOWN,
                     format!("Read-back to settle a root register write for {database} failed: {error}"),
                 )),
                 Err(error) => return Err(error),
             };
+            let unanswered = in_doubt.as_ref().is_some_and(|(write, _)| write.predecessor.is_none());
+            let next = creates.read(observed.is_some(), unanswered);
             if let Some((write, answer)) = in_doubt.take() {
                 match write.settle(observed.as_ref()) {
                     TaggedSettlement::Landed => return Ok(answer),
@@ -1151,16 +1158,28 @@ impl<'a> CollectionRecords<'a> {
                     TaggedSettlement::Lost | TaggedSettlement::Superseded => {}
                 }
             }
+            if matches!(next, Next::Unknown) {
+                return Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("{CREATES} creates of the root register of {database} went unanswered, and it is still absent"),
+                ));
+            }
             let current = observed.as_ref().map_or(&empty, |held| &held.register);
             let edited = current.clone().edited(epoch, edit).map_err(|refused| refused_edit(database, epoch, current, refused))?;
             let staged = edit.staging().and_then(|root| edited.staged(database.as_u128(), epoch, root));
             let answer = (edited.answer(), staged);
             if edited.register() == current { return Ok(answer); }
             let write = RootWrite::schedule(&edited, observed.as_ref())?;
-            match write.send(self.store, &key).await? {
-                RootSend::Applied => return Ok(answer),
-                RootSend::Refused => {}
-                RootSend::Unknown => in_doubt = Some((write, answer)),
+            match write.send(self.store, &key).await {
+                Ok(RootSend::Applied) => return Ok(answer),
+                Ok(RootSend::Refused) => {}
+                Ok(RootSend::Unknown) => in_doubt = Some((write, answer)),
+                // This send is refused, but an earlier create can still land.
+                Err(error) if creates.is_open() => return Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("A root register create for {database} is still in flight, and the next was refused: {error}"),
+                )),
+                Err(error) => return Err(error),
             }
         }
     }
@@ -4177,6 +4196,24 @@ mod tests {
         assert_eq!((held.epoch, held.root_published().collect::<Vec<_>>()), (3, vec![newest]));
         records.edit_roots(db, 4, RootEdit::Park(test_seal(newest))).await.unwrap();
         assert!(records.registered_root(db, newest.0, newest.1).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn an_edit_whose_creates_go_unanswered_ends_unknown_and_leaves_the_next_caller_able_to_go_on() {
+        let units = rtdb_unit_store::memory::MemoryUnits::new();
+        let probe = rtdb_blob::probe::Probe::new();
+        let store = units.reader(|inner| probe.decorate(inner));
+        let records = CollectionRecords::new(&store);
+        let (db, root) = (Uuid::from_u128(1), (4, [1; 32]));
+        probe.stop_writes_after(0);
+        let ended = records.edit_roots(db, 3, RootEdit::Park(test_seal(root))).await.unwrap_err();
+        assert_eq!(ended.code, rtdb_store::errors::OUTCOME_UNKNOWN);
+        assert_eq!(probe.failures(), u64::from(CREATES));
+        assert!(records.read_root_register(db).await.unwrap().is_none());
+
+        probe.resume_writes();
+        records.edit_roots(db, 3, RootEdit::Park(test_seal(root))).await.unwrap();
+        assert!(records.registered_root(db, root.0, root.1).await.unwrap());
     }
 
     #[tokio::test]

@@ -324,6 +324,15 @@
       "require": {
         "the debt that a cut root carries is the debt of the root the database opened from": "fn hold_birth_erases\\(&mut self, root: &ColdRoot\\) -> Result<\\(\\)> \\{\\s*self\\.erasure_reader\\.owe_from_birth\\(root\\.owed\\(\\)\\)\\?;\\s*self\\.seat\\.opening_debt = root\\.owed\\(\\)\\.to_vec\\(\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection.rs"
+      ],
+      "require": {
+        "an edit counts the creates that nobody answered before it sends again": "let\\s+next\\s+=\\s+creates\\.read\\(observed\\.is_some\\(\\),\\s+unanswered\\);[\\s\\S]*?if\\s+matches!\\(next,\\s+Next::Unknown\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(\\s+rtdb_store::errors::OUTCOME_UNKNOWN,",
+        "a refusal after a create that can still land is told as unknown": "Err\\(error\\)\\s+if\\s+creates\\.is_open\\(\\)\\s+=>\\s+return\\s+Err\\(Anomaly::from_code\\(\\s+rtdb_store::errors::OUTCOME_UNKNOWN,"
+      }
     }
   ]
 }

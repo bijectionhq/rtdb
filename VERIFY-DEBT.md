@@ -10101,3 +10101,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the area `holder_step` with its controls.
 - **What the writer does between submissions (writer, 2026-12-25, by reading).** Which sealed segment ships next, whether a write goes ahead of a waiting publication, whether a cut begins after it, and that the error of a batch that the log may hold never says that it was refused. Behaviour is as before.
   Owes the new area `writer_upkeep` (4 functions, 3 laws, 6 controls), the shells `custody-destroy` and `group-commit`, and the build and the tests of `rtdb-writer`.
+- **An edit of the root register ends when nobody answers its creates (reclaim-ledger, 2026-12-25, by reading).** `edit_roots` sent creates without a bound while the register stayed absent, and a refusal after such a create was told as if nothing were in flight. It ends as unknown now, after three creates or at that refusal.
+  Owes the area `create_doubt` (3 functions, 2 laws, 3 controls), the shell `registered-retained-roots` with its two new planted errors, and the build and tests of `rtdb-reclaim-ledger` (new: `an_edit_whose_creates_go_unanswered_ends_unknown_and_leaves_the_next_caller_able_to_go_on`).
+  Read, not proved: the loop of `edit_roots` itself, which is async.

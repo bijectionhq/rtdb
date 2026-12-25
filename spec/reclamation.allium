@@ -481,6 +481,7 @@ entity SegmentRetirement {
 -- Published roots are stored by position and held roots by position, then catalog, so the order carries no information.
 -- They determine the write identity and register, a node reads no other bytes as that pair, and anything else is a malformed register or an unknown format.
 -- Scheduled, persisted and observed bytes are distinct: a crash before the send leaves the observed bytes persisted, a refused send persisted nothing, and a lost reply is settled by one read-back of the same key under Logkeeper settle_tagged_mutation.
+-- After three creates without an answer over a register that stays absent, the edit ends as unknown, and so does any failure while such a create can still land. The next caller reads the register again and goes on from it.
 -- Only the edit's own stored bytes on read-back credit its answer; an equal register under another identity or another register never does, and an absent or replaced predecessor proves an in-flight replace can no longer land.
 -- An in-flight create observed absent may still land, but every recomputed send from absence is again a create, so at most one of them lands.
 -- A still-standing predecessor leaves the send in flight and the command answers outcome-unknown; a retry schedules another identity under the same predecessor, of which at most one lands.
