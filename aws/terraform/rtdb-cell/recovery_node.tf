@@ -96,20 +96,27 @@ locals {
 
   # Every node role's serving-region recovery bucket: conditional writes of new names and reads, nothing else.
   # The node grants carry it (grants.tf).
-  recovery_serving_grants = var.recovery_node == null ? [] : [
+  recovery_serving_grants = flatten([for bucket in aws_s3_bucket.recovery_serving[*].arn : [
     {
       Sid      = "ServingRecoveryList"
       Effect   = "Allow"
       Action   = ["s3:ListBucket"]
-      Resource = local.serving_recovery_arn
+      Resource = bucket
     },
     {
-      Sid      = "ServingRecoveryObjects"
+      Sid      = "ServingRecoveryRead"
       Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject"]
-      Resource = "${local.serving_recovery_arn}/*"
+      Action   = ["s3:GetObject"]
+      Resource = "${bucket}/*"
     },
-  ]
+    {
+      Sid       = "ServingRecoveryCreateOnly"
+      Effect    = "Allow"
+      Action    = ["s3:PutObject"]
+      Resource  = "${bucket}/*"
+      Condition = local.key_create_only
+    },
+  ]])
 
   source_witness_replica = var.recovery_source == null ? null : "arn:${local.partition}:dynamodb:${local.region}:${var.recovery_source.account}:table/${var.recovery_source.witness_table}"
   # The source Cell's witness record key (witness.tf `witness_cell_key`), where this Control admits the loss and fences.
@@ -135,6 +142,13 @@ locals {
   # The designated node alone: the source's restore exposures, its recovery-region key objects, their Decrypt, and the
   # declared-loss reader.
   recovery_source_node_grants = flatten([for src in var.recovery_source == null ? [] : [var.recovery_source] : concat(local.recovery_source_witness_read, [
+    # keyhome opens no bucket before it knows that the bucket keeps no versions.
+    {
+      Sid      = "OpenSourceKeyBucket"
+      Effect   = "Allow"
+      Action   = ["s3:GetBucketVersioning"]
+      Resource = local.source_key_bucket
+    },
     {
       Sid       = "RegisterSourceRestoreExposures"
       Effect    = "Allow"
@@ -314,6 +328,19 @@ resource "aws_s3_bucket_policy" "recovery_serving" {
         Resource  = ["${local.serving_recovery_arn}/*"]
         Condition = { Null = { "s3:x-amz-server-side-encryption-customer-algorithm" = "false" } }
       },
+      ], [
+      # Across accounts the bucket must allow what the role's own policy allows.
+      for statement in local.recovery_serving_grants : {
+        Sid       = "MemberNode${statement.Sid}"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = statement.Action
+        Resource  = statement.Resource
+        Condition = {
+          for op in setunion(keys(local.member_conditions.node), keys(try(statement.Condition, {}))) :
+          op => merge(try(statement.Condition[op], {}), try(local.member_conditions.node[op], {}))
+        }
+      } if var.cell_accounts != null
       ], [
       for sid, boundary in local.member_node_boundaries : {
         Sid       = "DenyServingRecoveryMember${sid}"

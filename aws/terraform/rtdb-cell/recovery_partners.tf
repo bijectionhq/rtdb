@@ -2,7 +2,8 @@
 # (dev/architecture/storage.md, "Recovery witness"). A partner runs in this Cell's recovery region and reads, with that
 # region alone, what the replacement needs from the lost source:
 # - the lineage keys and bucket generations in this Cell's recovery-region key bucket (`keys/<domain>/lineage/*` and
-#   the recovery buckets' `keys/<domain>/recovery/*`), GetObject only;
+#   the recovery buckets' `keys/<domain>/recovery/*`), GetObject only, and that bucket's versioning, which keyhome asks
+#   before it opens;
 # - the domain key's recovery-region replica, Decrypt only: the key envelopes carrying this Cell's domain in their
 #   encryption context, and that key bucket's SSE-KMS objects through S3 in the recovery region;
 # - the recovery witness's recovery-region replica, GetItem only, where the writer tenure evidence, fences and
@@ -11,7 +12,8 @@
 #   item stays unwritable to the partner, and the record's versioned compare-and-set admits only a put over the version
 #   the partner read; and for the partner's designated node alone, PutItem of this Cell's restore exposures
 #   (`exposure/<hex of this Cell>/...`), where it registers the replacement each restored database is exposed to.
-# Each grant names the partner Cell's own Control and node roles in its own account, never a wildcard account or
+# Only the partner's designated node reads keys and decrypts. Its Control and its designated node read the witness.
+# Each grant names the partner Cell's own roles in its own account, never a wildcard account or
 # Cell, so only a commissioned relationship opens anything; with no partner nothing is granted. The partner's own
 # roles still need identity grants on these resources in the partner account.
 
@@ -20,8 +22,8 @@ variable "recovery_partners" {
     The commissioned partner Cells of this Cell: each partner Cell's name, account and designated recovery pool. Its
     designated node role `rtdb.<cell>.<pool>.node` alone may assume this Cell's declared-loss reader
     (recovery_reader.tf). Its Control role
-    `rtdb.<cell>.control` and pool node roles `rtdb.<cell>.<pool>.node` in that account gain read-only recovery access
-    to this Cell's recovery-region key bucket, domain-key replica and witness replica, its Control alone the
+    `rtdb.<cell>.control` and that node role read this Cell's witness replica. The node role alone gains read-only
+    access to this Cell's recovery-region key bucket and domain-key replica, its Control alone the
     conditional put of this Cell's witness record, which admits a declared loss and fences the lost writer, and its
     designated node alone the conditional puts of this Cell's restore exposures. Empty grants nothing.
   EOT
@@ -66,9 +68,9 @@ locals {
       Sid       = "RecoveryPartnersReadSourceKeys"
       Effect    = "Allow"
       Principal = "*"
-      Action    = ["s3:GetObject"]
-      Resource  = local.recovery_partner_key_objects
-      Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
+      Action    = ["s3:GetObject", "s3:GetBucketVersioning"]
+      Resource  = concat(local.recovery_partner_key_objects, [local.key_bucket_arns.replica])
+      Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes } }
     },
     {
       Sid         = "DenyRecoveryPartnersOutsideSourceKeys"
@@ -82,7 +84,7 @@ locals {
       Sid       = "DenyRecoveryPartnersOtherKeyAccess"
       Effect    = "Deny"
       Principal = "*"
-      NotAction = ["s3:GetObject"]
+      NotAction = ["s3:GetObject", "s3:GetBucketVersioning"]
       Resource  = [local.key_bucket_arns.replica, "${local.key_bucket_arns.replica}/*"]
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
     },
@@ -97,7 +99,7 @@ locals {
       Action    = ["kms:Decrypt"]
       Resource  = "*"
       Condition = {
-        ArnLike      = { "aws:PrincipalArn" = local.recovery_partner_roles }
+        ArnLike      = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes }
         StringEquals = { "kms:EncryptionContext:domain" = local.domain }
       }
     },
@@ -108,7 +110,7 @@ locals {
       Action    = ["kms:Decrypt"]
       Resource  = "*"
       Condition = {
-        ArnLike      = { "aws:PrincipalArn" = local.recovery_partner_roles }
+        ArnLike      = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes }
         StringEquals = {
           "kms:ViaService"                   = "s3.${data.aws_region.replica.region}.${data.aws_partition.current.dns_suffix}"
           "kms:EncryptionContext:aws:s3:arn" = aws_s3_bucket.replica_keys.arn
@@ -186,7 +188,7 @@ locals {
       Principal = "*"
       Action    = ["dynamodb:GetItem"]
       Resource  = local.witness_tables[1]
-      Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
+      Condition = { ArnLike = { "aws:PrincipalArn" = concat(local.recovery_partner_controls, local.recovery_partner_designated_nodes) } }
     },
   ] : statement if length(var.recovery_partners) > 0]
 }

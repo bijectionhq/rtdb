@@ -25,7 +25,7 @@ locals {
   # `pool_contract` refuses a sum above the limit.
   inline_policies = {
     control = concat(
-      [aws_iam_role_policy.control_registers.policy, aws_iam_role_policy.control_issuance.policy, aws_iam_role_policy.control_due_signing.policy, aws_iam_role_policy.control_witness.policy],
+      [aws_iam_role_policy.control_registers.policy, aws_iam_role_policy.control_issuance.policy, aws_iam_role_policy.control_due_signing.policy],
       aws_iam_role_policy.control_metrics[*].policy, aws_iam_role_policy.control_recovery_source[*].policy,
     )
     ingress              = [aws_iam_role_policy.ingress_registers.policy, aws_iam_role_policy.ingress_issuance.policy]
@@ -40,21 +40,7 @@ locals {
     var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
   )
   member_register_grants = {
-    node = concat(local.registers_policy.member_node, [
-      {
-        Sid      = "ReadReservedForkReceipts"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject"]
-        Resource = ["${local.registers_arn}/retry/*/v3/*"]
-      },
-      {
-        Sid       = "ExpirePoolRetryReceipt"
-        Effect    = "Allow"
-        Action    = ["s3:DeleteObject"]
-        Resource  = ["${local.registers_arn}/retry/${local.pool_tag}/v3/*"]
-        Condition = { Null = { "s3:if-match" = "false" } }
-      },
-    ])
+    node     = local.registers_policy.member_node
     worker   = local.registers_policy.member_worker
     follower = local.registers_policy.member_follower
   }
@@ -211,7 +197,7 @@ resource "aws_iam_role_policy" "control_due_signing" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat([
-      local.key_posture,
+      local.key_versioning,
       local.key_list,
       {
         Sid      = "ReadDueSigningKeys"

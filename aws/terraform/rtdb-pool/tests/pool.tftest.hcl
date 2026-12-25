@@ -298,14 +298,13 @@ run "a_pool_root_writes_only_its_own_pool" {
   assert {
     condition = (
       strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/due-signing/v1/cell-a/app/*") &&
-      strcontains(aws_iam_role_policy.node_pool.policy, "/retry/app/v3/*") &&
       strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/session-state/v1/cell-a/app/*") &&
       aws_iam_role_policy.storage["node"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node) }) &&
       aws_iam_policy.node["keys"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node_keys) }) &&
       toset([for attached in aws_iam_role_policy_attachment.node : attached.role]) == toset([aws_iam_role.unit["node"].name]) &&
       length(aws_iam_role_policy_attachment.node) == 2
     )
-    error_message = "A node reads its own pool's due signing keys, expires its own pool's retry receipts, and carries the cell's storage grants."
+    error_message = "A node reads its own pool's due signing keys and carries the cell's storage grants."
   }
 }
 

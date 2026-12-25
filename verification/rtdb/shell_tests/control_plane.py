@@ -2467,7 +2467,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the cell renders member head grants in its single storage domain",
              'domain       = local.domain', 'domain       = "other"'),
             ("the cell renders member head grants in its single storage domain",
-             'node = concat(local.registers_policy.member_node,', 'node = concat(local.registers_policy.node,'),
+             'node     = local.registers_policy.member_node\n', 'node     = local.registers_policy.node\n'),
             ("member register grants preserve action conditions and match the account scoped role",
              'op => merge(try(jsondecode(grants[0].rule).Condition[op], {}), try(local.member_conditions[jsondecode(grants[0].roles)[0]][op], {}))',
              'op => try(jsondecode(grants[0].rule).Condition[op], {})'),
@@ -2503,8 +2503,8 @@ class ControlPlaneShellTests(ShellCase):
 
         self.check_forbidden_replacements(
             shell, "cell and pool IAM do not enumerate a Terraform pool inventory",
-            'node = concat(local.registers_policy.member_node,',
-            ('node = concat(local.registers_policy.member_node, var.node_pools,',),
+            'node     = local.registers_policy.member_node\n',
+            ('node     = concat(local.registers_policy.member_node, var.node_pools)\n',),
         )
 
         swap_condition = '["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"]))}, "Condition": {"Null": {"s3:if-match": "false"'

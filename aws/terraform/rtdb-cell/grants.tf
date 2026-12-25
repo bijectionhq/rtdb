@@ -18,7 +18,7 @@
 # revisioned envelope. Every keyhome write is conditional: `If-None-Match: *` to create a name, `If-Match: <etag>` to
 # replace what was read. The primary bucket decides; the secondary follows by revision, create-only where it holds
 # nothing and If-Match over a lower revision. Retirement is a tombstone, which overwrites the key material and keeps
-# the name from being created again; the only deletes are a lineage key's destruction and a dropped segment's key. A
+# the name from being created again; nothing deletes a key object, not even a dropped segment's. A
 # tombstone is itself a conditional write, If-Match over the object read, or create-only for a name never written, so
 # no grant here allows a blind PutObject. IAM cannot tell a tombstone from any other If-Match write, so an If-Match
 # grant on a prefix is also the right to retire every name under it.
@@ -30,7 +30,7 @@
 #                                                                                retirement by tombstone, nodes)
 #   db/<db>/seg/<segment>                        a Logkeeper segment's data key  node: create-only (the sealer, at
 #                                                K_S (IDEAL §0.1), wrapped under  genesis); read (writers, readers);
-#                                                its pool's KEK                  delete (the dropper, when S drops)
+#                                                its pool's KEK                  retire If-Match (when S drops)
 #   kek/<pool>, kek/<pool>/g<generation>         a pool's key-encryption keys    node: create-only (first node of
 #                                                                                the pool, then a node that Control
 #                                                                                asks to rotate); read
@@ -112,7 +112,7 @@ locals {
   data_list = {
     Sid      = "DataList"
     Effect   = "Allow"
-    Action   = ["s3:ListBucket", "s3:ListBucketVersions"]
+    Action   = "s3:ListBucket"
     Resource = aws_s3_bucket.data.arn
   }
   # What opening the bucket asks (rust/crates/s3/src/blob_store.rs, `open_probed`), and each answer must come: its
@@ -126,7 +126,7 @@ locals {
   data_read = {
     Sid      = "DataRead"
     Effect   = "Allow"
-    Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+    Action   = "s3:GetObject"
     Resource = local.data_objects
   }
   data_write = {
@@ -146,7 +146,14 @@ locals {
   key_posture = {
     Sid      = "KeyBucketPosture"
     Effect   = "Allow"
-    Action   = ["s3:GetBucketLocation", "s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"]
+    Action   = ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"]
+    Resource = local.key_buckets
+  }
+  # What keyhome alone asks when it opens. The control process opens no BucketKeyService.
+  key_versioning = {
+    Sid      = "KeyBucketVersioning"
+    Effect   = "Allow"
+    Action   = "s3:GetBucketVersioning"
     Resource = local.key_buckets
   }
   # A `GetObject` of a key object never written must answer 404, which S3 gives only to a caller with `s3:ListBucket`;
@@ -331,6 +338,13 @@ locals {
     # Disposal deletes data objects and retires keys with conditional puts.
     # The key buckets are unversioned, so a settled tombstone leaves no readable key object.
     node_disposal = concat(local.key_retirement, [
+      # An erase lists every version of a name and deletes each (rust/crates/s3/src/blob_store.rs, `erase`).
+      {
+        Sid      = "DisposalListVersions"
+        Effect   = "Allow"
+        Action   = "s3:ListBucketVersions"
+        Resource = aws_s3_bucket.data.arn
+      },
       {
         Sid      = "DisposalAndDestroy"
         Effect   = "Allow"

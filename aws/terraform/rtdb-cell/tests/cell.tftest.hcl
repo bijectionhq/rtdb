@@ -146,6 +146,10 @@ run "package_issuer_fixture" {
 run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   command = apply
   variables {
+    recovery_node = {
+      pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
+      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
+    }
     serving_network = {
       vpc_id               = "vpc-22222222"
       subnet_ids           = ["subnet-33333333", "subnet-44444444"]
@@ -188,6 +192,17 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       map_public_ip_on_launch         = false
       assign_ipv6_address_on_creation = true
     }
+  }
+  assert {
+    condition = {
+      for statement in jsondecode(aws_s3_bucket_policy.recovery_serving[0].policy).Statement :
+      statement.Sid => flatten([statement.Action]) if statement.Effect == "Allow"
+      } == {
+      MemberNodeServingRecoveryList       = ["s3:ListBucket"]
+      MemberNodeServingRecoveryRead       = ["s3:GetObject"]
+      MemberNodeServingRecoveryCreateOnly = ["s3:PutObject"]
+    }
+    error_message = "The nodes of member accounts seal into the serving recovery bucket, which must allow another account itself."
   }
   assert {
     condition = (
@@ -1805,10 +1820,11 @@ run "the_recovery_witness_is_one_strongly_consistent_table_across_three_regions"
   }
   assert {
     condition = alltrue([
-      for statement in jsondecode(aws_iam_role_policy.control_witness.policy).Statement :
-      toset(statement.Action) == toset(["dynamodb:GetItem", "dynamodb:PutItem"])
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness.policy).Statement :
+      statement.Condition.ArnLike["aws:PrincipalArn"] == ["arn:aws:iam::123456789012:role/rtdb.${var.cell}.*.node"]
+      if statement.Sid == "WitnessRegistersForCellRoles"
     ])
-    error_message = "Control reads and conditionally writes the witness and nothing else."
+    error_message = "Only the Cell's nodes read and conditionally write its witness. Its Control sends nothing there."
   }
 }
 
@@ -1834,19 +1850,17 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
       Sid       = "RecoveryPartnersReadSourceKeys"
       Effect    = "Allow"
       Principal = "*"
-      Action    = ["s3:GetObject"]
+      Action    = ["s3:GetObject", "s3:GetBucketVersioning"]
       Resource = [
         "${aws_s3_bucket.replica_keys.arn}/keys/main/lineage/*",
         "${aws_s3_bucket.replica_keys.arn}/keys/main/recovery/*",
+        aws_s3_bucket.replica_keys.arn,
       ]
       Condition = {
-        ArnLike = { "aws:PrincipalArn" = [
-          "arn:aws:iam::111122223333:role/rtdb.cell-b.control",
-          "arn:aws:iam::111122223333:role/rtdb.cell-b.*.node",
-        ] }
+        ArnLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/rtdb.cell-b.recovery.node"] }
       }
     }
-    error_message = "A partner's Control and node roles read only the source lineage keys and bucket generations in the recovery-region key bucket."
+    error_message = "A partner's designated node alone opens the recovery-region key bucket, and reads only the source lineage keys and bucket generations there."
   }
 
   assert {
@@ -1869,12 +1883,14 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
   assert {
     condition = alltrue([
       for statement in jsondecode(aws_kms_replica_key.domain.policy).Statement :
-      statement.Action == ["kms:Decrypt"] if statement.Effect == "Allow" && startswith(statement.Sid, "RecoveryPartners")
+      statement.Action == ["kms:Decrypt"] &&
+      statement.Condition.ArnLike["aws:PrincipalArn"] == ["arn:aws:iam::111122223333:role/rtdb.cell-b.recovery.node"]
+      if statement.Effect == "Allow" && startswith(statement.Sid, "RecoveryPartners")
       ]) && toset([
       for statement in jsondecode(aws_kms_replica_key.domain.policy).Statement : statement.Sid
       if startswith(statement.Sid, "RecoveryPartners") || startswith(statement.Sid, "DenyRecoveryPartners")
     ]) == toset(["RecoveryPartnersDecryptSourceEnvelopes", "RecoveryPartnersDecryptSourceKeyBucket", "DenyRecoveryPartnersOtherKeyUse"])
-    error_message = "Partners only decrypt through the domain key's recovery-region replica: this domain's envelopes and the key bucket's objects."
+    error_message = "A partner's designated node alone uses, and only to decrypt, the domain key's recovery-region replica: this domain's envelopes and the key bucket's objects."
   }
 
   assert {
@@ -1897,11 +1913,11 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
       Condition = {
         ArnLike = { "aws:PrincipalArn" = [
           "arn:aws:iam::111122223333:role/rtdb.cell-b.control",
-          "arn:aws:iam::111122223333:role/rtdb.cell-b.*.node",
+          "arn:aws:iam::111122223333:role/rtdb.cell-b.recovery.node",
         ] }
       }
     }
-    error_message = "Partners read the recovery-region witness replica with GetItem only."
+    error_message = "A partner's Control and designated node read the recovery-region witness replica with GetItem only."
   }
 
   assert {
@@ -2029,7 +2045,7 @@ run "a_cell_without_a_designated_recovery_node_ships_nothing" {
     condition = (
       length(aws_s3_bucket.recovery_serving) == 0 && output.pool_contract.recovery_pool == null &&
       jsondecode(output.pool_contract.grants.recovery_node) == [] &&
-      !contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryObjects") &&
+      !anytrue([for g in jsondecode(output.pool_contract.grants.node) : startswith(g.Sid, "ServingRecovery")]) &&
       !strcontains(output.pool_contract.deployment, "recoveryShipping") &&
       !strcontains(output.pool_contract.deployment, "recoveryPartner") &&
       length(aws_iam_role_policy.control_recovery_source) == 0
@@ -2121,9 +2137,9 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   }
   assert {
     condition = (
-      contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryObjects") &&
-      contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryList") &&
-      !contains([for g in jsondecode(output.pool_contract.grants.worker) : g.Sid], "ServingRecoveryObjects") &&
+      toset([for g in jsondecode(output.pool_contract.grants.node) : g.Sid if startswith(g.Sid, "ServingRecovery")]) ==
+      toset(["ServingRecoveryList", "ServingRecoveryRead", "ServingRecoveryCreateOnly"]) &&
+      !anytrue([for g in jsondecode(output.pool_contract.grants.worker) : startswith(g.Sid, "ServingRecovery")]) &&
       jsondecode(output.pool_contract.grants.recovery_node) == []
     )
     error_message = "Every node role, and no worker, seals the databases it holds into the serving recovery bucket; a Cell that is no partner grants its designated node nothing more."
@@ -2162,7 +2178,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   assert {
     condition = (
       toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
-        "ReadSourceWitnessReplica", "RegisterSourceRestoreExposures", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes",
+        "ReadSourceWitnessReplica", "OpenSourceKeyBucket", "RegisterSourceRestoreExposures", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes",
         "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
       ]) &&
       alltrue([

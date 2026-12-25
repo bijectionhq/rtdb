@@ -120,7 +120,7 @@ resource "aws_iam_role_policy" "registers" {
 }
 
 # The node's statements scoped to its own pool: its due signing keys in both key buckets, its pool's session-state
-# key, which the first node of the pool stages (create-only) and every node opens, and its pool's retry receipts. It reads every pool's reserved fork receipts, `retry/*/v3/`, a prefix whatever the pool count.
+# key, which the first node of the pool stages (create-only) and every node opens.
 # It publishes its metrics, its pool's read demand among them (R13b), to the one CloudWatch namespace the follower
 # service's scaling alarms read.
 resource "aws_iam_role_policy" "node_pool" {
@@ -147,19 +147,6 @@ resource "aws_iam_role_policy" "node_pool" {
         Action    = "s3:PutObject"
         Resource  = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
         Condition = { StringEquals = { "s3:if-none-match" = "*" } }
-      },
-      {
-        Sid      = "ReadReservedForkReceipts"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = ["${var.cell.registers_arn}/retry/*/v3/*"]
-      },
-      {
-        Sid       = "ExpirePoolRetryReceipt"
-        Effect    = "Allow"
-        Action    = "s3:DeleteObject"
-        Resource  = ["${var.cell.registers_arn}/retry/${var.pool}/v3/*"]
-        Condition = { Null = { "s3:if-match" = "false" } }
       },
       {
         Sid       = "PublishReadDemand"

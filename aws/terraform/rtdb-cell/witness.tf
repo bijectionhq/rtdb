@@ -4,7 +4,7 @@
 # conditional PutItem is a linearizable compare-and-set; both keep working in the two regions that survive a region
 # loss. MRSC supports no TTL, no local secondary index and no transactions, so the table has none and the witness
 # writes one item per register. The table holds coordinates, digests and fences, never key material, so it uses the
-# AWS owned key every MRSC replica must share. Nodes and Control are the only writers, with GetItem and PutItem only;
+# AWS owned key every MRSC replica must share. Nodes are the only writers, with GetItem and PutItem only;
 # commissioned recovery partners (recovery_partners.tf) read the recovery-region replica with GetItem only; a partner's
 # Control alone also puts that replica's one Cell record, where it admits the declared loss and fences the lost writer,
 # and a partner's designated node alone puts that replica's restore exposures of this Cell.
@@ -50,8 +50,7 @@ locals {
     aws_dynamodb_table.recovery_witness.arn,
     "arn:${local.partition}:dynamodb:${var.recovery_region}:${local.account}:table/${local.witness_table}",
   ]
-  witness_home_principals = [local.home_history_role, aws_iam_role.control.arn]
-  witness_principals      = concat(local.witness_home_principals, compact([local.member_history_role]))
+  witness_principals = compact([local.home_history_role, local.member_history_role])
   # The witness's only data-plane operations: strongly consistent single-item reads and conditional single-item puts.
   witness_access = {
     Sid      = "RecoveryWitnessRegisters"
@@ -61,7 +60,7 @@ locals {
   }
   # Recovery partners read only the replica in the recovery region, where they run; there their Controls alone also put
   # this Cell's record and their designated nodes alone this Cell's restore exposures (recovery_partners.tf).
-  witness_readers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_roles)]
+  witness_readers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_controls, local.recovery_partner_designated_nodes)]
   witness_writers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_controls, local.recovery_partner_designated_nodes)]
   witness_policy = [for index, table in local.witness_tables : jsonencode({
     Version = "2012-10-17"
@@ -72,7 +71,7 @@ locals {
         Principal = "*"
         Action    = ["dynamodb:GetItem", "dynamodb:PutItem"]
         Resource  = table
-        Condition = { ArnLike = { "aws:PrincipalArn" = local.witness_home_principals } }
+        Condition = { ArnLike = { "aws:PrincipalArn" = [local.home_history_role] } }
       },
       ], [
       # Member node roles must also meet the organization, OU, account and pool-tag predicates.
@@ -161,10 +160,4 @@ resource "aws_dynamodb_resource_policy" "recovery_witness_replica" {
   resource_arn = local.witness_tables[1]
   policy       = local.witness_policy[1]
   depends_on   = [aws_dynamodb_table.recovery_witness]
-}
-
-resource "aws_iam_role_policy" "control_witness" {
-  name   = "rtdb-recovery-witness"
-  role   = aws_iam_role.control.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [local.witness_access] })
 }

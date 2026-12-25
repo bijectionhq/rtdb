@@ -143,8 +143,7 @@ Each task role carries the cell's storage grants for its process role (`cell.gra
 
 * its registers, rendered by `rtdb iam-policy pool` into `registers-policy.json.tftpl` over this pool: its own pool's self-owned, create-only and mutable registers, and reads of the cell's and every pool's registers through the wildcard pool scope;
 * its pool's due signing keys, `due-signing/v1/<cell>/<pool>/`, in both key buckets;
-* its pool's session-state key, `session-state/v1/<cell>/<pool>/`, which the first node stages create-only and every node and follower opens;
-* every pool's reserved fork receipts, `retry/*/v3/`, and deletion of its own pool's, by `If-Match` only.
+* its pool's session-state key, `session-state/v1/<cell>/<pool>/`, which the first node stages create-only and every node and follower opens.
 
 A follower can write membership records only in its own pool and must supply a specific ETag to delete them.
 The cell denies followers writes and deletes in the data and key buckets.
