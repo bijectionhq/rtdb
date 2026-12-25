@@ -371,7 +371,7 @@ class TrustShellTests(ShellCase):
              ".with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::RetirePool);",
              ".with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::RetirePool).with(Right::Erase);"),
             ("assigned database erasure needs both explicit right and access",
-             "if self.contains(Self::ERASE) {", "if self.contains(Self::WRITE) {"),
+             "if self.0 & access_step::ERASE != 0 {", "if self.0 & access_step::WRITE != 0 {"),
             ("erasure requires a proved actor and whole-target label coverage",
              "&& self.labels_on(database) == &LabelCoverage::All {", "{"),
             ("erase status and floor raising select different authorities and seats",
@@ -417,7 +417,7 @@ class TrustShellTests(ShellCase):
              "let rights = if assigned { ceiling.rights.union(BIRTH_GATED) } else { ceiling.rights };",
              "let rights = ceiling.rights.union(BIRTH_GATED);"),
             ("a birth-gated right applies only where the exact birth names the chain's stable key",
-             "crate::rights::Right::Erase => !extended.erase,", "crate::rights::Right::Erase => false,"),
+             "at_birth(extended.erase, extended.export)", "at_birth(true, extended.export)"),
             ("rights named without a birth never include a birth-gated right",
              "self.rights_at_birth(&rtdb_domain::tenant::ExplicitCeilings::NONE)", "self.held_rights()"),
             ("database authorization takes the exact birth's explicit ceilings",
@@ -771,8 +771,7 @@ class TrustShellTests(ShellCase):
     def test_copy_export_authority_mutants(self):
         for law, original, mutant in (
             ("Export is explicit and aggregate rights exclude it", "pub const ALL: Self = Self(0x7f);", "pub const ALL: Self = Self(0x47f);"),
-            ("Copy export checks every required assignment bit", "self.contains(Self::READ.union(Self::SHAPE).union(Self::EXPORT))",
-             "self.contains(Self::READ.union(Self::SHAPE))"),
+            ("Copy export checks every required assignment bit", " && self.0 & access_step::EXPORT != 0", ""),
             ("Export requires unrestricted raw scope and signed access", " || self.label_coverage() != &LabelCoverage::All", ""),
             ("Export requires unrestricted raw scope and signed access", "!self.access().is_some_and(Access::admits_copy_export) || ", ""),
             ("Export uses exact birth admission and both full-read rights", "RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);",

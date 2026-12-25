@@ -71,103 +71,13 @@ impl TryFrom<String> for AssignmentRoot {
     }
 }
 
-/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32, and one for each act on one database: Suspend 64,
-/// ReadSuspension 128, Resume 256, Restore 512, Drop 1024, DecideLossHolds 2048, Split 4096,
-/// ReadLossHolds 8192.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Access(u16);
-
-const _: () = assert!(access_step::RETIRE_POOL == RightSet::only(Right::RetirePool).bits());
-
+mod bits;
+pub use bits::Access;
+pub(crate) use bits::{Asked, LeafRights};
 pub use crate::access_step::AccessVerb;
 pub(crate) use crate::access_step::Reach;
 
-impl Access {
-    pub const READ: Self = Self(access_step::READ);
-    pub const WRITE: Self = Self(access_step::WRITE);
-    pub const SHAPE: Self = Self(access_step::SHAPE);
-    pub const RECOVER: Self = Self(access_step::RECOVER);
-    pub const ERASE: Self = Self(0x10);
-    pub const EXPORT: Self = Self(0x20);
-    pub const SUSPEND: Self = Self(access_step::SUSPEND);
-    pub const READ_SUSPENSION: Self = Self(access_step::READ_SUSPENSION);
-    pub const RESUME: Self = Self(access_step::RESUME);
-    pub const RESTORE: Self = Self(access_step::RESTORE);
-    pub const DROP: Self = Self(access_step::DROP);
-    pub const DECIDE_LOSS_HOLDS: Self = Self(access_step::DECIDE_LOSS_HOLDS);
-    pub const SPLIT: Self = Self(access_step::SPLIT);
-    pub const READ_LOSS_HOLDS: Self = Self(access_step::READ_LOSS_HOLDS);
-    const KNOWN_BITS: u16 = 0x3fff;
-
-    /// The access whose bits are `bits`, nonempty and within the known vocabulary.
-    pub const fn from_bits(bits: u16) -> Option<Self> {
-        if bits != 0 && bits & !Self::KNOWN_BITS == 0 { Some(Self(bits)) } else { None }
-    }
-
-    pub const fn bits(self) -> u16 {
-        self.0
-    }
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    /// Whether this access admits `verb`.
-    /// Read admits reads and feeds; Write admits appends; Shape admits forks and feeds of a range;
-    /// Recover admits lifecycle Create and Fork. Each act on one database has a bit of its own.
-    pub const fn admits(self, verb: AccessVerb) -> bool {
-        access_step::admits(self.0, verb)
-    }
-
-    /// Whether this access admits the lifecycle `verb` for a chain of this `reach` with these signed `rights`.
-    pub(crate) const fn admits_lifecycle(self, reach: Reach, rights: RightSet, verb: AccessVerb) -> bool {
-        access_step::lifecycle_admits(reach, rights.bits(), self.0, verb)
-    }
-
-    /// Whether this access holds the lifecycle `verb` for a chain with these signed `rights`, over whatever it covers.
-    pub(crate) const fn holds_lifecycle(self, rights: RightSet, verb: AccessVerb) -> bool {
-        access_step::lifecycle_holds(rights.bits(), self.0, verb)
-    }
-
-    /// A fresh audience uses source Read, and Shape for the history that the copy inherits. It needs neither
-    /// Recover nor the right of any act, so a copy grant ends and stops nothing.
-    pub const fn admits_copy_export(self) -> bool {
-        self.contains(Self::READ.union(Self::SHAPE).union(Self::EXPORT))
-    }
-
-    /// Data rights are limited by the matching signed access bit.
-    pub fn database_rights(self, rights: RightSet) -> RightSet {
-        let mut kept = RightSet::NONE;
-        if self.contains(Self::READ) {
-            kept = kept
-                .with(Right::Read)
-                .with(Right::ReadFootprint)
-                .with(Right::ReadProtected);
-        }
-        if self.contains(Self::WRITE) {
-            kept = kept.with(Right::Write).with(Right::HandoffWriter);
-        }
-        if self.contains(Self::ERASE) {
-            kept = kept.with(Right::Erase);
-        }
-        if self.contains(Self::EXPORT) {
-            kept = kept.with(Right::Export);
-        }
-        rights.iter().filter(|right| kept.contains(*right)).collect()
-    }
-
-    /// The rights this access leaves of `rights` on a feed: Read or Shape keeps Read.
-    pub fn feed_rights(self, rights: RightSet) -> RightSet {
-        if !self.admits(AccessVerb::Feed) {
-            return RightSet::NONE;
-        }
-        rights.iter().filter(|right| matches!(right, Right::Read)).collect()
-    }
-}
+const _: () = assert!(access_step::RETIRE_POOL == RightSet::only(Right::RetirePool).bits());
 
 #[cfg(test)]
 mod tests {
@@ -206,7 +116,7 @@ mod tests {
         assert!(!Access::SHAPE.admits(AccessVerb::Create));
         for (own, verb) in ACTS {
             assert!(own.admits(verb), "{verb:?}");
-            let others = Access::from_bits(Access::KNOWN_BITS & !own.bits()).unwrap();
+            let others = Access::from_bits(bits::KNOWN_BITS & !own.bits()).unwrap();
             assert!(!others.admits(verb), "no other access admits the act {verb:?}");
         }
         assert!(Access::READ.union(Access::WRITE).contains(Access::READ));
@@ -217,7 +127,7 @@ mod tests {
     fn only_its_own_bit_over_one_database_reads_or_decides_about_a_loss() {
         let every_right: RightSet = Right::ALL.into_iter().collect();
         for (own, verb) in [(Access::DECIDE_LOSS_HOLDS, AccessVerb::DecideLossHolds), (Access::READ_LOSS_HOLDS, AccessVerb::ReadLossHolds)] {
-            for bits in 1..=Access::KNOWN_BITS {
+            for bits in 1..=bits::KNOWN_BITS {
                 let access = Access::from_bits(bits).unwrap();
                 assert_eq!(access.admits_lifecycle(Reach::Database, every_right, verb), access.contains(own), "{bits:#x} {verb:?}");
                 for wider in [Reach::Cell, Reach::Range] { assert!(!access.admits_lifecycle(wider, every_right, verb), "{bits:#x} {verb:?}"); }
@@ -244,7 +154,7 @@ mod tests {
     #[test]
     fn a_chain_that_only_retires_pools_orders_nothing_of_a_database() {
         let retire = RightSet::only(Right::RetirePool);
-        let all = Access(Access::KNOWN_BITS);
+        let all = Access::from_bits(bits::KNOWN_BITS).unwrap();
         let verbs = ACTS.map(|(_, verb)| verb).into_iter().chain([AccessVerb::Create, AccessVerb::Fork]);
         for verb in verbs {
             for reach in [Reach::Cell, Reach::Database, Reach::Range] {
@@ -268,13 +178,13 @@ mod tests {
                 assert!(!own.admits_lifecycle(Reach::Database, READER, other), "a grant for {verb:?} permits no {other:?}");
             }
             for reach in [Reach::Cell, Reach::Range] {
-                assert!(!Access(Access::KNOWN_BITS).admits_lifecycle(reach, READER, verb), "{reach:?} names no database for {verb:?}");
+                assert!(!Access::from_bits(bits::KNOWN_BITS).unwrap().admits_lifecycle(reach, READER, verb), "{reach:?} names no database for {verb:?}");
             }
             for verb in [AccessVerb::Create, AccessVerb::Fork] {
                 assert!(!own.admits_lifecycle(Reach::Cell, READER, verb) && !own.admits_lifecycle(Reach::Database, READER, verb), "{verb:?}");
             }
         }
-        assert!(Access(0x3fc0).database_rights(RightSet::ALL).is_empty(), "the right of an act reads nothing");
+        assert!(Access::from_bits(0x3fc0).unwrap().database_rights(RightSet::ALL).is_empty(), "the right of an act reads nothing");
     }
 
     #[test]

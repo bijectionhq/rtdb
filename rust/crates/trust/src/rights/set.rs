@@ -50,16 +50,17 @@ pub struct RightSet(u16);
 impl RightSet {
     pub const NONE: Self = Self(0);
     pub const ALL: Self = Self(0x7f);
-    const KNOWN_BITS: Self = Self::ALL.with(Right::Erase).with(Right::Export);
     pub const DATABASE_ALL: Self = Self::only(Right::Read)
         .with(Right::Write)
         .with(Right::ReadFootprint)
         .with(Right::ReadProtected);
-
-    pub const fn from_bits(bits: u16) -> Option<Self> {
-        if Self(bits).is_subset_of(Self::KNOWN_BITS) { Some(Self(bits)) } else { None }
-    }
 }
+
+/// The bits of all rights that there are: ordinals 0 to 6, 9 and 10.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+const KNOWN_BITS: u16 = 0x67f;
+#[cfg(not(verus_keep_ghost))]
+const _: () = assert!(KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits());
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -111,6 +112,28 @@ proof fn joined(held: u16, more: u16, at: u16)
 {
     assert((held | more) & (1u16 << at) == 1u16 << at
         <==> held & (1u16 << at) == 1u16 << at || more & (1u16 << at) == 1u16 << at) by (bit_vector)
+        requires at < 16u16;
+}
+
+proof fn shared(held: u16, more: u16, at: u16)
+    requires at < 16,
+    ensures
+        (held & more) & (1u16 << at) == 1u16 << at
+            <==> held & (1u16 << at) == 1u16 << at && more & (1u16 << at) == 1u16 << at,
+{
+    assert((held & more) & (1u16 << at) == 1u16 << at
+        <==> held & (1u16 << at) == 1u16 << at && more & (1u16 << at) == 1u16 << at) by (bit_vector)
+        requires at < 16u16;
+}
+
+proof fn taken(held: u16, less: u16, at: u16)
+    requires at < 16,
+    ensures
+        (held & !less) & (1u16 << at) == 1u16 << at
+            <==> held & (1u16 << at) == 1u16 << at && less & (1u16 << at) != 1u16 << at,
+{
+    assert((held & !less) & (1u16 << at) == 1u16 << at
+        <==> held & (1u16 << at) == 1u16 << at && less & (1u16 << at) != 1u16 << at) by (bit_vector)
         requires at < 16u16;
 }
 
@@ -214,6 +237,56 @@ impl RightSet {
                 <==> self.holds(right) || other.holds(right) by { joined(self.0, other.0, right.place()); }
         }
         Self(self.0 | other.0)
+    }
+
+    /// The set that holds no right.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.mask() == 0, forall|right: Right| !#[trigger] out.holds(right)))]
+    pub const fn empty() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|right: Right| 0u16 & (1u16 << #[trigger] right.place()) != 1u16 << right.place() by {
+                single(right.place(), right.place());
+                let bit = 1u16 << right.place();
+                assert(0u16 & bit == 0u16) by (bit_vector);
+            }
+        }
+        Self(0)
+    }
+
+    /// The set that a mask names. A bit that is no right makes no set, so a right that this version does not know refuses.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out matches Some(set) ==> set.mask() == bits,
+            out is Some <==> bits & !0x67fu16 == 0,
+    ))]
+    pub const fn from_bits(bits: u16) -> Option<Self> {
+        if bits & !KNOWN_BITS == 0 { Some(Self(bits)) } else { None }
+    }
+
+    /// The rights that both sets hold.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) && other.holds(right),
+    ))]
+    pub const fn intersection(self, other: Self) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|right: Right| (self.0 & other.0) & (1u16 << #[trigger] right.place()) == 1u16 << right.place()
+                <==> self.holds(right) && other.holds(right) by { shared(self.0, other.0, right.place()); }
+        }
+        Self(self.0 & other.0)
+    }
+
+    /// The rights of this set that `other` does not hold.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) && !other.holds(right),
+    ))]
+    pub const fn without(self, other: Self) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|right: Right| (self.0 & !other.0) & (1u16 << #[trigger] right.place()) == 1u16 << right.place()
+                <==> self.holds(right) && !other.holds(right) by { taken(self.0, other.0, right.place()); }
+        }
+        Self(self.0 & !other.0)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.mask()))]

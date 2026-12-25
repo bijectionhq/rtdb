@@ -356,9 +356,9 @@ class ControlPlaneShellTests(ShellCase):
             ("Control verifies the live grant for the target pool before retirement",
              'permit.check(self.wall.now())?;', 'unchecked'),
             ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
-             "&& self.rights.contains(Right::RetirePool)", ""),
+             "self.pool_ceiling.admits(pool), self", "true, self"),
             ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
-             "&& self.access.is_none_or(|access| access.contains(Access::RECOVER))", ""),
+             "self.coverage.admits(AccessTarget::Cell))", "true)"),
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 

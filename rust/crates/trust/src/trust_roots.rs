@@ -11,7 +11,7 @@ use rtdb_domain::{
 use tokio::sync::{Notify, watch};
 
 use crate::{
-    access::{Access, AccessVerb},
+    access::{Access, AccessVerb, Asked, LeafRights},
     authorization::{self, Authorized, DatabaseTarget, FootprintTarget, FreshUntil, MemberPageTarget},
     capability::{
         AccessTarget, Attestable, Attestation, Chain, Coverage, Leaf, PoolRoots, PoolSigner, PoolSignerSlot,
@@ -305,16 +305,12 @@ pub struct CapabilityRootObservation<'a> {
 
 impl CapabilityRootObservation<'_> {
     pub(crate) fn rights_on(&self, target: AccessTarget<'_>) -> RightSet {
-        if !self.capability.leaf.coverage.admits(target) {
-            return RightSet::NONE;
-        }
         // A birth-gated right applies only at an exact birth's authorization, never to a target named here.
-        let rights: RightSet = self.capability.leaf.rights.iter().filter(|right| !self.capability.birth_gated.contains(*right)).collect();
-        match (self.capability.leaf.access, target) {
-            (None, _) => rights,
-            (Some(access), AccessTarget::Feed(_) | AccessTarget::FeedOf { .. }) => access.feed_rights(rights),
-            (Some(access), _) => access.database_rights(rights),
-        }
+        self.capability.leaf_rights().on(match target {
+            _ if !self.capability.leaf.coverage.admits(target) => Asked::Beyond,
+            AccessTarget::Feed(_) | AccessTarget::FeedOf { .. } => Asked::Feed,
+            AccessTarget::Pool | AccessTarget::Cell | AccessTarget::Database { .. } => Asked::Other,
+        })
     }
 
     pub fn capability(&self) -> &AdmittedCapability { self.capability }
@@ -378,10 +374,11 @@ impl AdmittedCapability {
     /// Every right the leaf holds at some birth, birth-gated ones included: an actor check before the exact target's
     /// authorization ([`Self::rights_at_birth`]), never a grant.
     pub fn held_rights(&self) -> RightSet {
-        match self.leaf.access {
-            None => self.leaf.rights,
-            Some(access) => access.database_rights(self.leaf.rights),
-        }
+        self.leaf_rights().at_some_birth()
+    }
+
+    fn leaf_rights(&self) -> LeafRights {
+        LeafRights { gated: self.birth_gated, ..self.leaf.held() }
     }
 
     /// The leaf's rights at a database birth with explicit `ceilings`, narrowed by its access: a birth-gated right
@@ -389,16 +386,7 @@ impl AdmittedCapability {
     pub fn rights_at_birth(&self, ceilings: &rtdb_domain::tenant::ExplicitCeilings) -> RightSet {
         let extended = self.tenant_member_key.map_or(rtdb_domain::tenant::ExtendedRights::NONE,
             |key| ceilings.rights_of(self.cell(), key));
-        let withheld: RightSet = self.birth_gated.iter().filter(|right| match right {
-            crate::rights::Right::Erase => !extended.erase,
-            crate::rights::Right::Export => !extended.export,
-            _ => true,
-        }).collect();
-        let rights: RightSet = self.leaf.rights.iter().filter(|right| !withheld.contains(*right)).collect();
-        match self.leaf.access {
-            None => rights,
-            Some(access) => access.database_rights(rights),
-        }
+        self.leaf_rights().at_birth(extended.erase, extended.export)
     }
 
     pub fn label_coverage(&self) -> &crate::capability::LabelCoverage {

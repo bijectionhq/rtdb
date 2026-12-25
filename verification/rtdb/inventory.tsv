@@ -13709,3 +13709,17 @@ verification/verus/cell_faces/area.json	-	verus	keep	r-w4-query	A direction belo
 verification/verus/cell_faces/area.json	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
 verification/verus/cell_faces/proof.rs	-	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
 verification/verus/cell_faces/proof.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
+rust/crates/trust/src/access_step.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/access/bits.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/rights/grant_step.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/rights/write_step.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/rights/set.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/access.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/capability.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/trust_roots.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+verification/verus/leaf_rights/area.json	-	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+verification/verus/leaf_rights/area.json	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+verification/verus/leaf_rights/laws.rs	-	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+verification/verus/leaf_rights/laws.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+verification/verus/leaf_rights/proof.rs	-	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+verification/verus/leaf_rights/proof.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active

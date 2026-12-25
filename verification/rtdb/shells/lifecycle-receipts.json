@@ -23,7 +23,7 @@
         "rust/crates/trust/src/capability.rs"
       ],
       "require": {
-        "a retirement leaf needs cell coverage and the retirement right plus recover for assigned access": "pub fn admits_pool_retirement\\(&self, pool: &PoolName\\) -> bool \\{\\s*self\\.pool_ceiling\\.admits\\(pool\\) && self\\.coverage\\.admits\\(AccessTarget::Cell\\)\\s*&& self\\.rights\\.contains\\(Right::RetirePool\\)\\s*&& self\\.access\\.is_none_or\\(\\|access\\| access\\.contains\\(Access::RECOVER\\)\\)"
+        "a retirement leaf needs cell coverage and the retirement right plus recover for assigned access": "pub fn admits_pool_retirement\\(&self, pool: &PoolName\\) -> bool \\{\\s*self\\.held\\(\\)\\.retires_pool\\(self\\.pool_ceiling\\.admits\\(pool\\), self\\.coverage\\.admits\\(AccessTarget::Cell\\)\\)"
       }
     },
     {

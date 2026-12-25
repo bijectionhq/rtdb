@@ -1,0 +1,431 @@
+{
+  "summary": "What a leaf of a chain may do: its access keeps of the signed rights only those whose bit is signed too, a right that waits for a birth applies only where the birth extends it, and what the leaf does not cover gets nothing.",
+  "caller_sources": [
+    "rust/crates/trust/src/access.rs",
+    "rust/crates/trust/src/capability.rs",
+    "rust/crates/trust/src/trust_roots.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::bits::Access::from_bits": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::bits": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::union": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::contains": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::admits": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::admits_lifecycle": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::holds_lifecycle": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::admits_copy_export": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::database_rights": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::Access::feed_rights": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::LeafRights::within_access": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::LeafRights::at_some_birth": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::LeafRights::at_birth": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::LeafRights::on": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::LeafRights::retires_pool": "rust/crates/trust/src/access/bits.rs",
+    "proof::set::RightSet::empty": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::from_bits": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::intersection": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::without": "rust/crates/trust/src/rights/set.rs",
+    "proof::laws::no_question_adds_a_right": "verification/verus/leaf_rights/laws.rs",
+    "proof::laws::a_birth_that_extends_nothing_is_no_birth": "verification/verus/leaf_rights/laws.rs",
+    "proof::laws::the_extension_of_one_right_leaves_the_other": "verification/verus/leaf_rights/laws.rs",
+    "proof::laws::who_orders_acts_alone_reads_and_writes_nothing": "verification/verus/leaf_rights/laws.rs"
+  },
+  "controls": {
+    "an_unknown_access_bit_is_read": {
+      "defect": "An access with a bit that this version does not know is taken, and nobody learns that a limit was lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "bits != 0 && bits & !KNOWN_BITS == 0",
+          "replace": "bits != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "from_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_access_is_read": {
+      "defect": "An access that names nothing is taken as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "bits != 0 && bits & !KNOWN_BITS == 0",
+          "replace": "bits & !KNOWN_BITS == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "from_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bits_of_an_access_are_its_complement": {
+      "defect": "The bits told are those that the access lacks.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "pub const fn bits(self) -> u16 { self.0 }",
+          "replace": "pub const fn bits(self) -> u16 { !self.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_accesses_join_to_the_first": {
+      "defect": "The union forgets the second access.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "Self(self.0 | other.0)",
+          "replace": "Self(self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_bit_of_several_is_enough": {
+      "defect": "An access contains another where they share one bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "self.0 & other.0 == other.0",
+          "replace": "self.0 & other.0 != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_verb_is_judged_as_a_read": {
+      "defect": "The access admits each verb by its bit Read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::admits(self.0, verb)",
+          "replace": "access_step::admits(self.0, AccessVerb::Read)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lifecycle_verb_forgets_the_rights": {
+      "defect": "A lifecycle order is judged as if every right were signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_admits(reach, rights.bits(), self.0, verb)",
+          "replace": "access_step::lifecycle_admits(reach, 0x7f, self.0, verb)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "admits_lifecycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_verb_forgets_the_rights": {
+      "defect": "Whether a chain may order at all is answered without its rights.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_holds(rights.bits(), self.0, verb)",
+          "replace": "access_step::lifecycle_holds(0x7f, self.0, verb)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "holds_lifecycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_leaves_the_cell_without_export": {
+      "defect": "A chain that reads and shapes exports a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": " && self.0 & access_step::EXPORT != 0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "admits_copy_export",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shape_erases": {
+      "defect": "A chain with Shape keeps Erase, which nobody signed in its access.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if self.0 & access_step::ERASE != 0",
+          "replace": "if self.0 & (access_step::ERASE | access_step::SHAPE) != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "database_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "access_gives_rights": {
+      "defect": "The access gives the rights of its bits also where the leaf has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "rights.intersection(kept)",
+          "replace": "rights.union(kept)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "database_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_keeps_every_right": {
+      "defect": "An assigned chain has all its rights on a feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "rights.intersection(RightSet::only(Right::Read))",
+          "replace": "rights"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "feed_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_without_access_is_not_narrowed_by_one": {
+      "defect": "The access of an assigned chain narrows nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "Some(access) => access.database_rights(rights),\n            None => rights,",
+          "replace": "Some(_) => rights,\n            None => rights,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "within_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_forgets_the_access": {
+      "defect": "What a leaf holds at some birth forgets its access.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "self.within_access(self.signed) }",
+          "replace": "self.signed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "at_some_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_brings_export": {
+      "defect": "A birth that extends Erase to the key gives it Export too.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if export { waiting",
+          "replace": "if erase { waiting"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gated_right_applies_without_a_birth": {
+      "defect": "A right that waits for a birth applies on whatever is asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "let rights = self.signed.without(self.gated);",
+          "replace": "let rights = self.signed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_is_not_covered_gets_the_rights": {
+      "defect": "What the leaf does not cover is answered as if it did.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "(Asked::Beyond, _) => RightSet::empty(),",
+          "replace": "(Asked::Beyond, _) => self.within_access(rights),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_assigned_leaf_retires_without_recover": {
+      "defect": "A leaf under the assignment root retires a pool without Recover.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "Some(access) => access.0 & access_step::RECOVER != 0,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "retires_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_over_one_database_retires_a_pool": {
+      "defect": "A leaf that does not cover the cell retires a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "names_pool && whole_cell && self.signed.contains",
+          "replace": "names_pool && self.signed.contains"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "retires_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_empty_set_reads": {
+      "defect": "The set without rights holds Read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(0)\n    }\n\n    /// The set that a mask names.",
+          "replace": "        Self(1)\n    }\n\n    /// The set that a mask names."
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_right_is_read": {
+      "defect": "A mask with a right that this version does not know makes a set.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if bits & !KNOWN_BITS == 0 { Some(Self(bits)) } else { None }",
+          "replace": "Some(Self(bits))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "from_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_one_holds_both_hold": {
+      "defect": "The rights that two sets share are all that either holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self(self.0 & other.0)",
+          "replace": "Self(self.0 | other.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_is_taken_away": {
+      "defect": "A set without another keeps what the other holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Self(self.0 & !other.0)",
+          "replace": "Self(self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "without",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

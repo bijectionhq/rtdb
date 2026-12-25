@@ -21,6 +21,10 @@ pub(crate) const SHAPE: u16 = 4;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const RECOVER: u16 = 8;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const ERASE: u16 = 0x10;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const EXPORT: u16 = 0x20;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const SUSPEND: u16 = 0x40;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const READ_SUSPENSION: u16 = 0x80;

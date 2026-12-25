@@ -3,12 +3,13 @@
     {
       "paths": [
         "rust/crates/trust/src/rights/set.rs",
-        "rust/crates/trust/src/access.rs"
+        "rust/crates/trust/src/access.rs",
+        "rust/crates/trust/src/access/bits.rs"
       ],
       "require": {
-        "assigned database erasure needs both explicit right and access": "if self\\.contains\\(Self::ERASE\\) \\{\\s*kept = kept\\.with\\(Right::Erase\\);\\s*\\}\\s*if self\\.contains\\(Self::EXPORT\\) \\{\\s*kept = kept\\.with\\(Right::Export\\);\\s*\\}\\s*rights\\.iter\\(\\)\\.filter\\(\\|right\\| kept\\.contains\\(\\*right\\)\\)\\.collect\\(\\)",
-        "erasure occupies ordinal nine outside the aggregate rights": "(?s)Erase = 9,.*?pub const ALL: Self = Self\\(0x7f\\);\\s*const KNOWN_BITS: Self = Self::ALL\\.with\\(Right::Erase\\)\\.with\\(Right::Export\\);",
-        "erasure uses its own assignment bit outside the default ceiling": "(?s)pub fn ceiling\\(\\) -> RootCeiling \\{\\s*let rights = RightSet::only\\(Right::Read\\)\\.with\\(Right::Write\\)\\.with\\(Right::HandoffWriter\\)\\s*\\.with\\(Right::ReadFootprint\\)\\.with\\(Right::ReadProtected\\)\\.with\\(Right::Span\\)\\.with\\(Right::RetirePool\\);.*?pub const ERASE: Self = Self\\(0x10\\);"
+        "assigned database erasure needs both explicit right and access": "if self\\.0 & access_step::ERASE != 0 \\{\\s*kept = kept\\.with\\(Right::Erase\\);\\s*\\}\\s*if self\\.0 & access_step::EXPORT != 0 \\{\\s*kept = kept\\.with\\(Right::Export\\);\\s*\\}[\\s\\S]*?rights\\.intersection\\(kept\\)",
+        "erasure occupies ordinal nine outside the aggregate rights": "(?s)Erase = 9,.*?pub const ALL: Self = Self\\(0x7f\\);.*?const KNOWN_BITS: u16 = 0x67f;",
+        "erasure uses its own assignment bit outside the default ceiling": "pub fn ceiling\\(\\) -> RootCeiling \\{\\s*let rights = RightSet::only\\(Right::Read\\)\\.with\\(Right::Write\\)\\.with\\(Right::HandoffWriter\\)\\s*\\.with\\(Right::ReadFootprint\\)\\.with\\(Right::ReadProtected\\)\\.with\\(Right::Span\\)\\.with\\(Right::RetirePool\\);"
       }
     },
     {
@@ -93,7 +94,7 @@
         "rust/crates/trust/src/trust_roots.rs"
       ],
       "require": {
-        "a birth-gated right applies only where the exact birth names the chain's stable key": "(?s)pub fn rights_at_birth\\(.*?crate::rights::Right::Erase => !extended\\.erase,\\s*crate::rights::Right::Export => !extended\\.export,",
+        "a birth-gated right applies only where the exact birth names the chain's stable key": "(?s)pub fn rights_at_birth\\(.*?ceilings\\.rights_of\\(self\\.cell\\(\\), key\\)\\);\\s*self\\.leaf_rights\\(\\)\\.at_birth\\(extended\\.erase, extended\\.export\\)",
         "rights named without a birth never include a birth-gated right": "pub fn rights\\(&self\\) -> RightSet \\{\\s*self\\.rights_at_birth\\(&rtdb_domain::tenant::ExplicitCeilings::NONE\\)"
       }
     },
