@@ -1,0 +1,123 @@
+{
+  "summary": "Which committed samples of a series a transaction does not see, because its own staged edits displaced them. Exactly the instants in the extent of an edit are displaced, whatever the order of the edits. A walk passes a displaced start and loses no other, and the gaps between the displaced ranges are all that an index may answer for.",
+  "caller_sources": [
+    "rust/crates/typed/src/instant.rs",
+    "rust/crates/typed/src/read/series/range.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::masks::taken_in": "rust/crates/typed/src/instant/masks.rs",
+    "proof::masks::holding": "rust/crates/typed/src/instant/masks.rs",
+    "proof::masks::masked": "rust/crates/typed/src/instant/masks.rs",
+    "proof::masks::judge": "rust/crates/typed/src/instant/masks.rs",
+    "proof::masks::gap_end": "rust/crates/typed/src/instant/masks.rs",
+    "proof::laws::an_edit_brings_nothing_back": "verification/verus/staged_masks/laws.rs",
+    "proof::laws::a_walk_passes_only_displaced_starts": "verification/verus/staged_masks/laws.rs"
+  },
+  "controls": {
+    "an_edit_forgets_the_range_that_it_overlaps": {
+      "defect": "A committed sample comes back that an earlier edit of the transaction removed, because a later edit overlaps that one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "find": "Some(joined(range, last))",
+          "replace": "Some(range)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "function": "taken_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ranges_that_share_an_instant_are_kept_apart": {
+      "defect": "A range that ends where the new one begins is kept beside it, and the search finds only one of the two.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "find": "if last.1 < range.0 { return None; }",
+          "replace": "if last.1 <= range.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "function": "taken_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_displaced_instant_is_shown": {
+      "defect": "A transaction sees the old sample at the last instant that it replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "find": "if at <= last.1 { Some(last) }",
+          "replace": "if at < last.1 { Some(last) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "function": "holding",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_masked_sample_counts_as_live": {
+      "defect": "A committed sample that the transaction replaced is held against the label of its new edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "find": "{ holding(nearest, at).is_some() }",
+          "replace": "{ holding(nearest, at).is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_displaced_start_ends_the_walk": {
+      "defect": "The walk stops at a displaced start, and the samples behind it are missing without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "find": "    Start::Displaced(rest)\n",
+          "replace": "    Start::Displaced(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_index_answers_for_a_displaced_instant": {
+      "defect": "A covered run takes in the instant at which a displaced range begins, and shows the old sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "find": "{ first.0 - 1 }",
+          "replace": "{ first.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/masks.rs",
+          "function": "gap_end",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

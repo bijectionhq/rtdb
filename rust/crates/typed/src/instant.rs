@@ -1,12 +1,14 @@
 //! Ordered valid-instant edits. A reduction is local to one table, place and series.
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Bound};
 
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod displaced;
-pub(crate) use displaced::{extent, past};
-use displaced::joined;
+pub(crate) use displaced::extent;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod masks;
+use masks::Start;
 
 use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
@@ -199,6 +201,9 @@ pub struct Reduction {
 }
 
 impl Reduction {
+    /// The last displaced interval that begins at `at` or before it.
+    fn begun_by(&self, at: i64) -> Option<masks::Range> { self.removed.range(..=at).next_back().map(|(&first, &last)| (first, last)) }
+
     pub(crate) fn displaces_other_label(&self, edit: &Edit) -> bool {
         edit.op.extent().is_some_and(|(first, last)| {
             self.append.range(first..=last).any(|(_, row)| row.label != edit.label)
@@ -212,17 +217,14 @@ impl Reduction {
             self.append.remove(&at);
         }
         if let Op::Put(row) = op { self.append.insert(edit.0, row.clone()); }
-        let mut all = edit;
-        if let Some((&start, &end)) = self.removed.range(..=edit.0).next_back()
-            && end >= edit.0
-        {
-            all = joined((start, end), all);
+        let mut whole = edit;
+        loop {
+            let nearest = self.begun_by(whole.1);
+            let (Some(greater), Some((first, _))) = (masks::taken_in(whole, nearest), nearest) else { break };
+            self.removed.remove(&first);
+            whole = greater;
         }
-        while let Some((&start, &end)) = self.removed.range(all.0..=all.1).next() {
-            all = joined((start, end), all);
-            self.removed.remove(&start);
-        }
-        self.removed.insert(all.0, all.1);
+        self.removed.insert(whole.0, whole.1);
     }
 
     /// Inclusive committed intervals displaced before staged survivors are installed.
@@ -230,8 +232,14 @@ impl Reduction {
         self.removed.iter().map(|(&lo, &hi)| (lo, hi))
     }
 
-    pub fn masks(&self, at: i64) -> bool {
-        self.removed.range(..=at).next_back().is_some_and(|(_, end)| at <= *end)
+    pub fn masks(&self, at: i64) -> bool { masks::masked(self.begun_by(at), at) }
+
+    /// The first run of instants in `lo..=hi` whose committed samples stand.
+    pub(crate) fn next_gap(&self, lo: i64, hi: i64) -> Option<(i64, i64)> {
+        let mut from = lo;
+        while let Start::Displaced(rest) = masks::judge(self.begun_by(from), from, from, hi, false) { from = rest?.0; }
+        let next = self.removed.range((Bound::Excluded(from), Bound::Unbounded)).next().map(|(&first, &last)| (first, last));
+        Some((from, masks::gap_end(next, from, hi)))
     }
 
     /// Skip a whole covered interval before touching committed payloads.
@@ -242,9 +250,10 @@ impl Reduction {
         let mut range = starts.range(lo..=hi);
         std::iter::from_fn(move || loop {
             let (&at, value) = if reverse { range.next_back() } else { range.next() }?;
-            let Some((&first, &last)) = self.removed.range(..=at).next_back().filter(|(_, last)| at <= **last)
-                else { return Some((at, value)); };
-            (lo, hi) = past(lo, hi, (first, last), reverse)?;
+            match masks::judge(self.begun_by(at), at, lo, hi, reverse) {
+                Start::Shown => return Some((at, value)),
+                Start::Displaced(rest) => (lo, hi) = rest?,
+            }
             range = starts.range(lo..=hi);
         })
     }

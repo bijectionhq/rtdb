@@ -15886,3 +15886,13 @@ verification/verus/signed_envelope/laws.rs	-	verus	keep	r-w10-system	a signature
 verification/verus/signed_envelope/laws.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
 verification/verus/signed_envelope/proof.rs	-	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
 verification/verus/signed_envelope/proof.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/typed/src/instant/masks.rs	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+rust/crates/typed/src/instant/displaced.rs	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+rust/crates/typed/src/instant.rs	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+rust/crates/typed/src/read/series/range.rs	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+verification/verus/staged_masks/area.json	-	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+verification/verus/staged_masks/area.json	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+verification/verus/staged_masks/proof.rs	-	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+verification/verus/staged_masks/proof.rs	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+verification/verus/staged_masks/laws.rs	-	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
+verification/verus/staged_masks/laws.rs	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active

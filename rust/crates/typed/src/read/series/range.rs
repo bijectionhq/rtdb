@@ -7,7 +7,7 @@ use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Ti
 use sha2::{Digest, Sha256};
 
 use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
-use crate::instant::{Op, past};
+use crate::instant::Op;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
@@ -219,21 +219,18 @@ impl Index {
     }
 
     // Each surviving append lies inside exactly one displaced interval.
-    // Walk the complement in order, even when a mask starts before the window.
+    // Walk the complement in order.
     fn gaps(&self, window: Span, overlay: &Reduction, time: Timestamp,
         mut visit: impl FnMut(&Node, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
         let Some(root) = &self.0 else { return Ok(()) };
         let mut lo = window.lo;
-        for (first, last) in overlay.displaced() {
-            if last < lo { continue; }
-            if first > window.hi { break; }
-            if let Some((lo, hi)) = past(lo, window.hi, (first, last), true) {
-                root.visit(window, Span { lo, hi }, time, &mut visit)?;
-            }
-            let Some((next, _)) = past(lo, window.hi, (first, last), false) else { return Ok(()) };
+        while let Some((first, last)) = overlay.next_gap(lo, window.hi) {
+            root.visit(window, Span { lo: first, hi: last }, time, &mut visit)?;
+            // A gap that ends inside the window ends before a displaced instant.
+            let Some(next) = last.checked_add(1).filter(|next| *next <= window.hi) else { break };
             lo = next;
         }
-        root.visit(window, Span { lo, hi: window.hi }, time, &mut visit)
+        Ok(())
     }
 
     /// The caller has already admitted every staged put and retained its units.
