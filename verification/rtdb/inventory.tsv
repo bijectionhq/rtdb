@@ -12672,3 +12672,22 @@ verification/verus/places/area.json	-	verus	keep	r-w4-query	A text or list funct
 verification/verus/places/area.json	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
 verification/verus/places/proof.rs	-	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
 verification/verus/places/proof.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
+verification/verus/older_run/area.json	-	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+verification/verus/older_run/area.json	older_run	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+verification/verus/older_run/laws.rs	-	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+verification/verus/older_run/laws.rs	older_run	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+verification/verus/older_run/proof.rs	-	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+verification/verus/older_run/proof.rs	older_run	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+rust/crates/writer/src/recovery/older_run.rs	older_run	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+rust/crates/effects/src/plan/contract.rs	older_run	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+rust/crates/writer/src/recovery.rs	older_run	verus	keep	r-w1-core	The walk over the segments older than a covered one (older_run)	design	active
+verification/verus/birth_run/area.json	-	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+verification/verus/birth_run/area.json	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+verification/verus/birth_run/laws.rs	-	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+verification/verus/birth_run/laws.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+verification/verus/birth_run/proof.rs	-	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+verification/verus/birth_run/proof.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+rust/crates/effects/src/plan/contract.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active

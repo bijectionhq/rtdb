@@ -19,6 +19,7 @@ use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 use std::sync::Arc;
 
+mod birth_run;
 mod evidence_run;
 mod home_archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -522,20 +523,29 @@ impl WriteView<'_> {
     }
 
     async fn require_durable_birth(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<()> {
-        if !self.owes_birth_copy(log, segment).await? {
-            return Ok(());
-        }
-        let durable = match &log.scoped_heads {
+        let owes = own_birth::copy(self.before(segment), log.scoped_heads.is_some());
+        let Ok((end, ())) = drive(lent(birth_run::begin(owes), ()), |(ask, ())| async move {
+            let told = match ask {
+                birth_run::Ask::Born => self.born_of_another().await,
+                birth_run::Ask::Copy => self.birth_copied(log).await,
+            };
+            Ok::<_, Infallible>((told.map_or_else(birth_run::Told::Failed, birth_run::Told::Yes), ()))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            birth_run::Refusal::Failed(error) => error,
+            birth_run::Refusal::Missing => super::restore::birth_evidence_missing(),
+        })
+    }
+
+    /// Whether a copy of the birth stands outside its segment.
+    async fn birth_copied(&self, log: &DatabaseLog) -> Result<bool> {
+        Ok(match &log.scoped_heads {
             Some(registers) => registers.birth(&log.db).await.map_err(log_error)?.is_some(),
             None => {
                 let options = &self.database.options;
                 Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication()).birth().await?.is_some()
             }
-        };
-        if !durable {
-            return Err(super::restore::birth_evidence_missing());
-        }
-        Ok(())
+        })
     }
 
     /// Keeps the packs of every segment `stand` holds as fenced, with the birth copies they owe. The seat's stand pairs each

@@ -1,0 +1,140 @@
+{
+  "summary": "The walk over the segments older than a covered one. It says that none is left only if each key it met is destroyed and the start of the log or a journal without a gap is below, and every segment it met is written down or in the caller's tail.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/recovery.rs"
+  ],
+  "required_functions": {
+    "proof::older_run::begin": "rust/crates/writer/src/recovery/older_run.rs",
+    "proof::older_run::OlderRun::step": "rust/crates/writer/src/recovery/older_run.rs",
+    "proof::older_run::OlderRun::a_tail_has_no_gap": "rust/crates/writer/src/recovery/older_run.rs",
+    "proof::laws::a_standing_key_is_never_passed": "verification/verus/older_run/laws.rs"
+  },
+  "controls": {
+    "one_segment_is_forgotten": {
+      "defect": "A segment whose key is destroyed is passed without writing its drop down, so nobody settles it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "find": "Next::Ask(Ask::Owe { at }, OlderRun { at, left, joined: false, stage: Stage::Owe { found } }),",
+          "replace": "Next::Ask(Ask::Below { above: at }, OlderRun { at, left, joined: false, stage: Stage::Below }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_key_counts_as_destroyed": {
+      "defect": "A segment whose key is not known to be destroyed leaves the answer at none left.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "find": "OlderRun { at, left: true, joined: false,",
+          "replace": "OlderRun { at, left, joined: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_in_the_journal_is_passed": {
+      "defect": "Nobody describes what is below, and the journal has a gap, yet none is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "find": "Next::Done(Ok(left || !tiled))",
+          "replace": "Next::Done(Ok(left))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tail_goes_on_past_a_gap": {
+      "defect": "A segment comes into the tail although one above it did not.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "find": "Found::Stands { readable: true } if joined =>",
+          "replace": "Found::Stands { readable: true } =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_segment_is_skipped": {
+      "defect": "The walk begins below the first older segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "find": "Next::Ask(Ask::Below { above: 0 }, OlderRun { at: 0,",
+          "replace": "Next::Ask(Ask::Below { above: 1 }, OlderRun { at: 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_segment_need_not_join": {
+      "defect": "The plan no longer says that a kept segment joins the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "find": "Stage::Keep => self.left && self.joined,",
+          "replace": "Stage::Keep => self.left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/older_run.rs",
+          "function": "a_tail_has_no_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_may_be_left": {
+      "defect": "The law is asked of a walk that says that one is left.",
+      "mutate": [
+        {
+          "file": "verification/verus/older_run/laws.rs",
+          "find": "::meets((), Ok(false)),",
+          "replace": "::meets((), Ok(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/older_run/laws.rs",
+          "function": "a_standing_key_is_never_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

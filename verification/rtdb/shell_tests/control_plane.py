@@ -5102,7 +5102,7 @@ class ControlPlaneShellTests(ShellCase):
             ("disposal never drops a forked genesis without a durable birth copy",
              "Ask::Birth => view.require_durable_birth(log, segment).await?,", "Ask::Birth => {}"),
             ("disposal never drops a forked genesis without a durable birth copy",
-             "if !durable {\n            return Err(super::restore::birth_evidence_missing());\n        }", ""),
+             "birth_run::Ask::Copy => self.birth_copied(log).await,", "birth_run::Ask::Copy => Ok(true),"),
             ("disposal never drops a forked genesis without a durable birth copy",
              "self.ensure_durable_birth(epoch, log, segment, through).await", "Ok(())"),
             ("a scoped head encodes birth and restore evidence slots", "let (birth, rest) = take_evidence(fields)?;", "let birth = &[];"),

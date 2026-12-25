@@ -1,0 +1,88 @@
+{
+  "summary": "Whether the segment that can hold a database's birth may lose its keys. It may only if a copy of the birth stands elsewhere, or no birth of another database can be in it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::birth_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+    "proof::birth_run::BirthRun::step": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+    "proof::laws::an_owed_birth_is_copied": "verification/verus/birth_run/laws.rs"
+  },
+  "controls": {
+    "a_birth_that_is_not_durable_yet": {
+      "defect": "No copy of the birth stands yet, and the keys of its segment go.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+          "find": "(Stage::Copy, Told::Yes(false)) => Next::Done(Err(Refusal::Missing)),",
+          "replace": "(Stage::Copy, Told::Yes(false)) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_owes_no_copy": {
+      "defect": "A database that was born of another one is asked for no copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+          "find": "(Stage::Born, Told::Yes(true)) => Next::Ask(Ask::Copy, BirthRun { owes, stage: Stage::Copy }),",
+          "replace": "(Stage::Born, Told::Yes(true)) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_copy_is_not_looked_for": {
+      "defect": "The segment holds the birth, and nobody looks for a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+          "find": "BirthCopy::Owed => Next::Ask(Ask::Copy, BirthRun { owes, stage: Stage::Copy }),",
+          "replace": "BirthCopy::Owed => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_segment_is_said_to_owe": {
+      "defect": "The law is asked of a segment that cannot hold a birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/birth_run/laws.rs",
+          "find": "        !(owes is No),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/birth_run/laws.rs",
+          "function": "an_owed_birth_is_copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

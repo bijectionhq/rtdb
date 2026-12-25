@@ -12,12 +12,15 @@ use rtdb_log::{
 use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
 use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
+use rtdb_effects::plan::{drive, lent};
+use std::convert::Infallible;
 use uuid::Uuid;
 
 use rtdb_fold_persisted::durable_roots::{
     ColdImage, ColdRoot, RootNamed, StoredRoots, newest_replay_base, object_at, publication::{PublishedCheckpoint, put_cold_if_missing},
 };
 
+mod older_run;
 mod step;
 #[allow(clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 mod tail;
@@ -471,113 +474,108 @@ pub(crate) async fn walk_covered_predecessors(
     log: &DatabaseLog,
     store: &UnitStore,
     anchor: &SegmentRef,
-    mut tail: Option<&mut FencedTail<SegmentRef>>,
+    tail: Option<&mut FencedTail<SegmentRef>>,
 ) -> Result<bool> {
-    let records = CollectionRecords::new(store);
-    let database = log.database();
-    let mut above = anchor.clone();
-    let mut tail_stopped = tail.is_none();
-    let mut has_unretired = false;
-    loop {
-        match &above.genesis.predecessor {
-            Predecessor::Segment { id, base, end, .. } => {
-                let (pred_id, pred_base, pred_end) = (*id, *base, *end);
-                let Some(probe) = log.probe_predecessor_retirement(&above).await.map_err(log_anomaly)? else {
-                    break;
-                };
-                match probe {
-                    SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
-                        check_predecessor(log, &above, &older)?;
-                        let extent = SegmentExtent::fenced(&older.genesis, pred_end);
-                        records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
-                        let _ = records.settle_observed_tombstone(log, older.id, extent).await;
-                        tail_stopped = true;
-                        above = older;
-                    }
-                    SegmentRetirementProbe::Tombstoned { opened: None } => {
-                        let barrier = Uuid::from_u128(pred_id.0);
-                        let barrier_extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false, predecessor: None };
-                        records.record_outstanding_segment_drop(database, barrier, barrier_extent).await?;
-                        let _ = records.settle_observed_tombstone(log, pred_id, barrier_extent).await;
-                        let retirements = records.segment_retirements(database).await?;
-                        if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                            &retirements, barrier, pred_base.0, pred_end.0,
-                        ) {
-                            has_unretired = true;
-                        }
-                        break;
-                    }
-                    SegmentRetirementProbe::Undropped { segment: older, key } => {
-                        check_predecessor(log, &above, &older)?;
-                        has_unretired = true;
-                        if !tail_stopped && matches!(key, SegmentKeyState::Live)
-                            && let Some(tail) = tail.as_deref_mut()
-                        {
-                            extend_tail(tail, &older, pred_end)?;
-                        } else {
-                            tail_stopped = true;
-                            let extent = SegmentExtent::fenced(&older.genesis, pred_end);
-                            records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
-                        }
-                        above = older;
-                    }
-                    SegmentRetirementProbe::Unresolved { .. } => {
-                        has_unretired = true;
-                        let extent = SegmentExtent { base: pred_base.0, end: pred_end.0, begins_log: false, predecessor: None };
-                        records.record_outstanding_segment_drop(database, Uuid::from_u128(pred_id.0), extent).await?;
-                        break;
-                    }
-                }
-            }
+    let joins = tail.is_some();
+    let port = OlderPort { log, store, records: CollectionRecords::new(store), tail, above: anchor.clone(), older: None, row: None };
+    let Ok((end, _)) = drive(lent(older_run::begin(joins), port), |(ask, mut port)| async move {
+        let told = port.answer(ask).await.unwrap_or_else(older_run::Told::Failed);
+        Ok::<_, Infallible>((told, port))
+    }).await;
+    end.map_err(|refusal| match refusal {
+        older_run::Refusal::Failed(error) => error,
+        older_run::Refusal::Endless | older_run::Refusal::Stray => lost_walk(),
+    })
+}
+
+fn lost_walk() -> Anomaly {
+    Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The walk over the older segments lost its place")
+}
+
+/// The drop of a segment that the walk met.
+#[derive(Clone, Copy)]
+struct OlderRow {
+    id: logkeeper_contract::SegmentId,
+    extent: SegmentExtent,
+    /// Its key is destroyed for good.
+    gone: bool,
+}
+
+/// The calls of [`older_run`].
+struct OlderPort<'r> {
+    log: &'r DatabaseLog,
+    store: &'r UnitStore,
+    records: CollectionRecords<'r>,
+    tail: Option<&'r mut FencedTail<SegmentRef>>,
+    above: SegmentRef,
+    /// The segment below `above`, if somebody describes it.
+    older: Option<SegmentRef>,
+    row: Option<OlderRow>,
+}
+
+impl OlderPort<'_> {
+    async fn below(&mut self) -> Result<older_run::Found> {
+        use older_run::Found;
+
+        if let Some(older) = self.older.take() { self.above = older; }
+        let Self { log, store, .. } = *self;
+        // The link names the segment, and its end by the fence of the one above.
+        let (id, base, end, probe, direct) = match &self.above.genesis.predecessor {
+            Predecessor::Segment { id, base, end, .. } =>
+                (*id, *base, *end, log.probe_predecessor_retirement(&self.above).await, true),
             Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&log.db) => {
                 let header = checkpoint.genesis();
-                let parked_id = header.id();
-                let parked_base = header.base;
-                let parked_end = checkpoint.through;
-                tail_stopped = true;
-                let Some(probe) = log.probe_parked_retirement(checkpoint, &StoredRoots(store)).await.map_err(log_anomaly)? else {
-                    break;
-                };
-                match probe {
-                    SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
-                        check_predecessor(log, &above, &older)?;
-                        let extent = SegmentExtent::fenced(&older.genesis, parked_end);
-                        records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
-                        let _ = records.settle_observed_tombstone(log, older.id, extent).await;
-                        above = older;
-                    }
-                    SegmentRetirementProbe::Tombstoned { opened: None } => {
-                        let barrier = Uuid::from_u128(parked_id.0);
-                        let barrier_extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false, predecessor: None };
-                        records.record_outstanding_segment_drop(database, barrier, barrier_extent).await?;
-                        let _ = records.settle_observed_tombstone(log, parked_id, barrier_extent).await;
-                        let retirements = records.segment_retirements(database).await?;
-                        if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                            &retirements, barrier, parked_base.0, parked_end.0,
-                        ) {
-                            has_unretired = true;
-                        }
-                        break;
-                    }
-                    SegmentRetirementProbe::Undropped { segment: older, .. } => {
-                        has_unretired = true;
-                        check_predecessor(log, &above, &older)?;
-                        let extent = SegmentExtent::fenced(&older.genesis, parked_end);
-                        records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
-                        above = older;
-                    }
-                    SegmentRetirementProbe::Unresolved { .. } => {
-                        has_unretired = true;
-                        let extent = SegmentExtent { base: parked_base.0, end: parked_end.0, begins_log: false, predecessor: None };
-                        records.record_outstanding_segment_drop(database, Uuid::from_u128(parked_id.0), extent).await?;
-                        break;
-                    }
-                }
+                (header.id(), header.base, checkpoint.through, log.probe_parked_retirement(checkpoint, &StoredRoots(store)).await, false)
             }
-            _ => break,
-        }
+            _ => return Ok(Found::Beginning),
+        };
+        let probe = probe.map_err(log_anomaly)?.ok_or_else(lost_walk)?;
+        let (older, gone, found) = match probe {
+            SegmentRetirementProbe::Tombstoned { opened } => {
+                let described = opened.is_some();
+                (opened, true, Found::Gone { described })
+            }
+            SegmentRetirementProbe::Undropped { segment, key } =>
+                (Some(segment), false, Found::Stands { readable: direct && matches!(key, SegmentKeyState::Live) }),
+            SegmentRetirementProbe::Unresolved { .. } => (None, false, Found::Unclear),
+        };
+        self.row = Some(match &older {
+            Some(older) => {
+                check_predecessor(log, &self.above, older)?;
+                OlderRow { id: older.id, extent: SegmentExtent::fenced(&older.genesis, end), gone }
+            }
+            None => OlderRow { id, extent: SegmentExtent { base: base.0, end: end.0, begins_log: false, predecessor: None }, gone },
+        });
+        self.older = older;
+        Ok(found)
     }
-    Ok(has_unretired)
+
+    async fn answer(&mut self, ask: older_run::Ask) -> Result<older_run::Told<Anomaly>> {
+        use older_run::{Ask, Told};
+
+        if let Ask::Below { .. } = ask { return Ok(Told::Found(self.below().await?)); }
+        let OlderRow { id, extent, gone } = self.row.ok_or_else(lost_walk)?;
+        let database = self.log.database();
+        match ask {
+            Ask::Below { .. } => return Err(lost_walk()),
+            Ask::Keep { .. } => {
+                let (Some(tail), Some(older)) = (self.tail.as_deref_mut(), &self.older) else { return Err(lost_walk()) };
+                extend_tail(tail, older, Lsn(extent.end))?;
+            }
+            Ask::Owe { .. } => {
+                self.records.record_outstanding_segment_drop(database, Uuid::from_u128(id.0), extent).await?;
+                // The row stays outstanding where this fails.
+                if gone { let _ = self.records.settle_observed_tombstone(self.log, id, extent).await; }
+            }
+            Ask::Tiled { .. } => {
+                let retirements = self.records.segment_retirements(database).await?;
+                return Ok(Told::Tiled(rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                    &retirements, Uuid::from_u128(id.0), extent.base, extent.end,
+                )));
+            }
+        }
+        Ok(Told::Done)
+    }
 }
 
 /// A writer withdrawn from its database, with the capability to write its segment: what

@@ -1144,11 +1144,12 @@ class ProtocolsShellTests(ShellCase):
         quarantine = "genesis.continuation_of(disputed, Some(held), Some(verifier)).is_ok()"
         for law, original, replacement in (
             ("recovery checks a certified direct predecessor before walking the tail above a root",
-             "!tail_stopped && matches!(key, SegmentKeyState::Live)", "!tail_stopped"),
+             "direct && matches!(key, SegmentKeyState::Live)", "direct"),
             ("recovery checks a certified direct predecessor before walking the tail above a root",
-             "check_predecessor(log, &above, &older)?;\n                        has_unretired = true;", "has_unretired = true;"),
+             "check_predecessor(log, &self.above, older)?;", ""),
             ("recovery checks a certified direct predecessor before walking the tail above a root",
-             "has_unretired = true;\n                        check_predecessor(log, &above, &older)?;", "has_unretired = true;"),
+             "SegmentRetirementProbe::Unresolved { .. } => (None, false, Found::Unclear),",
+             "SegmentRetirementProbe::Unresolved { .. } => (None, true, Found::Gone { described: false }),"),
             ("recovery requires the shared check before following a predecessor without a root", recovery, "Ok(())"),
             ("recovery requires the shared check before following a predecessor without a root", "!older.consistent()", "false"),
             ("recovery requires the shared check before following a predecessor without a root",
