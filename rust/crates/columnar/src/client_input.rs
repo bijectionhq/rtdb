@@ -33,7 +33,9 @@ fn own_leg_names(field: &Field) -> Result<()> {
             for (_, leg) in legs.iter() {
                 own_leg_names(leg)?;
                 let own = from_field(leg)?.legs();
-                if let Some(other) = types.iter().find(|ty| leg_name(ty).is_ok_and(|name| name == *leg.name()) && !own.contains(*ty)) {
+                // Every struct has the name `struct`. A reader takes the first type of the name, so that one has to be the leg's own.
+                let read = types.iter().find(|ty| leg_name(ty).is_ok_and(|name| name == *leg.name()));
+                if let Some(other) = read.filter(|ty| !own.contains(*ty)) {
                     let own = own.iter().filter(|ty| **ty != LogicalType::Null).map(leg_name).collect::<Result<Vec<_>>>()?.join(", ");
                     return Err(Anomaly::from_code(crate::errors::INVALID_UNION_LAYOUT, format!(
                         "Union leg \"{}\" of field \"{}\" holds {own}, but it has the name of the type {other:?} of another leg", leg.name(), field.name())));
@@ -176,6 +178,35 @@ fn a_leg_under_the_name_of_another_type_is_refused() {
             let refused = validate_client_columns(&Fields::from(vec![field.clone()]), [&column]).err().map(|error| error.code);
             assert_eq!(refused, (!sound).then_some(crate::errors::INVALID_UNION_LAYOUT), "{names:?}");
             assert_eq!(crate::read_value(&field, column.as_ref(), 0).is_ok(), sound, "{names:?}");
+        }
+    }
+}
+
+/// Every struct has the leg name `struct`, and every list `list`. (Unrun.)
+#[cfg(test)]
+#[test]
+fn a_struct_leg_beside_another_struct_is_refused_only_where_it_would_be_read_as_that_one() {
+    use std::sync::Arc;
+    use arrow_array::{Int64Array, ListArray, StringArray, StructArray, UnionArray};
+    use arrow_buffer::OffsetBuffer;
+    use arrow_schema::UnionFields;
+
+    let integers: ArrayRef = Arc::new(Int64Array::from(vec![1]));
+    let texts: ArrayRef = Arc::new(StringArray::from(vec!["x"]));
+    let record = |name: &str, cells: &ArrayRef| -> ArrayRef {
+        Arc::new(StructArray::from(vec![(Arc::new(Field::new(name, cells.data_type().clone(), false)), Arc::clone(cells))]))
+    };
+    let list = |cells: &ArrayRef| -> ArrayRef {
+        Arc::new(ListArray::new(Arc::new(Field::new("item", cells.data_type().clone(), false)), OffsetBuffer::from_lengths([1]), Arc::clone(cells), None))
+    };
+    for (name, columns) in [("struct", [record("a", &integers), record("x", &texts)]), ("list", [list(&integers), list(&texts)])] {
+        for (names, sound) in [([name, "b"], true), (["b", name], false), ([name, name], false)] {
+            let legs = names.iter().zip(&columns).map(|(name, column)| Field::new(*name, column.data_type().clone(), false));
+            let legs = UnionFields::try_new([0, 1], legs).unwrap();
+            let union: ArrayRef = Arc::new(UnionArray::try_new(legs, vec![0_i8, 1].into(), Some(vec![0_i32, 0].into()), columns.to_vec()).unwrap());
+            let field = Field::new("c", union.data_type().clone(), false);
+            let refused = validate_client_columns(&Fields::from(vec![field]), [&union]).err().map(|error| error.code);
+            assert_eq!(refused, (!sound).then_some(crate::errors::INVALID_UNION_LAYOUT), "{names:?}");
         }
     }
 }

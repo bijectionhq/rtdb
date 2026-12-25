@@ -102,6 +102,7 @@ pub open spec fn has_type(kind: ColumnKind) -> bool { exists|scalar: ScalarType|
 
 /// `kind` without the size of its bytes, which is all that a reader may leave to the cell: the bytes tell it themselves. The
 /// digits of a decimal do not tell their scale, and a count of time does not tell whether it is an instant or a local time.
+/// A precision or a scale that a column cannot carry stands as 1 in its kind, so two of those are told apart beside it alone.
 pub open spec fn bare(kind: ColumnKind) -> ColumnKind {
     match kind {
         ColumnKind::FixedSizeBinary(_) => ColumnKind::FixedSizeBinary(0),
