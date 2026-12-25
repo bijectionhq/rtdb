@@ -12,7 +12,7 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, 
 use rtdb_fold_core::erasure::LineageErasures;
 
 use crate::compact::cold_tier::{ColdTierPolicy, DEFAULT_TARGET_COLD_FILE_BYTES, partition_ceiling};
-use crate::compact::decision_step::needs_cold_graduation;
+use crate::compact::archive_step::cold_eligible;
 use crate::compact::neighbour_step::{merge_together, rewritten_alone};
 use crate::job_step::{Met, first_of, in_turn, may_be_rewritten, place_beside};
 use crate::unit_purge::UnitHits;
@@ -855,7 +855,7 @@ pub fn plan_cold_graduation_jobs(
         // A file that cannot be read is taken, and then the plan of its table says what is wrong with it.
         let Ok(input) = CompactionInput::from_file(file, tries.table(), fold) else { return true };
         input.trie.key.recency().and_then(partition_ceiling)
-            .is_some_and(|ceiling| needs_cold_graduation(true, file.meta.level, ceiling.0, now.0, warm_micros, true))
+            .is_some_and(|ceiling| cold_eligible(ceiling.0, now.0, warm_micros))
     };
     files_in_turn(tries, turn, COLD_GRADUATION_REWRITES_PER_PLAN, taken, witness.is_some(), aged)
         .map(|file| {

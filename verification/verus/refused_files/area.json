@@ -1,5 +1,5 @@
 {
-  "summary": "Whom the refusal of a rewrite is held against. A refusal that does not say which file it is of leaves every file to be tried at once by itself. A table is taken apart only after a second such refusal at a later root. Premise: the log positions of a table's roots rise.",
+  "summary": "Whom the refusal of a rewrite is held against. A refusal that does not say which file it is of leaves every file to be tried at once by itself. A table is taken apart only after a second such refusal at a later root. A refusal waits its time and no longer, however often it is told in between, and it is told once in an interval. Premises: a tick compares as a number that never falls, and the log positions of a table's roots rise.",
   "caller_sources": [
     "rust/crates/maintenance/src/jobs/refusals.rs"
   ],
@@ -9,7 +9,14 @@
   "required_functions": {
     "proof::refusal_step::blame": "rust/crates/maintenance/src/jobs/refusal_step.rs",
     "proof::laws::refusals_of_one_root_take_no_table_apart": "verification/verus/refused_files/laws.rs",
-    "proof::laws::a_later_refusal_takes_the_table_apart": "verification/verus/refused_files/laws.rs"
+    "proof::laws::a_later_refusal_takes_the_table_apart": "verification/verus/refused_files/laws.rs",
+    "proof::effects::Tick::checked_duration_since": "verification/verus/refused_files/proof.rs",
+    "proof::refusal_step::reached": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+    "proof::refusal_step::Wait::new": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+    "proof::refusal_step::Wait::holds": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+    "proof::refusal_step::Wait::asked": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+    "proof::laws::a_report_does_not_prolong_a_wait": "verification/verus/refused_files/laws.rs",
+    "proof::laws::a_refusal_is_told_once_in_an_interval": "verification/verus/refused_files/laws.rs"
   },
   "controls": {
     "a_trial_is_held_against_its_neighbours": {
@@ -76,6 +83,74 @@
         {
           "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
           "function": "blame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_report_moves_the_trial": {
+      "defect": "Each report starts the wait anew, so a file that is told every minute is never tried again.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "if report { self.report_at = again; }",
+          "replace": "if report { self.report_at = again; self.retry_at = again; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_told_at_each_plan": {
+      "defect": "A report does not count as given.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "if report { self.report_at = again; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_is_over_too_early": {
+      "defect": "A refused file is tried at every plan before its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "{ !reached(self.retry_at, now) }",
+          "replace": "{ reached(self.retry_at, now) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_ends_at_the_report": {
+      "defect": "The two times are taken for each other when a refusal is noted.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "{ Self { retry_at, report_at } }",
+          "replace": "{ Self { retry_at: report_at, report_at: retry_at } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

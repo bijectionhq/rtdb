@@ -6,8 +6,61 @@
 //! each is tried.
 #![allow(unexpected_cfgs)]
 
+use logkeeper_contract::effects::Tick;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// When something that was refused is tried again, and when it is next told. The two never move each other.
+pub(super) struct Wait {
+    retry_at: Tick,
+    report_at: Tick,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Asked {
+    pub(super) waits: bool,
+    pub(super) report: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Wait {
+    pub(super) closed spec fn retry(self) -> int { self.retry_at.at() }
+
+    pub(super) closed spec fn report(self) -> int { self.report_at.at() }
+}
+
+}
+
+/// Whether `now` is `at` or later.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at.at() <= now.at())))]
+fn reached(at: Tick, now: Tick) -> bool { now.checked_duration_since(at).is_some() }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Wait {
+    /// It is tried again from `retry_at` on, and told again from `report_at` on.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.retry() == retry_at.at(), out.report() == report_at.at()))]
+    pub(super) fn new(retry_at: Tick, report_at: Tick) -> Self { Self { retry_at, report_at } }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now.at() < self.retry())))]
+    pub(super) fn holds(&self, now: Tick) -> bool { !reached(self.retry_at, now) }
+
+    /// What a plan at `now` does with it. After a report that is given, the next is due at `again`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.waits == (now.at() < old(self).retry()),
+            out.report == (old(self).report() <= now.at()),
+            final(self).retry() == old(self).retry(),
+            final(self).report() == if out.report { again.at() } else { old(self).report() },
+    ))]
+    pub(super) fn asked(&mut self, now: Tick, again: Tick) -> Asked {
+        let report = reached(self.report_at, now);
+        if report { self.report_at = again; }
+        Asked { waits: self.holds(now), report }
+    }
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

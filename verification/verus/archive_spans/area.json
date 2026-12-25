@@ -1,0 +1,120 @@
+{
+  "summary": "When a historical run is old enough for the cold form and the archive, and which times its archive entry covers. A run with a row that ended within the warm window stays. An entry covers each row of its run, also where the file records no bounds, so no read of the archive passes over a run with a row it wants. Premises: the date of a run is not before the end of any of its rows (`date_holds`), no row began before 1970, and bounds that a file records hold for its rows.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/compact/cold_tier.rs",
+    "rust/crates/maintenance/src/job.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::archive_step::cold_eligible": "rust/crates/maintenance/src/compact/archive_step.rs",
+    "proof::archive_step::archived": "rust/crates/maintenance/src/compact/archive_step.rs",
+    "proof::laws::an_entry_covers_every_row_of_its_run": "verification/verus/archive_spans/laws.rs",
+    "proof::laws::a_run_of_the_warm_window_stays": "verification/verus/archive_spans/laws.rs"
+  },
+  "controls": {
+    "a_run_leaves_on_the_edge_of_the_window": {
+      "defect": "A run with a row that ended exactly at the start of the warm window is taken as old.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "find": "(ceiling as i128) < now as i128 - warm as i128",
+          "replace": "(ceiling as i128) <= now as i128 - warm as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "function": "cold_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_window_makes_every_run_old": {
+      "defect": "A window that is below zero reaches past the present.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "find": "warm >= 0 && (ceiling",
+          "replace": "(ceiling"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "function": "cold_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_without_bounds_has_one_moment": {
+      "defect": "The entry of a file without bounds covers only the ceiling of its date.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "find": "_ => (0, ceiling),",
+          "replace": "_ => (ceiling, ceiling),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "function": "archived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bounds_the_wrong_way_round_are_taken": {
+      "defect": "Bounds that hold no time are recorded, so every read skips the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "find": "Some((lower, upper)) if lower <= upper => (lower, upper),",
+          "replace": "Some((lower, upper)) => (lower, upper),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "function": "archived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_end_is_the_last": {
+      "defect": "The entry says that no row ended before the date of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "find": "first_end: if begun.0 < ceiling { begun.0 } else { ceiling }",
+          "replace": "first_end: ceiling"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "function": "archived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_level_0_file_is_archived": {
+      "defect": "A file that a roll-up still takes leaves for the archive.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "find": "if level <= 0 { return None; }",
+          "replace": "if level < 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/archive_step.rs",
+          "function": "archived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

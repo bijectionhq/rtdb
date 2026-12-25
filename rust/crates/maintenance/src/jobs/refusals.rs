@@ -36,7 +36,7 @@ use logkeeper_contract::effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName, unit_evidence::holds_writes};
 use uuid::Uuid;
 
-use super::refusal_step::{Blame, blame};
+use super::refusal_step::{Blame, Wait, blame};
 use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, LateJob, StarvedJob}, job::HeldFiles, jobs::JobKind};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
@@ -51,14 +51,12 @@ pub(super) const REPEAT: Duration = Duration::from_secs(60);
 
 struct Standing {
     refused: RefusedFile,
-    retry_at: Tick,
-    report_at: Tick,
+    wait: Wait,
 }
 
 /// A table whose files are refused together.
 struct Apart {
-    until: Tick,
-    report_at: Tick,
+    wait: Wait,
     refused: RefusedTable,
 }
 
@@ -73,8 +71,7 @@ struct Unexplained {
 /// A job, no compaction, to which no worker gave a usable reply.
 struct Unanswered {
     refused: RefusedJob,
-    retry_at: Tick,
-    report_at: Tick,
+    wait: Wait,
 }
 
 /// The jobs of a kind and table that wait, because one of them had no memory or ended late.
@@ -94,8 +91,7 @@ impl Paused {
 /// A run that the cold form cannot hold.
 struct Warm {
     refused: RefusedGraduation,
-    retry_at: Tick,
-    report_at: Tick,
+    wait: Wait,
 }
 
 #[derive(Default)]
@@ -144,7 +140,7 @@ impl Refusals {
         if blame == Blame::Table {
             let files = files.into_iter().map(|(_, refused)| refused.file).collect();
             let refused = RefusedTable { database, table: table.1.clone(), files };
-            apart.insert(table, Apart { until: later, report_at, refused: refused.clone() });
+            apart.insert(table, Apart { wait: Wait::new(later, report_at), refused: refused.clone() });
             return vec![Refused::Table(refused)];
         }
         if blame == Blame::Files && !all_judged && one_known {
@@ -157,7 +153,7 @@ impl Refusals {
             later
         };
         files.into_iter().map(|(name, refused)| {
-            held.insert((database, name), Standing { refused: refused.clone(), retry_at, report_at });
+            held.insert((database, name), Standing { refused: refused.clone(), wait: Wait::new(retry_at, report_at) });
             Refused::File(refused)
         }).collect()
     }
@@ -166,10 +162,8 @@ impl Refusals {
     pub(super) fn note_job(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
         let refused = RefusedJob { database, job: job.clone() };
         let mut standings = self.standings();
-        standings.jobs.retain(|standing| now < standing.retry_at && standing.refused != refused);
-        standings.jobs.push(Unanswered {
-            refused: refused.clone(), retry_at: now.saturating_add(RETRY), report_at: now.saturating_add(REPEAT),
-        });
+        standings.jobs.retain(|standing| standing.wait.holds(now) && standing.refused != refused);
+        standings.jobs.push(Unanswered { refused: refused.clone(), wait: Wait::new(now.saturating_add(RETRY), now.saturating_add(REPEAT)) });
         Refused::Job(refused)
     }
 
@@ -198,9 +192,7 @@ impl Refusals {
         let key = (refused.database, name);
         let mut standings = self.standings();
         standings.files.remove(&key);
-        standings.warm.insert(key, Warm {
-            refused: refused.clone(), retry_at: now.saturating_add(RETRY), report_at: now.saturating_add(REPEAT),
-        });
+        standings.warm.insert(key, Warm { refused: refused.clone(), wait: Wait::new(now.saturating_add(RETRY), now.saturating_add(REPEAT)) });
         Refused::Graduation(refused)
     }
 
@@ -209,12 +201,11 @@ impl Refusals {
         let mut standings = self.standings();
         standings.paused.retain(|standing| now < standing.retry_at);
         if standings.paused.iter().any(|standing| standing.holds(database, job)) { return (true, None); }
-        standings.jobs.retain(|standing| now < standing.retry_at);
+        standings.jobs.retain(|standing| standing.wait.holds(now));
         let found = standings.jobs.iter_mut().find(|standing| standing.refused.database == database && standing.refused.job == *job);
         let Some(standing) = found else { return (false, None) };
-        if now < standing.report_at { return (true, None); }
-        standing.report_at = now.saturating_add(REPEAT);
-        (true, Some(Refused::Job(standing.refused.clone())))
+        let asked = standing.wait.asked(now, now.saturating_add(REPEAT));
+        (asked.waits, asked.report.then(|| Refused::Job(standing.refused.clone())))
     }
 
     /// The store keys of the refused files of `database` that `owes` selects.
@@ -260,6 +251,7 @@ impl Refusals {
         let holds = |table: &TableRef, name: &ObjectName| {
             live.get(table).is_some_and(|files| files.as_ref().is_none_or(|files| files.contains(name)))
         };
+        let again = now.saturating_add(REPEAT);
         let mut review = Review::default();
         let mut standings = self.standings();
         standings.files.retain(|(owner, name), standing| {
@@ -268,30 +260,22 @@ impl Refusals {
                 "A file a rewrite could not account for was merged or is gone");
             false
         });
-        standings.apart.retain(|(owner, table), apart| *owner != database || (now < apart.until && live.contains_key(table)));
+        standings.apart.retain(|(owner, table), apart| *owner != database || (apart.wait.holds(now) && live.contains_key(table)));
         standings.paused.retain(|paused| now < paused.retry_at);
         standings.warm.retain(|(owner, name), warm| *owner != database
-            || (now < warm.retry_at && holds(&warm.refused.table, name)));
+            || (warm.wait.holds(now) && holds(&warm.refused.table, name)));
         for ((_, name), warm) in standings.warm.iter_mut().filter(|((owner, _), _)| *owner == database) {
             review.held.warm.insert(*name);
-            if warm.report_at <= now {
-                warm.report_at = now.saturating_add(REPEAT);
-                review.reports.push(Refused::Graduation(warm.refused.clone()));
-            }
+            if warm.wait.asked(now, again).report { review.reports.push(Refused::Graduation(warm.refused.clone())); }
         }
         for ((_, name), standing) in standings.files.iter_mut().filter(|((owner, _), _)| *owner == database) {
-            if standing.report_at <= now {
-                standing.report_at = now.saturating_add(REPEAT);
-                review.reports.push(Refused::File(standing.refused.clone()));
-            }
-            if standing.retry_at <= now { review.held.due.insert(*name); } else { review.held.withheld.insert(*name); }
+            let asked = standing.wait.asked(now, again);
+            if asked.report { review.reports.push(Refused::File(standing.refused.clone())); }
+            if asked.waits { review.held.withheld.insert(*name); } else { review.held.due.insert(*name); }
         }
         for ((_, table), apart) in standings.apart.iter_mut().filter(|((owner, _), _)| *owner == database) {
             review.held.apart.insert(table.clone());
-            if apart.report_at <= now {
-                apart.report_at = now.saturating_add(REPEAT);
-                review.reports.push(Refused::Table(apart.refused.clone()));
-            }
+            if apart.wait.asked(now, again).report { review.reports.push(Refused::Table(apart.refused.clone())); }
         }
         review
     }

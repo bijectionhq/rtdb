@@ -14576,14 +14576,14 @@ verification/verus/due_units/laws.rs	-	verus	keep	r-w1-core	DUE-UNITS-1..2: a fi
 verification/verus/due_units/laws.rs	due_units	verus	keep	r-w1-core	DUE-UNITS-1..2: a file is free of closed units only if each was ruled out, and is owed by the earliest deadline otherwise	design	active
 verification/verus/due_units/proof.rs	-	verus	keep	r-w1-core	DUE-UNITS-1..2: a file is free of closed units only if each was ruled out, and is owed by the earliest deadline otherwise	design	active
 verification/verus/due_units/proof.rs	due_units	verus	keep	r-w1-core	DUE-UNITS-1..2: a file is free of closed units only if each was ruled out, and is owed by the earliest deadline otherwise	design	active
-rust/crates/maintenance/src/jobs/refusal_step.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
-rust/crates/maintenance/src/jobs/refusals.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
-verification/verus/refused_files/area.json	-	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
-verification/verus/refused_files/area.json	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
-verification/verus/refused_files/laws.rs	-	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
-verification/verus/refused_files/laws.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
-verification/verus/refused_files/proof.rs	-	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
-verification/verus/refused_files/proof.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+rust/crates/maintenance/src/jobs/refusal_step.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+rust/crates/maintenance/src/jobs/refusals.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+verification/verus/refused_files/area.json	-	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+verification/verus/refused_files/area.json	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+verification/verus/refused_files/laws.rs	-	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+verification/verus/refused_files/laws.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+verification/verus/refused_files/proof.rs	-	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+verification/verus/refused_files/proof.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..4: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
 rust/crates/database/src/serving/cut_step.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
 rust/crates/database/src/serving.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
 rust/crates/database/src/read/bound.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
@@ -15589,3 +15589,20 @@ verification/verus/vector_hash/laws.rs	-	verus	keep	r-w1-core	The step of the ve
 verification/verus/vector_hash/laws.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
 verification/verus/vector_hash/proof.rs	-	verus	keep	r-w1-core	The step of the vector hash	design	active
 verification/verus/vector_hash/proof.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
+rust/crates/cell/src/pool_reads/still_head.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+rust/crates/cell/src/pool_reads.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+verification/verus/followed_head/area.json	-	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+verification/verus/followed_head/area.json	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+verification/verus/followed_head/laws.rs	-	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+verification/verus/followed_head/laws.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+verification/verus/followed_head/proof.rs	-	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+verification/verus/followed_head/proof.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+rust/crates/maintenance/src/compact/archive_step.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+rust/crates/maintenance/src/compact/cold_tier.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+rust/crates/maintenance/src/job.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+verification/verus/archive_spans/area.json	-	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+verification/verus/archive_spans/area.json	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+verification/verus/archive_spans/laws.rs	-	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+verification/verus/archive_spans/laws.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+verification/verus/archive_spans/proof.rs	-	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
+verification/verus/archive_spans/proof.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active

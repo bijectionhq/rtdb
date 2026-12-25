@@ -1,3 +1,4 @@
+pub(crate) mod archive_step;
 pub mod cold_tier;
 pub(crate) mod decision_step;
 pub(super) mod fate_step;

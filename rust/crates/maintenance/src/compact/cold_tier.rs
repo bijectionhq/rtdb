@@ -26,7 +26,7 @@ use rtdb_value::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::unit_digest::UnitDigest;
 
-use super::decision_step::cold_eligible;
+use super::archive_step::{archived, cold_eligible};
 
 /// Default warm window before aged historical `r<date>` runs graduate to cold Parquet (14 days).
 pub const DEFAULT_WARM_WINDOW_MICROS: i64 = 14 * 86_400 * 1_000_000;
@@ -284,29 +284,13 @@ pub fn select_offloadable_cold_runs(
         if entries.len() >= MAX_COLD_MANIFEST_RUNS {
             break;
         }
-        if trie.key.level() <= 0 {
-            continue;
-        }
-        let Some(date) = trie.key.recency() else {
-            continue;
-        };
-        let Some(ceiling) = partition_ceiling(date) else {
-            continue;
-        };
-        if !cold_eligible(ceiling.0, now.0, warm_micros) {
-            continue;
-        }
-        let (min_system_from, max_system_from) = match trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref()) {
-            Some(tm) => match (tm.min_system_from, tm.max_system_from) {
-                (Some(min_sys), Some(max_sys)) if min_sys <= max_sys => {
-                    (Timestamp(min_sys), Timestamp(max_sys))
-                }
-                _ => (Timestamp(0), ceiling),
-            },
-            None => (Timestamp(0), ceiling),
-        };
-        let min_recency = min_system_from.min(ceiling);
-        let max_recency = ceiling;
+        let ceiling = trie.key.recency().and_then(partition_ceiling);
+        let known = trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref())
+            .and_then(|times| times.min_system_from.zip(times.max_system_from));
+        let Some(spans) = archived(trie.key.level(), ceiling.map(|ceiling| ceiling.0), now.0, warm_micros, known) else { continue };
+        let Some(max_recency) = ceiling else { continue };
+        let min_recency = Timestamp(spans.first_end);
+        let (min_system_from, max_system_from) = (Timestamp(spans.begun.0), Timestamp(spans.begun.1));
         let compartment = compartment_units.get(&trie.key).copied();
         entries.push(ColdRunEntry::from_catalog_trie(
             trie,
@@ -339,7 +323,6 @@ pub async fn publish_cold_manifest_offload(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compact::decision_step::{Disposition, disposition_is_cold_candidate};
 
     const DAY_MICROS: i64 = 86_400 * 1_000_000;
 
@@ -415,13 +398,6 @@ mod tests {
         assert!(policy.with_max_patch_ratio_bps(2_500).is_ok());
         assert!(policy.with_max_patch_ratio_bps(10_000).is_ok());
         assert!(policy.with_max_patch_ratio_bps(10_001).is_err());
-
-        // Disposition helper never promotes non-RouteAt dispositions and handles extreme timestamps without overflow.
-        assert!(!disposition_is_cold_candidate(Disposition::Current, 100 * DAY_MICROS, 14 * DAY_MICROS));
-        assert!(!disposition_is_cold_candidate(Disposition::Masked, 100 * DAY_MICROS, 14 * DAY_MICROS));
-        assert!(disposition_is_cold_candidate(Disposition::RouteAt(10 * DAY_MICROS), 100 * DAY_MICROS, 14 * DAY_MICROS));
-        assert!(!disposition_is_cold_candidate(Disposition::RouteAt(i64::MIN), i64::MIN, DAY_MICROS));
-        assert!(disposition_is_cold_candidate(Disposition::RouteAt(i64::MIN), i64::MAX, DAY_MICROS));
     }
 
     #[test]
