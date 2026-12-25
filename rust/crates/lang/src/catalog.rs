@@ -714,6 +714,10 @@ impl FunctionCatalog {
         }
     }
 
+    /// Every scalar function.
+    #[cfg(test)]
+    pub(crate) fn scalar_defs(&self) -> impl Iterator<Item = &FunctionDef> { self.scalars.values() }
+
     /// Whether a function can have a value beside an argument that is NULL, because it takes the ones that are present.
     pub fn skips_null(&self, id: ScalarId) -> bool {
         matches!(self.scalars.get(&id).map(|def| &def.body), Some(Body::Compute(overloads))

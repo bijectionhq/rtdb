@@ -264,6 +264,55 @@ mod tests {
         }
     }
 
+    /// Every overload of the catalogue, beside a NULL at each place: the value is of the type that the overload declares for
+    /// those arguments. A function that refuses the arguments has nothing to compare.
+    #[test]
+    fn a_function_beside_null_has_the_type_that_it_declares() {
+        fn sample(pattern: &TypePattern) -> Option<Value> {
+            Some(match pattern {
+                TypePattern::Any | TypePattern::Text => Value::Utf8("timezone".into()),
+                TypePattern::Bool => Value::Bool(true),
+                TypePattern::Int | TypePattern::SignedInt | TypePattern::Numeric => Value::I32(1),
+                TypePattern::Date | TypePattern::Temporal => Value::DateDay(1),
+                TypePattern::Timestamp | TypePattern::ZonedTimestamp => Value::instant(1, rtdb_value::logical::TimeUnit::Microsecond, "UTC"),
+                TypePattern::List => Value::list(vec![Value::I32(1)]),
+                TypePattern::Binary => Value::Binary(vec![1]),
+                _ => return None,
+            })
+        }
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let path = vec!["public".to_owned()];
+        let ctx = test_ctx(&effects, &budget, &scope, &path);
+
+        let mut compared = 0;
+        for def in catalog.scalar_defs() {
+            let Body::Compute(overloads) = &def.body else { continue; };
+            for overload in overloads {
+                let patterns = match &overload.params {
+                    Params::Fixed(patterns) => patterns.clone(),
+                    Params::Variadic { min, pattern } => vec![pattern.clone(); (*min).max(2)],
+                    Params::Optional { max, pattern, .. } => vec![pattern.clone(); *max],
+                };
+                for null_at in 0..patterns.len() {
+                    let args: Option<Vec<_>> = patterns.iter().enumerate()
+                        .map(|(at, pattern)| if at == null_at { Some(Value::Null) } else { sample(pattern) }).collect();
+                    let Some(args) = args else { continue; };
+                    let types: Vec<_> = args.iter().map(Value::logical_type).collect();
+                    let Ok(declared) = overload.result.derive(&types) else { continue; };
+                    let Ok(value) = overload.kernel.eval_row(&args, &declared, &ctx) else { continue; };
+                    let actual = value.logical_type();
+                    assert_eq!(declared.join(&actual), declared, "{:?}({types:?}) gives {value:?}", def.id);
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 100, "{compared}");
+    }
+
     #[test]
     fn elementwise_kernel_lifts_to_charged_column() {
         let catalog = FunctionCatalog::builtins();

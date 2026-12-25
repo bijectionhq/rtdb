@@ -49,7 +49,7 @@ fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
     let Some(first) = args.first() else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "current_setting expects 1 or 2 arguments"));
     };
-    if is_null(first) {
+    if args.iter().any(is_null) {
         return Ok(Value::Null);
     }
     let Value::Utf8(name) = first else {

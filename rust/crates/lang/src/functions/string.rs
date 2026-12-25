@@ -447,7 +447,7 @@ fn eval_quote_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else { return Err(str_err("PARSE_IDENT expects 1 or 2 arguments")); };
-    if is_null(first) { return Ok(Value::Null); }
+    if args.iter().any(is_null) { return Ok(Value::Null); }
     let Value::Utf8(s) = first else { return Err(str_err("PARSE_IDENT requires text input")); };
     let names = rtdb_sql_ident::parse_qualified(s)
         .ok_or_else(|| str_err("PARSE_IDENT requires a qualified name of quoted or unquoted identifiers"))?;
