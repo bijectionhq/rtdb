@@ -1,0 +1,96 @@
+{
+  "summary": "Bytes sealed for one place never open as another's. What a seal authenticates is one string for one place: the parts of the binding, each after its length, and for a chunk also the frame's header, the mark of its end and the kind of key. So a damaged header can name another key, but no page of another object, keyring or position opens under it. The cipher's authenticity and SHA-256 are premises.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/seal/src/key_source.rs",
+    "rust/crates/seal/src/frames.rs",
+    "rust/crates/unit-store/src/unit.rs"
+  ],
+  "required_functions": {
+    "proof::place::Place::of": "rust/crates/seal/src/place.rs",
+    "proof::place::Place::push": "rust/crates/seal/src/place.rs",
+    "proof::place::Place::as_bytes": "rust/crates/seal/src/place.rs",
+    "proof::place::chunk_place": "rust/crates/seal/src/place.rs",
+    "proof::laws::a_pushed_part_is_the_last": "verification/verus/sealed_place/laws.rs",
+    "proof::laws::a_place_begins_with_its_purpose": "verification/verus/sealed_place/laws.rs",
+    "proof::laws::one_encoding_has_one_place": "verification/verus/sealed_place/laws.rs",
+    "proof::laws::a_chunk_opens_only_at_its_own_place": "verification/verus/sealed_place/laws.rs",
+    "proof::laws::a_page_opens_only_for_its_own_unit": "verification/verus/sealed_place/laws.rs"
+  },
+  "controls": {
+    "a_part_loses_its_length": {
+      "defect": "Two places whose parts are cut elsewhere have the same bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "        self.encoded.extend_from_slice(&big_endian::encode(length));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chunk_does_not_say_its_frame": {
+      "defect": "A chunk opens in another frame of the same object.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "    place.encoded.extend_from_slice(header);",
+          "replace": "    place.encoded.extend_from_slice(&[0u8; 32]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "function": "chunk_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_chunk_does_not_say_that_it_is_the_last": {
+      "defect": "A frame that was cut after a chunk opens as a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "if last { 1 } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "function": "chunk_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_chunk_does_not_say_its_place": {
+      "defect": "A chunk of one object opens as another's.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "    place.encoded.extend_from_slice(binding);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "function": "chunk_place",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

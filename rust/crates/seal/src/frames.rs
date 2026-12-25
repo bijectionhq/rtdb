@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::{Binding, KeyMaterial, KeySource, Sealed, chunk_nonce::{ChunkNonces, MAX_FRAME_CHUNKS, chunk_nonce}};
+use crate::{Binding, KeyMaterial, KeySource, Sealed, chunk_nonce::{ChunkNonces, MAX_FRAME_CHUNKS, chunk_nonce}, place::chunk_place};
 
 const MAGIC: &[u8; 5] = b"RTDBF";
 /// Frame container wire format version.
@@ -504,13 +504,7 @@ impl Frames {
 }
 
 fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
-    let mut aad = Vec::with_capacity(32 + 1 + 8 + S::DOMAIN.len() + binding.as_bytes().len());
-    aad.extend_from_slice(&header.digest);
-    aad.push(u8::from(chunk + 1 == header.entries.len()));
-    aad.extend_from_slice(&(S::DOMAIN.len() as u64).to_be_bytes());
-    aad.extend_from_slice(S::DOMAIN.as_bytes());
-    aad.extend_from_slice(binding.as_bytes());
-    aad
+    chunk_place(&header.digest, chunk + 1 == header.entries.len(), S::DOMAIN.as_bytes(), binding.as_bytes())
 }
 
 fn seal_chunk<S: KeySource>(

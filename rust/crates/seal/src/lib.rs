@@ -20,6 +20,7 @@ pub mod errors;
 mod chunk_nonce;
 mod frames;
 mod key_source;
+mod place;
 mod record;
 
 pub use chunk_nonce::MAX_FRAME_CHUNKS;

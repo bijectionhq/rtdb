@@ -14003,3 +14003,16 @@ verification/verus/copy_trust/laws.rs	-	verus	keep	r-w1-core	A copy of a unit is
 verification/verus/copy_trust/laws.rs	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
 verification/verus/copy_trust/proof.rs	-	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
 verification/verus/copy_trust/proof.rs	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+rust/crates/seal/src/place.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/seal/src/key_source.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/seal/src/frames.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/unit-store/src/unit.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/seal/src/chunk_nonce.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/value/src/big_endian.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/value/src/framing.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+verification/verus/sealed_place/area.json	-	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+verification/verus/sealed_place/area.json	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+verification/verus/sealed_place/laws.rs	-	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+verification/verus/sealed_place/laws.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+verification/verus/sealed_place/proof.rs	-	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+verification/verus/sealed_place/proof.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active

@@ -6,6 +6,8 @@ use rtdb_value::error::Result;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+use crate::place::Place;
+
 /// A statically typed key source.
 ///
 /// Key-source marker types are declared by their owning crates (for example `rtdb-keys` and
@@ -133,17 +135,11 @@ impl<S: KeySource> Sealed<S> {
 /// Every part is length-prefixed with its big-endian `u64` length so distinct tuples cannot
 /// collide across field boundaries.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Binding {
-    encoded: Vec<u8>,
-}
+pub struct Binding(Place);
 
 impl Binding {
     pub fn new(purpose: &'static str) -> Self {
-        let mut binding = Self {
-            encoded: Vec::with_capacity(8 + purpose.len()),
-        };
-        binding.push_part(purpose.as_bytes());
-        binding
+        Self(Place::of(purpose.as_bytes()))
     }
 
     pub fn with_part(mut self, part: &[u8]) -> Self {
@@ -160,11 +156,10 @@ impl Binding {
     }
 
     pub fn push_part(&mut self, part: &[u8]) {
-        self.encoded.extend_from_slice(&(part.len() as u64).to_be_bytes());
-        self.encoded.extend_from_slice(part);
+        self.0.push(part);
     }
 
     pub fn as_bytes(&self) -> &[u8] {
-        &self.encoded
+        self.0.as_bytes()
     }
 }
