@@ -1077,7 +1077,7 @@ impl WriterHandle {
         let now = self.monotonic.now();
         let wall = self.wall.now().as_micros();
         let (wake, expired) = if refusal.code == rtdb_tx::errors::BINDING_REPLAN {
-            (now.saturating_add(PARK_POLL), in_place_of(&refusal, binding_incomplete()))
+            (now.saturating_add(PARK_POLL), binding_incomplete().in_place_of(&refusal))
         } else if refusal.code == rtdb_tx::errors::RESERVATION_DEFERRED
             && let Some(until) = refusal.context.get("until-micros").and_then(|until| until.as_i64())
         {
@@ -1109,7 +1109,7 @@ impl WriterHandle {
             read = own.look_up() => match read {
                 Ok(true) => Ok(()),
                 Ok(false) => Err(refusal),
-                Err(ending) => Err(in_place_of(&refusal, ending)),
+                Err(ending) => Err(ending.in_place_of(&refusal)),
             },
         }
     }
@@ -4301,14 +4301,7 @@ fn lost(loss: asked::Loss) -> Anomaly {
 }
 
 /// The refusal of a write before the writer compared its key.
-fn uncompared(refused: Anomaly) -> Anomaly {
-    asked::left(asked::Key::Uncompared, refused, Anomaly::with_prior_use_unknown)
-}
-
-/// `ending` in the place of `refusal`, which the writer answered: whoever hears it learns as much of the key.
-pub(super) fn in_place_of(refusal: &Anomaly, ending: Anomaly) -> Anomaly {
-    asked::left(asked::Key::after(refusal.prior_use_unknown()), ending, Anomaly::with_prior_use_unknown)
-}
+fn uncompared(refused: Anomaly) -> Anomaly { refused.with_key(rtdb_value::error::Key::Uncompared) }
 
 pub fn pipeline_closed() -> Anomaly {
     Anomaly::from_code(

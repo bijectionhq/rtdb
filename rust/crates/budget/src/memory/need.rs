@@ -58,7 +58,7 @@ pub fn end_of_write(error: Anomaly) -> Anomaly {
     if error.overload() != Some(Overload::UnpublishedBytes) || sizes(&error).is_none() { return error; }
     let ended = Anomaly::from_code(READ_OVER_MEMORY,
         "This write reads and stores more bytes than this node lets one write hold, and a repeat does not help");
-    if error.prior_use_unknown() { ended.with_prior_use_unknown() } else { ended }
+    ended.in_place_of(&error)
 }
 
 /// `error` as the end of a read: lasting, if the read needs more memory than its budget ever gives. The sizes also count rows

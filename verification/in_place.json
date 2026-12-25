@@ -1208,7 +1208,11 @@
         "rtdb_value::order::number::compare": "rust/crates/value/src/order/number.rs",
         "rtdb_value::time::row_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
         "rtdb_value::time::row_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
-        "rtdb_value::row_fate::row_fate": "rust/crates/value/src/row_fate.rs"
+        "rtdb_value::row_fate::row_fate": "rust/crates/value/src/row_fate.rs",
+        "rtdb_value::error::Anomaly::with_key": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::Anomaly::in_place_of": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::key::Key::after": "rust/crates/value/src/error/key.rs",
+        "rtdb_value::error::key::Key::left": "rust/crates/value/src/error/key.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -2686,6 +2690,30 @@
           "file": "rust/crates/value/src/row_fate.rs",
           "find": "RowRead::NoAnswer(why) => RowFate::Again(why),",
           "replace": "RowRead::NoAnswer(_) => RowFate::Hidden,"
+        },
+        "an_uncompared_key_leaves_no_mark": {
+          "function": "rtdb_value::error::key::Key::left",
+          "file": "rust/crates/value/src/error/key.rs",
+          "find": "Key::Uncompared => open(error),",
+          "replace": "Key::Uncompared => error,"
+        },
+        "a_refusal_in_doubt_counts_as_compared": {
+          "function": "rtdb_value::error::key::Key::after",
+          "file": "rust/crates/value/src/error/key.rs",
+          "find": "if in_doubt { Key::Uncompared } else { Key::Compared }",
+          "replace": "Key::Compared"
+        },
+        "the_state_of_the_key_is_ignored": {
+          "function": "rtdb_value::error::Anomaly::with_key",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "        key.left(self, Self::with_prior_use_unknown)\n",
+          "replace": "        self\n"
+        },
+        "a_replaced_refusal_loses_its_doubt": {
+          "function": "rtdb_value::error::Anomaly::in_place_of",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "self.with_key(Key::after(refusal.prior_use_unknown()))",
+          "replace": "self.with_key(Key::Compared)"
         }
       }
     },

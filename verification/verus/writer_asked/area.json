@@ -22,12 +22,12 @@
     "proof::laws::a_queued_step_carries_its_own_reply": "verification/verus/writer_asked/laws.rs",
     "proof::laws::a_deciding_reply_is_the_callers": "verification/verus/writer_asked/laws.rs",
     "proof::asked::keyed": "rust/crates/writer/src/pipeline/writer/asked.rs",
-    "proof::asked::left": "rust/crates/writer/src/pipeline/writer/asked.rs",
     "proof::asked::Asked::key": "rust/crates/writer/src/pipeline/writer/asked.rs",
-    "proof::asked::Key::after": "rust/crates/writer/src/pipeline/writer/asked.rs",
     "proof::laws::a_key_that_nobody_compared_stays_in_doubt": "verification/verus/writer_asked/laws.rs",
     "proof::laws::a_replaced_refusal_stays_in_doubt": "verification/verus/writer_asked/laws.rs",
-    "proof::laws::a_queued_key_says_so": "verification/verus/writer_asked/laws.rs"
+    "proof::laws::a_queued_key_says_so": "verification/verus/writer_asked/laws.rs",
+    "proof::key::Key::left": "rust/crates/value/src/error/key.rs",
+    "proof::key::Key::after": "rust/crates/value/src/error/key.rs"
   },
   "controls": {
     "a_lost_publication_is_refused": {
@@ -52,7 +52,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "Loss::Unsent { ended: true, asked } => left(asked.key(), ended(), open),",
+          "find": "Loss::Unsent { ended: true, asked } => asked.key().left(ended(), open),",
           "replace": "Loss::Unsent { ended: true, .. } => unknown(),"
         }
       ],
@@ -69,8 +69,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "left(asked.key(), ended(), open)",
-          "replace": "left(asked.key(), closed(), open)"
+          "find": "asked.key().left(ended(), open)",
+          "replace": "asked.key().left(closed(), open)"
         }
       ],
       "expect": [
@@ -222,7 +222,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "left(asked.key(), ended(), open)",
+          "find": "asked.key().left(ended(), open)",
           "replace": "ended()"
         }
       ],
@@ -238,14 +238,14 @@
       "defect": "A refusal made before the key was compared keeps its plain word.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "file": "rust/crates/value/src/error/key.rs",
           "find": "Key::Uncompared => open(error),",
           "replace": "Key::Uncompared => error,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "file": "rust/crates/value/src/error/key.rs",
           "function": "left",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "A client whose key was compared is sent to look for an outcome.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "file": "rust/crates/value/src/error/key.rs",
           "find": "Key::Absent | Key::Compared => error,",
           "replace": "Key::Absent | Key::Compared => open(error),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "file": "rust/crates/value/src/error/key.rs",
           "function": "left",
           "category": "postcondition not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "The writer said that an earlier send may stand, and the refusal in its place says that the key was compared.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "file": "rust/crates/value/src/error/key.rs",
           "find": "if in_doubt { Key::Uncompared } else { Key::Compared }",
           "replace": "if in_doubt { Key::Compared } else { Key::Compared }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "file": "rust/crates/value/src/error/key.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }

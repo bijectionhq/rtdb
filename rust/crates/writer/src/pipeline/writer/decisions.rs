@@ -1429,7 +1429,7 @@ impl WriterCore {
             "This attempt erased nothing, the request is not at fault, and a repeat changes nothing. {why}: {cause}"));
         self.options.incidents.record(rtdb_observe::Incident::new(metric, refused.code.name, refused.to_string())
             .with_database(self.options.database.to_string()));
-        Some(super::in_place_of(cause, refused))
+        Some(refused.in_place_of(cause))
     }
 
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure

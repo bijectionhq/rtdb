@@ -5,13 +5,15 @@
 //! says by itself what its loss means.
 //!
 //! Nor may it be told that a request was not applied when nobody compared its key: an earlier send under that key may stand.
-//! So whoever ends a request says what is known of its [`Key`], and [`left`] marks the refusal of an uncompared one.
+//! So whoever ends a request says what is known of its [`Key`], and [`Key::left`] marks the refusal of an uncompared one.
 //! `verification/verus/writer_asked` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+use rtdb_value::error::Key;
 
 /// What a request asks of the writer, as far as the loss of its answer matters.
 #[derive(Clone, Copy)]
@@ -23,18 +25,6 @@ pub(super) enum Asked {
     Keyed,
     /// It has a key and decides a write: a Submit or a Publish.
     Write,
-}
-
-/// What is known of the key of a request that ends.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum Key {
-    /// The request has none.
-    Absent,
-    /// Nobody compared it with everything that the log holds under it, so an earlier send may stand.
-    Uncompared,
-    /// The writer compared it, and no earlier send was applied.
-    Compared,
 }
 
 /// Where a request was lost.
@@ -101,17 +91,6 @@ impl Asked {
             Asked::Step => Key::Absent,
             Asked::Keyed | Asked::Write => Key::Uncompared,
         }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Key {
-    /// What the writer's own refusal says of the key. `in_doubt` is its mark that an earlier send may stand.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures (out is Uncompared) == in_doubt, (out is Compared) == !in_doubt,
-    ))]
-    pub(super) fn after(in_doubt: bool) -> Self {
-        if in_doubt { Key::Uncompared } else { Key::Compared }
     }
 }
 
@@ -191,20 +170,6 @@ pub(super) fn decided<R, C, S>(
     Queued { submission: carry(made), asked: Asked::Write }
 }
 
-/// The refusal that ends a request, as its caller hears it: `open` marks it where nobody compared the key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires call_requires(open, (error,)),
-    ensures
-        key is Uncompared ==> call_ensures(open, (error,), out),
-        !(key is Uncompared) ==> out == error,
-))]
-pub(super) fn left<E>(key: Key, error: E, open: impl FnOnce(E) -> E) -> E {
-    match key {
-        Key::Uncompared => open(error),
-        Key::Absent | Key::Compared => error,
-    }
-}
-
 /// What the caller of a lost request is told: `unknown` exactly when the request may have applied, and otherwise `ended`
 /// when the writer was ended, or `closed`. A request with a key hears each of these two through `open`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -222,9 +187,9 @@ pub(super) fn told<E>(
 ) -> E {
     match loss {
         Loss::Unanswered(Asked::Write) => unknown(),
-        Loss::Unsent { ended: true, asked } => left(asked.key(), ended(), open),
-        Loss::Unsent { ended: false, asked } => left(asked.key(), closed(), open),
-        Loss::Unanswered(asked) => left(asked.key(), closed(), open),
+        Loss::Unsent { ended: true, asked } => asked.key().left(ended(), open),
+        Loss::Unsent { ended: false, asked } => asked.key().left(closed(), open),
+        Loss::Unanswered(asked) => asked.key().left(closed(), open),
     }
 }
 
@@ -244,14 +209,6 @@ mod tests {
             assert_eq!(told(Loss::Unsent { ended: true, asked }), "ended?");
             assert_eq!(told(Loss::Unsent { ended: false, asked }), "closed?");
         }
-    }
-
-    #[test]
-    fn a_refusal_in_the_place_of_another_keeps_its_doubt() {
-        let left = |key| left(key, "deadline".to_owned(), |error| error + "?");
-        assert_eq!(left(Key::after(true)), "deadline?");
-        assert_eq!(left(Key::after(false)), "deadline");
-        assert_eq!(left(Key::Absent), "deadline");
     }
 
     #[test]

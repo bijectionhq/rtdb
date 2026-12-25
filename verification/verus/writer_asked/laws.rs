@@ -1,5 +1,6 @@
 // What the requests of a writer handle rely on (`rtdb_writer::pipeline::writer`, `ports`).
-use crate::asked::{boxed, decided, handed, keyed, left, step, told, Asked, Deciding, Key, Loss};
+use crate::asked::{boxed, decided, handed, keyed, step, told, Asked, Deciding, Loss};
+use crate::key::Key;
 use vstd::prelude::*;
 
 verus! {
@@ -70,7 +71,7 @@ pub fn a_key_that_nobody_compared_stays_in_doubt(gone: bool) {
 /// Whatever ends a request in the place of the writer's refusal is as much in doubt as that refusal was, and no more.
 pub fn a_replaced_refusal_stays_in_doubt(in_doubt: bool) {
     let open = |error: (u8, bool)| -> (out: (u8, bool)) ensures out == (error.0, true) { (error.0, true) };
-    let out = left(Key::after(in_doubt), (1u8, false), open);
+    let out = Key::after(in_doubt).left((1u8, false), open);
     assert(out == (1u8, in_doubt));
 }
 

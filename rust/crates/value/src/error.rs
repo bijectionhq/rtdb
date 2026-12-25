@@ -13,6 +13,9 @@ mod diagnostics;
 pub use diagnostics::Diagnostics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key;
+pub use key::Key;
 mod after_apply;
 pub use after_apply::{AfterApply, MayStand};
 mod facts;
@@ -667,12 +670,33 @@ impl Anomaly {
 
     /// Preserves the refusal's reason and marks the outcome of the key indeterminate.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.leaves_open(), out.kind == self.kind, out.code == self.code, out.message == self.message,
+        out.is_doubted(), out.leaves_open(), out.kind == self.kind, out.code == self.code, out.message == self.message,
         out.context == self.context, out.waits_for_nothing() == self.waits_for_nothing(),
     ))]
     pub fn with_prior_use_unknown(mut self) -> Self {
         self.diagnostics.mark_prior_use_unknown();
         self
+    }
+
+    /// This refusal as the end of a request whose key stands at `key`: marked exactly where nobody compared it. It takes no
+    /// mark away.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        key is Uncompared ==> out.is_doubted(),
+        !(key is Uncompared) ==> out == self,
+        out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
+    ))]
+    pub fn with_key(self, key: Key) -> Self {
+        key.left(self, Self::with_prior_use_unknown)
+    }
+
+    /// This refusal in the place of `refusal`, which the writer answered: whoever hears it learns as much of the key.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        refusal.is_doubted() ==> out.is_doubted(),
+        !refusal.is_doubted() ==> out == self,
+        out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
+    ))]
+    pub fn in_place_of(self, refusal: &Self) -> Self {
+        self.with_key(Key::after(refusal.prior_use_unknown()))
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is MayHaveApplied <==> self.leaves_open()))]
