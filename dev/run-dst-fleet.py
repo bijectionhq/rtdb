@@ -470,6 +470,7 @@ def run_test_filter(
         env.pop(f"{prefix}_SHARD", None)
     for key in ("RTDB_DST_SEED", "RTDB_DST_MASK", "RTDB_DST_FLEET_SHARD"):
         env.pop(key, None)
+    env.setdefault("RUST_MIN_STACK", "33554432")
     env.update(extra_env)
     t0 = time.monotonic()
     try:

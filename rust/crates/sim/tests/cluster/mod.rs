@@ -730,6 +730,50 @@ async fn attach_with_retry(
         .unwrap_or_else(|err| panic!("attach({name}) in {phase} failed after retries: {err:?}"))
 }
 
+/// Attaches `name` to whichever of `(primary, standby)` currently owns it by rendezvous rank in the
+/// pool, returning `(attachment, swapped)` where `swapped` is true when `standby` is the owner.
+async fn attach_pool_owner_with_retry(
+    primary: &HostHandle,
+    standby: &HostHandle,
+    name: &str,
+    phase: &str,
+    effects: &rtdb_effects::Effects,
+) -> (rtdb_host::handle::Attachment, bool) {
+    for attempt in 0..96 {
+        match primary.attach(name).await {
+            Ok(attachment) => return (attachment, false),
+            Err(err) if matches!(err.kind, Kind::Fault(_)) => {
+                panic!("attach({name}) in {phase} hit internal fault on attempt {attempt}: {err:?}");
+            }
+            Err(err) if err.code == rtdb_host::errors::NOT_SERVED => {
+                match standby.attach(name).await {
+                    Ok(attachment) => return (attachment, true),
+                    Err(err2) if matches!(err2.kind, Kind::Fault(_)) => {
+                        panic!("attach({name}) standby in {phase} hit internal fault on attempt {attempt}: {err2:?}");
+                    }
+                    Err(err2) => {
+                        let wait = err2
+                            .retry_after()
+                            .map(|d| d.min(Duration::from_millis(1_200)))
+                            .unwrap_or_else(|| backoff::delay(200, attempt));
+                        effects.monotonic().sleep(wait).await;
+                    }
+                }
+            }
+            Err(err) => {
+                let wait = err
+                    .retry_after()
+                    .map(|d| d.min(Duration::from_millis(1_200)))
+                    .unwrap_or_else(|| backoff::delay(200, attempt));
+                effects.monotonic().sleep(wait).await;
+            }
+        }
+    }
+    let err_a = primary.attach(name).await.err();
+    let err_b = standby.attach(name).await.err();
+    panic!("attach({name}) in {phase} failed on both pool nodes after retries: primary={err_a:?}, standby={err_b:?}");
+}
+
 async fn assemble_with_retry<F, Fut>(
     make_spec: impl Fn() -> ProcessSpec,
     make_providers: F,
@@ -1188,8 +1232,17 @@ impl Cluster {
                 _ => {}
             }
 
-            // Attach node_a (fails over from the killed parent writer's live WAL tail!).
-            let att_a = attach_with_retry(&node_a, "simdb", &label, &effects).await;
+            // Attach whichever pool node owns `simdb` by rendezvous rank (fails over from the killed
+            // parent writer's live WAL tail!) and orient `(node_a, node_b)` as `(owner, standby)`.
+            let (mut node_a, mut node_a_task, mut node_a_name) = (node_a, node_a_task, node_a_name);
+            let (mut node_b, mut node_b_task, mut node_b_name) = (node_b, node_b_task, node_b_name);
+            let (att_a, swapped) =
+                attach_pool_owner_with_retry(&node_a, &node_b, "simdb", &label, &effects).await;
+            if swapped {
+                std::mem::swap(&mut node_a, &mut node_b);
+                std::mem::swap(&mut node_a_task, &mut node_b_task);
+                std::mem::swap(&mut node_a_name, &mut node_b_name);
+            }
             let cat_a = att_a.catalog().to_owned();
             self.failover_count += 1;
             features |= DistFeature::FailoverDuringPendingWalTail.bit();
