@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{algebra::heap, time::{EventHeader, row_rank::{RowRank, precedes}}};
+use rtdb_value::{algebra::{cut, heap}, time::{EventHeader, row_rank::{RowRank, precedes}}};
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::time::row_rank::{no_later, one_order};
@@ -92,6 +92,79 @@ proof fn one_fewer_stands(before: Seq<Head>, gone: Head, next: Option<Head>, aft
     assert(Multiset::singleton(gone).subset_of(left));
 }
 
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The ids of the rows of a page never fall.
+pub open spec fn ascending(ids: Seq<u128>) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < ids.len() ==> #[trigger] ids[i] <= #[trigger] ids[j]
+}
+
+/// `id_at` reads the id of a row of the page, or refuses.
+pub open spec fn reads_ids<E, F: Fn(usize) -> Result<u128, E>>(id_at: F, ids: Seq<u128>) -> bool {
+    &&& forall|row: usize| #[trigger] call_requires(id_at, (row,))
+    &&& forall|row: usize, out: Result<u128, E>| #[trigger] call_ensures(id_at, (row,), out)
+        ==> (out matches Ok(id) ==> row < ids.len() && id == ids[row as int])
+}
+
+}
+
+/// The first row after `row` of another id in a page of `rows` rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(ids): Ghost<Seq<u128>>
+    requires row < rows, rows == ids.len(), ascending(ids), ids[row as int] == id, reads_ids(id_at, ids),
+    ensures
+        out matches Ok(Some(next)) ==> row < next < rows && id < ids[next as int]
+            && forall|i: int| row <= i < next ==> #[trigger] ids[i] == id,
+        out matches Ok(None) ==> forall|i: int| row <= i < rows ==> #[trigger] ids[i] == id,
+))]
+pub(crate) fn later_row<E, F: Fn(usize) -> Result<u128, E>>(row: usize, rows: usize, id: u128, id_at: F) -> Result<Option<usize>, E> {
+    // Most rows have few versions, so the next two places are read before the search.
+    let mut from = row + 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row < from <= rows, rows == ids.len(), ascending(ids), reads_ids(id_at, ids),
+            forall|i: int| row <= i < from ==> #[trigger] ids[i] == id,
+        decreases rows - from,
+    ))]
+    while from < rows && from - row < 3 {
+        let here = match id_at(from) { Ok(here) => here, Err(refusal) => return Err(refusal) };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(ids[row as int] <= ids[from as int]); }
+        if id < here { return Ok(Some(from)); }
+        from += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost still = |place: usize| ids[place as int] <= id; }
+    let same = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(held) ==> held == (ids[place as int] <= id)))]
+        |place: usize| -> Result<bool, E> { match id_at(place) { Ok(here) => Ok(here <= id), Err(refusal) => Err(refusal) } }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(still) }
+    let found = cut::try_partition_places(from, rows, same);
+    match found {
+        Ok(next) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let all = cut::places(rows as int);
+                assert forall|i: int, j: int| from <= i < j < rows && still(#[trigger] all[j]) implies still(#[trigger] all[i]) by {
+                    assert(all[i] == i as usize && all[j] == j as usize);
+                    assert(ids[i] <= ids[j]);
+                }
+                assert(cut::descends(all, still, from as int, rows as int));
+                assert forall|i: int| row <= i < next implies #[trigger] ids[i] == id by {
+                    assert(ids[row as int] <= ids[i]);
+                    if from <= i { assert(still(all[i]) && all[i] == i as usize); }
+                }
+                if next < rows { assert(!still(all[next as int]) && all[next as int] == next); }
+            }
+            Ok(if next < rows { Some(next) } else { None })
+        }
+        Err(refusal) => Err(refusal),
+    }
 }
 
 /// Puts the first head of the pages in front.
@@ -254,6 +327,15 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn the_next_row_is_the_first_of_a_later_id() {
+        let ids = [1, 1, 3, 3, 3, 3, 3, 8_u128];
+        let next = |row: usize| later_row(row, ids.len(), ids[row], |at| ids.get(at).copied().ok_or(())).unwrap();
+        let later: Vec<_> = (0..ids.len()).map(next).collect();
+        assert_eq!(later, [Some(2), Some(2), Some(7), Some(7), Some(7), Some(7), Some(7), None]);
+        assert_eq!(later_row(0, 9, 1, |at| if at < 5 { Ok(1) } else { Err(at) }), Err(6));
     }
 
     #[test]

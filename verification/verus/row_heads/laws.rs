@@ -1,5 +1,5 @@
 use crate::row_heads::{Head, arranged, first_of, take};
-use crate::version_rank::{newer, no_later, one_order};
+use crate::version_rank::{RowRank, newer, no_later, one_order};
 use vstd::prelude::*;
 
 verus! {
@@ -29,6 +29,23 @@ proof fn two_places_are_two_ranks(a: Head, b: Head)
     ensures no_later(a.rank, b.rank) != no_later(b.rank, a.rank),
 {
     one_order(a.rank, b.rank, b.rank);
+}
+
+/// LAW ROW-HEADS-3. Where no row of a page has to be read before its neighbour, the rows of the page stand in the order of
+/// a read, and their ids never fall.
+proof fn neighbours_order_a_page(ranks: Seq<RowRank>, i: int, j: int)
+    requires
+        0 <= i <= j < ranks.len(),
+        forall|at: int| 0 <= at && at + 1 < ranks.len() ==> no_later(#[trigger] ranks[at], ranks[at + 1]),
+    ensures no_later(ranks[i], ranks[j]), ranks[i].0 <= ranks[j].0,
+    decreases j - i,
+{
+    one_order(ranks[i], ranks[i], ranks[i]);
+    if i < j {
+        neighbours_order_a_page(ranks, i, j - 1);
+        assert(no_later(ranks[j - 1], ranks[j - 1 + 1]));
+        one_order(ranks[i], ranks[j - 1], ranks[j]);
+    }
 }
 
 }

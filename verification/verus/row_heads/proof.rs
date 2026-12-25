@@ -5,7 +5,9 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/algebra/heap.rs"]
 pub mod algebra_heap;
-pub mod algebra { pub use crate::algebra_heap as heap; }
+#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+pub mod algebra_cut;
+pub mod algebra { pub use crate::{algebra_cut as cut, algebra_heap as heap}; }
 
 #[path = "../../../rust/crates/value/src/time/row_rank.rs"]
 pub mod version_rank;

@@ -14700,3 +14700,4 @@ verification/verus/names_once/proof.rs	names_once	verus	keep	r-w4-query	The name
 rust/crates/resolve/src/resolver/transaction_sql.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
 rust/crates/unit-store/src/publication/lease.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
 rust/crates/unit-store/src/publication/lease_step.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+rust/crates/value/src/algebra/cut.rs	row_heads	verus	keep	r-w4-query	RTDB.Repr.Heap: a scan reads the versions of a row newest first over all its pages, each row of a page once, and leaves an answered row in every page and no other row [spec/read.allium]	design	active

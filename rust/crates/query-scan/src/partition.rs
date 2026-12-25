@@ -286,18 +286,11 @@ impl ActiveRows {
     }
     /// The first row of a later id at or below `upper`, where the page stands at `head`.
     fn after_iid(&self, head: Head, upper: Iid) -> Result<Option<Head>> {
-        let (_, _, _, source, row, place) = head.rank;
-        let start = row + 1;
-        for ordinal in start..self.len().min(start.saturating_add(2)) {
-            let header = self.header(ordinal)?;
-            if header.iid > head.header.iid {
-                return Ok((header.iid <= upper).then(|| standing(header, (source, ordinal, place))));
-            }
-        }
-        let low = self.seek(start.saturating_add(2).min(self.len()), |header| header.iid <= head.header.iid)?;
-        if low == self.len() { return Ok(None); }
-        let header = self.header(low)?;
-        Ok((header.iid <= upper).then(|| standing(header, (source, low, place))))
+        let (id, _, _, source, row, place) = head.rank;
+        let id_at = |row| self.header(row).map(|header| u128::from_be_bytes(header.iid.0));
+        let Some(next) = row_heads::later_row(row, self.len(), id, id_at)? else { return Ok(None); };
+        let header = self.header(next)?;
+        Ok((header.iid <= upper).then(|| standing(header, (source, next, place))))
     }
 
     /// The first row from `start` on that is not `before`.

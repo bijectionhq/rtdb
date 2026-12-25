@@ -1,5 +1,5 @@
 {
-  "summary": "In which order a scan reads the rows of several pages. Each page stands at one row. The row read next is one that no page's row has to be read before: the least id, and of it the newest version (precedes, take). Its page goes on and no other page moves. A scan that has the answer of a row leaves its older versions: each page that stood at one goes on to a row of a later id, and no other page moves (leave_row). The heap is the one of rtdb_value (algebra::heap). Read, not proved: that the rows of a page stand in this order (check_page_order asks precedes of each two neighbours), that after_iid gives the first row of a later id, and that rank takes the version of a header by EventHeader::precedence.",
+  "summary": "In which order a scan reads the rows of several pages. Each page stands at one row. The row read next is one that no page's row has to be read before: the least id, and of it the newest version (precedes, take). Its page goes on and no other page moves. A scan that has the answer of a row leaves its older versions: each page that stood at one goes on to a row of a later id, and no other page moves (leave_row). The heap is the one of rtdb_value (algebra::heap). The next row of a page is the first of a later id (later_row), where its ids never fall, which follows once no row precedes its neighbour (LAW ROW-HEADS-3), as check_page_order asks of a page of a file. Read, not proved: that the rows of a live page stand in this order, and that rank takes the version of a header by EventHeader::precedence.",
   "caller_sources": [
     "rust/crates/query-scan/src/partition.rs",
     "rust/crates/query-scan/src/source.rs",
@@ -18,7 +18,9 @@
     "proof::version_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
     "proof::version_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
     "proof::laws::the_newest_version_that_waits_is_read": "verification/verus/row_heads/laws.rs",
-    "proof::laws::two_places_are_two_ranks": "verification/verus/row_heads/laws.rs"
+    "proof::laws::two_places_are_two_ranks": "verification/verus/row_heads/laws.rs",
+    "proof::row_heads::later_row": "rust/crates/query-scan/src/row_heads.rs",
+    "proof::laws::neighbours_order_a_page": "verification/verus/row_heads/laws.rs"
   },
   "controls": {
     "an_older_version_is_read_first": {
@@ -119,6 +121,23 @@
         {
           "file": "rust/crates/query-scan/src/row_heads.rs",
           "function": "arrange",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_with_a_row_of_many_versions": {
+      "defect": "A page ends with a row of more than three versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "find": "            Ok(if next < rows { Some(next) } else { None })",
+          "replace": "            Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "function": "later_row",
           "category": "postcondition not satisfied"
         }
       ]

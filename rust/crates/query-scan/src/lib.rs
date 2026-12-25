@@ -7,6 +7,7 @@
 mod fragment;
 mod observation;
 mod page_metadata;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_range;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_skip;

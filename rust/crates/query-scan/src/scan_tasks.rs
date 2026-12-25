@@ -4,7 +4,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::iid_bounds::child_ends;
 use rtdb_value::{id::Iid, error::Result};
 
-use crate::page_range::PageRange;
+use crate::page_range::{PageRange, pages_of_part};
 
 pub const SCAN_LOOK_AHEAD_TASKS: usize = 63;
 const READY_TASK_BYTES: usize = SCAN_LOOK_AHEAD_TASKS * std::mem::size_of::<ScanTask>() + 256;
@@ -79,7 +79,7 @@ impl ScanTaskPlan {
                 if count == 0 { continue; }
                 let reservation = self.memory.reserve(index_bytes(count)?)?;
                 let mut pages = Vec::with_capacity(count);
-                pages.extend(work.task.pages.iter().copied().filter(|index|self.ranges[*index].intersects(range)));
+                pages_of_part(&self.ranges, &work.task.pages, range, &mut pages);
                 *child = Some(Work { task: ScanTask { range,pages,_reservation: reservation },depth: work.depth + 1 });
             }
             self.stack.pop();

@@ -1,5 +1,5 @@
 {
-  "summary": "The range of ids of a page and of a scan task. A range confined to a share holds exactly the ids that both hold. Two ranges that do not intersect have no id in common, so a task that leaves such a page out loses no row. A page that contains a task's range holds every id of it, so a task whose pages all do need not be split. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
+  "summary": "The range of ids of a page and of a scan task. A range confined to a share holds exactly the ids that both hold. Two ranges that do not intersect have no id in common, so a task that leaves such a page out loses no row. A page that contains a task's range holds every id of it, so a task whose pages all do need not be split. Where a task is split, each part has every page of the task that may hold one of its ids, in the order of the task (pages_of_part). The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
   "caller_sources": [
     "rust/crates/query-scan/src/scan_tasks.rs",
     "rust/crates/query-scan/src/partition.rs"
@@ -13,7 +13,9 @@
     "proof::page_range::PageRange::confined": "rust/crates/query-scan/src/page_range.rs",
     "proof::page_range::PageRange::intersects": "rust/crates/query-scan/src/page_range.rs",
     "proof::page_range::PageRange::contains": "rust/crates/query-scan/src/page_range.rs",
-    "proof::iid_native::before": "rust/crates/format/src/iid_native.rs"
+    "proof::iid_native::before": "rust/crates/format/src/iid_native.rs",
+    "proof::page_range::a_part_has_each_page_of_its_ids": "rust/crates/query-scan/src/page_range.rs",
+    "proof::page_range::pages_of_part": "rust/crates/query-scan/src/page_range.rs"
   },
   "controls": {
     "a_share_reads_past_its_end": {
@@ -69,6 +71,23 @@
           "file": "rust/crates/query-scan/src/page_range.rs",
           "function": "contains",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_first_page_of_a_task_is_in_no_part": {
+      "defect": "A part never takes the first page of the task.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "    proof! { assert(pages@.take(at as int) =~= pages@); }\n",
+          "replace": "    proof! { assert(pages@.take(at as int) =~= pages@); }\n    if pages.len() == 1 { into.clear(); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "function": "pages_of_part",
+          "category": "postcondition not satisfied"
         }
       ]
     }

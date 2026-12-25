@@ -113,6 +113,63 @@ impl PageRange {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A page `ranges[page]` may hold an id of `part`.
+pub open spec fn meets(ranges: Seq<PageRange>, part: PageRange) -> spec_fn(usize) -> bool {
+    |page: usize| !lex::before(part.upper.0@, ranges[page as int].lower.0@) && !lex::before(ranges[page as int].upper.0@, part.lower.0@)
+}
+
+/// A page of a task that holds an id of a part of the task is one of the pages of the part.
+pub proof fn a_part_has_each_page_of_its_ids(ranges: Seq<PageRange>, pages: Seq<usize>, part: PageRange, at: int, id: Seq<u8>)
+    requires 0 <= at < pages.len(), ranges[pages[at] as int].holds(id), part.holds(id),
+    ensures pages.filter(meets(ranges, part)).contains(pages[at]),
+{
+    let page = ranges[pages[at] as int];
+    lex::chained(page.lower.0@, id, part.upper.0@);
+    lex::chained(part.lower.0@, id, page.upper.0@);
+    assert(meets(ranges, part)(pages[at]));
+    pages.lemma_filter_contains(meets(ranges, part), at);
+}
+
+}
+
+/// Adds to `into` the pages of a task that may hold an id of one of its parts, in their order.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        old(into)@.len() == 0,
+        forall|i: int| 0 <= i < pages@.len() ==> (#[trigger] pages@[i]) < ranges@.len(),
+    ensures final(into)@ == pages@.filter(meets(ranges@, part)),
+))]
+pub(crate) fn pages_of_part(ranges: &[PageRange], pages: &[usize], part: PageRange, into: &mut Vec<usize>) {
+    let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(Seq::filter);
+        assert(into@ =~= pages@.take(0).filter(meets(ranges@, part)));
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= pages@.len(),
+            forall|i: int| 0 <= i < pages@.len() ==> (#[trigger] pages@[i]) < ranges@.len(),
+            into@ == pages@.take(at as int).filter(meets(ranges@, part)),
+        decreases pages@.len() - at,
+    ))]
+    while at < pages.len() {
+        let page = pages[at];
+        if ranges[page].intersects(part) { into.push(page); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            pages@.take(at as int).lemma_filter_push(page, meets(ranges@, part));
+            assert(pages@.take(at + 1) =~= pages@.take(at as int).push(page));
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(pages@.take(at as int) =~= pages@); }
+}
+
 #[test]
 fn a_range_meets_and_holds_what_lies_between_its_ends() {
     let range = |lower, upper| PageRange { lower: Iid([lower; 16]), upper: Iid([upper; 16]) };
@@ -120,5 +177,8 @@ fn a_range_meets_and_holds_what_lies_between_its_ends() {
     assert_eq!(range(2, 6).confined(Some((Iid([4; 16]), Iid([9; 16])))), range(4, 6));
     assert_eq!(range(2, 6).confined(Some((Iid([7; 16]), Iid([9; 16])))), range(7, 6));
     assert!(range(2, 6).intersects(range(6, 9)) && !range(2, 6).intersects(range(7, 9)));
+    let mut pages = Vec::new();
+    pages_of_part(&[range(2, 6), range(1, 3), range(6, 6), range(0, 9)], &[3, 0, 1, 2], range(4, 6), &mut pages);
+    assert_eq!(pages, [3, 0, 2]);
     assert!(range(2, 6).contains(range(2, 6)) && !range(2, 6).contains(range(2, 7)) && !range(2, 6).contains(range(1, 6)));
 }
