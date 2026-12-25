@@ -165,7 +165,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/read.rs"
       ],
       "require": {
-        "a decoded catalog page leaves its cache by its age, used or not": "pub const PAGE_AGE: std::time::Duration = std::time::Duration::from_secs\\(600\\);[\\s\\S]*?filter\\(\\|\\(_, page\\)\\| page\\.turn < inner\\.turn\\)[\\s\\S]*?monotonic\\.sleep\\(PAGE_AGE / 2\\)\\.await;\\s*let Some\\(cache\\) = cache\\.upgrade\\(\\) else \\{ return \\};\\s*cache\\.turn_over\\(\\);"
+        "a decoded catalog page leaves its cache by its age, used or not": "pub const PAGE_AGE: std::time::Duration = std::time::Duration::from_secs\\(600\\);[\\s\\S]*?filter\\(\\|\\(_, page\\)\\| page_age::leaves\\(page\\.turn, inner\\.turn\\)\\)[\\s\\S]*?inner\\.held\\.retain\\(\\|_, \\(read_in, _\\)\\| !page_age::leaves\\(\\*read_in, turn\\)\\);\\s*inner\\.turn \\+= 1;[\\s\\S]*?monotonic\\.sleep\\(PAGE_AGE / 2\\)\\.await;\\s*let Some\\(cache\\) = cache\\.upgrade\\(\\) else \\{ return \\};\\s*cache\\.turn_over\\(\\);"
       }
     },
     {

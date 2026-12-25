@@ -78,6 +78,8 @@ mod census_pages;
 mod census_shape;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept_page;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_age;
 mod section_sizes;
 mod sketch_images;
 mod tables;

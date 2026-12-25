@@ -40,6 +40,8 @@ class SystemShellTests(ShellCase):
              "        drop(desk);\n", ""),
             ("a decoded catalog page leaves its cache by its age, used or not",
              "monotonic.sleep(PAGE_AGE / 2).await;", "monotonic.sleep(PAGE_AGE * 2).await;"),
+            ("a decoded catalog page leaves its cache by its age, used or not",
+             "        inner.held.retain(|_, (read_in, _)| !page_age::leaves(*read_in, turn));\n", ""),
             ("the page cache of a process ages",
              "\n        .ageing(Arc::clone(monotonic))", ""),
             ("the page cache of a collection or erase pass ages",

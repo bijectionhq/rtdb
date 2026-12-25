@@ -14397,3 +14397,11 @@ rust/crates/typed/src/model.rs	stored_values	verus	keep	r-w1-core	The value of a
 rust/crates/value/src/big_endian.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/value/src/lex.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/value/src/text_order.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+rust/crates/fold-persisted/src/catalog/pages/page_age.rs	page_age	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+rust/crates/fold-persisted/src/catalog/pages/read.rs	page_age	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+verification/verus/page_age/area.json	-	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+verification/verus/page_age/area.json	page_age	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+verification/verus/page_age/laws.rs	-	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+verification/verus/page_age/laws.rs	page_age	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+verification/verus/page_age/proof.rs	-	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active
+verification/verus/page_age/proof.rs	page_age	verus	keep	r-w1-core	A decoded catalog page is gone at the second end of a turn after it was read (page_age)	design	active

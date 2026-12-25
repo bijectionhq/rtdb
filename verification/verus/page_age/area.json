@@ -1,0 +1,80 @@
+{
+  "summary": "A decoded catalog page is gone from the cache at the second end of a turn after it was read, however often it is used, also while a reader still holds it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+  ],
+  "required_functions": {
+    "proof::page_age::leaves": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+    "proof::laws::a_page_is_gone_at_its_second_turn": "verification/verus/page_age/laws.rs"
+  },
+  "controls": {
+    "no_page_leaves": {
+      "defect": "A page that is used all the time stays for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+          "find": "-> bool { read_in < turn }\n\n}",
+          "replace": "-> bool { false }\n\n}"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+          "find": "(read_in: u64, turn: u64) -> bool { read_in < turn }",
+          "replace": "(read_in: u64, turn: u64) -> bool { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_age/laws.rs",
+          "function": "a_page_is_gone_at_its_second_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_stays_one_turn_longer": {
+      "defect": "A page stands through two ends of a turn, longer than its published age.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+          "find": "-> bool { read_in < turn }\n\n}",
+          "replace": "-> bool { read_in + 1 < turn }\n\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+          "function": "leaves",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/page_age/laws.rs",
+          "function": "a_page_is_gone_at_its_second_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cache_keeps_what_should_leave": {
+      "defect": "The cache drops the new pages and keeps the old ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+          "find": "(read_in: u64, turn: u64) -> bool { read_in < turn }",
+          "replace": "(read_in: u64, turn: u64) -> bool { read_in >= turn }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+          "function": "leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

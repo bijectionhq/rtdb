@@ -14,7 +14,7 @@ use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_va
 use crate::HeadExtension;
 
 use super::{HeadMemory, LeafPage, PageRef, TableCat, TopPage,
-    census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, root::InstalledImage, stored_key,
+    census_pages::CensusPage, page_age, corrupt, decode, decode_table, decode_top_at, root::InstalledImage, stored_key,
     tables::{TableBody, TableSlot}, walk::{self, Task}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
@@ -144,7 +144,7 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
 }
 
 /// An LRU of decoded catalog images and table leaves, bounded in the bytes of the pages they were decoded from.
-/// A table whose leaves a caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
+/// A table whose leaves a caller still holds stays reachable after eviction, until its age ends.
 /// Each cached page holds a reservation on the cache's share of the node's memory budget; when the budget has no
 /// room, the cache evicts, and a page it still cannot fit is left uncached rather than refused.
 #[derive(Debug)]
@@ -188,7 +188,8 @@ struct CacheInner {
     order: BTreeMap<u64, CacheKey>,
     /// How many times [`PageCache::turn_over`] ran.
     turn: u64,
-    held: Lru<CacheKey, Weak<TableBody>>,
+    /// Tables that some reader may still hold, each with the turn in which it was read.
+    held: Lru<CacheKey, (u64, Weak<TableBody>)>,
 }
 
 #[derive(Debug)]
@@ -249,12 +250,15 @@ impl PageCache {
     }
     pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
 
-    /// Drops the pages that were already here at the last call, however often they were used since. A page comes back
-    /// only from storage, under a key that is still live. Two calls apart, no page is older than the time between them.
+    /// Drops the pages that were already here at the last call, however often they were used since, and forgets those
+    /// that a reader still holds. A page comes back only from storage, under a key that is still live. Two calls apart,
+    /// no page is older than the time between them.
     pub fn turn_over(&self) {
         let mut inner = self.inner.lock();
-        let old: Vec<CacheKey> = inner.entries.iter().filter(|(_, page)| page.turn < inner.turn).map(|(key, _)| *key).collect();
+        let old: Vec<CacheKey> = inner.entries.iter().filter(|(_, page)| page_age::leaves(page.turn, inner.turn)).map(|(key, _)| *key).collect();
         for key in &old { inner.evict(key); }
+        let turn = inner.turn;
+        inner.held.retain(|_, (read_in, _)| !page_age::leaves(*read_in, turn));
         inner.turn += 1;
     }
 
@@ -278,7 +282,7 @@ impl PageCache {
         if let Some(DecodedPage::Table(body)) = inner.get(reference) {
             return Some(body);
         }
-        let body = inner.held.get_mut(reference).and_then(|held| held.upgrade());
+        let body = inner.held.get_mut(reference).and_then(|(_, held)| held.upgrade());
         if body.is_none() { inner.held.remove(reference); }
         body
     }
@@ -306,7 +310,8 @@ impl PageCache {
 
     pub(super) fn insert_table(&self, reference: CacheKey, body: &Arc<TableBody>, bytes: usize) {
         let mut inner = self.inner.lock();
-        inner.held.insert(reference, Arc::downgrade(body), 1);
+        let turn = inner.turn;
+        inner.held.insert(reference, (turn, Arc::downgrade(body)), 1);
         self.insert(&mut inner, reference, DecodedPage::Table(Arc::clone(body)), bytes);
     }
 

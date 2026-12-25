@@ -419,6 +419,21 @@ fn a_cached_page_leaves_at_its_age_however_often_it_is_used() {
     assert!(cache.table(&key).is_some(), "a page read again starts a new age");
 }
 
+/// Readers that overlap do not hand an old page on: a table that one of them holds is read again at its age.
+#[test]
+fn a_held_table_is_not_given_out_after_its_age() {
+    let cache = PageCache::new(MemoryBudget::new(64));
+    let output = output(1);
+    let key = read::CacheKey::new(PageRef { name: output.name, digest: output.digest }, [0; 32], &crate::BaseHead);
+    let held = Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new() });
+    cache.insert_table(key, &held, 4);
+    cache.turn_over();
+    assert!(cache.table(&key).is_some());
+    cache.turn_over();
+    assert!(cache.table(&key).is_none(), "the reader keeps its table, and no other reader gets it");
+    assert_eq!(Arc::strong_count(&held), 1);
+}
+
 #[test]
 fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
     let cache = PageCache::new(MemoryBudget::new(1));
