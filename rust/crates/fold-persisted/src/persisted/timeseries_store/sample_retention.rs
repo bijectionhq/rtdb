@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled_run;
 use settled_run::{Load, Place, Run};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod displaced;
+pub use displaced::Displaced;
+use displaced::{Ended, Found, absorbs};
 
 /// One block of decode scratch per read, even for interleaved valid-time ranges.
 pub(super) struct Cursor<'a> {
@@ -79,16 +83,6 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
     }
 }
 
-/// What the samples are now that an edit displaced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Displaced {
-    /// One is in the history, and no erase reached it.
-    Standing,
-    /// An erase reached each one that is there.
-    Erased,
-    Nothing,
-}
-
 /// The displaced samples of one manifest. A block is decoded at most once for all the edits of a page.
 pub struct DisplacedSamples<'a> {
     manifest: &'a InstantSeriesManifest,
@@ -96,7 +90,8 @@ pub struct DisplacedSamples<'a> {
 }
 
 impl DisplacedSamples<'_> {
-    /// What `edit` of the commit `at` displaced. `closed` is absent where no unit is closed, and then no block is decoded.
+    /// What `edit` of the commit `at` displaced, or can have displaced. `closed` is absent where no unit is closed, and then no block
+    /// is decoded.
     pub fn of(
         &mut self, at: Version, edit: &rtdb_typed::instant::Edit, closed: Option<impl Fn(&UnitDigest) -> bool>,
         admission: &mut impl rtdb_typed::read::Admission,
@@ -104,26 +99,28 @@ impl DisplacedSamples<'_> {
         let Some((first, last)) = edit.op.extent() else { return Ok(Displaced::Nothing) };
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let Some(store) = self.manifest.series_store(&key) else { return Ok(Displaced::Nothing) };
-        let mut found = Displaced::Nothing;
+        let folded = absorbs(self.manifest.retained_floor(), at);
+        let mut found = Found::none();
         for (index, block) in store.blocks().iter().enumerate() {
-            let Some((_, ended)) = block.retractions.deltas().iter().find(|(version, _)| *version == at) else { continue };
+            let ended = block.retractions.deltas().iter().find(|(version, _)| *version == at).map(|(_, mask)| (mask, true));
+            let hidden = folded.then(|| (block.retractions.base(), false));
             let extent = store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
-            let mut slots = ended.iter()
-                .filter(|slot| extent.starts.get(*slot as usize).is_some_and(|start| first <= *start && *start <= last)).peekable();
+            let mut slots = ended.into_iter().chain(hidden).flat_map(|(mask, surely)| mask.iter().map(move |slot| (slot, surely)))
+                .filter(|(slot, _)| extent.starts.get(*slot as usize).is_some_and(|start| first <= *start && *start <= last)).peekable();
             if slots.peek().is_none() { continue; }
-            let Some(closed) = &closed else { return Ok(Displaced::Standing) };
             let held = (key.clone(), index);
-            if !self.erased.contains_key(&held) {
+            if let Some(closed) = &closed && !self.erased.contains_key(&held) {
                 let samples = block.versioned_samples(|need| admission.charge(extent.decode_bytes.max(need as u64)))?;
                 let erased = samples.iter().zip(0u32..).filter(|((_, sample), _)| sample.is_erased(closed)).map(|(_, slot)| slot).collect();
                 self.erased.insert(held.clone(), erased);
             }
-            if slots.any(|slot| self.erased.get(&held).is_none_or(|erased| !erased.contains(slot))) {
-                return Ok(Displaced::Standing);
+            let erased = self.erased.get(&held);
+            for (slot, surely) in slots {
+                found = found.with(Ended { surely, erased: erased.is_some_and(|erased| erased.contains(slot)) });
             }
-            found = Displaced::Erased;
+            if found.stands { break; }
         }
-        Ok(found)
+        Ok(found.answer())
     }
 }
 
@@ -702,6 +699,31 @@ mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// (Unrun.) The floor folds in the end that its own commit made, and the edits of that commit are still told.
+    #[test]
+    fn an_erased_sample_behind_an_edit_of_the_floor_commit_is_not_passed_over() -> Result<()> {
+        let removal = Edit { op: Op::Point(1), ..put(1, 1) };
+        let log = [(1, vec![put(1, 1), put(3, 3)]), (2, vec![put(4, 4), removal.clone()])].map(|(version, edits)| {
+            InstantSeriesDelta::Transaction { version: Version(version), registrations: vec![removal.table.table_ref()], edits }
+        });
+        let before = InstantSeriesManifest::replay(&log)?;
+        let mut settled = before.clone();
+        settled.compact_through(Version(2))?;
+        assert!(settled.events.contains_key(&Version(2)));
+        let displaced = |manifest: &InstantSeriesManifest, edit: &Edit, unit: Option<u8>| manifest.displaced_samples().of(
+            Version(2), edit, unit.map(|unit| move |closed: &UnitDigest| *closed == UnitDigest::of(&[unit; 8])),
+            &mut rtdb_typed::workspace::Workspace::unlimited());
+        for (unit, known, folded) in [
+            (None, super::Displaced::Standing, super::Displaced::Folded), (Some(3), super::Displaced::Standing, super::Displaced::Folded),
+            (Some(1), super::Displaced::Erased, super::Displaced::Erased),
+        ] {
+            assert_eq!((displaced(&before, &removal, unit)?, displaced(&settled, &removal, unit)?), (known, folded));
+        }
+        let elsewhere = Edit { op: Op::Point(3), ..removal };
+        assert_eq!(displaced(&settled, &elsewhere, Some(3))?, super::Displaced::Nothing);
         Ok(())
     }
 

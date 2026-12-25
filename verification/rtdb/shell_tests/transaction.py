@@ -12,6 +12,8 @@ class TransactionShellTests(ShellCase):
             ("a row is hidden by the base and by the deltas that name it", "masked_at(self.base.contains(row_idx), ", "masked_at(false, "),
             ("a series read shows the standing slot of its own cut", "super::standing(chain, created, hidden, self.cut)",
              "super::standing(chain, created, |_| false, self.cut)"),
+            ("a feed counts a sample whose end the floor folded in", "folded.then(||", "false.then(||"),
+            ("a feed counts a sample whose end the floor folded in", "ended.into_iter().chain(hidden)", "ended.into_iter()"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("series-slots", law, before, (after,))

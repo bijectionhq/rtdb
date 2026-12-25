@@ -6496,6 +6496,10 @@
         "rtdb_fold_persisted::persisted::timeseries_store::block_entry::passed": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::owed_end::ends_with": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::owed_end::settled": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::answer": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::absorbs": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::place": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::settled_run::Load::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
@@ -7026,6 +7030,30 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
           "find": "if below(next.0, last.0) { None } else { joined_keys(last, next) }",
           "replace": "if below(next.0, last.0) { None } else { let _ = joined_keys(last, next); None }"
+        },
+        "an_edit_of_the_floor_commit_is_looked_for_in_the_deltas_only": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::absorbs",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "{ at.0 <= floor.0 }",
+          "replace": "{ false }"
+        },
+        "a_folded_sample_that_an_erase_reached_is_forgotten": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::with",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "            erased: self.erased || one.erased,",
+          "replace": "            erased: self.erased || (one.surely && one.erased),"
+        },
+        "an_erased_sample_behind_an_edit_is_told_as_nothing": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::answer",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "else if self.erased { Displaced::Erased }",
+          "replace": "else if self.erased && !self.folded { Displaced::Erased }"
+        },
+        "an_edit_with_nothing_seen_has_an_erased_sample": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::Found::none",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "stands: false, erased: false,",
+          "replace": "stands: false, erased: true,"
         }
       }
     },
