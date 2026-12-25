@@ -6994,6 +6994,7 @@
         "rust/crates/typed/src/judge/row_history.rs",
         "rust/crates/typed/src/key_walk.rs",
         "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+        "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
         "rust/crates/typed/src/model/index_value.rs",
         "rust/crates/typed/src/ordered_merge/keyset.rs",
         "rust/crates/typed/src/ordered_merge/position.rs",
@@ -7007,6 +7008,7 @@
         "rust/crates/typed/src/query/tuple_expr/written_order.rs",
         "rust/crates/typed/src/query/tuple_expr/written_value.rs",
         "rust/crates/typed/src/read/point_ids.rs",
+        "rust/crates/typed/src/read/read_step.rs",
         "rust/crates/typed/src/read/series/window.rs",
         "rust/crates/typed/src/read/walk_ranges.rs",
         "rust/crates/typed/src/read/window_rows.rs",
@@ -7017,7 +7019,8 @@
         "rust/crates/typed/src/seek/row_postings.rs",
         "rust/crates/typed/src/seek/window.rs",
         "rust/crates/typed/src/submit/decision/layout.rs",
-        "rust/crates/typed/src/submit/erase_only.rs"
+        "rust/crates/typed/src/submit/erase_only.rs",
+        "rust/crates/typed/src/submit/submit_step.rs"
       ],
       "controls": {
         "an_erasure_id_is_read_as_zeros": {

@@ -61,6 +61,7 @@ mod decided;
 mod ended_rows;
 mod epochs;
 mod erase_turn;
+mod memory_step;
 mod place_census;
 mod purge;
 mod reads;
@@ -273,7 +274,7 @@ impl MemoryReceipt {
 
     fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt<&Recorded> {
         if let Self::Comparable { fingerprint, recorded, units, folded, since } = self
-            && units.is_disjoint(closed) && !reached_since(folded, *since)
+            && memory_step::receipt_stays_comparable(true, units.is_disjoint(closed), reached_since(folded, *since))
         {
             return RetainedReceipt::Comparable { fingerprint: *fingerprint, recorded };
         }
@@ -500,10 +501,15 @@ impl EventList {
             EventSlots::Many(slots) => &mut Arc::make_mut(slots)[index].event,
             _ => panic!("event index out of bounds: {index}"),
         };
-        let operation = match event.operation {
-            EventOperation::Put(_) => EventOperation::Erased,
-            EventOperation::Delete(_) => EventOperation::Delete(BTreeSet::new()),
-            EventOperation::Erased => return,
+        let kind = match event.operation {
+            EventOperation::Put(_) => memory_step::EventOpKind::Put,
+            EventOperation::Delete(_) => memory_step::EventOpKind::Delete,
+            EventOperation::Erased => memory_step::EventOpKind::Erased,
+        };
+        let operation = match memory_step::decide_purge_slot(kind) {
+            memory_step::PurgeSlotAction::ToErased => EventOperation::Erased,
+            memory_step::PurgeSlotAction::ClearDeleteUnits => EventOperation::Delete(BTreeSet::new()),
+            memory_step::PurgeSlotAction::NoOp => return,
         };
         self.purged |= matches!(operation, EventOperation::Erased);
         *event = Arc::new(Event { operation, ..**event });
@@ -596,7 +602,7 @@ impl RowMap {
             points.insert(key, events, self.0.len());
         } else {
             self.0.insert(key, events);
-            if self.0.len() >= POINTS_INDEX_THRESHOLD {
+            if memory_step::should_build_points_index(false, self.0.len(), POINTS_INDEX_THRESHOLD) {
                 let len = self.0.len();
                 let mut points = Box::new(points::Points::default());
                 for (existing_key, existing_events) in self.0.iter() {
@@ -704,7 +710,9 @@ impl Entry {
             let other = &other.change;
             other.table == row.table && other.place == row.place && other.id == row.id
         };
-        !(index > 0 && same(&self.feed[index - 1]) || self.feed.get(index + 1).is_some_and(same))
+        let matches_prev = index > 0 && same(&self.feed[index - 1]);
+        let matches_next = self.feed.get(index + 1).is_some_and(same);
+        memory_step::is_sole_edit(index, matches_prev, matches_next)
     }
 
     /// The place of each series that holds a sample under `units` here, or an edit that put one. A later edit of the same
@@ -1144,13 +1152,16 @@ impl MemoryDatabase {
         &self, cut: Cut, records: &[rtdb_typed::submit::GlobalRef], scope: &ReaderScope,
     ) -> Result<rtdb_typed::submit::GlobalGenerationsAt> {
         use rtdb_typed::{fence::FenceIncarnation, submit::GlobalGenerationsAt};
-        if *scope != ReaderScope::Unrestricted {
-            let kind = Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
-            return Err(Anomaly::from_code(kind.code(), "Global generations require unrestricted database read authority"));
-        }
-        if cut.database_id() != self.id {
-            let kind = Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid);
-            return Err(Anomaly::from_code(kind.code(), "The global generation cut belongs to another database"));
+        match memory_step::gate_global_generations(*scope == ReaderScope::Unrestricted, cut.database_id() == self.id) {
+            memory_step::GlobalGenGate::Allowed => {}
+            memory_step::GlobalGenGate::Forbidden => {
+                let kind = Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
+                return Err(Anomaly::from_code(kind.code(), "Global generations require unrestricted database read authority"));
+            }
+            memory_step::GlobalGenGate::WrongDatabase => {
+                let kind = Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid);
+                return Err(Anomaly::from_code(kind.code(), "The global generation cut belongs to another database"));
+            }
         }
         let version = cut.position();
         let retained = self.retained(version)?;
@@ -1359,7 +1370,7 @@ impl MemoryDatabase {
     fn undo_receipts(&mut self, cap: u64) {
         for (key, receipt) in &self.receipts.clone() {
             let position = receipt.position();
-            if position.0 > cap {
+            if memory_step::receipt_undone_by_restore(position.0, cap) {
                 self.receipts.insert(key.clone(), MemoryReceipt::Redacted { position });
             }
         }
@@ -1439,7 +1450,9 @@ impl MemoryDatabase {
     pub fn keyed_lane_changes(
         &self, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
     ) -> Result<Changes> {
-        if lane.range().start() < selection.range().start() || lane.range().end() > selection.range().end() {
+        if !memory_step::lane_within_selection(
+            u64::from(lane.range().start()), lane.range().end(), u64::from(selection.range().start()), selection.range().end(),
+        ) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The reaction lane is outside the keyed feed range"));
         }
@@ -1500,7 +1513,9 @@ impl MemoryDatabase {
     /// Whether `cursor` stands inside the commit at the floor and that commit is told to nobody any more. The cut stays, so a
     /// follower that is done with the commit goes on.
     fn is_told_no_more(&self, cursor: ChangeCursor) -> bool {
-        cursor.ordinal().is_some() && cursor.version().0 == self.retention.floor && self.history[&self.retention.floor].feed.is_empty()
+        memory_step::is_told_no_more(
+            cursor.ordinal().is_some(), cursor.version().0, self.retention.floor, self.history[&self.retention.floor].feed.is_empty(),
+        )
     }
 
     /// The end of a feed at `cursor` for the reader of `scope`.
@@ -1609,7 +1624,7 @@ impl MemoryDatabase {
     /// The last version of a page after `cursor` that holds rows of one table alone: the one before the next commit
     /// through `through` that ends the table, unless the page starts at that commit.
     fn before_drop(&self, table: &TableName, cursor: ChangeCursor, through: u64) -> u64 {
-        let first = cursor.version().0.saturating_add(u64::from(cursor.ordinal().is_none()));
+        let first = memory_step::before_drop_first_version(cursor.version().0, cursor.ordinal().is_some());
         if first >= through { return through; }
         let generation = |entry: &Entry| entry.state.tables.get(table).map(|table| table.generation);
         self.history.range((Excluded(first), Included(through)))
@@ -1687,17 +1702,18 @@ impl MemoryDatabase {
         self.check_fault("changes")?;
         self.require_live()?;
         let after = cursor.version().0;
-        if self.is_feed_expired(after) || self.is_told_no_more(cursor) {
-            return Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.retention.floor })));
-        }
-        if after > self.head { return Err(basis_ahead()); }
         let ended = || Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased)));
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
-        let upper = through.unwrap_or(self.head);
-        if upper > self.head || upper < after {
-            return Err(invalid());
-        }
-        let upper = upper.min(after.saturating_add(CHANGE_WINDOW));
+        let upper = match memory_step::decide_feed_bounds(
+            after, self.head, self.is_feed_expired(after), self.is_told_no_more(cursor), through, CHANGE_WINDOW,
+        ) {
+            memory_step::FeedBoundsVerdict::Expired => {
+                return Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.retention.floor })));
+            }
+            memory_step::FeedBoundsVerdict::Ahead => return Err(basis_ahead()),
+            memory_step::FeedBoundsVerdict::InvalidBound => return Err(invalid()),
+            memory_step::FeedBoundsVerdict::Window(upper) => upper,
+        };
         let through = match feed_window(after, upper, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
             FeedWindow::Restored(&(cap, _)) if cap == after && cursor.ordinal().is_some() => cap,
             FeedWindow::Restored(&restore) => {
@@ -1712,7 +1728,8 @@ impl MemoryDatabase {
         };
         let start = match cursor.ordinal() {
             Some(ordinal) => {
-                if self.history.get(&after).is_none_or(|entry| ordinal.get() > entry.feed.len() as u64) {
+                let entry = self.history.get(&after);
+                if !memory_step::valid_feed_ordinal(entry.is_some(), ordinal.get(), entry.map_or(0, |e| e.feed.len())) {
                     return Err(invalid());
                 }
                 Included(after)
@@ -1749,7 +1766,12 @@ impl MemoryDatabase {
             }
         };
         let def = self.history[&through].state.tables.get(&rows.table).map(|table| &table.def.def);
-        if def.is_some_and(|def| def.instant_series()) && (valid != ValidSelect::All || matches!(selection, FeedSelection::Keyed(..))) {
+        if matches!(
+            memory_step::check_series_feed(
+                def.is_some_and(|def| def.instant_series()), valid == ValidSelect::All, matches!(selection, FeedSelection::Keyed(..)),
+            ),
+            memory_step::SeriesFeedCheck::Invalid
+        ) {
             return Err(invalid());
         }
         // No row of a dropped table is left to project.
@@ -1797,15 +1819,19 @@ impl MemoryDatabase {
             };
             let ordinal = NonZeroU64::new(ordinal).expect("one-based event ordinal");
             let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
-            let transition = if matches!(selection, FeedSelection::Ordinary(_))
-                && (at != after || cursor.ordinal().is_none())
-                && scope.for_table(stored.visibility.is_some()) == RowAccess::All
-                && !stored.removal.masks_image && !stored.removal.masked && stored.removal.units.is_empty()
-                && self.state.tables.get(&rows.table).is_some_and(|table| {
-                    table.defined_at.0 < at && stored.change.clear_point(&table.def.def, &rows.projection)
-                })
-                && self.history[&at].sole_edit(ordinal, &stored.change)
-            {
+            let clear_point = self.state.tables.get(&rows.table).is_some_and(|table| {
+                table.defined_at.0 < at && stored.change.clear_point(&table.def.def, &rows.projection)
+            });
+            let transition = if memory_step::admits_feed_transition(
+                matches!(selection, FeedSelection::Ordinary(_)),
+                at == after && cursor.ordinal().is_some(),
+                scope.for_table(stored.visibility.is_some()) == RowAccess::All,
+                stored.removal.masks_image,
+                stored.removal.masked,
+                stored.removal.units.is_empty(),
+                clear_point,
+                self.history[&at].sole_edit(ordinal, &stored.change),
+            ) {
                 change.transition(rows, valid, receipt.commit, 0, &ordinal.get().to_be_bytes())
             } else {
                 None
@@ -2079,9 +2105,10 @@ impl MemoryDatabase {
                 self.first_expiry(witness, &mut matcher, valid, scope, until, erased)
             }
         };
-        Ok(match boundary {
-            Some(boundary) if boundary <= now => WitnessVerdict::Invalidated(Version(self.head)),
-            recheck_at => WitnessVerdict::Stable { recheck_at },
+        Ok(if memory_step::witness_boundary_invalidated(boundary.map(|b| b.0), now.0) {
+            WitnessVerdict::Invalidated(Version(self.head))
+        } else {
+            WitnessVerdict::Stable { recheck_at: boundary }
         })
     }
 
@@ -2313,14 +2340,14 @@ fn visible_slices<'e>(mut events: impl Iterator<Item = &'e Event>) -> impl Itera
 /// single-version histories never construct an `imbl::Vector` iterator.
 #[inline]
 fn visible_slices_of(events: &EventList) -> impl Iterator<Item = (ValidTime, &Event)> {
-    let (single, slices) = match events.last() {
-        None => (None, Vec::new()),
-        Some(last) if last.valid == ValidTime::ALWAYS => (Some((last.valid, last)), Vec::new()),
-        Some(last) if events.len() == 1 => {
-            let non_empty = last.valid.from < last.valid.to.unwrap_or(i64::MAX);
-            (non_empty.then_some((last.valid, last)), Vec::new())
+    let last = events.last();
+    let (is_always, from, to) = last.map_or((false, 0, None), |e| (e.valid == ValidTime::ALWAYS, e.valid.from, e.valid.to));
+    let (single, slices) = match memory_step::decide_slice_path(events.len(), is_always, from, to) {
+        memory_step::SliceFastPath::Empty | memory_step::SliceFastPath::SingleEmpty => (None, Vec::new()),
+        memory_step::SliceFastPath::Always | memory_step::SliceFastPath::SingleNonEmpty => {
+            (last.map(|e| (e.valid, e)), Vec::new())
         }
-        Some(_) => {
+        memory_step::SliceFastPath::Multi => {
             let edits = events.iter().rev().map(|event| (event.valid, Some(event)));
             (None, prior_images(edits, ValidTime::ALWAYS))
         }
@@ -2404,12 +2431,21 @@ impl StoredChange {
         let visible = match &change.action {
             ChangeAction::InstantSeries(edit) => rtdb_typed::changes::admits_series_event(edit, scope, visibility),
             ChangeAction::Put(row) => admitted(row),
-            ChangeAction::Delete | ChangeAction::Erased => access == RowAccess::All
-                || !masked_put && (ended || change.before.iter().any(|row| admitted(row)))
-                || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place))),
-            ChangeAction::Touched | ChangeAction::ErasedAddress => access == RowAccess::All,
+            ChangeAction::Delete | ChangeAction::Erased => memory_step::decide_change_visible(
+                memory_step::ChangeVisKind::DeleteOrErased,
+                access == RowAccess::All,
+                masked_put,
+                ended,
+                change.before.iter().any(|row| admitted(row)),
+                visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place))),
+            ),
+            ChangeAction::Touched | ChangeAction::ErasedAddress => memory_step::decide_change_visible(
+                memory_step::ChangeVisKind::TouchedOrErasedAddress, access == RowAccess::All, false, false, false, false,
+            ),
             // It names the table alone, and a reader whom the new declaration excludes must learn of it.
-            ChangeAction::Schema => true,
+            ChangeAction::Schema => memory_step::decide_change_visible(
+                memory_step::ChangeVisKind::Schema, false, false, false, false, false,
+            ),
         };
         change.before.retain(|row| admitted(row));
         if !named { change.action = ChangeAction::ErasedAddress; }
@@ -2430,15 +2466,17 @@ impl StoredChange {
     fn origin(&self, (entry, at): (&Entry, u64), erased: &BTreeSet<UnitDigest>) -> PutOrigin {
         let first = entry.feed.partition_point(|event| event.row() < self.row());
         let mut own = entry.feed.iter().skip(first).take_while(|event| event.row() == self.row());
-        if !own.any(|event| matches!(event.change.action, ChangeAction::Erased)) {
-            let masked = self.removal.masks_image || self.change.before.iter().any(|row| row_erased(row, erased));
-            return PutOrigin::Written { masked };
-        }
+        let has_erased = own.any(|event| matches!(event.change.action, ChangeAction::Erased));
         let key = rtdb_value::place::row_key(&self.change.place, &self.change.id);
-        let newest = entry.state.tables.get(&self.change.table).and_then(|table| table.rows.get(&key)?.last());
-        match newest {
-            Some(event) if event.version.version < at => PutOrigin::Again,
-            Some(_) | None => PutOrigin::Unstated,
+        let newest = entry.state.tables.get(&self.change.table)
+            .and_then(|table| table.rows.get(&key)?.last())
+            .map(|event| event.version.version);
+        match memory_step::decide_put_origin(
+            has_erased, self.removal.masks_image, self.change.before.iter().any(|row| row_erased(row, erased)), newest, at,
+        ) {
+            memory_step::PutOriginDecision::Written { masked } => PutOrigin::Written { masked },
+            memory_step::PutOriginDecision::Again => PutOrigin::Again,
+            memory_step::PutOriginDecision::Unstated => PutOrigin::Unstated,
         }
     }
 
@@ -2458,20 +2496,29 @@ impl StoredChange {
         match &change.action {
             ChangeAction::Put(row) if row_erased(row, erased) => {
                 change.before.retain(|row| !row_erased(row, erased));
-                change.action = if unrestricted { ChangeAction::Erased } else { ChangeAction::Delete };
-                if unrestricted { change.before.clear(); }
+                match memory_step::decide_masked_put(unrestricted) {
+                    memory_step::MaskedPutAction::ErasedClearBefore => {
+                        change.action = ChangeAction::Erased;
+                        change.before.clear();
+                    }
+                    memory_step::MaskedPutAction::DeleteKeepBefore => {
+                        change.action = ChangeAction::Delete;
+                    }
+                }
             }
             ChangeAction::Delete => {
                 let masks_image = self.removal.masks_image || change.before.iter().any(|row| row_erased(row, erased));
                 change.before.retain(|row| !row_erased(row, erased));
                 let masks_delete = self.removal.masked || !self.removal.units.is_disjoint(erased);
-                if masks_delete || masks_image {
-                    let ended = change.before.iter().any(|row| admitted(row));
-                    if unrestricted || masks_delete && ended {
+                let ended = change.before.iter().any(|row| admitted(row));
+                match memory_step::decide_masked_delete(masks_delete, masks_image, unrestricted, ended) {
+                    memory_step::MaskedDeleteAction::Unchanged => {}
+                    memory_step::MaskedDeleteAction::PlainDelete => return (change, ended),
+                    memory_step::MaskedDeleteAction::ErasedClearBefore => {
                         change.action = ChangeAction::Erased;
                         change.before.clear();
+                        return (change, ended);
                     }
-                    return (change, ended);
                 }
             }
             _ => change.before.retain(|row| !row_erased(row, erased)),
@@ -2523,13 +2570,13 @@ impl Table {
     /// A stage over a zero vector never covers its table, because the build of the index stops at the row. This model gives no row
     /// an id of the store, so it cannot name the row as the reason.
     fn coverage(&self, identity: &[u8; 32], time: i64, erased: &BTreeSet<UnitDigest>) -> SectionCoverage {
-        let has_rows = !self.rows.is_empty();
         let stops = self.def.live_staged(time)
             .filter(|stage| staged_projections(&self.def.def, stage).any(|projection| projection.identity() == *identity))
             .any(|stage| self.rows.values().any(|events| self.row_versions(events, erased).iter()
                 .any(|row| stage.index.undirected(|column| row.columns.get(column)))));
-        let maintained = !stops && maintained_keys(&self.def, self.generation, time).any(|(.., key)| key.identity == *identity);
-        SectionCoverage { held: u64::from(has_rows && maintained), missing: u64::from(has_rows && !maintained), owners: 1 }
+        let has_key = maintained_keys(&self.def, self.generation, time).any(|(.., key)| key.identity == *identity);
+        let (held, missing) = memory_step::table_coverage_counts(!self.rows.is_empty(), stops, has_key);
+        SectionCoverage { held, missing, owners: 1 }
     }
 
     fn visit_selected_events<'e>(&'e self, predicate: &Predicate, mut visit: impl FnMut(&'e EventList)) {
@@ -2739,10 +2786,9 @@ impl CarryBook {
             .take_while(|((held, group, _), _)| held == key && group.starts_with(prefix))
             .filter(|((_, _, at), _)| *at <= through)
         {
-            if *at < valid_until {
-                total = total.add_expiry(summary)?;
-            } else {
-                next = next.into_iter().chain([*at]).min();
+            match memory_step::decide_carry_slot(at.0, valid_until.0) {
+                memory_step::CarrySlotAction::Accumulate => total = total.add_expiry(summary)?,
+                memory_step::CarrySlotAction::RecordNext => next = next.into_iter().chain([*at]).min(),
             }
         }
         Ok((total, next))

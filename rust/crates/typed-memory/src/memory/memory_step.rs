@@ -1,0 +1,478 @@
+//! Pure in-memory table, change-feed, visibility, purge and receipt transitions.
+//!
+//! Verified in the `typed_engine_steps` Verus area.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Access gate for `global_generations_at`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum GlobalGenGate {
+    Allowed,
+    Forbidden,
+    WrongDatabase,
+}
+
+/// Bound validation verdict for a change-feed page request.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum FeedBoundsVerdict {
+    Expired,
+    Ahead,
+    InvalidBound,
+    Window(u64),
+}
+
+/// Whether an instant-series change feed request is invalid (non-All valid select or keyed feed).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum SeriesFeedCheck {
+    Allowed,
+    Invalid,
+}
+
+/// How a masked put is projected to a reader.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum MaskedPutAction {
+    ErasedClearBefore,
+    DeleteKeepBefore,
+}
+
+/// How a masked delete is projected to a reader.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum MaskedDeleteAction {
+    Unchanged,
+    PlainDelete,
+    ErasedClearBefore,
+}
+
+/// Coarse action category for visibility projection in `StoredChange::select`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum ChangeVisKind {
+    DeleteOrErased,
+    TouchedOrErasedAddress,
+    Schema,
+}
+
+/// Coarse origin decision for a put event in a commit.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum PutOriginDecision {
+    Written { masked: bool },
+    Again,
+    Unstated,
+}
+
+/// Coarse event operation kind for in-place purge.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum EventOpKind {
+    Put,
+    Delete,
+    Erased,
+}
+
+/// Action taken when purging an event slot.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum PurgeSlotAction {
+    ToErased,
+    ClearDeleteUnits,
+    NoOp,
+}
+
+/// Fast-path classification for `visible_slices_of` and `Table::overlapping`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum SliceFastPath {
+    Empty,
+    Always,
+    SingleNonEmpty,
+    SingleEmpty,
+    Multi,
+}
+
+/// Action for one grouped carry entry relative to `valid_until`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum CarrySlotAction {
+    Accumulate,
+    RecordNext,
+}
+
+/// Gates `global_generations_at`: unrestricted scope is checked before database identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !is_unrestricted ==> out is Forbidden,
+        is_unrestricted && !same_database ==> out is WrongDatabase,
+        is_unrestricted && same_database ==> out is Allowed,
+))]
+pub(super) fn gate_global_generations(is_unrestricted: bool, same_database: bool) -> GlobalGenGate {
+    if !is_unrestricted {
+        GlobalGenGate::Forbidden
+    } else if !same_database {
+        GlobalGenGate::WrongDatabase
+    } else {
+        GlobalGenGate::Allowed
+    }
+}
+
+/// Validates and clamps a change-feed page window `(after, through]` against `[floor, head]`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (expired || told_no_more) ==> out is Expired,
+        !(expired || told_no_more) && after > head ==> out is Ahead,
+        !(expired || told_no_more) && after <= head && ({
+            let upper = match requested_through { Some(t) => t, None => head };
+            upper > head || upper < after
+        }) ==> out is InvalidBound,
+        out matches FeedBoundsVerdict::Window(w) ==> (
+            !(expired || told_no_more)
+            && after <= w && w <= head
+            && (after as int + window as int <= u64::MAX as int ==> w as int <= after as int + window as int)
+        ),
+))]
+pub(super) fn decide_feed_bounds(
+    after: u64,
+    head: u64,
+    expired: bool,
+    told_no_more: bool,
+    requested_through: Option<u64>,
+    window: u64,
+) -> FeedBoundsVerdict {
+    if expired || told_no_more {
+        return FeedBoundsVerdict::Expired;
+    }
+    if after > head {
+        return FeedBoundsVerdict::Ahead;
+    }
+    let upper = match requested_through {
+        Some(t) => t,
+        None => head,
+    };
+    if upper > head || upper < after {
+        return FeedBoundsVerdict::InvalidBound;
+    }
+    let cap = if after <= u64::MAX - window { after + window } else { u64::MAX };
+    let clamped = if upper <= cap { upper } else { cap };
+    FeedBoundsVerdict::Window(clamped)
+}
+
+/// Whether a change-feed ordinal lies within the commit's feed length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (has_entry && ordinal <= feed_len as u64),
+))]
+pub(super) fn valid_feed_ordinal(has_entry: bool, ordinal: u64, feed_len: usize) -> bool {
+    has_entry && ordinal <= feed_len as u64
+}
+
+/// Rejects instant-series change feeds with a non-`All` valid-time selector or keyed selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (is_instant_series && (!valid_is_all || is_keyed)) ==> out is Invalid,
+        !(is_instant_series && (!valid_is_all || is_keyed)) ==> out is Allowed,
+))]
+pub(super) fn check_series_feed(
+    is_instant_series: bool,
+    valid_is_all: bool,
+    is_keyed: bool,
+) -> SeriesFeedCheck {
+    if is_instant_series && (!valid_is_all || is_keyed) {
+        SeriesFeedCheck::Invalid
+    } else {
+        SeriesFeedCheck::Allowed
+    }
+}
+
+/// Whether a change event emits a clear-point `ChangeTransition`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        is_ordinary && !same_commit_with_ordinal && all_access
+        && !masks_image && !masked && units_empty && clear_point && sole_edit
+    ),
+))]
+pub(super) fn admits_feed_transition(
+    is_ordinary: bool,
+    same_commit_with_ordinal: bool,
+    all_access: bool,
+    masks_image: bool,
+    masked: bool,
+    units_empty: bool,
+    clear_point: bool,
+    sole_edit: bool,
+) -> bool {
+    is_ordinary
+        && !same_commit_with_ordinal
+        && all_access
+        && !masks_image
+        && !masked
+        && units_empty
+        && clear_point
+        && sole_edit
+}
+
+/// Whether a cursor stands inside an empty floor commit that is told to nobody any more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (has_ordinal && version == floor && floor_feed_empty),
+))]
+pub(super) fn is_told_no_more(
+    has_ordinal: bool,
+    version: u64,
+    floor: u64,
+    floor_feed_empty: bool,
+) -> bool {
+    has_ordinal && version == floor && floor_feed_empty
+}
+
+/// Whether `index` is the sole edit of its row in a sorted commit feed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!(index > 0 && matches_prev) && !matches_next),
+))]
+pub(super) fn is_sole_edit(index: usize, matches_prev: bool, matches_next: bool) -> bool {
+    !(index > 0 && matches_prev) && !matches_next
+}
+
+/// How an erased put is shown: unrestricted sees `Erased` with cleared before-images;
+/// scoped readers see a plain `Delete` over surviving before-images.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        unrestricted ==> out is ErasedClearBefore,
+        !unrestricted ==> out is DeleteKeepBefore,
+))]
+pub(super) fn decide_masked_put(unrestricted: bool) -> MaskedPutAction {
+    if unrestricted {
+        MaskedPutAction::ErasedClearBefore
+    } else {
+        MaskedPutAction::DeleteKeepBefore
+    }
+}
+
+/// How a delete carrying masked units or masked before-images is projected to a reader.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (!masks_delete && !masks_image) ==> out is Unchanged,
+        (masks_delete || masks_image) && (unrestricted || (masks_delete && ended)) ==> out is ErasedClearBefore,
+        (masks_delete || masks_image) && !(unrestricted || (masks_delete && ended)) ==> out is PlainDelete,
+))]
+pub(super) fn decide_masked_delete(
+    masks_delete: bool,
+    masks_image: bool,
+    unrestricted: bool,
+    ended: bool,
+) -> MaskedDeleteAction {
+    if !masks_delete && !masks_image {
+        MaskedDeleteAction::Unchanged
+    } else if unrestricted || (masks_delete && ended) {
+        MaskedDeleteAction::ErasedClearBefore
+    } else {
+        MaskedDeleteAction::PlainDelete
+    }
+}
+
+/// Visibility rule for non-put/non-series actions in `StoredChange::select`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        kind is Schema ==> out,
+        kind is TouchedOrErasedAddress ==> out == unrestricted,
+        kind is DeleteOrErased ==> out == (
+            unrestricted
+            || (!masked_put && (ended || any_before_admitted))
+            || place_admitted
+        ),
+))]
+pub(super) fn decide_change_visible(
+    kind: ChangeVisKind,
+    unrestricted: bool,
+    masked_put: bool,
+    ended: bool,
+    any_before_admitted: bool,
+    place_admitted: bool,
+) -> bool {
+    match kind {
+        ChangeVisKind::Schema => true,
+        ChangeVisKind::TouchedOrErasedAddress => unrestricted,
+        ChangeVisKind::DeleteOrErased => {
+            unrestricted || (!masked_put && (ended || any_before_admitted)) || place_admitted
+        }
+    }
+}
+
+/// Origin classification for a put event inside commit `at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !has_erased_in_commit ==> out == PutOriginDecision::Written { masked: masks_image || any_before_erased },
+        has_erased_in_commit && (newest_version matches Some(v) && v < at) ==> out is Again,
+        has_erased_in_commit && !(newest_version matches Some(v) && v < at) ==> out is Unstated,
+))]
+pub(super) fn decide_put_origin(
+    has_erased_in_commit: bool,
+    masks_image: bool,
+    any_before_erased: bool,
+    newest_version: Option<u64>,
+    at: u64,
+) -> PutOriginDecision {
+    if !has_erased_in_commit {
+        PutOriginDecision::Written { masked: masks_image || any_before_erased }
+    } else {
+        match newest_version {
+            Some(v) if v < at => PutOriginDecision::Again,
+            _ => PutOriginDecision::Unstated,
+        }
+    }
+}
+
+/// In-place purge transition for a single `EventOperation`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        op is Put ==> out is ToErased,
+        op is Delete ==> out is ClearDeleteUnits,
+        op is Erased ==> out is NoOp,
+))]
+pub(super) fn decide_purge_slot(op: EventOpKind) -> PurgeSlotAction {
+    match op {
+        EventOpKind::Put => PurgeSlotAction::ToErased,
+        EventOpKind::Delete => PurgeSlotAction::ClearDeleteUnits,
+        EventOpKind::Erased => PurgeSlotAction::NoOp,
+    }
+}
+
+/// Whether a comparable receipt stays visible under closed units and folded-table reach.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (is_comparable && units_disjoint && !reached_since),
+))]
+pub(super) fn receipt_stays_comparable(
+    is_comparable: bool,
+    units_disjoint: bool,
+    reached_since: bool,
+) -> bool {
+    is_comparable && units_disjoint && !reached_since
+}
+
+/// Whether a receipt at `position` is undone by a restore to `cap`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (position > cap),
+))]
+pub(super) fn receipt_undone_by_restore(position: u64, cap: u64) -> bool {
+    position > cap
+}
+
+/// Whether a time boundary already invalidates a witness at `now`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (boundary matches Some(b) && b <= now),
+))]
+pub(super) fn witness_boundary_invalidated(boundary: Option<i64>, now: i64) -> bool {
+    match boundary {
+        Some(b) => b <= now,
+        None => false,
+    }
+}
+
+/// Computes `(held, missing)` coverage counts for a single-owner embedded table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 + out.1 == (if has_rows { 1u64 } else { 0u64 }),
+        stops ==> out.0 == 0u64,
+        out.0 == (if has_rows && !stops && has_maintained_key { 1u64 } else { 0u64 }),
+        out.1 == (if has_rows && (stops || !has_maintained_key) { 1u64 } else { 0u64 }),
+))]
+pub(super) fn table_coverage_counts(
+    has_rows: bool,
+    stops: bool,
+    has_maintained_key: bool,
+) -> (u64, u64) {
+    let maintained = !stops && has_maintained_key;
+    let held = if has_rows && maintained { 1 } else { 0 };
+    let missing = if has_rows && !maintained { 1 } else { 0 };
+    (held, missing)
+}
+
+/// Whether `RowMap` should materialize its secondary points index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!has_points && len >= threshold),
+))]
+pub(super) fn should_build_points_index(has_points: bool, len: usize, threshold: usize) -> bool {
+    !has_points && len >= threshold
+}
+
+/// Whether a reaction lane's key hash range lies inside the keyed selection range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lane_start >= sel_start && lane_end <= sel_end),
+))]
+pub(super) fn lane_within_selection(
+    lane_start: u64,
+    lane_end: u64,
+    sel_start: u64,
+    sel_end: u64,
+) -> bool {
+    lane_start >= sel_start && lane_end <= sel_end
+}
+
+/// Fast-path selection for visible slices of an `EventList`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        len == 0 ==> out is Empty,
+        len > 0 && last_is_always ==> out is Always,
+        len == 1 && !last_is_always && last_from < (match last_to { Some(t) => t, None => i64::MAX }) ==> out is SingleNonEmpty,
+        len == 1 && !last_is_always && last_from >= (match last_to { Some(t) => t, None => i64::MAX }) ==> out is SingleEmpty,
+        len > 1 && !last_is_always ==> out is Multi,
+))]
+pub(super) fn decide_slice_path(
+    len: usize,
+    last_is_always: bool,
+    last_from: i64,
+    last_to: Option<i64>,
+) -> SliceFastPath {
+    if len == 0 {
+        SliceFastPath::Empty
+    } else if last_is_always {
+        SliceFastPath::Always
+    } else if len == 1 {
+        let end = match last_to {
+            Some(t) => t,
+            None => i64::MAX,
+        };
+        if last_from < end {
+            SliceFastPath::SingleNonEmpty
+        } else {
+            SliceFastPath::SingleEmpty
+        }
+    } else {
+        SliceFastPath::Multi
+    }
+}
+
+/// Whether a grouped carry entry at `at` folds into the running total before `valid_until`
+/// or marks the next boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        at < valid_until ==> out is Accumulate,
+        at >= valid_until ==> out is RecordNext,
+))]
+pub(super) fn decide_carry_slot(at: i64, valid_until: i64) -> CarrySlotAction {
+    if at < valid_until {
+        CarrySlotAction::Accumulate
+    } else {
+        CarrySlotAction::RecordNext
+    }
+}
+
+/// First version scanned by `before_drop` after a change cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        has_ordinal ==> out == cursor_version,
+        !has_ordinal && cursor_version < u64::MAX ==> out == cursor_version + 1,
+        !has_ordinal && cursor_version == u64::MAX ==> out == u64::MAX,
+))]
+pub(super) fn before_drop_first_version(cursor_version: u64, has_ordinal: bool) -> u64 {
+    if has_ordinal || cursor_version == u64::MAX {
+        cursor_version
+    } else {
+        cursor_version + 1
+    }
+}

@@ -96,6 +96,7 @@ pub(crate) mod point_ids;
 mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_reach;
+mod read_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 pub mod series;
@@ -164,9 +165,10 @@ impl From<Read> for Query {
 /// The canonical logical (place, id) keys of a row query on a placed table.
 pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
     let predicate = &query.predicate;
-    if !placed || predicate.table.is_legal_hold() || predicate.closed_places().is_none()
-        || !matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. })
-    {
+    if !read_step::admits_point_key_query(
+        placed, predicate.table.is_legal_hold(), predicate.closed_places().is_some(),
+        matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. }),
+    ) {
         return None;
     }
     let terms = match predicate.row_filter()? {
@@ -210,7 +212,7 @@ impl ReadBinding {
         let tables = bindings.iter().flat_map(|binding| binding.tables.values().copied())
             .collect::<BTreeSet<_>>().into_iter().collect();
         let windows = bindings.iter().flat_map(|binding| binding.windows.iter().copied()).collect::<BTreeSet<_>>();
-        let windows = if windows.is_empty() || windows.contains(&CellRange::ALL) {
+        let windows = if read_step::coverage_is_unbounded(windows.is_empty(), windows.contains(&CellRange::ALL)) {
             vec![CellRange::ALL]
         } else {
             windows.into_iter().collect()
@@ -251,10 +253,12 @@ impl StageFailure {
 
     /// The one of two that a caller acts on: a final one before one that waits.
     fn first(held: Option<Self>, next: Option<Self>) -> Option<Self> {
-        match (&held, &next) {
-            (None, _) | (Some(Self::Waits { .. }), Some(Self::Final { .. })) => next,
-            _ => held,
-        }
+        let sev = |s: &Option<Self>| match s {
+            None => read_step::FailureSeverity::None,
+            Some(Self::Waits { .. }) => read_step::FailureSeverity::Waits,
+            Some(Self::Final { .. }) => read_step::FailureSeverity::Final,
+        };
+        if read_step::stage_failure_replaces(sev(&held), sev(&next)) { next } else { held }
     }
 }
 
@@ -825,14 +829,22 @@ fn membership_columns<'a>(def: &'a TableDef, membership: MembershipOperand<'_>) 
     if !matches_columns {
         return Err(invalid_predicate("The membership selector values must fit the leading ordered index columns"));
     }
-    if def.expires {
-        return Err(invalid_predicate("A place set needs a membership index without row expiry"));
-    }
-    if !def.valid_time() && membership.registry.valid.is_some_and(|valid| valid != ValidSelect::All) {
-        return Err(invalid_predicate("The membership table has no valid time"));
-    }
-    if membership.registry.valid.is_some_and(|valid| valid.section_window().width() == 0) {
-        return Err(invalid_predicate("The membership valid-time window is empty"));
+    match read_step::check_membership_table(
+        def.expires,
+        def.valid_time(),
+        membership.registry.valid.is_some_and(|valid| valid != ValidSelect::All),
+        membership.registry.valid.is_some_and(|valid| valid.section_window().width() == 0),
+    ) {
+        read_step::MembershipTableCheck::Valid => {}
+        read_step::MembershipTableCheck::HasExpiry => {
+            return Err(invalid_predicate("A place set needs a membership index without row expiry"));
+        }
+        read_step::MembershipTableCheck::NoValidTime => {
+            return Err(invalid_predicate("The membership table has no valid time"));
+        }
+        read_step::MembershipTableCheck::EmptyWindow => {
+            return Err(invalid_predicate("The membership valid-time window is empty"));
+        }
     }
     Ok((columns, member_column))
 }
@@ -980,7 +992,7 @@ impl<'q> TypedPages<'q> {
 
     /// Validate the batch before selecting a physical executor, including direct Arrow reads.
     pub fn check(&self) -> Result<()> {
-        if self.max_page_bytes == Some(0) {
+        if !read_step::admits_page_byte_cap(self.max_page_bytes) {
             return Err(invalid_predicate("max_page_bytes must be positive"));
         }
         for query in self.queries {
@@ -1250,7 +1262,7 @@ async fn join_answer<S: SectionSource>(
         Ok(digest.finalize())
     };
     if let Some(cursor) = after {
-        if (skip != 0 || cursor.right.is_some()) && skip >= total {
+        if !read_step::join_cursor_in_bounds(skip, cursor.right.is_some(), total) {
             return Err(invalid_predicate("A spatial join cursor names a left fact past its page"));
         }
         cursor.check(cut.basis, generation(cursor)?)?;
@@ -1302,21 +1314,25 @@ async fn join_answer<S: SectionSource>(
         let dense = right_page.resume.clone();
         kept.push(((project.apply(row.0), row.1), score));
         pages.push(right_page);
-        if let Some(dense) = dense {
-            // Dense matches: the next page resumes this left fact's right read.
-            stopped = Some((at, Some(dense)));
-            break;
-        }
-        if remaining == 0 {
-            stopped = Some((at + 1, None));
-            break;
+        match read_step::join_probe_step(dense.is_some(), remaining) {
+            read_step::JoinProbeStep::StopDense => {
+                // Dense matches: the next page resumes this left fact's right read.
+                stopped = Some((at, dense));
+                break;
+            }
+            read_step::JoinProbeStep::StopExhausted => {
+                stopped = Some((at + 1, None));
+                break;
+            }
+            read_step::JoinProbeStep::Continue => {}
         }
     }
-    let mut resume = match stopped {
-        Some((next, right)) if next < total =>
-            Some(JoinCursor { cut: cut.basis, generation: [0; 32], left: left_after, skip: next as u32, right }),
+    let mut resume = match read_step::join_resume_mode(stopped.as_ref().map(|(next, _)| *next), total) {
+        read_step::JoinResumeMode::WithinLeftPage(next) =>
+            Some(JoinCursor { cut: cut.basis, generation: [0; 32], left: left_after, skip: next as u32, right: stopped.and_then(|(_, r)| r) }),
         // Every left fact of the page is complete: resume after the left page.
-        _ => page.resume.take().map(|left| JoinCursor { cut: cut.basis, generation: [0; 32], left: Some(left), skip: 0, right: None }),
+        read_step::JoinResumeMode::AfterLeftPage =>
+            page.resume.take().map(|left| JoinCursor { cut: cut.basis, generation: [0; 32], left: Some(left), skip: 0, right: None }),
     };
     if let Some(cursor) = &mut resume { cursor.generation = generation(cursor)?; }
     page.resume = None;
@@ -1451,7 +1467,7 @@ async fn answer_at<S: SectionSource>(
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
     page_limit: impl Fn(usize) -> Option<u64> + Sync,
 ) -> Result<Vec<TypedAnswer>> {
-    if queries.iter().any(Query::is_describe) && scope != &ReaderScope::Unrestricted {
+    if !read_step::admits_describe_scope(queries.iter().any(Query::is_describe), scope == &ReaderScope::Unrestricted) {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
     }
@@ -1527,10 +1543,10 @@ async fn answer_at<S: SectionSource>(
             if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
                 return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
             }
-            if matches!(query.shape, Shape::LiveMin { .. }) && !ordered {
+            if !read_step::admits_ordered_operator(matches!(query.shape, Shape::LiveMin { .. }), ordered) {
                 return Err(invalid_predicate("The minimum column must follow the pinned ordered prefix"));
             }
-            if query.section_after.is_some() && !ordered {
+            if !read_step::admits_ordered_operator(query.section_after.is_some(), ordered) {
                 return Err(invalid_predicate("No ordered plan serves this section cursor"));
             }
         }
@@ -2336,9 +2352,12 @@ pub async fn read_subject_candidates<S: SectionSource>(
     let Shape::Rows { order, after: None, .. } = &query.shape else {
         return Err(invalid_predicate("A binding candidate page needs an ordered selection"));
     };
-    if !crate::erase::binding::is_system_table(&query.predicate.table) || defined.def.valid_time()
-        || query.predicate.places.len() != 1 || !query.predicate.families.is_empty()
-    {
+    if !read_step::admits_binding_candidate_query(
+        crate::erase::binding::is_system_table(&query.predicate.table),
+        defined.def.valid_time(),
+        query.predicate.places.len(),
+        query.predicate.families.is_empty(),
+    ) {
         return Err(invalid_predicate("A binding candidate page needs one exact place on a binding table"));
     }
     query.check(&defined.def).map_err(invalid_predicate)?;
@@ -2348,7 +2367,7 @@ pub async fn read_subject_candidates<S: SectionSource>(
         plan.after_candidate(after.suffix, after.place);
     }
     let context = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
-    let mut work = OrderedRowWork { limit: (limit.get() as usize).min(SECTION_PAGE_WORK), examined: 0, strict: true };
+    let mut work = OrderedRowWork { limit: read_step::bounded_subject_work(limit.get(), SECTION_PAGE_WORK), examined: 0, strict: true };
     let (answer, _) = ordered_answer(&ServingRanked(source), PageBoundary::Captured(&context), defined, query, &plan, &query.predicate.places,
         scope.for_table(source.visibility_column(&defined.def.table.table_ref()).is_some()),
         &mut AnswerErasure::default(), budget, None, &mut work, None).await?;
@@ -2567,7 +2586,7 @@ fn aggregate_page(
                             ))?;
                         // A single large prefix stays scalar. Leave the first
                         // unbuffered key untouched for the next iteration.
-                        if next > analytics::BYTES && !batch.is_empty() { break; }
+                        if read_step::aggregate_batch_splits(next, analytics::BYTES, batch.is_empty()) { break; }
                         if next > scratch {
                             budget.charge((next - scratch) as u64)?;
                             scratch = next;
@@ -2880,13 +2899,14 @@ async fn spatial_answer<S: SectionSource>(
     }
     sought.sort_unstable();
     let sought_bytes = ranked_range_bytes(&sought, max_page_bytes)?;
-    let meta = if access == RankedAccess::Unrestricted
-        && captured.visibility_column(&table).is_none()
-        && !defined.def.valid_time()
-        && !defined.def.expires
-        && query.staged.is_empty()
-        && !query.predicate.has_membership()
-    {
+    let meta = if read_step::ranked_meta_admitted(
+        access == RankedAccess::Unrestricted,
+        captured.visibility_column(&table).is_none(),
+        defined.def.valid_time(),
+        defined.def.expires,
+        query.staged.is_empty(),
+        query.predicate.has_membership(),
+    ) {
         Some(RankedPageMeta {
             index_version: RankedIndexVersion {
                 table_generation: key.generation,
@@ -3706,15 +3726,18 @@ async fn text_page<S: RankedPageSource>(
             }
         }
     }
-    let meta = if unrestricted
-        && access == RowAccess::All
-        && captured.visibility_column(&table).is_none()
-        && !defined.def.valid_time()
-        && !defined.def.expires
-        && query.staged.is_empty()
-        && !query.predicate.has_membership()
-        && !text.has_patterns()
-    {
+    let meta = if read_step::text_meta_admitted(
+        read_step::ranked_meta_admitted(
+            unrestricted,
+            captured.visibility_column(&table).is_none(),
+            defined.def.valid_time(),
+            defined.def.expires,
+            query.staged.is_empty(),
+            query.predicate.has_membership(),
+        ),
+        access == RowAccess::All,
+        text.has_patterns(),
+    ) {
         Some(RankedPageMeta {
             index_version: RankedIndexVersion {
                 table_generation: key.generation,
@@ -3908,7 +3931,7 @@ async fn open_candidate<S: SectionSource>(
         budget.charge((lower.capacity() + upper.capacity()) as u64)?;
         ranges.push((lower, upper));
     }
-    if width > index::MAX_ORDERED_PREFIXES {
+    if read_step::opens_candidate_directly(width, index::MAX_ORDERED_PREFIXES) {
         let temporal = key.valid.map(|valid| (valid, now));
         return Ok(Opening::Direct(index_entries(captured, &key.section, ranges, Reach::Enclosing, budget, temporal).await?));
     }
@@ -3983,7 +4006,7 @@ async fn costed_seek<S: SectionSource>(
             budget.release(bytes);
             discarded_bytes = discarded_bytes.saturating_add(bytes);
         }
-        if matches!(count, None | Some(0)) { break; }
+        if read_step::seek_stops_early(count) { break; }
     }
     let Opened { key, held, ranges, count, .. } = winner.ok_or_else(|| invalid_predicate("An index seek has no candidate"))?;
     let reads = held.reads();
@@ -3995,11 +4018,11 @@ async fn costed_seek<S: SectionSource>(
             entries.push(entry.to_vec());
         }
     }
-    let (estimate, reason) = match count {
-        Some(0) => (Estimate::Exact(0), Reason::CompleteZero),
-        Some(count) if costed > 1 => (Estimate::Exact(count), Reason::LeastCost),
-        Some(count) => (Estimate::Exact(count), Reason::StaticOrder),
-        None => (Estimate::Withheld(Withheld::Unrepresentable), Reason::StaticOrder),
+    let (estimate, reason) = match read_step::seek_outcome_kind(count, costed) {
+        read_step::SeekOutcomeKind::CompleteZero => (Estimate::Exact(0), Reason::CompleteZero),
+        read_step::SeekOutcomeKind::LeastCost => (Estimate::Exact(count.unwrap_or(0)), Reason::LeastCost),
+        read_step::SeekOutcomeKind::StaticOrder => (Estimate::Exact(count.unwrap_or(0)), Reason::StaticOrder),
+        read_step::SeekOutcomeKind::Unrepresentable => (Estimate::Withheld(Withheld::Unrepresentable), Reason::StaticOrder),
     };
     let uncosted = u16::try_from(total.saturating_sub(costed)).unwrap_or(u16::MAX);
     let costed = u16::try_from(costed).unwrap_or(u16::MAX);

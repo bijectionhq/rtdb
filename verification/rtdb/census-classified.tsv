@@ -3358,9 +3358,130 @@ rust/crates/tx/src/transact/receipts.rs	retry_receipt	shell	passes the anchor of
 rust/crates/tx/src/typed/routers.rs	router_row_id	shell	names the key that router_key answers
 rust/crates/tx/src/values.rs	append	shell	passes the rows and its own count to append_rows; open callees: append_rows (this file)
 rust/crates/tx/src/values.rs	execution_types	shell	asks execution_type about each type
+rust/crates/typed-memory/src/memory.rs	admit	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	admit_group	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	admit_witness_interest	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	aligned_page	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	backfilled_row	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	before_drop	shell	delegates start version advance to memory_step::before_drop_first_version
+rust/crates/typed-memory/src/memory.rs	binding_cell	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	block	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	born	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	cap	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	carries_any	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	change_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
+rust/crates/typed-memory/src/memory.rs	changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	changes_holding_nothing	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	check_fault	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	coordinates	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	coverage	shell	delegates held/missing coverage counts to memory_step::table_coverage_counts
+rust/crates/typed-memory/src/memory.rs	create	shell	thin collection traversal shell over bounded entries
+rust/crates/typed-memory/src/memory.rs	cut	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	deref_mut	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	drop_database	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	earliest_newer_start	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	end_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	ends_feed	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	erase	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	erased	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	erased_series	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	erasure_fingerprint	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	event_by_version	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	expired_feed	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	expired_keys	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	finalize	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	fingerprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	flush	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	get	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	get_key_value	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	global_generation	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	global_generations_at	shell	delegates access gate to memory_step::gate_global_generations
+rust/crates/typed-memory/src/memory.rs	grouped_carries_at	shell	delegates carry boundary fold to memory_step::decide_carry_slot
+rust/crates/typed-memory/src/memory.rs	head_at	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	holds_rows	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	image	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	index	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	inherit	shell	thin collection traversal shell over bounded entries
+rust/crates/typed-memory/src/memory.rs	insert	shell	delegates points index threshold to memory_step::should_build_points_index
+rust/crates/typed-memory/src/memory.rs	insert_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	into_iter	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	invalidated	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	is_told_no_more	shell	delegates floor-empty cursor check to memory_step::is_told_no_more
+rust/crates/typed-memory/src/memory.rs	iter	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	keyed_changes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	keyed_lane_changes	shell	delegates lane range containment to memory_step::lane_within_selection
+rust/crates/typed-memory/src/memory.rs	last	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	latest_newer_end	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	latest_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	len	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	match_witness	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	meeting	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	named_global_changes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	names	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	newest_first	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	next	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	next_back	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	note_ledger	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	of	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	open_recorded_answer	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	open_retained	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
+rust/crates/typed-memory/src/memory.rs	ordinary_changes	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	origin	shell	delegates put origin attribution to memory_step::decide_put_origin or builds AdapterOrigin
+rust/crates/typed-memory/src/memory.rs	past_restore	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	places	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	position	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	positioned_witness_changes	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	push	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	reached_by	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	read	shell	delegates comparable receipt visibility to memory_step::receipt_stays_comparable or keyed postings read
+rust/crates/typed-memory/src/memory.rs	read_row	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	reads_row	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	receipts_through	shell	thin collection traversal shell over bounded entries
+rust/crates/typed-memory/src/memory.rs	reclaim_expired_receipts	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	record	shell	thin collection traversal shell over bounded entries
+rust/crates/typed-memory/src/memory.rs	record_series	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	register_held_witness	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	register_indexed_interest	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	register_positioned_witness	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	register_witness	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	remove	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	require_keyed_coverage	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	require_live	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	retained	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	row	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	row_erased	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	row_id_coordinate	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	row_versions	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	rows	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	seal	shell	require_live decides; then the ledger seals the database; open callees: require_live (this file), seal (typed-memory/src/memory/purge.rs)
+rust/crates/typed-memory/src/memory.rs	selected_events	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	series_erases	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	size_hint	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	sole_edit	shell	delegates sole-edit check to memory_step::is_sole_edit
+rust/crates/typed-memory/src/memory.rs	sort_feed	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	stored	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	stored_row	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	stored_slice	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	surviving	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	takes	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	timed_cut	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	undo_receipts	shell	delegates restore-cap check to memory_step::receipt_undone_by_restore
+rust/crates/typed-memory/src/memory.rs	units	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	unnamed_erases	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	valid	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	visible	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	visible_slices	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-memory/src/memory.rs	visible_slices_of	shell	delegates slice fast-path selection to memory_step::decide_slice_path
+rust/crates/typed-memory/src/memory.rs	visit_visible_rows	shell	thin collection traversal shell over bounded entries
+rust/crates/typed-memory/src/memory.rs	window	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	window_versions	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	witness_changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-memory/src/memory.rs	witness_verdict	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	write	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory/purge.rs	purge	shell	require_live decides; then settle_inherited settles under the lock; open callees: require_live (typed-memory/src/memory.rs), settle_inherited (this file)
 rust/crates/typed-memory/src/memory/retention.rs	refuse_pin_request	shell	passes the call to settle_refused; open callees: settle_refused (this file)
 rust/crates/typed-memory/src/memory/retention.rs	settle_pins	shell	passes the call to settle_request; open callees: settle_request (this file)
@@ -3376,9 +3497,304 @@ rust/crates/typed/src/maintained/fused_top_k.rs	is_complete	shell	asks the held 
 rust/crates/typed/src/maintained/fused_top_k.rs	is_poisoned	shell	asks the held leg; open callees: is_poisoned (this file)
 rust/crates/typed/src/maintained/fused_top_k.rs	limit	shell	asks the held leg
 rust/crates/typed/src/maintained/fused_top_k.rs	truncated	shell	asks the held leg; open callees: pre_require_all_truncated (this file)
+rust/crates/typed/src/maintained/ranked_state.rs	agrees	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	all	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/maintained/ranked_state.rs	analysis	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	arc_overhead_only_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	arc_ranked_entry_row_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	borrowed_bytes	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	build_partner_seed_predicate	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	change_projection	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/maintained/ranked_state.rs	check_clear_row	shell	delegates row clearness check to ranked_state_step::check_clear_row_verdict
+rust/crates/typed/src/maintained/ranked_state.rs	check_fused_ceilings	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/maintained/ranked_state.rs	check_or_bind_version	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	checked_retained_bytes	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	column_bytes	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	columns	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/maintained/ranked_state.rs	columns_with_origin	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/maintained/ranked_state.rs	committed_leg	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	compute_answer_fingerprint	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	declared_field	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	entry	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	eval_partner_key	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	eval_text_row	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	eval_vector_row	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	field_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	fields	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	filter_bytes	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	finish	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	from_query	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	handle_erasure	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	handle_restore	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	held_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	holds_all	shell	delegates decimal compatibility to ranked_state_step::decimal_holds_all
+rust/crates/typed/src/maintained/ranked_state.rs	include_filter	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	ingest_describe	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	ingest_partner_rows	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	ingest_ranked_page	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	intern_seed_row	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	invalidate_with	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	is_complete	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	is_done	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	is_partner_complete	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	is_poisoned	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	is_sys_catalog	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	kept	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	key_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	left_column	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/maintained/ranked_state.rs	left_key	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	left_visible_join_keys	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	new	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	next_step	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/maintained/ranked_state.rs	order_bytes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	output_for_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	page_limit_for	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/maintained/ranked_state.rs	partner_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	partner_row_changes	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	partner_schema_identity	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	partner_seed_entry_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	partner_table_identity	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	per_table	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/maintained/ranked_state.rs	predicate	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	predicate_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	projected	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	projected_entry_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	projected_entry_row_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	projection_bytes	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	projection_with_keys	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/maintained/ranked_state.rs	ranked_entry_row_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	ranked_projection	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	remaining_bytes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	requirements	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	retain	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/maintained/ranked_state.rs	retained_bytes	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	right_key	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	row_digest	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	scorer	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	seed_setup_bytes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	snapshot_answer	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	spatial_bytes	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	supports_partner_repair	shell	delegates partner repair eligibility to ranked_state_step::partner_repair_supported
+rust/crates/typed/src/maintained/ranked_state.rs	text_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	text_seed_entry_bytes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	tighten_max_bytes	shell	delegates ceiling tightening to ranked_state_step::decide_tighten_ceiling
+rust/crates/typed/src/maintained/ranked_state.rs	truncated	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	validate_predicate	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	validate_probe	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	validate_projection	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/maintained/ranked_state.rs	validate_ranked_projection	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/maintained/ranked_state.rs	validate_text_leg	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	validate_vector_leg	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/maintained/ranked_state.rs	value_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	vector_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/maintained/ranked_state.rs	watches_table	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/ranked_state.rs	within_bound	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/maintained/text_top_k.rs	top_entries	shell	lists what the operator holds; open callees: top_entries (typed/src/maintained/top_k.rs)
 rust/crates/typed/src/query/ranked.rs	required_hits	shell	recall_hits decides; open callees: recall_hits (index/src/router.rs)
+rust/crates/typed/src/read.rs	admits_row	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	admitted_staged_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	admitted_versions	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	aggregate_answer	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	aggregate_ranges	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	aligned_binary_page	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	answer	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	applied_version	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	attach_memberships	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	charge	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	check	shell	delegates page byte cap check to read_step::admits_page_byte_cap and primary ranges
+rust/crates/typed/src/read.rs	check_after	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	code	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	context	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	coverage	shell	delegates unbounded coverage check to read_step::coverage_is_unbounded
+rust/crates/typed/src/read.rs	cut	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	describe	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/read.rs	enclosing_range	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	evaluate	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	first	shell	delegates stage failure precedence to read_step::stage_failure_replaces
+rust/crates/typed/src/read.rs	for_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	for_ranges	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	from	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	fronts	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	generation	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	headroom	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	index_entries	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/read.rs	invalid_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	leaf_head	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	membership_dependency	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	membership_valid	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	new	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/read.rs	open_candidate	shell	delegates direct vs speculative opening to read_step::opens_candidate_directly
+rust/crates/typed/src/read.rs	opens_found_places	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	opens_whole_section	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	ordered	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	ordered_row_plan	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	ordered_rows_admitted	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	ordered_seeks	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	page_takes	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	point_keys	shell	delegates point-key admission to read_step::admits_point_key_query and point_ids
+rust/crates/typed/src/read.rs	query_unit	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	range_footprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	rank_position	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	ranked	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	ranked_generation	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	ranked_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	ranked_range_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	read_footprint	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	read_subject_candidates	shell	delegates binding candidate admission and work cap to read_step and ordered_answer
+rust/crates/typed/src/read.rs	reads_point_cells	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	record_expiry_instant	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	record_work	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	replay_ordered	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	require_point_groups	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	resolve_place_set	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/read.rs	restricted_expiry	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	routers	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	row_answer	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	row_answer_with_staged	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	row_answer_with_staged_bounded	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	row_page	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	rows_with_staged	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	scope	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	section	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	section_places	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	sections	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	selected_tables	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	sight	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	spans_places	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	spatial_misses	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	spatial_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	table	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	table_allow_cost_alternatives	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	table_disclosure	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	table_scan_properties	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	text_statistics	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	text_statistics_label	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	unit_point_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	unit_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	unit_row_units	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	unit_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	unknown_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	vector_column	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	vector_rank	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	vector_routing	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	visibility_column	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	visible_rank_slice	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read.rs	windows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/reservation.rs	footprint	shell	hands out the held footprint or the held refusal
+rust/crates/typed/src/submit.rs	absorb	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	acknowledges_only	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	adds_owner_counters	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	admits_denials	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	admits_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	admits_unlabelled_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	admits_writes_to	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	all_adds	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	all_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	all_ops	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	applied_primary	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	arm_observations	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	asks	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	awaiting	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	batch_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	binding_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	binding_refs	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	bound_debits	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	bound_denial	shell	delegates refusal site attribution to submit_step::denial_branch
+rust/crates/typed/src/submit.rs	bound_reclaim	shell	delegates bound reclaim page validation to submit_step::admits_canonical_page
+rust/crates/typed/src/submit.rs	bound_seed	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	capture	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/submit.rs	changed_address	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	conditional_guards	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	conflict_guards	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	covers	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	custody_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	custody_with_provenance	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	decision_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	decision_records	shell	sums scheduling records via submit_step::decision_record_total
+rust/crates/typed/src/submit.rs	defined	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	definition	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	definitions	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	ends	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	erase_requested	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	erased_units	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	erases	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	erases_under_hold	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	evolves	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	expire_index_stage	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	fence_lineage_matches_writes	shell	delegates lineage check to submit_step::fence_lineage_matches
+rust/crates/typed/src/submit.rs	fence_namespace	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	fence_only	shell	delegates fence-only check to submit_step::is_fence_only
+rust/crates/typed/src/submit.rs	fit_condition	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	from	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	guard_counts	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	has_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	has_issued_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	has_reaction_edits	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	held	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	incompatible_definition	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	index_stage_expiry	shell	delegates stage expiry check to submit_step::admits_stage_expiry
+rust/crates/typed/src/submit.rs	indexed_basis	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	live_row	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	matches_recorded_head	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	names	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	names_bound_reclaim	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	names_bound_seed	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	names_event	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	names_index_expiry	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	names_sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	needs_actor	shell	delegates actor requirement to submit_step::requires_actor
+rust/crates/typed/src/submit.rs	needs_round	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	new	shell	delegates scoped/group/fit validation to submit_step and fit/page rules
+rust/crates/typed/src/submit.rs	observation	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	observation_offset	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	of	shell	delegates delete valid-time coverage to submit_step::delete_coverage or constructs holder
+rust/crates/typed/src/submit.rs	overwrite	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	owner_counter_settlement	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	positions	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	predicate	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	preview_slots	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	prior_use_unknown	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/submit.rs	procedure_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	put_units	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	reads_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	receipt_key	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	reclaim_bounds	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	recorded	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	refused	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/submit.rs	removable	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	reply_cut	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	require_reaction_admission	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	require_series_labels	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/submit.rs	resolve_literal_union	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	resolve_literal_unions	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	resolve_observation	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	rests_on	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	row_custody	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	row_key	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	scaled	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/submit.rs	scoped_unique	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	selected_adds	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	selected_ops	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	selection_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	sets_global	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	site_and_cause	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	supplied_units	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/submit.rs	sweep_entries	shell	delegates sweep page validation to submit_step::admits_canonical_page and valid_sweep_key_parts
+rust/crates/typed/src/submit.rs	taken	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/submit.rs	unique_conditions	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	unit_binding	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/submit.rs	unnamed_versions	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/submit.rs	unread_cells	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/submit.rs	untold	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
+rust/crates/typed/src/submit.rs	valid_address	shell	delegates scoped unique address validation to submit_step::valid_scoped_address
+rust/crates/typed/src/submit.rs	validate_unit_ids	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/submit.rs	with_contributors	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/total_basis.rs	admits_carry	shell	passes three facts to the verified admits_carry
 rust/crates/typed/src/total_basis.rs	reaches	shell	passes two facts to the verified reaches; open callees: reaches (typed/src/query/ranked.rs)
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)

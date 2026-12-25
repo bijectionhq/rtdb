@@ -16,6 +16,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+mod ranked_state_step;
+
 use crate::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order, collect_filter_fields},
     index_projection::projection as index_projection_of,
@@ -418,12 +420,14 @@ impl JoinedPartnerSpec {
     /// True iff this partner spec carries the ordering and bounds required for bounded
     /// in-memory partner seeding and local partner repair.
     pub fn supports_partner_repair(&self) -> bool {
-        !self.right_order.is_empty()
-            && self.right_order.iter().all(|key| !key.descending)
-            && !matches!(self.right_key_column, JoinKeyColumn::Place)
-            && self.pair_limit > 0
-            && self.max_partner_fanout_per_key > 0
-            && self.max_total_partner_rows > 0
+        ranked_state_step::partner_repair_supported(
+            self.right_order.len(),
+            self.right_order.iter().all(|key| !key.descending),
+            matches!(self.right_key_column, JoinKeyColumn::Place),
+            self.pair_limit,
+            self.max_partner_fanout_per_key,
+            self.max_total_partner_rows,
+        )
     }
 
     /// A pair keeps and returns [`Self::project`]; a semi or anti partner keeps a marker.
@@ -728,10 +732,7 @@ impl RankedStateSpec {
                 validate_text_leg(leg)
             }
             Self::Fused { legs, limit, lookahead, projection, .. } => {
-                if !(2..=MAX_FUSE_COMPONENTS).contains(&legs.len())
-                    || *limit == 0
-                    || *limit > RANKED_PAGE_LIMIT
-                {
+                if !ranked_state_step::fused_bounds_valid(legs.len(), MAX_FUSE_COMPONENTS, *limit, RANKED_PAGE_LIMIT) {
                     return Err(RefillReason::InvalidSeed);
                 }
                 // A fused leg may keep up to the whole ranked page.
@@ -761,12 +762,15 @@ impl RankedStateSpec {
                     Self::Fused { legs, .. } => legs.iter().map(|leg| &leg.predicate().table).collect(),
                     Self::Joined { .. } => return Err(RefillReason::InvalidSeed),
                 };
+                let kind_of = |c: &JoinKeyColumn| match c {
+                    JoinKeyColumn::Id => ranked_state_step::KeyColumnKind::Id,
+                    JoinKeyColumn::Utf8Id => ranked_state_step::KeyColumnKind::Utf8Id,
+                    JoinKeyColumn::Place => ranked_state_step::KeyColumnKind::Place,
+                    JoinKeyColumn::Field(_) | JoinKeyColumn::NullableField { .. } => ranked_state_step::KeyColumnKind::Field,
+                };
+                let right_kind = kind_of(&partner.right_key_column);
                 if !partner.left_key_columns.keys().eq(tables)
-                    || partner.left_key_columns.values().any(|column| {
-                        use JoinKeyColumn::{Id, Place, Utf8Id};
-                        matches!((column, &partner.right_key_column),
-                            (Utf8Id, Id | Place) | (Id | Place, Utf8Id))
-                    })
+                    || partner.left_key_columns.values().any(|column| !ranked_state_step::join_key_kinds_compatible(kind_of(column), right_kind))
                 {
                     return Err(RefillReason::InvalidJoinKey);
                 }
@@ -1133,11 +1137,9 @@ impl SeedLegState {
             Self::PartnerRows { partner, fetch_projection, after, cached_keys, by_row, .. } => {
                 let predicate = build_partner_seed_predicate(partner, cached_keys)
                     .expect("PartnerRows cached keys validated during describe");
-                let remaining = partner
-                    .max_total_partner_rows
-                    .saturating_sub(by_row.len())
-                    .saturating_add(1)
-                    .min(MAX_ANSWER_ROWS as usize);
+                let remaining = ranked_state_step::remaining_partner_page_limit(
+                    partner.max_total_partner_rows, by_row.len(), MAX_ANSWER_ROWS as usize,
+                );
                 let limit = u32::try_from(remaining).unwrap_or(MAX_ANSWER_ROWS);
                 (
                     RankedSeedReadKind::PartnerRows,
@@ -1258,12 +1260,17 @@ impl RankedSeedSession {
     /// If already-retained seed buffers exceed `next_max_bytes`, all buffered rows are
     /// immediately cleared and `Err(RefillReason::MemoryBound)` is returned.
     pub fn tighten_max_bytes(&mut self, next_max_bytes: u64) -> Result<(), RefillReason> {
-        self.max_bytes = self.max_bytes.min(next_max_bytes);
-        if self.retained_bytes > self.max_bytes {
-            self.clear();
-            return Err(RefillReason::MemoryBound);
+        match ranked_state_step::decide_tighten_ceiling(self.max_bytes, next_max_bytes, self.retained_bytes) {
+            ranked_state_step::TightenVerdict::Keep(bound) => {
+                self.max_bytes = bound;
+                Ok(())
+            }
+            ranked_state_step::TightenVerdict::ClearAndRefuse(bound) => {
+                self.max_bytes = bound;
+                self.clear();
+                Err(RefillReason::MemoryBound)
+            }
         }
-        Ok(())
     }
 
     /// Suggest a bounded pre-fetch byte tranche for the next page on `leg_index`,
@@ -1285,23 +1292,23 @@ impl RankedSeedSession {
                 let Some((_, read)) = ranked_window(*limit, *lookahead) else {
                     return INITIAL_SEED_PAGE_BYTES.min(cap);
                 };
-                (read.saturating_sub(items.len()).max(1), items.len())
+                (ranked_state_step::remaining_window_rows(read, items.len()), items.len())
             }
             SeedLegState::Vector { limit, lookahead, items, .. } => {
                 let Some((_, read)) = ranked_window(*limit, *lookahead) else {
                     return INITIAL_SEED_PAGE_BYTES.min(cap);
                 };
-                (read.saturating_sub(items.len()).max(1), items.len())
+                (ranked_state_step::remaining_window_rows(read, items.len()), items.len())
             }
             SeedLegState::Text { limit, lookahead, items, .. } => {
                 let Some((_, read)) = ranked_window(*limit, *lookahead) else {
                     return INITIAL_SEED_PAGE_BYTES.min(cap);
                 };
-                (read.saturating_sub(items.len()).max(1), items.len())
+                (ranked_state_step::remaining_window_rows(read, items.len()), items.len())
             }
             SeedLegState::PartnerRows { partner, by_row, .. } => {
                 let target = partner.max_total_partner_rows.max(1);
-                (target.saturating_sub(by_row.len()).max(1), by_row.len())
+                (ranked_state_step::remaining_window_rows(target, by_row.len()), by_row.len())
             }
         };
         if observed_items == 0 {
@@ -1904,9 +1911,10 @@ impl RankedInner {
                 Ok(total)
             }
             Self::Joined { left, guard_projection, join_state, .. } => {
-                if join_state.is_partner_complete()
-                    && left.is_complete()
-                    && !left.truncated()
+                let mode = ranked_state_step::joined_snapshot_mode(
+                    join_state.is_partner_complete(), left.is_complete(), left.truncated(), join_state.current_output().is_some(),
+                );
+                if matches!(mode, ranked_state_step::JoinedSnapshotMode::Full)
                     && let Some(out) = join_state.current_output()
                 {
                     let mut total = left.snapshot_bytes_checked(projection)?;
@@ -1995,9 +2003,10 @@ impl RankedInner {
                 leg_served: operator.leg_served().to_vec(),
             },
             Self::Joined { left, guard_projection, join_state, .. } => {
-                if join_state.is_partner_complete()
-                    && left.is_complete()
-                    && !left.truncated()
+                let mode = ranked_state_step::joined_snapshot_mode(
+                    join_state.is_partner_complete(), left.is_complete(), left.truncated(), join_state.current_output().is_some(),
+                );
+                if matches!(mode, ranked_state_step::JoinedSnapshotMode::Full)
                     && let Some(out) = join_state.current_output()
                 {
                     RankedSnapshot::Joined {
@@ -2079,14 +2088,18 @@ impl RankedInner {
     fn check_index_versions(&mut self, versions: &[RankedIndexVersion]) -> Result<(), RefillReason> {
         match self {
             Self::Spatial { index_version, operator, .. } => {
-                if operator.is_poisoned() {
-                    return Err(RefillReason::Poisoned);
+                match ranked_state_step::check_spatial_version(
+                    operator.is_poisoned(),
+                    versions.len(),
+                    versions.first().is_some_and(|v| v == index_version),
+                ) {
+                    ranked_state_step::VersionGate::Poisoned => Err(RefillReason::Poisoned),
+                    ranked_state_step::VersionGate::Changed => {
+                        operator.invalidate_with(RefillReason::IndexVersionChanged);
+                        Err(RefillReason::IndexVersionChanged)
+                    }
+                    ranked_state_step::VersionGate::Ok => Ok(()),
                 }
-                if !matches!(versions, [version] if *version == *index_version) {
-                    operator.invalidate_with(RefillReason::IndexVersionChanged);
-                    return Err(RefillReason::IndexVersionChanged);
-                }
-                Ok(())
             }
             Self::Vector { operator, .. } => {
                 let [version] = versions else {
@@ -2553,12 +2566,13 @@ impl MaintainedRankedState {
     /// * Changed steps recompute the 32-byte fingerprint once without cloning rows.
     /// * Any refill condition zeroes all retained state and poisons before returning.
     pub fn step_page(&mut self, page: &RankedChangePage) -> RankedStateStep {
-        if self.is_poisoned() {
-            return RankedStateStep::NeedsRefill(RefillReason::Poisoned);
-        }
-        if page.restored {
-            self.handle_restore();
-            return RankedStateStep::NeedsRefill(RefillReason::RestoreInvalidated);
+        match ranked_state_step::decide_page_gate(self.is_poisoned(), page.restored) {
+            ranked_state_step::PageGate::Poisoned => return RankedStateStep::NeedsRefill(RefillReason::Poisoned),
+            ranked_state_step::PageGate::Restored => {
+                self.handle_restore();
+                return RankedStateStep::NeedsRefill(RefillReason::RestoreInvalidated);
+            }
+            ranked_state_step::PageGate::Proceed => {}
         }
 
         let prev_fingerprint = self.cached_fingerprint;
@@ -2593,10 +2607,9 @@ impl MaintainedRankedState {
         let next_fingerprint =
             compute_answer_fingerprint(&self.inner, self.spec.ranked_projection());
         self.cached_fingerprint = next_fingerprint;
-        if next_fingerprint == prev_fingerprint {
-            RankedStateStep::Quiet
-        } else {
-            RankedStateStep::Changed { fingerprint: next_fingerprint }
+        match ranked_state_step::decide_fingerprint_verdict(any_step_changed, next_fingerprint == prev_fingerprint) {
+            ranked_state_step::FingerprintVerdict::Quiet => RankedStateStep::Quiet,
+            ranked_state_step::FingerprintVerdict::Changed => RankedStateStep::Changed { fingerprint: next_fingerprint },
         }
     }
 }
@@ -2643,7 +2656,7 @@ fn build_partner_seed_predicate(
 fn holds_all(ty: &ColumnType, held: &ColumnType) -> bool {
     match (ty, held) {
         (ColumnType::Decimal { precision, scale }, ColumnType::Decimal { precision: narrow, scale: same }) =>
-            scale == same && narrow <= precision,
+            ranked_state_step::decimal_holds_all(*precision, *scale, *narrow, *same),
         _ => ty == held,
     }
 }
@@ -2694,13 +2707,12 @@ fn ingest_describe_inner(
     if *done {
         return Err(RefillReason::InvalidSeed);
     }
-    if described.def.table != partner.predicate.table
-        || described.def.valid_time()
-        || described.def.expires
-    {
-        return Err(RefillReason::IndexVersionChanged);
-    }
-    if partner.right_key_column.fields().any(|name| described.def.column(name).is_none()) {
+    if !ranked_state_step::partner_describe_eligible(
+        described.def.table == partner.predicate.table,
+        described.def.valid_time(),
+        described.def.expires,
+        partner.right_key_column.fields().all(|name| described.def.column(name).is_some()),
+    ) {
         return Err(RefillReason::IndexVersionChanged);
     }
     check_key_types(partner, &described.def, left)?;
@@ -2826,7 +2838,7 @@ fn ingest_partner_rows_inner(
         restored
     };
 
-    if *pages_fetched >= MAX_SEED_PAGES {
+    if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
         return Ok(degrade(
             after,
             cached_keys,
@@ -2882,9 +2894,12 @@ fn ingest_partner_rows_inner(
             return Err(RefillReason::InvalidSeed);
         }
         let current_fanout = partners_by_key.get(&join_key).map_or(0, BTreeMap::len);
-        if by_row.len() >= partner.max_total_partner_rows
-            || current_fanout >= partner.max_partner_fanout_per_key
-        {
+        if matches!(
+            ranked_state_step::partner_row_capacity(
+                by_row.len(), partner.max_total_partner_rows, current_fanout, partner.max_partner_fanout_per_key,
+            ),
+            ranked_state_step::PartnerCapacity::Degrade
+        ) {
             return Ok(degrade(
                 after,
                 cached_keys,
@@ -2945,8 +2960,8 @@ fn ingest_partner_rows_inner(
         retained = next_retained;
     }
 
-    if let Some(cursor) = resume {
-        if by_row.len() >= partner.max_total_partner_rows {
+    match ranked_state_step::partner_resume_action(resume.is_some(), by_row.len(), partner.max_total_partner_rows) {
+        ranked_state_step::PartnerResume::Degrade => {
             return Ok(degrade(
                 after,
                 cached_keys,
@@ -2959,10 +2974,13 @@ fn ingest_partner_rows_inner(
                 retained,
             ));
         }
-        *after = Some(cursor);
-    } else {
-        *partner_complete = true;
-        *done = true;
+        ranked_state_step::PartnerResume::Continue => {
+            *after = resume;
+        }
+        ranked_state_step::PartnerResume::Complete => {
+            *partner_complete = true;
+            *done = true;
+        }
     }
     Ok(retained)
 }
@@ -2998,7 +3016,7 @@ fn ingest_ranked_page_inner(
             if meta.index_version.router_generation.is_some() || meta.text_served.is_some() {
                 return Err(RefillReason::InvalidSeed);
             }
-            if *pages_fetched >= MAX_SEED_PAGES {
+            if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
                 return Err(RefillReason::LookaheadExhausted);
             }
             *pages_fetched += 1;
@@ -3027,7 +3045,7 @@ fn ingest_ranked_page_inner(
                 if !seen.insert(key.clone()) {
                     return Err(RefillReason::InvalidSeed);
                 }
-                if items.len() == target {
+                if matches!(ranked_state_step::seed_item_action(items.len(), target), ranked_state_step::SeedItemAction::SetCutoffAndDone) {
                     *unseen_cutoff = Some((rank, key));
                     *exhausted = false;
                     *done = true;
@@ -3049,10 +3067,10 @@ fn ingest_ranked_page_inner(
                 items.push((key, rank, entry));
                 prev_rk = Some(rk);
             }
-            if !*done {
-                if let Some(cursor) = resume {
-                    *after = Some(cursor);
-                } else {
+            match ranked_state_step::seed_continuation(*done, resume.is_some()) {
+                ranked_state_step::SeedContinuation::AlreadyDone => {}
+                ranked_state_step::SeedContinuation::FetchNext => *after = resume,
+                ranked_state_step::SeedContinuation::Exhausted => {
                     *exhausted = true;
                     *done = true;
                 }
@@ -3080,16 +3098,17 @@ fn ingest_ranked_page_inner(
             let Some(vec_served) = vector_served else {
                 return Err(RefillReason::InvalidSeed);
             };
-            if meta.index_version.router_generation.is_some()
-                || !vec_served.exact
-                || !vec_served.mode.requires_exact()
-            {
+            if !ranked_state_step::vector_served_exact(
+                meta.index_version.router_generation.is_some(),
+                vec_served.exact,
+                vec_served.mode.requires_exact(),
+            ) {
                 return Err(RefillReason::RouterCalibrated);
             }
             if meta.text_served.is_some() {
                 return Err(RefillReason::InvalidSeed);
             }
-            if *pages_fetched >= MAX_SEED_PAGES {
+            if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
                 return Err(RefillReason::LookaheadExhausted);
             }
             *pages_fetched += 1;
@@ -3509,21 +3528,21 @@ fn seed_left_join_eligibility(
     };
     match (left.as_ref(), left_legs) {
         (RankedStateSpec::Spatial { .. }, [SeedLegState::Spatial { leg, exhausted, limit, items, .. }]) => {
-            if !*exhausted || items.len() > *limit {
+            if !ranked_state_step::single_leg_join_eligible(*exhausted, items.len(), *limit) {
                 return Ok(None);
             }
             items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
                 .collect::<Result<_, _>>().map(Some)
         }
         (RankedStateSpec::Vector { .. }, [SeedLegState::Vector { leg, exhausted, limit, items, .. }]) => {
-            if !*exhausted || items.len() > *limit {
+            if !ranked_state_step::single_leg_join_eligible(*exhausted, items.len(), *limit) {
                 return Ok(None);
             }
             items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
                 .collect::<Result<_, _>>().map(Some)
         }
         (RankedStateSpec::Text { .. }, [SeedLegState::Text { leg, exhausted, limit, items, .. }]) => {
-            if !*exhausted || items.len() > *limit {
+            if !ranked_state_step::single_leg_join_eligible(*exhausted, items.len(), *limit) {
                 return Ok(None);
             }
             items.iter().filter_map(|(_, _, e)| partner.left_key(&leg.predicate.table, &e.row).transpose())
@@ -3909,13 +3928,13 @@ fn check_or_bind_version(
 }
 
 fn check_clear_row(row: &Row) -> Result<(), RefillReason> {
-    if !row.units.is_empty() {
-        return Err(RefillReason::ErasureInvalidated);
+    match ranked_state_step::check_clear_row_verdict(
+        !row.units.is_empty(), row.valid == ValidTime::ALWAYS, row.expires.is_some(),
+    ) {
+        ranked_state_step::ClearRowVerdict::Clear => Ok(()),
+        ranked_state_step::ClearRowVerdict::ErasureInvalidated => Err(RefillReason::ErasureInvalidated),
+        ranked_state_step::ClearRowVerdict::IndexVersionChanged => Err(RefillReason::IndexVersionChanged),
     }
-    if row.valid != ValidTime::ALWAYS || row.expires.is_some() {
-        return Err(RefillReason::IndexVersionChanged);
-    }
-    Ok(())
 }
 
 fn is_sys_catalog(table: &TableName) -> bool {

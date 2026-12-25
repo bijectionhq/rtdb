@@ -31,6 +31,7 @@ mod reply_cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod sorts;
 mod stored;
+mod submit_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
@@ -775,7 +776,7 @@ impl ScopedUnique {
     pub fn new(table: TableName, index: String, scope: Vec<u8>, held_at: LogCut, tuples: Vec<ScopedTuple>) -> Option<Self> {
         use crate::model::MAX_KEY_BYTES;
 
-        if !Self::valid_address(&table, &index, &scope) || held_at.through.0 == 0 || tuples.is_empty() {
+        if !submit_step::valid_scoped_header(Self::valid_address(&table, &index, &scope), held_at.through.0, tuples.len()) {
             return None;
         }
         let by_id = |earlier: &ScopedHolder, later: &ScopedHolder| earlier.id < later.id;
@@ -783,12 +784,12 @@ impl ScopedUnique {
         let mut prefixes = Vec::with_capacity(tuples.len());
         for tuple in &tuples {
             prefixes.push(crate::seek::ordered_tuple_key(&scope, &tuple.values)?);
-            if tuple.values.is_empty()
-                || !page::ascends(&tuple.holders, &by_id)
-                || tuple.holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES || holder.position == 0)
-                || !page::ascends(&tuple.final_holders, &by_final_id)
-                || tuple.final_holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES)
-            {
+            let holders_valid = tuple.holders.iter().all(|h| submit_step::valid_scoped_holder(h.id.len(), MAX_KEY_BYTES, h.position));
+            let finals_valid = tuple.final_holders.iter().all(|h| submit_step::valid_scoped_final_holder(h.id.len(), MAX_KEY_BYTES));
+            if !submit_step::valid_scoped_tuple(
+                tuple.values.len(), page::ascends(&tuple.holders, &by_id), holders_valid,
+                page::ascends(&tuple.final_holders, &by_final_id), finals_valid,
+            ) {
                 return None;
             }
         }
@@ -800,7 +801,7 @@ impl ScopedUnique {
     /// client's declaration, and the judge checks its structure (`judge::scoped_unique_fits`): defined, labelled by
     /// place, with an ordered index. No table name carries meaning here.
     fn valid_address(table: &TableName, index: &str, scope: &[u8]) -> bool {
-        table.schema == "sys" && !index.is_empty() && !scope.is_empty() && scope.len() <= crate::model::MAX_KEY_BYTES
+        submit_step::valid_scoped_address(table.schema == "sys", index.len(), scope.len(), crate::model::MAX_KEY_BYTES)
     }
 
     pub fn table(&self) -> &TableName { &self.table }
@@ -854,9 +855,9 @@ pub struct BoundSeedPage {
 
 impl BoundSeedPage {
     fn valid(&self) -> bool {
-        self.keys.len() <= SEED_PAGE_SIZE
-            && [&self.after, &self.through].into_iter().flatten().all(|key| !key.is_empty())
-            && page::lies_between(self.after.as_ref(), &self.keys, self.through.as_ref(), &|a: &Vec<u8>, b: &Vec<u8>| a < b)
+        let bounds_non_empty = [&self.after, &self.through].into_iter().flatten().all(|key| !key.is_empty());
+        let lies_between = page::lies_between(self.after.as_ref(), &self.keys, self.through.as_ref(), &|a: &Vec<u8>, b: &Vec<u8>| a < b);
+        submit_step::valid_seed_page(self.keys.len(), SEED_PAGE_SIZE, bounds_non_empty, lies_between)
     }
 }
 
@@ -1152,7 +1153,7 @@ pub struct Submit {
 impl Submit {
     /// A fence write needs a lineage name, and a lineage name needs a fence write.
     pub fn fence_lineage_matches_writes(&self) -> bool {
-        self.fence_lineage.is_some() == self.has_fence_writes()
+        submit_step::fence_lineage_matches(self.fence_lineage.is_some(), self.has_fence_writes())
     }
 
     /// The lineage every fence write acts in, owned by the authenticated stable `actor`.
@@ -1267,7 +1268,7 @@ impl Submit {
                 })
             }),
         };
-        self.guards.len().saturating_add(condition).saturating_add(self.all_ops().count())
+        submit_step::decision_record_total(self.guards.len(), condition, self.all_ops().count())
     }
 
     /// Every operation of either branch.
@@ -1406,13 +1407,15 @@ impl Submit {
     pub fn adds_owner_counters(&self) -> bool { self.asks(Ask::OwnCounter) }
 
     /// Whether the submission acts in state that belongs to its authenticated, stable actor: a fence lineage or a counter.
-    pub fn needs_actor(&self) -> bool { self.fence_lineage.is_some() || self.adds_owner_counters() }
+    pub fn needs_actor(&self) -> bool { submit_step::requires_actor(self.fence_lineage.is_some(), self.adds_owner_counters()) }
 
     pub fn has_issued_fence_writes(&self) -> bool { self.asks(Ask::IssuedFence) }
 
     pub fn fence_only(&self) -> bool {
-        self.guards.is_empty() && self.alternative.is_none() && !self.ops.is_empty()
-            && self.ops.iter().all(|op| op.answers(Ask::Fence))
+        submit_step::is_fence_only(
+            self.guards.len(), self.alternative.is_some(), self.ops.len(),
+            self.ops.iter().all(|op| op.answers(Ask::Fence)),
+        )
     }
 
     /// The units either branch erases.
@@ -1463,12 +1466,15 @@ impl Submit {
     /// The entries of a nonempty, bounded, canonical sweep with no user operations or conditions.
     pub fn sweep_entries(&self) -> Option<&[ExpiryEntry]> {
         let [Mutation::SweepExpired(entries)] = self.ops.as_slice() else { return None };
-        (self.is_alone() && page::is_filled(entries.len(), SWEEP_PAGE_SIZE)
-            && page::ascends(entries, &|earlier: &ExpiryEntry, later: &ExpiryEntry| earlier < later)
-            && entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
-                let max = crate::model::MAX_KEY_BYTES;
-                !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
-            }))).then_some(entries)
+        let header_ok = self.is_alone() && page::is_filled(entries.len(), SWEEP_PAGE_SIZE);
+        let valid_keys = entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
+            submit_step::valid_sweep_key_parts(place.len(), id.len(), crate::model::MAX_KEY_BYTES)
+        }));
+        let ok = submit_step::admits_canonical_page(
+            header_ok, true,
+            page::ascends(entries, &|earlier: &ExpiryEntry, later: &ExpiryEntry| earlier < later), valid_keys,
+        );
+        ok.then_some(entries)
     }
 
     /// A reclamation page under `retry_key`. It deletes only rows still stored of a generation that has ended, and no generation
@@ -1487,9 +1493,12 @@ impl Submit {
     /// The rows of a nonempty, bounded, canonical reclamation page with no user operations or conditions.
     pub fn bound_reclaim(&self) -> Option<&[LedgerRow]> {
         let [Mutation::ReclaimBounds(rows)] = self.ops.as_slice() else { return None };
-        (self.is_alone() && page::is_filled(rows.len(), SWEEP_PAGE_SIZE)
-            && page::ascends(rows, &|earlier: &LedgerRow, later: &LedgerRow| earlier < later)
-            && rows.iter().all(|row| crate::bound::end_key(&row.table, &row.key).is_some())).then_some(rows)
+        let ok = submit_step::admits_canonical_page(
+            self.is_alone(), page::is_filled(rows.len(), SWEEP_PAGE_SIZE),
+            page::ascends(rows, &|earlier: &LedgerRow, later: &LedgerRow| earlier < later),
+            rows.iter().all(|row| crate::bound::end_key(&row.table, &row.key).is_some()),
+        );
+        ok.then_some(rows)
     }
 
     /// The ordinal of an operation of either branch that reclaims bound rows, which only the writer's page carries, alone.
@@ -1537,7 +1546,7 @@ impl Submit {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
         let named = rtdb_value::codec::read_image(perpetual.payload()).is_ok_and(|key: stored::StageExpiry| key.stamp == expiry.stamp);
-        (self.is_alone() && named).then_some(expiry)
+        submit_step::admits_stage_expiry(self.is_alone(), named).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {
@@ -1747,10 +1756,14 @@ impl Refusal {
     /// Attribution for a denial in an ordered submit frame.
     pub fn bound_denial(&self) -> Option<(Branch, &CapacityDisclosure)> {
         let (site, cause) = self.site_and_cause();
-        let branch = match site? {
-            SubmitSite::Primary => Branch::Primary,
-            SubmitSite::Alternative => Branch::Alternative,
-            SubmitSite::Condition => return None,
+        let kind = match site? {
+            SubmitSite::Primary => submit_step::SiteKind::Primary,
+            SubmitSite::Alternative => submit_step::SiteKind::Alternative,
+            SubmitSite::Condition => submit_step::SiteKind::Condition,
+        };
+        let branch = match submit_step::denial_branch(kind)? {
+            submit_step::ArmKind::Primary => Branch::Primary,
+            submit_step::ArmKind::Alternative => Branch::Alternative,
         };
         match cause {
             Self::CapacityExceeded(capacity) => capacity.disclosure.as_ref().map(|disclosure| (branch, disclosure)),
@@ -2234,7 +2247,12 @@ pub enum DeleteValidTime {
 
 impl DeleteValidTime {
     /// What a delete of a row covers where its table has valid time or not.
-    pub(crate) fn of(valid_time: bool) -> Self { if valid_time { Self::FromCommit } else { Self::All } }
+    pub(crate) fn of(valid_time: bool) -> Self {
+        match submit_step::delete_coverage(valid_time) {
+            submit_step::DeleteCoverage::FromCommit => Self::FromCommit,
+            submit_step::DeleteCoverage::All => Self::All,
+        }
+    }
 
     pub fn at(self, time: i64) -> crate::model::ValidTime {
         match self {

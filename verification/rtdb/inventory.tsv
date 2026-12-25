@@ -15975,3 +15975,17 @@ rust/crates/wire/src/pool_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules
 rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of fields_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/admission.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of admission_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/grpc/pool.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of pool_rule (Verus wire_rules)	design	active
+rust/crates/typed-memory/src/memory.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+rust/crates/typed-memory/src/memory/memory_step.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+rust/crates/typed/src/maintained/ranked_state.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+rust/crates/typed/src/read.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+rust/crates/typed/src/read/read_step.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+rust/crates/typed/src/submit.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+rust/crates/typed/src/submit/submit_step.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+verification/verus/typed_engine_steps/area.json	-	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+verification/verus/typed_engine_steps/area.json	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+verification/verus/typed_engine_steps/laws.rs	-	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+verification/verus/typed_engine_steps/laws.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+verification/verus/typed_engine_steps/proof.rs	-	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
+verification/verus/typed_engine_steps/proof.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
