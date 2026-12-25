@@ -302,6 +302,28 @@ async fn manual_commit_and_rollback_are_refused_in_autocommit_and_session_charac
 }
 
 #[tokio::test]
+async fn a_session_that_is_set_to_read_only_writes_only_in_a_transaction_that_asks_for_it() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.set_parameter("default_transaction_read_only", Some("on".into())).unwrap();
+    let refused = "rtdb.session/read-only-tx";
+    assert_eq!(state.execute_operation(insert()).await.unwrap_err().code.name, refused, "a statement by itself");
+    assert_eq!(state.execute_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap_err().code.name, refused);
+    assert_eq!(state.begin_lone(rtdb_session::txn::Lone::Writes).unwrap_err().code.name, refused);
+    state.set_auto_commit(false).await.unwrap();
+    assert_eq!(state.execute_operation(insert()).await.unwrap_err().code.name, refused, "the first statement of a transaction");
+    state.set_auto_commit(true).await.unwrap();
+    assert!(state.last_submitted().is_none());
+    state.begin_with(read_write()).unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    assert!(state.commit_tx(None).await.unwrap().committed());
+    state.set_parameter("default_transaction_read_only", None).unwrap();
+    assert!(state.execute_operation(insert()).await.unwrap().unwrap().committed());
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_transaction_timezone_reverts_while_a_session_timezone_commits() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
@@ -332,7 +354,7 @@ async fn every_end_of_a_transaction_but_its_commit_puts_back_all_settings() {
         state.set_timezone("Europe/Paris").unwrap();
         state.set_application_name("inside").unwrap();
         state.set_session_characteristics(Some(AccessMode::ReadOnly)).unwrap();
-        for (name, value) in [("search_path", "app"), ("statement_timeout", "5s"), ("datestyle", "German"), ("custom.tenant", "7")] {
+        for (name, value) in [("search_path", "app"), ("statement_timeout", "5s"), ("datestyle", "ISO, DMY"), ("custom.tenant", "7")] {
             state.set_parameter(name, Some(value.into())).unwrap();
         }
     };

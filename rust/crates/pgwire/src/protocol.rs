@@ -7,6 +7,7 @@ use rtdb_session::host::SessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, HeldWatch, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
 use rtdb_session::session::TransactionStatus;
 use rtdb_session::settings::ToldSettings;
+use rtdb_session::txn::Lone;
 use rtdb_session::restart::{ReadRestarts, after_guarded_delivery};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
@@ -428,7 +429,13 @@ impl ProtocolSession {
         Ok(())
     }
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(self.session.state().settings().search_path().to_vec()) }
-    fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; if read_only == Some(false) { self.drop_earlier_reads(); } Ok(()) }
+    fn begin_implicit(&mut self, work: Lone) -> Result<()> {
+        if self.session.state().status() != TransactionStatus::Idle { return Ok(()); }
+        self.session.state_mut().begin_lone(work)?;
+        self.implicit = true;
+        if matches!(work, Lone::Writes) { self.drop_earlier_reads(); }
+        Ok(())
+    }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     /// Drops the portals that hold rows from before the transaction that begins. Another snapshot gave those rows, and a
     /// commit does not judge them. A portal that has read nothing stays.
@@ -1021,9 +1028,9 @@ impl ProtocolSession {
                 ControlKind::Show(_) | ControlKind::ShowTransactionIsolationLevel | ControlKind::ShowSessionParameter,
             )) => {
                 if let PreparedKind::Query(_) = kind {
-                    self.begin_implicit(Some(true))?;
+                    self.begin_implicit(Lone::Reads)?;
                 } else if control.is_some_and(SessionControl::requires_read_transaction) {
-                    self.begin_implicit(Some(true))?;
+                    self.begin_implicit(Lone::Reads)?;
                 }
                 let token = portal.cancellation.clone(); let _active = self.cancellations.enter(&token);
                 Box::pin(self.stream(portal, command, limit, writer)).await
@@ -1031,7 +1038,7 @@ impl ProtocolSession {
             }
             (PreparedKind::CopyOut(_), _) => {
                 if limit != 0 { return Err(protocol("COPY TO cannot suspend a portal").into()); }
-                self.begin_implicit(Some(true))?;
+                self.begin_implicit(Lone::Reads)?;
                 let PortalState::Query(query) = std::mem::replace(&mut portal.state, PortalState::Ready) else {
                     return Err(protocol("COPY TO portal has no cursor").into());
                 };
@@ -1043,7 +1050,7 @@ impl ProtocolSession {
             }
             (PreparedKind::Dml(statement), _) => {
                 if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", prepared.source()?.into()).into()); }
-                self.begin_implicit(Some(false))?;
+                self.begin_implicit(Lone::Writes)?;
                 if statement.prepared_schema().is_some() {
                     let token = portal.cancellation.clone();
                     let _active = self.cancellations.enter(&token);
@@ -1091,6 +1098,7 @@ impl ProtocolSession {
                     }
                     ControlResult::CopyIn { target, format, allocation: _allocation } => {
                         self.session.authorize_write()?;
+                        self.session.state().require_write()?;
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
                         let (table, format) = target.resolve(format)?;
                         let copy = crate::copy::CopyInput::new(
@@ -1236,7 +1244,7 @@ impl ProtocolSession {
     ) -> Step<()> {
         let normalized = normalized_simple_text(original);
         if let Some(marker) = simple_query_marker(normalized) {
-            self.begin_implicit(None)?;
+            self.begin_implicit(Lone::Unknown)?;
             let result: Step<()> = async {
                 self.session.require_told()?;
                 match marker {
@@ -1261,7 +1269,7 @@ impl ProtocolSession {
         if let Some(cached) = self.session.shared_plans().and_then(|plans| plans.peek_cached_read(&source)) {
             let _admit = memory.reserve(source.len().saturating_mul(4).saturating_add(256))?;
             let single_autocommit = self.session.state().status() == TransactionStatus::Idle;
-            self.begin_implicit(None)?;
+            self.begin_implicit(Lone::Unknown)?;
             let time = self.begin_statement();
             let result = timed(&time, Box::pin(self.run_cached_simple_read(&cached, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;
@@ -1275,7 +1283,7 @@ impl ProtocolSession {
                 BatchExecution::Prepare(_) => true,
                 BatchExecution::Command(command) => command.starts_implicit_transaction(),
             };
-            if start_transaction { self.begin_implicit(None)?; }
+            if start_transaction { self.begin_implicit(Lone::Unknown)?; }
             let time = self.begin_statement();
             let result = timed(&time, Box::pin(self.run_simple_statement(statement, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;

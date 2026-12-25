@@ -13588,3 +13588,13 @@ verification/verus/row_events/laws.rs	-	verus	keep	r-w2-fold	A walk over the ver
 verification/verus/row_events/laws.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
 verification/verus/row_events/proof.rs	-	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
 verification/verus/row_events/proof.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/session/src/txn/access_step.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+rust/crates/session/src/session/state.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+rust/crates/pgwire/src/protocol.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+rust/crates/pgwire/src/copy.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+verification/verus/session_access/area.json	-	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+verification/verus/session_access/area.json	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+verification/verus/session_access/laws.rs	-	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+verification/verus/session_access/laws.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+verification/verus/session_access/proof.rs	-	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+verification/verus/session_access/proof.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active

@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, access_step::{Opens, lone_opens, opens}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -547,14 +547,36 @@ impl SessionState {
         Ok(())
     }
     pub fn begin(&mut self) -> Result<()> {
+        self.begin_lone(Lone::Unknown)
+    }
+    /// Begins a transaction that the client did not ask for, for `work`. It has the access that the session set for its
+    /// transactions, so a front end cannot declare another one.
+    pub fn begin_lone(&mut self, work: Lone) -> Result<()> {
         self.check_begin()?;
+        let access = self.lone_access(work)?;
         let scope = self.scope();
-        self.txn = match (self.clock(), self.settings().default_access()) {
-            (SessionClock::Fixed(_), _) | (SessionClock::Live, Some(AccessMode::ReadOnly)) => TxnState::reading(ReadPin::Declared(ReadOptions::default()), scope),
-            (SessionClock::Live, Some(AccessMode::ReadWrite)) => TxnState::writing(scope),
-            (SessionClock::Live, None) => TxnState::reading(ReadPin::Undeclared, scope),
+        self.txn = match access {
+            Opens::ReadOnly => TxnState::reading(ReadPin::Declared(ReadOptions::default()), scope),
+            Opens::ReadWrite => TxnState::writing(scope),
+            Opens::Undeclared => TxnState::reading(ReadPin::Undeclared, scope),
         };
         Ok(())
+    }
+    /// Whether the session set the access of its transactions to read-only, or to read-write.
+    fn set_read_only(&self) -> Option<bool> { self.settings().default_access().map(|access| access == AccessMode::ReadOnly) }
+    fn lone_access(&self, work: Lone) -> Result<Opens> {
+        lone_opens(work, self.clock().is_fixed(), self.set_read_only()).ok_or_else(|| match self.require_live_clock() {
+            Err(pinned) => pinned,
+            Ok(()) => Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write: the transactions of this session are set to READ ONLY"),
+        })
+    }
+    /// Refuses a write under a pinned clock, and one outside a transaction where the session set its transactions to read-only.
+    pub fn require_write(&self) -> Result<()> {
+        if self.txn.is_open() { self.require_live_clock() } else { self.lone_access(Lone::Writes).map(drop) }
+    }
+    /// Whether the open transaction is read-only, or else one that begins now: `SHOW transaction_read_only`.
+    pub(crate) fn shows_read_only(&self) -> bool {
+        if self.txn.is_open() { self.txn.is_read_only() } else { opens(self.clock().is_fixed(), self.set_read_only()) == Opens::ReadOnly }
     }
     pub fn check_begin(&self) -> Result<()> {
         self.require_usable_transaction()?;
@@ -857,7 +879,7 @@ impl SessionState {
         self.revalidate().await?;
         self.service.require_writable()?;
         self.require_usable_transaction()?;
-        self.require_live_clock()?;
+        self.require_write()?;
         if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
             let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, self.commit_key(None)).await?.applied()?;
@@ -878,7 +900,7 @@ impl SessionState {
         self.revalidate().await?;
         self.service.require_writable()?;
         self.require_usable_transaction()?;
-        self.require_live_clock()?;
+        self.require_write()?;
         if matches!(&self.txn, TxnState::Writing(tx) if tx.key().is_some()) {
             return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "RETURNING requires a transaction without a client retry key"));
         }
@@ -1058,6 +1080,7 @@ impl SessionState {
     async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
+        self.require_write()?;
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(self.settings().timezone()))?;
         let database = options.database.unwrap_or_else(|| self.database().to_owned());
         let commit = self.commit_key(None);

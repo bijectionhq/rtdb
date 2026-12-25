@@ -529,6 +529,7 @@ impl Session {
                  vec![vec![Value::timestamp(context.current_time.as_micros()?.0, TimeUnit::Microsecond, zone)?]])
             }
             "timezone" => (vec![(name, if checked { text.clone() } else { text.clone().maybe() })], vec![vec![Value::Utf8(self.state.effective_timezone().into())]]),
+            "transaction_read_only" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(if self.state.shows_read_only() { "on" } else { "off" }.into())]]),
             "application_name" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]]),
             "rtdb_bounded_retry" => (vec![(name, text.clone())], vec![vec![Value::Utf8("1".into())]]),
             "await_token" => (vec![(name, text.clone().maybe())], vec![vec![await_token.map_or(Value::Null, Value::Utf8)]]),

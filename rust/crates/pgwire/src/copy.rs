@@ -8,7 +8,7 @@ use rtdb_format::ipc::copy_input::{CopyInputError, open_file, stream_decoder_bou
 use rtdb_format::ipc::copy_stream::{COPY_STREAM_END, CopyStreamEncoder, CopyStreamMessage};
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
-use rtdb_session::session::{AccessSettings, TransactionSettings, TransactionStatus};
+use rtdb_session::{session::TransactionStatus, txn::Lone};
 use rtdb_pg_codec::Format;
 use rtdb_scratch::{ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_columnar::copy_format::CopyFormat;
@@ -371,7 +371,7 @@ impl CopyInput {
             rtdb_effects::yield_now().await;
         }
         let owns_transaction = session.state().status() == TransactionStatus::Idle;
-        if owns_transaction { session.state_mut().begin_with(TransactionSettings { access: Some(AccessSettings::ReadWrite(Default::default())), ..Default::default() })?; }
+        if owns_transaction { session.state_mut().begin_lone(Lone::Writes)?; }
         let mut write = WriteState::NotSent;
         let work = async {
             session.state_mut().put_documents(operation).await?;

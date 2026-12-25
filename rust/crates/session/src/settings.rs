@@ -3,7 +3,8 @@
 //!
 //! The typed settings are the database, time zone, search path, default access mode, statement timeout (its default
 //! taken from the node's configuration), pinned clock and application name; every other name a client sets is an
-//! opaque user GUC. No name is reserved and no setting is a capability chain, a retry key or an await floor.
+//! opaque user GUC. One that PostgreSQL knows and that would change what is allowed or what an answer means is taken only with
+//! the value that holds here (`settings/known.rs`). No name is reserved and no setting is a capability chain, a retry key or an await floor.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
@@ -16,13 +17,14 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 
 mod clock;
+mod known;
 
 pub use clock::SessionClock;
 
 const INVALID_SETTING: Code = Code::new("rtdb.session/invalid-setting", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// The names that `SET` binds to a typed setting, so none is ever a user GUC.
-const TYPED: [&str; 4] = ["timezone", "search_path", "application_name", "statement_timeout"];
+const TYPED: [&str; 5] = ["timezone", "search_path", "application_name", "statement_timeout", known::READ_ONLY];
 
 /// A session's settings: typed fields and opaque user GUCs, never a reserved parameter name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +80,7 @@ impl SessionSettings {
     }
 
     /// `SET name = value`, or `RESET name` with `None`, which returns a typed setting to its value in `initial`.
-    /// `timezone`, `search_path`, `application_name` and `statement_timeout` are typed; any other name is a user GUC,
+    /// `timezone`, `search_path`, `application_name`, `statement_timeout` and `default_transaction_read_only` are typed; any other name is a user GUC,
     /// removed by a reset.
     pub fn set(self, name: &str, value: Option<&str>, initial: &Self) -> Result<Self> {
         match (name, value) {
@@ -89,8 +91,15 @@ impl SessionSettings {
             ("application_name", value) => Ok(self.with_application_name(value.map(str::to_owned).or_else(|| initial.application_name.clone()))),
             ("statement_timeout", Some(value)) => Ok(self.with_statement_timeout(parse_statement_timeout(value)?)),
             ("statement_timeout", None) => Ok(self.with_statement_timeout(initial.statement_timeout)),
+            // `off` leaves the access of a transaction to its first statement, which may write.
+            (known::READ_ONLY, Some(value)) => match known::boolean(value) {
+                Some(read_only) => Ok(self.with_default_access(read_only.then_some(AccessMode::ReadOnly))),
+                None => Err(Anomaly::from_code(INVALID_SETTING, format!("parameter \"{name}\" requires a Boolean value"))),
+            },
+            (known::READ_ONLY, None) => Ok(self.with_default_access(initial.default_access)),
             (name, Some(value)) => {
                 refuse_identity(name, value)?;
+                known::refuse_unobeyed(name, value)?;
                 let mut next = self;
                 next.user_gucs.insert(name.to_owned(), value.to_owned());
                 Ok(next)
@@ -110,8 +119,14 @@ impl SessionSettings {
             "search_path" => Some(self.search_path.join(", ")),
             "application_name" => self.application_name.clone(),
             "statement_timeout" => Some(render_statement_timeout(self.statement_timeout)),
+            known::READ_ONLY => Some(if self.default_access == Some(AccessMode::ReadOnly) { "on" } else { "off" }.into()),
             name => self.user_gucs.get(name).cloned(),
         }
+    }
+
+    /// How a client is told of a setting that it just set to `given`. Drivers compare the text of the access mode.
+    pub fn told(&self, name: &str, given: String) -> String {
+        if name == known::READ_ONLY { self.show(name).unwrap_or(given) } else { given }
     }
 
     /// The settings with another value than in `earlier`, by the name and the text of [`Self::show`]. One that has no value
@@ -165,7 +180,10 @@ impl SessionSettings {
         if let Some(name) = TYPED.iter().find(|name| wire.user_gucs.contains_key(**name)) {
             return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
         }
-        for (name, value) in &wire.user_gucs { refuse_identity(name, value)?; }
+        for (name, value) in &wire.user_gucs {
+            refuse_identity(name, value)?;
+            known::refuse_unobeyed(name, value)?;
+        }
         next.user_gucs.extend(wire.user_gucs);
         Ok(next)
     }
@@ -290,6 +308,20 @@ mod tests {
     }
 
     #[test]
+    fn the_read_only_default_is_one_setting_under_both_of_its_names() {
+        let initial = SessionSettings::new("rtdb", "UTC", None).unwrap();
+        let name = "default_transaction_read_only";
+        assert_eq!(initial.show(name).as_deref(), Some("off"));
+        let set = initial.clone().set(name, Some("true"), &initial).unwrap();
+        assert_eq!(set, initial.clone().with_default_access(Some(AccessMode::ReadOnly)));
+        assert_eq!((set.show(name).as_deref(), set.told(name, "true".into()).as_str()), (Some("on"), "on"));
+        assert_eq!(set.changed_from(&initial), [(name.into(), "on".into())]);
+        assert_eq!(initial.clone().set(name, None, &set).unwrap(), set, "RESET returns to what the session opened with");
+        assert_eq!(set.set(name, Some("off"), &initial).unwrap(), initial);
+        assert_eq!(initial.clone().set(name, Some("perhaps"), &initial).unwrap_err().code, INVALID_SETTING);
+    }
+
+    #[test]
     fn session_clock_distinguishes_live_and_fixed_instants() {
         assert_eq!(SessionClock::default(), SessionClock::Live);
         assert!(!SessionClock::Live.is_fixed());
@@ -338,8 +370,8 @@ mod tests {
         let earlier = initial().set("datestyle", Some("ISO"), &initial()).unwrap().set("gone", Some("1"), &initial()).unwrap();
         assert!(earlier.changed_from(&earlier).is_empty());
         let now = earlier.clone().set("statement_timeout", Some("5s"), &initial()).unwrap()
-            .set("datestyle", Some("German"), &initial()).unwrap().set("gone", None, &initial()).unwrap();
-        assert_eq!(now.changed_from(&earlier), [("statement_timeout".into(), "5s".into()), ("datestyle".into(), "German".into())]);
+            .set("datestyle", Some("ISO, DMY"), &initial()).unwrap().set("gone", None, &initial()).unwrap();
+        assert_eq!(now.changed_from(&earlier), [("statement_timeout".into(), "5s".into()), ("datestyle".into(), "ISO, DMY".into())]);
     }
 
     #[test]

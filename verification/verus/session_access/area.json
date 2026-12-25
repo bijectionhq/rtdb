@@ -1,0 +1,104 @@
+{
+  "summary": "The access of a transaction whose client declared none: by the rule of every new transaction, as PostgreSQL's default_transaction_read_only has it, and no write where that rule reads only. That each write and each front end asks it before it opens a transaction, and that the facts are those of the session, is read.",
+  "caller_sources": [
+    "rust/crates/session/src/session/state.rs",
+    "rust/crates/pgwire/src/protocol.rs",
+    "rust/crates/pgwire/src/copy.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::access_step::opens": "rust/crates/session/src/txn/access_step.rs",
+    "proof::access_step::lone_opens": "rust/crates/session/src/txn/access_step.rs",
+    "proof::laws::a_write_alone_has_the_access_of_a_new_transaction": "verification/verus/session_access/laws.rs",
+    "proof::laws::a_reader_writes_nothing_alone": "verification/verus/session_access/laws.rs"
+  },
+  "controls": {
+    "a_pinned_clock_writes": {
+      "defect": "A transaction under a clock that the client pinned opens as one that may write.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "(true, _) | (false, Some(true)) => Opens::ReadOnly,\n        (false, Some(false)) => Opens::ReadWrite,\n        (false, None)",
+          "replace": "(_, Some(true)) => Opens::ReadOnly,\n        (_, Some(false)) => Opens::ReadWrite,\n        (_, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_alone_declares_over_the_session": {
+      "defect": "A write by itself opens a read-write transaction in a session that is set to READ ONLY, as the extended protocol and COPY did.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "(Lone::Writes, Opens::ReadOnly) => None,\n        (Lone::Writes, _)",
+          "replace": "(Lone::Writes, _)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "function": "lone_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_work_may_write": {
+      "defect": "The implicit transaction of a simple Query forgets that the session is set to READ ONLY.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "(Lone::Unknown, access) => Some(access)",
+          "replace": "(Lone::Unknown, _) => Some(Opens::Undeclared)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "function": "lone_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_is_refused_like_a_write": {
+      "defect": "The law holds for a transaction that is for a read.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_access/laws.rs",
+          "find": "lone_opens(Lone::Writes, clock_pinned, read_only), opens",
+          "replace": "lone_opens(Lone::Reads, clock_pinned, read_only), opens"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_access/laws.rs",
+          "function": "a_write_alone_has_the_access_of_a_new_transaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_session_that_set_nothing_only_reads": {
+      "defect": "The law holds for a session that set no access.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_access/laws.rs",
+          "find": "lone_opens(Lone::Writes, clock_pinned, Some(true))",
+          "replace": "lone_opens(Lone::Writes, clock_pinned, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_access/laws.rs",
+          "function": "a_reader_writes_nothing_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

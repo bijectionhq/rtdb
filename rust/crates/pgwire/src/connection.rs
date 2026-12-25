@@ -421,7 +421,8 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
             }
             _ => session.state_mut().set_parameter(key, Some(value.clone()))?,
         }
-        writer.parameter(display_parameter(key), wire_value(key, value)).await?;
+        let told = session.state().settings().told(key, value.clone());
+        writer.parameter(display_parameter(key), wire_value(key, &told)).await?;
     }
     Ok(())
 }

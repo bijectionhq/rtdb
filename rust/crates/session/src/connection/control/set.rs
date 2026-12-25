@@ -108,7 +108,8 @@ impl Session {
             Given::Parameter { name, value } => {
                 allocation.reserve(name.len().checked_mul(4).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
                 self.state.set_parameter(name, value.clone())?;
-                Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: value.map(|value| (name.to_owned(), value)), allocation })
+                let told = value.map(|value| (name.to_owned(), self.state.settings().told(name, value)));
+                Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: told, allocation })
             }
         }
     }

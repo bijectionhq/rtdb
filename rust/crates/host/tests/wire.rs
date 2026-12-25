@@ -713,6 +713,34 @@ async fn portal_limit_equal_to_remaining_rows_suspends_then_reports_cumulative_c
 }
 
 #[tokio::test]
+async fn a_read_only_session_refuses_a_write_on_both_protocols() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    for (reads, writes) in [
+        ("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", "RESET default_transaction_read_only"),
+        ("SET default_transaction_read_only = on", "SET default_transaction_read_only TO off"),
+    ] {
+        let set = client.query(reads).await;
+        assert!(set.iter().any(|(tag, body)| *tag == b'S' && body == b"default_transaction_read_only\0on\0"), "{reads}");
+        for name in ["default_transaction_read_only", "transaction_read_only"] {
+            assert_eq!(rows(&client.query(&format!("SHOW {name}")).await), [vec![Some(b"on".to_vec())]], "{reads}: {name}");
+        }
+        assert!(tags(&client.query("INSERT INTO docs (_id) VALUES (1)").await).contains(&b'E'), "{reads}");
+        client.parse("", "INSERT INTO docs (_id) VALUES (1)", &[]).await; client.bind("", "").await;
+        client.execute("", 0).await; client.send(b'S', &[]).await;
+        assert!(tags(&client.through(b'Z').await).contains(&b'E'), "{reads}");
+        client.query(writes).await;
+        assert_eq!(rows(&client.query("SHOW transaction_read_only").await), [vec![Some(b"off".to_vec())]], "{writes}");
+    }
+    assert!(!tags(&client.query("INSERT INTO docs (_id) VALUES (2)").await).contains(&b'E'));
+    assert_eq!(rows(&client.query("SELECT _id FROM docs").await), vec![vec![Some(b"2".to_vec())]]);
+    for sql in ["SET row_security = off", "SET DateStyle = 'German'", "SET standard_conforming_strings = off", "SET transaction_read_only = on"] {
+        assert_eq!(tags(&client.query(sql).await), b"EZ", "{sql}");
+    }
+    drop(client); running.stop().await;
+}
+
+#[tokio::test]
 async fn extended_error_discards_messages_through_sync_and_simple_query_recovers() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

@@ -135,6 +135,11 @@ pub const IDENTITY_SETTING: Code = Code::new(
     "rtdb.session/identity-setting",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+/// A setting of PostgreSQL that this server does not follow, with another value than the one that holds here.
+pub const UNOBEYED_SETTING: Code = Code::new(
+    "rtdb.session/unobeyed-setting",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 pub const INVALID_SETTING_VALUE: Code = Code::new(
     "rtdb.session/invalid-setting-value",
     Kind::Incorrect(IncorrectKind::Invalid),

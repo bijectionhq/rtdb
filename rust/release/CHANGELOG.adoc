@@ -921,6 +921,20 @@ A native `Put` with `_valid_to` and without `_valid_from` is now refused as an i
 Name both. The least 64-bit integer as `_valid_from` still means the beginning of time.
 Rows that are already stored stay as they are, and the interval of a native `Delete` does not change.
 
+=== A session that is set to read only writes nothing outside a transaction
+
+After `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`, which JDBC sends for `setReadOnly(true)`, a statement by itself still wrote over the extended protocol, Flight SQL and the C ABI, and so did a `COPY`.
+It is now refused with `rtdb.session/read-only-tx`, as inside a `BEGIN`. A transaction that the client declares `READ WRITE` still writes.
+`default_transaction_read_only` used to be accepted and changed nothing. It is now the same setting, also as a start-up option.
+`SHOW transaction_read_only` answers `on` or `off`.
+
+=== A setting that would change nothing is refused
+
+Settings of PostgreSQL that change what is allowed or what an answer means used to be accepted with any value and had no effect.
+They are now refused with `rtdb.session/unobeyed-setting` (`0A000`) unless they name the value that holds here, on every front end and as start-up options.
+Examples are `row_security = off`, `standard_conforming_strings = off`, a `DateStyle` other than `ISO`, an `IntervalStyle` other than `iso_8601`, `bytea_output = escape`, `extra_float_digits` below 1, a `client_encoding` other than `UTF8`, `session_replication_role = replica` and a `transaction_timeout`.
+Settings that bear only on messages, plans, storage and waiting are still accepted.
+
 === `SET ROLE` to another role is refused
 
 `SET ROLE name` used to be accepted and changed nothing, so an application that gives up rights for a request went on with all the rights of its connection.
