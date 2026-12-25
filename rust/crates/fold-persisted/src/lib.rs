@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod census;
 pub mod erasure;
 pub mod errors;
+pub mod expiry_entries;
 pub mod head;
 mod head_extension;
 pub mod history;

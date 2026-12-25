@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 
 use logkeeper_contract::{Refusal as LogRefusal, WriteError, effects::Tick};
-use rtdb_fold_persisted::HeadState;
+use rtdb_fold_persisted::{HeadState, expiry_entries::{expiry_keys, shown_ends}};
 use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_log::{deadline::{HeadRoots, RowDeadlineHead, RowDeadlineRoots}, segment_log::SeatedLog};
@@ -10,7 +10,7 @@ use rtdb_typed::{erase::row_ends::takes_up, model::TableName, seek, submit::{Evi
 use rtdb_tx::request::RequestKind;
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef};
 
-use super::{CLOCK_RETRY, WriterCore, expiry_indexes, expiry_keys, shown_ends, sweep_error};
+use super::{CLOCK_RETRY, WriterCore, expiry_indexes, sweep_error};
 use crate::pipeline::{Role, writer::fewer_rows};
 
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]

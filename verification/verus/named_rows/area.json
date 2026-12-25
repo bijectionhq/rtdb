@@ -1,5 +1,5 @@
 {
-  "summary": "Whether the review of an erase may pass over the rows that the live deadline index names. A row that the erase reached may stay named only while a version of it is left, in force now or later. Otherwise the erase stays owed.",
+  "summary": "Whether the review of an erase may pass over the entries that the expiry indexes have of the rows that it reached. An entry may stay only while a version of the row stands that has its end. Otherwise the erase stays owed. An end of the live index that the erase did not take is not asked, because the index can be ahead of the root. Also which version of a counted row stands after an erase.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure/census_names.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs"
@@ -13,19 +13,21 @@
   ],
   "required_functions": {
     "proof::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "proof::named_rows::may_be_named": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::laws::a_passed_review_names_no_ended_row": "verification/verus/named_rows/laws.rs",
     "proof::laws::a_named_row_without_a_version_holds": "verification/verus/named_rows/laws.rs",
-    "proof::laws::a_row_written_again_holds_nothing": "verification/verus/named_rows/laws.rs"
+    "proof::laws::an_entry_goes_by_the_end_of_its_version": "verification/verus/named_rows/laws.rs",
+    "proof::laws::a_counted_row_is_live_from_its_erase_on": "verification/verus/named_rows/laws.rs",
+    "proof::laws::a_busy_row_holds_no_erase": "verification/verus/named_rows/laws.rs"
   },
   "controls": {
     "the_review_passes_over_named_rows": {
-      "defect": "The review passes whatever the index names.",
+      "defect": "The review passes whatever the indexes name.",
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "find": "        if !may_be_named(&rows[i]) {",
+          "find": "        if !has_its_version(&entries[i]) {",
           "replace": "        if false {"
         }
       ],
@@ -34,6 +36,40 @@
           "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
           "function": "holds_erase",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "any_version_keeps_an_entry": {
+      "defect": "A version with another end keeps the entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "        if entry.left[i] == entry.at {",
+          "replace": "        if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "has_its_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_without_versions_may_be_named": {
+      "defect": "An entry of a row without a version does not hold the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "        i += 1;\n    }\n    false\n",
+          "replace": "        i += 1;\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "has_its_version",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -71,30 +107,13 @@
         }
       ]
     },
-    "a_row_without_versions_may_be_named": {
-      "defect": "A row of which the root has no version does not hold the erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "find": "        i += 1;\n    }\n    false\n",
-          "replace": "        i += 1;\n    }\n    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "function": "may_be_named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "law_of_a_row_that_the_erase_did_not_reach": {
-      "defect": "The law is told of a row that the erase did not reach.",
+    "law_of_an_entry_that_was_not_asked": {
+      "defect": "The law speaks of a review that did not pass.",
       "mutate": [
         {
           "file": "verification/verus/named_rows/laws.rs",
-          "find": "    requires at < rows@.len(), rows@[at as int].reached,\n{\n    if",
-          "replace": "    requires at < rows@.len(),\n{\n    if"
+          "find": "    if holds_erase(entries).is_none() {",
+          "replace": "    if holds_erase(entries).is_none() || true {"
         }
       ],
       "expect": [
@@ -110,7 +129,7 @@
       "mutate": [
         {
           "file": "verification/verus/named_rows/laws.rs",
-          "find": ", rows@[at as int].versions@.len() == 0,\n",
+          "find": ", entries@[at as int].left@.len() == 0,\n",
           "replace": ",\n"
         }
       ],
@@ -122,19 +141,70 @@
         }
       ]
     },
-    "law_of_a_version_from_before_the_erase": {
-      "defect": "The law is told of a version from before the erase.",
+    "law_of_two_versions_with_one_end": {
+      "defect": "The law is told of an erased version that has the end of the first one.",
       "mutate": [
         {
           "file": "verification/verus/named_rows/laws.rs",
-          "find": "        rows@[0].versions@[again as int].version > erase,\n",
+          "find": "        first != erased, entries@.len() == 2, entries@[1].asked,",
+          "replace": "        entries@.len() == 2, entries@[1].asked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "function": "an_entry_goes_by_the_end_of_its_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_of_a_count_from_the_erase_itself": {
+      "defect": "A version of the record of the erase counts as written after it.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "find": "    assert(live == (version > erase));",
+          "replace": "    assert(live == (version >= erase));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "function": "a_counted_row_is_live_from_its_erase_on",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_newer_end_holds_the_erase": {
+      "defect": "An end that the erase did not take is held against an older root, so a busy row puts the erase off for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "    if !entry.asked { return true; }\n",
+          "replace": "    if !entry.asked { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "has_its_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_of_an_end_that_is_asked": {
+      "defect": "The law is told of entries that are asked.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "find": "    requires forall|i: int| 0 <= i < entries@.len() ==> !(#[trigger] entries@[i]).asked,\n",
           "replace": ""
         }
       ],
       "expect": [
         {
           "file": "verification/verus/named_rows/laws.rs",
-          "function": "a_row_written_again_holds_nothing",
+          "function": "a_busy_row_holds_no_erase",
           "category": "assertion failed"
         }
       ]

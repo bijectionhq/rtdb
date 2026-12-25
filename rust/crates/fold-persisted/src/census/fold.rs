@@ -248,13 +248,6 @@ impl CensusFold {
         self.rows.get(&(table, iid)).and_then(|row| row.timeline.contribution()).map(|version| (version.system_from, version.version, version.ordinal))
     }
 
-    /// The versions of row `iid` of the table `table` that contribute now or at a later valid time, as [`Self::visible_version`]
-    /// gives one. One can come more than once, and one whose valid time is over does not come.
-    pub fn versions_from_now(&self, table: Iid, iid: Iid) -> impl Iterator<Item = (Timestamp, u64, u64)> + '_ {
-        self.rows.get(&(table, iid)).into_iter().flat_map(|row| row.timeline.versions())
-            .map(|version| (version.system_from, version.version, version.ordinal))
-    }
-
     /// The rows of the table `table` that contribute now and are counted at `bucket` of the register
     /// ([`CensusRegister::bucket`]), each by its iid with its version as [`Self::visible_version`] gives it. No content.
     pub fn visible_rows_in(&self, table: Iid, bucket: usize) -> impl Iterator<Item = (Iid, (Timestamp, u64, u64))> + '_ {

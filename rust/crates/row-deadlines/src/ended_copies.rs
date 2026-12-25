@@ -158,9 +158,9 @@ impl RowDeadlineIndex<'_> {
         Ok(false)
     }
 
-    /// The rows with an expiry in `roots` that `erased` names. Where nothing tells which rows were erased, one row with an
-    /// expiry answers for them all.
-    pub async fn expiries_of(&self, roots: RowDeadlineRoots, erased: Option<&ErasedRows>) -> Result<BTreeSet<RowAddress>> {
+    /// The expiries in `roots` of the rows that `erased` names. Where nothing tells which rows were erased, one expiry answers
+    /// for them all.
+    pub async fn expiries_of(&self, roots: RowDeadlineRoots, erased: Option<&ErasedRows>) -> Result<BTreeSet<ExpiryDeadline>> {
         let mut found = BTreeSet::new();
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(found) };
         let prefixes: Vec<_> = match erased {
@@ -170,7 +170,7 @@ impl RowDeadlineIndex<'_> {
         for prefix in prefixes {
             rtdb_cow_tree::visit_prefix(&self.pages, &root, prefix, self.memory, |row| {
                 let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
-                if erased.is_none_or(|erased| erased.names(&deadline.row.table, &deadline.row.row_key)) { found.insert(deadline.row); }
+                if erased.is_none_or(|erased| erased.names(&deadline.row.table, &deadline.row.row_key)) { found.insert(deadline); }
                 Ok(erased.is_some() || found.is_empty())
             }).await?;
         }
@@ -413,7 +413,7 @@ mod tests {
         let live = index.stage_automatic_expiry(RowDeadlineRoots::default(), &Default::default(), BTreeMap::from([
             (end(b"a"), true), (end(b"b"), true),
         ])).await.unwrap();
-        assert_eq!(index.expiries_of(live, Some(&erased(b"a"))).await.unwrap(), BTreeSet::from([row(b"a")]));
+        assert_eq!(index.expiries_of(live, Some(&erased(b"a"))).await.unwrap(), BTreeSet::from([end(b"a")]));
         assert!(index.expiries_of(live, Some(&erased(b"c"))).await.unwrap().is_empty());
         assert_eq!(index.expiries_of(live, None).await.unwrap().len(), 1, "nothing says which rows were erased");
         let given_up = index.stage_automatic_expiry(live, &Default::default(), BTreeMap::from([(end(b"a"), false)])).await.unwrap();

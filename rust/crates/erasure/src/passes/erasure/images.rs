@@ -40,8 +40,8 @@ pub enum ImagesHeld {
     Unregistered,
     /// The member's disposal finished and a lease on one of its keys is not yet past by keeper time.
     KeyLease,
-    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or the live
-    /// index names a row that the erase left no version of.
+    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or an
+    /// index of expiries names a row at an end that the erase left no version of.
     Deadlines,
     /// A reaction wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
     /// handler consumes it, or an operator withdraws `enrollment`.
@@ -322,7 +322,7 @@ impl Collector {
         match self.images_through(member, issuer, position, now, &entry.units).await? {
             Ok(KeptImages { through, oldest, reflected_at, inventory, read: _ }) => {
                 // Every kept root reflects the erase, so what the committed deadlines left behind can go. The erase took its rows
-                // out of the live index, and this review asks the index all the same. The record below waits for all of it.
+                // out of the expiry indexes, and this review asks both all the same. The record below waits for all of it.
                 let records = CollectionRecords::new(self.storage.store().as_ref());
                 let disposed = records.disposal_settled(member).await?;
                 let kept = oldest.filter(|_| disposed.is_none()).map(|oldest| rtdb_log::deadline::KeptHistory {
@@ -347,19 +347,19 @@ impl Collector {
                     None if self.storage.keeps_deadline_copies() => EndedCopies::Stored,
                     None => EndedCopies::Cleared,
                 };
-                match copies {
-                    EndedCopies::Cleared => {}
-                    EndedCopies::Named { rows } => {
-                        let entries = kept.as_ref().and_then(|(.., entries)| entries.as_deref());
-                        if self.names_ended_row(member, reflected_at, entries, &rows).await? {
-                            return Ok(Standing::owed(ImagesHeld::Deadlines, due, now));
-                        }
-                    }
+                let live = match copies {
+                    EndedCopies::Cleared => BTreeSet::new(),
+                    EndedCopies::Named { ends } => ends,
                     EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)),
                     EndedCopies::Wake { enrollment } => {
                         return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, due, now));
                     }
-                }
+                };
+                let names_ended_row = match &kept {
+                    Some((_, places, _)) => self.names_ended_row(member, places, &live).await?,
+                    None => !live.is_empty(),
+                };
+                if names_ended_row { return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)); }
                 if let Some((_, places, entries)) = &kept
                     && let Some(held) = self.census_names_erased(member, issuer, position, reflected_at, entries.as_deref(), places).await?
                 {

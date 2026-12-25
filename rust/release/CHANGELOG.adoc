@@ -379,6 +379,8 @@ The stored form of `sys.held` changed: reset a database that holds a copy.
 The index table `<table>$expires` names the key of each row that has an end.
 An erase by unit now ends the entries whose end no version of the row has any more, and its record names them (`rtdb.tx.Write.Erase.expiries`).
 Before, such an entry stayed with the key of the erased row until a sweep reached its day, and an earlier cut or a restore showed it after that too.
+The review of an erase asks these entries and the live expiry index. An entry that names a reached row at an end which no version of the row has keeps the erase owed.
+Before, a version whose valid time was over did not count, and an erase of its successor was told late until the day of the first version.
 Reset a database in which an earlier build erased rows that had an end: a repeated erase does not find these entries, because the versions of the row are gone.
 The decided submit of the embedded engine has a new form (`rtdb.memory/decided-submit/v5`), and one in the form before is refused by its name.
 

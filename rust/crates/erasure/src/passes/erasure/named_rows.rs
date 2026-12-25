@@ -1,17 +1,17 @@
-//! Whether the review of an erase may pass over the rows that the live deadline index names.
+//! Whether the review of an erase may pass over the entries that the expiry indexes have of the rows that it reached.
 //!
-//! The index holds the key of each row beside its end, and nothing masks a key there. So where it names a row that the erase
-//! reached, the row must still have a version that no erase ended: then the key is that version's. Otherwise the erase stays
-//! owed. The sweep takes the entry out on its day at the latest.
+//! An entry holds the key of a row beside an end. It belongs to the version of the row that has this end, so it may stay while such
+//! a version stands. Another version of the row does not keep it. Otherwise the erase stays owed. The sweep takes the entry out
+//! on its day at the latest.
 //!
-//! Which rows the index names, and which versions the newest root has of them, stays with the caller. The Verus area is
+//! Which entries there are, and which versions the newest root shows of a row, stays with the caller. The Verus area is
 //! `named_rows`.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// A version that the newest root has of a row, for now or for a later time.
+/// A version that the newest root has of a counted row.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
 pub(super) struct RootVersion {
@@ -22,13 +22,17 @@ pub(super) struct RootVersion {
     pub reached: Reached,
 }
 
-/// A row that the live deadline index names.
+/// An entry of an expiry index for a row that the erase reached.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) struct NamedRow {
-    /// The erase reached it under one iid at least.
-    pub reached: bool,
-    /// All that the newest root has of it.
-    pub versions: Vec<RootVersion>,
+pub(super) struct NamedEnd {
+    /// The end that the entry names, in microseconds.
+    pub at: i64,
+    /// The ends of all versions of the row that stand in the newest root, whatever valid time they hold for. An end that cannot
+    /// be read is not among them.
+    pub left: Vec<i64>,
+    /// The entry is of the same root as `left`, or the erase took this end. Any other end can be that of a version which is newer
+    /// than the root, and says nothing of the erase.
+    pub asked: bool,
 }
 
 /// What the erase under review ended under one iid.
@@ -49,9 +53,9 @@ pub(super) open spec fn stands(of: RootVersion) -> bool {
     of.shown && (of.reached is Through ==> of.version > of.reached->Through_0)
 }
 
-/// Whether the key of the row belongs to a version that stands, or the erase did not reach the row.
-pub(super) open spec fn may_stay(row: NamedRow) -> bool {
-    !row.reached || exists|i: int| 0 <= i < row.versions@.len() && stands(#[trigger] row.versions@[i])
+/// Whether a version that stands has the end that the entry names, or the entry is not asked.
+pub(super) open spec fn may_stay(entry: NamedEnd) -> bool {
+    !entry.asked || entry.left@.contains(entry.at)
 }
 
 }
@@ -65,19 +69,19 @@ pub(super) fn is_standing(of: RootVersion) -> bool {
     }
 }
 
-/// Whether a row that the index names may stay named.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_stay(*row)))]
-fn may_be_named(row: &NamedRow) -> bool {
-    if !row.reached { return true; }
+/// Whether the entry belongs to a version that stands, or is not asked.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_stay(*entry)))]
+fn has_its_version(entry: &NamedEnd) -> bool {
+    if !entry.asked { return true; }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= row.versions@.len(), row.reached, forall|j: int| 0 <= j < i ==> !stands(#[trigger] row.versions@[j]),
-        decreases row.versions@.len() - i,
+        invariant i <= entry.left@.len(), entry.asked, forall|j: int| 0 <= j < i ==> #[trigger] entry.left@[j] != entry.at,
+        decreases entry.left@.len() - i,
     ))]
-    while i < row.versions.len() {
-        if is_standing(row.versions[i]) {
+    while i < entry.left.len() {
+        if entry.left[i] == entry.at {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(stands(row.versions@[i as int])); }
+            proof! { assert(entry.left@[i as int] == entry.at); }
             return true;
         }
         i += 1;
@@ -85,21 +89,21 @@ fn may_be_named(row: &NamedRow) -> bool {
     false
 }
 
-/// The first of `rows` that keeps the erase owed, `None` where the review may pass over them all.
+/// The first of `entries` that keeps the erase owed, `None` where the review may pass over them all.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> forall|i: int| 0 <= i < rows@.len() ==> may_stay(#[trigger] rows@[i]),
-    out matches Some(at) ==> at < rows@.len() && !may_stay(rows@[at as int]),
+    out is None <==> forall|i: int| 0 <= i < entries@.len() ==> may_stay(#[trigger] entries@[i]),
+    out matches Some(at) ==> at < entries@.len() && !may_stay(entries@[at as int]),
 ))]
-pub(super) fn holds_erase(rows: &[NamedRow]) -> Option<usize> {
+pub(super) fn holds_erase(entries: &[NamedEnd]) -> Option<usize> {
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= rows@.len(), forall|j: int| 0 <= j < i ==> may_stay(#[trigger] rows@[j]),
-        decreases rows@.len() - i,
+        invariant i <= entries@.len(), forall|j: int| 0 <= j < i ==> may_stay(#[trigger] entries@[j]),
+        decreases entries@.len() - i,
     ))]
-    while i < rows.len() {
-        if !may_be_named(&rows[i]) {
+    while i < entries.len() {
+        if !has_its_version(&entries[i]) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(!may_stay(rows@[i as int])); }
+            proof! { assert(!may_stay(entries@[i as int])); }
             return Some(i);
         }
         i += 1;

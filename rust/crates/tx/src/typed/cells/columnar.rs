@@ -4,7 +4,7 @@ use arrow_array::{BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EXTENSION_NAME_KEY};
 use rtdb_format::{SystemColumn, event::EventRef};
-use rtdb_typed::model::{ColumnType, EXPIRES, F32, F64, TableName, UNITS, Value};
+use rtdb_typed::model::{ColumnType, F32, F64, TableName, UNITS, Value};
 use rtdb_value::{coord::Cut as Basis, error::Result, logical::ListKind};
 
 use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE};
@@ -52,11 +52,8 @@ pub(crate) fn event_units<'a>(
 
 /// The end of the version in `event`.
 pub fn event_expiry(event: &EventRef<'_>) -> Result<Option<i64>> {
-    match cell(event, EXPIRES) {
-        Some(cell) if !cell.is_null()? => cell.timestamp_micros().map(Some)
-            .ok_or_else(|| invalid("A stored expiry is not a timestamp")),
-        _ => Ok(None),
-    }
+    rtdb_fold_persisted::expiry_entries::event_end(event)
+        .map_err(|refused| refused.unwrap_or_else(|| invalid("A stored expiry is not a timestamp")))
 }
 
 pub(super) fn event_column_value(event: &EventRef<'_>, name: &str, ty: &ColumnType) -> Result<Value> {

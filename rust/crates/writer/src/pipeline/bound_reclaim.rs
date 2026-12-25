@@ -5,11 +5,12 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::effects::Tick;
+use rtdb_fold_persisted::expiry_entries::expiry_keys;
 use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact};
 use rtdb_typed::{bound::{self, BOUND_PLACE, GENERATION_PREFIX}, model::TableName, submit::{Evidence, LedgerRow, SWEEP_PAGE_SIZE}};
 use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
 
-use super::{Role, WriterCore, expiry::{CLOCK_RETRY, expiry_keys}};
+use super::{Role, WriterCore, expiry::CLOCK_RETRY};
 
 mod walk_step;
 pub(super) use walk_step::{Walked, reads_on, walked};

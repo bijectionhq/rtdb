@@ -1,43 +1,62 @@
-// What a review that passes says of the keys in the live deadline index.
+// What a review that passes says of the keys in the expiry indexes.
 //
-// Left open: that the caller gives every row that the index names, that what an erase reached is what the ledger entries say, and that the
-// census of the newest root holds every version that is in force now or later. A version whose valid time is over is in no
-// census, so its row holds the erase until the sweep takes its entry out.
+// Left open: that the caller gives every entry of a reached row, that it asks each end which the erase took, that what an erase reached is what the ledger entries say, and that
+// the read of the newest root shows every version that stands and no other.
 
-use crate::named_rows::{NamedRow, Reached, holds_erase, stands};
+use crate::named_rows::{NamedEnd, Reached, RootVersion, holds_erase, is_standing, may_stay};
 use vstd::prelude::*;
 
 verus! {
 
-/// LAW: where the review passes, no row that lost versions is named without a version that is left.
-pub(crate) fn a_passed_review_names_no_ended_row(rows: &[NamedRow], at: usize)
-    requires at < rows@.len(), rows@[at as int].reached,
+/// LAW: where the review passes, each entry that it asks belongs to a version that is left, by the end of that version.
+pub(crate) fn a_passed_review_names_no_ended_row(entries: &[NamedEnd], at: usize)
+    requires at < entries@.len(), entries@[at as int].asked,
 {
-    if holds_erase(rows).is_none() {
-        assert(exists|i: int| 0 <= i < rows@[at as int].versions@.len()
-            && stands(#[trigger] rows@[at as int].versions@[i]));
+    if holds_erase(entries).is_none() {
+        assert(may_stay(entries@[at as int]));
+        assert(entries@[at as int].left@.contains(entries@[at as int].at));
     }
 }
 
-/// LAW: a named row of which the newest root has no version holds the erase that reached it.
-pub(crate) fn a_named_row_without_a_version_holds(rows: &[NamedRow], at: usize)
-    requires at < rows@.len(), rows@[at as int].reached, rows@[at as int].versions@.len() == 0,
+/// LAW: an entry of a row that has no version left holds the erase.
+pub(crate) fn a_named_row_without_a_version_holds(entries: &[NamedEnd], at: usize)
+    requires at < entries@.len(), entries@[at as int].asked, entries@[at as int].left@.len() == 0,
 {
-    let held = holds_erase(rows);
-    assert(!crate::named_rows::may_stay(rows@[at as int]));
+    let held = holds_erase(entries);
+    assert(!may_stay(entries@[at as int]));
     assert(held is Some);
 }
 
-/// LAW: a row that was written again after its erase does not hold it, so an erase ends also where its rows come back.
-pub(crate) fn a_row_written_again_holds_nothing(rows: &[NamedRow], erase: u64, again: usize)
+/// LAW: a first version has an end, a second one replaces it from now on, and the second one is erased. The entry of the first
+/// version's end holds nothing, though that version is not the newest and its valid time can be over. The entry of the
+/// erased version's end holds the erase, though the row has a version left.
+pub(crate) fn an_entry_goes_by_the_end_of_its_version(entries: &[NamedEnd], first: i64, erased: i64)
     requires
-        rows@.len() == 1, again < rows@[0].versions@.len(), rows@[0].versions@[again as int].shown,
-        rows@[0].versions@[again as int].reached == Reached::Through(erase),
-        rows@[0].versions@[again as int].version > erase,
+        first != erased, entries@.len() == 2, entries@[1].asked,
+        entries@[0].at == first, entries@[0].left@ == seq![first],
+        entries@[1].at == erased, entries@[1].left@ == seq![first],
 {
-    let held = holds_erase(rows);
-    assert(stands(rows@[0].versions@[again as int]));
+    let held = holds_erase(entries);
+    assert(entries@[0].left@[0] == first);
+    assert(may_stay(entries@[0]));
+    assert(!may_stay(entries@[1]));
+    assert(held == Some(1usize));
+}
+
+/// LAW: a row that moves its end with each write does not put an erase off. Where the erase took none of the ends that the live
+/// index names, none of them holds it, however far the index is ahead of the newest root.
+pub(crate) fn a_busy_row_holds_no_erase(entries: &[NamedEnd])
+    requires forall|i: int| 0 <= i < entries@.len() ==> !(#[trigger] entries@[i]).asked,
+{
+    let held = holds_erase(entries);
+    assert(forall|i: int| 0 <= i < entries@.len() ==> may_stay(#[trigger] entries@[i]));
     assert(held is None);
+}
+
+/// LAW: a counted row that was written again after an erase of the whole row is a live row, and one from before it is not.
+pub(crate) fn a_counted_row_is_live_from_its_erase_on(version: u64, erase: u64) {
+    let live = is_standing(RootVersion { version, shown: true, reached: Reached::Through(erase) });
+    assert(live == (version > erase));
 }
 
 }

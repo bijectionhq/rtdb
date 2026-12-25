@@ -504,11 +504,13 @@ async fn waits_for_wake(
     Ok(None)
 }
 
-/// What is left once every copy that `roots` do not name is gone: the rows of the erase that their expiries name, if any.
+/// What is left once every copy that `roots` do not name is gone: the ends at which they name rows of the erase, if any.
 async fn named_or_cleared(index: &RowDeadlineIndex<'_>, roots: [RowDeadlineRoots; 2], places: &ErasedPlaces) -> Result<EndedCopies> {
-    let mut rows = std::collections::BTreeSet::new();
-    for roots in roots { rows.extend(index.expiries_of(roots, places.rows()).await?); }
-    Ok(if rows.is_empty() { EndedCopies::Cleared } else { EndedCopies::Named { rows } })
+    let mut ends = std::collections::BTreeSet::new();
+    for roots in roots {
+        ends.extend(index.expiries_of(roots, places.rows()).await?.into_iter().map(|entry| (entry.row, entry.at_micros)));
+    }
+    Ok(if ends.is_empty() { EndedCopies::Cleared } else { EndedCopies::Named { ends } })
 }
 
 /// Clears the timers and fired entries a moved head does not name, and answers whether all of them are gone.

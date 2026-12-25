@@ -11,14 +11,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, census::{CensusFold, predates_generation, table_id}, history::DbHead};
+use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, census::{CensusFold, predates_generation, table_id}, expiry_entries::{expiry_keys, shown_ends}, history::DbHead, live::LiveIndex};
 use rtdb_format::census::CensusRegister;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_keys::lineage::{ErasedPlaces, LineageKeys};
+use rtdb_typed::{erase::row_ends::ShownEnd, model::TableName, seek};
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
 
 use super::super::collection::current_roots_unbounded;
-use super::{named_rows::{NamedRow, Reached, RootVersion, holds_erase, is_standing}, *};
+use super::{named_rows::{NamedEnd, Reached, RootVersion, holds_erase, is_standing}, *};
+
+/// How many index entries one step of a review holds against their rows.
+const ENTRY_PAGE: usize = 256;
 
 /// One entry of a census declaration, by the name the operator gave it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -119,14 +124,6 @@ impl LiveRows<'_> {
         })
     }
 
-    /// The row of `table` that the erase reached under `iids`, with what the root has of it, in force now or later.
-    fn named_row(&self, table: &TableRef, iids: &BTreeMap<Iid, Ended>) -> NamedRow {
-        let versions = iids.iter().flat_map(|(&iid, &ended)| {
-            self.census.versions_from_now(table_id(self.keys, table), iid).map(move |at| self.counted(table, iid, ended, at))
-        }).collect();
-        NamedRow { reached: !iids.is_empty(), versions }
-    }
-
     /// Whether a live row of `table` is at `place`, as far as the census tells.
     ///
     /// The census stores a row's group and not its place. A group of one place settles it. In a group of several, the
@@ -181,19 +178,18 @@ pub fn standing_names(
 /// The newest root of a member, and the masks that a read of it applies. Each erase of the member's ledger chain is in them,
 /// also one that the root does not show yet.
 struct CurrentRoot {
-    catalog: BoundedCatalog,
-    image: DbHead,
-    masks: LineageErasures,
+    head: HeadState,
+    masks: Arc<LineageErasures>,
     _charge: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
 }
 
 impl CurrentRoot {
     /// What `judge` says of its rows, for an erase that the member's history reflects from `reflected_at` on.
     fn judged<T>(&self, keys: &LineageKeys, reflected_at: u64, judge: impl FnOnce(&LiveRows<'_>) -> T) -> T {
-        let masks = self.image.source_erasures(&self.masks);
-        let generation = |table: &TableRef| self.image.table(table).map_or(0, |table| table.generation);
+        let masks = self.head.meta.source_erasures(&self.masks);
+        let generation = |table: &TableRef| self.head.meta.table(table).map_or(0, |table| table.generation);
         judge(&LiveRows {
-            census: self.image.census_fold(), tables: self.catalog.table_catalog(), masks: &masks, keys, reflected_at,
+            census: self.head.meta.census_fold(), tables: self.head.catalog().table_catalog(), masks: &masks, keys, reflected_at,
             generation: &generation,
         })
     }
@@ -222,24 +218,99 @@ impl Collector {
         let masks = erase_ledger::chain_erasures(store, domain, &chain, &mark).await?;
         // The review runs all the same where the node has no room, as every reader of the ledgers does.
         let _charge = self.storage.options().memory.try_reserve(masks.subjects().saturating_mul(erase_ledger::SUBJECT_BYTES as usize));
-        Ok(Some(CurrentRoot { catalog, image, masks, _charge }))
+        let (basis, masks) = (image.head(), Arc::new(masks));
+        let flushed = basis.basis.version().transaction_key(basis.system_time);
+        let live = LiveIndex::new(flushed, rtdb_format::trie::TrieConfig::default());
+        let followed = LineageScope::new(Arc::clone(self.storage.store()), self.storage.units().clone(), member).of(&image);
+        let head = HeadState::from_parts(catalog, Arc::new(image), live, self.storage.lineage_keys(member).await?)?
+            .following(followed).with_lineage_erasures(Arc::clone(&masks));
+        Ok(Some(CurrentRoot { head, masks, _charge }))
     }
 
-    /// Whether one of `rows`, which the live expiry index of `member` names, has no version left of those that the erases in
-    /// `entries` reached ([`holds_erase`]). `None` as entries says that nothing tells which rows were reached, and then it is so.
+    /// Whether an index of `member` names a row of `places` at an end that no version left of the row has ([`holds_erase`]).
+    /// `live` is what the live expiry index names of them. The entries of the `expires` tables are read here, from the newest
+    /// root, and so are the rows, each with every version that stands, whatever valid time it holds for.
+    ///
+    /// The live index is of another moment than the root, and a busy row moves its end between the two. So an end of the live
+    /// index is asked only if the erase took it: the ledger then names its entry in the `expires` table. An end that a version
+    /// had and that the erase did not take still has its entry in that table, which is of the same root as the rows.
+    ///
+    /// Where nothing tells which rows were reached, any entry in `live` holds the erase, and every entry of the `expires` tables
+    /// is held against its row.
     pub(super) async fn names_ended_row(
-        &self, member: Uuid, reflected_at: u64, entries: Option<&[(Uuid, u64)]>, rows: &BTreeSet<RowAddress>,
+        &self, member: Uuid, places: &ErasedPlaces, live: &BTreeSet<(RowAddress, i64)>,
     ) -> Result<bool> {
-        let Some(erases) = self.subjects_of(entries).await? else { return Ok(!rows.is_empty()) };
-        let keys = self.storage.lineage_keys(member).await?;
+        let erased = places.rows();
+        if erased.is_none() && !live.is_empty() { return Ok(true); }
         let cut = current_roots_unbounded(self.storage.store().as_ref(), member, false).await?.cut;
         let current = self.current_root(member, cut.published.last(), &crate::storage::page_cache(self.storage.options())).await?;
-        let Some(current) = current else { return Ok(!rows.is_empty()) };
-        Ok(current.judged(&keys, reflected_at, |live| {
-            let named: Vec<_> = rows.iter()
-                .map(|row| live.named_row(&row.table, &ended_of(&keys, &erases, &row.table, &row.row_key))).collect();
-            holds_erase(&named).is_some()
-        }))
+        let Some(current) = current else { return Ok(!live.is_empty()) };
+        let (head, buffers) = (&current.head, self.storage.unshared_buffers(self.storage.options().buffer_bytes));
+
+        let mut named = BTreeMap::<&TableRef, Vec<(Vec<u8>, i64)>>::new();
+        for (row, at) in live { named.entry(&row.table).or_default().push((row.row_key.clone(), *at)); }
+        for (table, ends) in named {
+            let index = TableName::new(&table.schema, &table.table).map(|table| seek::Index::Expires.of(&table))
+                .ok_or_else(|| corrupt(format!("The live expiry index names {table}, no typed table")))?;
+            let took = |key: &[u8], at: i64| erased.is_none_or(|erased| {
+                rtdb_value::place::split_key(key).is_none_or(|(place, id)| erased.names(&index, &seek::expires_key(place, at, id)))
+            });
+            for ends in ends.chunks(ENTRY_PAGE) {
+                if self.has_ended_row(member, head, &buffers, table, ends, took).await? { return Ok(true); }
+            }
+        }
+
+        let indexes = head.meta.tables(head.cut().basis).filter_map(|(index, _)| Some((index, seek::expiry_table(index)?.table_ref())));
+        for (index, table) in indexes.filter(|(_, table)| erased.is_none_or(|erased| erased.tables().any(|reached| reached == table))) {
+            let resident = head.make_resident(std::slice::from_ref(index)).await?;
+            let mut from = Vec::new();
+            loop {
+                let memory = &self.storage.options().memory;
+                let keys = expiry_keys(&resident, &buffers, memory, index, head.cut(), &from, &[], ENTRY_PAGE).await?;
+                let Some((last, _)) = keys.last() else { break };
+                from = last.clone();
+                from.push(0);
+                let mut ends = Vec::new();
+                for (key, _) in keys.into_iter().filter(|(_, shown)| *shown) {
+                    let (place, at, id) = seek::split_expires_key(&key).ok_or_else(|| corrupt(format!("{index} holds a malformed key")))?;
+                    let row = rtdb_value::place::row_key(&place, id);
+                    if erased.is_none_or(|erased| erased.names(&table, &row)) { ends.push((row, at)); }
+                }
+                if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| true).await? { return Ok(true); }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `head` shows, for one of `ends` that `asked` admits, no version of the row of `table` that has the end. A cell that
+    /// cannot be read is no such version, so it leaves the erase owed. The operator is told which row holds it, by its iid.
+    async fn has_ended_row(
+        &self, member: Uuid, head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, ends: &[(Vec<u8>, i64)],
+        asked: impl Fn(&[u8], i64) -> bool,
+    ) -> Result<bool> {
+        if ends.is_empty() { return Ok(false); }
+        // A table that is dropped or that the root does not know shows no row.
+        let shown = if head.meta.tables(head.cut().basis).any(|(known, _)| known == table) {
+            let resident = head.make_resident(std::slice::from_ref(table)).await?;
+            let keys = ends.iter().map(|(key, _)| key.clone()).collect();
+            shown_ends(&resident, buffers, &self.storage.options().memory, table, head.cut(), keys).await?
+        } else {
+            BTreeMap::new()
+        };
+        let named: Vec<_> = ends.iter().map(|(key, at)| {
+            let left = shown.get(key).into_iter().flatten().filter_map(|end| match end {
+                ShownEnd::At(end) => Some(*end),
+                ShownEnd::Never | ShownEnd::Unread => None,
+            }).collect();
+            NamedEnd { at: *at, left, asked: asked(key, *at) }
+        }).collect();
+        let Some((key, _)) = holds_erase(&named).and_then(|at| ends.get(at)) else { return Ok(false) };
+        let iid = self.storage.lineage_keys(member).await?.table(table).of(&EntityId::Binary(key.clone()));
+        let unread = shown.get(key).is_some_and(|ends| ends.contains(&ShownEnd::Unread));
+        tracing::warn!(database = %member, %table, %iid, unread,
+            "An erase waits for an expiry entry of a row that has no version with this end. If the end of a version cannot be read, \
+             erase the row by its id");
+        Ok(true)
     }
 
     /// The entries of the census declarations of `member`'s kept roots that name the key or the place of an erased row,
