@@ -5,14 +5,11 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)": "let window = CursorPinWindow::starting\\(started, \\(after != 0\\)\\.then_some\\(pin\\.time\\)\\)\\?;\\s*if window\\.expires != pin\\.expires \\{",
+        "a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)": "let window = CursorPinWindow::starting\\(started, \\(pin\\.after != Some\\(0\\)\\)\\.then_some\\(pin\\.time\\)\\)\\?;\\s*if window\\.expires != pin\\.expires \\{",
         "a cursor pin is superseded only by a later enrollment of a live cursor pin": "held\\.cursor_started\\.is_some\\(\\) && later",
         "a superseding enrollment never lowers the cut and never ends sooner": "later && reads_on\\(held, pin\\) && held\\.expires\\.0 <= pin\\.expires\\.0",
-        "the superseding enrollment replaces the old hold whole": "Some\\(held\\) if supersedes\\(held, pin\\) => Ok\\(pin\\),",
+        "the superseding enrollment replaces the old hold whole": "Some\\(held\\) => if supersedes\\(held, \\*pin\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(Refused::OtherHold\\) \\}",
         "inside its notice a repeat enrollment is a fresh hold, never the old grant": "\\(pin\\.cursor_started\\.is_some\\(\\)\\s*&&\\s*pin\\.after\\s*==\\s*Some\\(after\\.0\\)\\s*&&\\s*rtdb_value::lapse::before\\(window\\.warn_at,\\s*witnessed_upper\\)\\)\\s*\\.then_some\\(Self\\s*\\{\\s*enrollment,\\s*window,\\s*witnessed_upper:\\s*witnessed_upper\\.as_timestamp\\(\\)\\s*\\}\\)"
-      },
-      "forbid": {
-        "a supersession never carries the old deadline forward": "supersedes\\(held, pin\\) => Ok\\(HeldPin"
       }
     },
     {

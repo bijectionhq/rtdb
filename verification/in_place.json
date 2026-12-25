@@ -3572,7 +3572,15 @@
         "rtdb_history::writer_evidence::path::VerifiedSeal::seal": "rust/crates/history/src/writer_evidence/path.rs",
         "rtdb_history::writer_evidence::path::VerifiedSeal::segment_id": "rust/crates/history/src/writer_evidence/path.rs",
         "rtdb_history::writer_evidence::path::admits_replay": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::history_pin::first_to_hold": "rust/crates/history/src/history_pin.rs"
+        "rtdb_history::history_pin::first_to_hold": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::charges": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::is_paid_by": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::take_slot": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::place": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::cursor_asks": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::enroll": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::is_feed_hold": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::PinLimits::of": "rust/crates/history/src/history_pin.rs"
       },
       "areas_only": [
         "rust/crates/history/src/frame_header/opening.rs",
@@ -4204,6 +4212,84 @@
           "file": "rust/crates/history/src/history_pin.rs",
           "find": "(one.0 == held.0 && one.1.0 < held.1.0) { first = next; }",
           "replace": "(one.0 == held.0 && one.1.0 > held.1.0) { first = next; }"
+        },
+        "a_pin_of_another_class_takes_a_slot": {
+          "function": "rtdb_history::history_pin::charges",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "is_paid_by(pin, payer), charged(pin, asking, witnessed));\n        next",
+          "replace": "true, charged(pin, asking, witnessed));\n        next"
+        },
+        "another_account_pays": {
+          "function": "rtdb_history::history_pin::is_paid_by",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "            let named = held.id == id;\n",
+          "replace": "            let named = held.id[0] == id[0];\n"
+        },
+        "a_full_account_takes_a_pin": {
+          "function": "rtdb_history::history_pin::take_slot",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "if !pin_charge::admits(held, account.quota as usize) {",
+          "replace": "if !pin_charge::admits(held, account.quota as usize) && !pin_charge::admits(held, limits.of(pin.class)) {"
+        },
+        "a_full_class_takes_a_pin": {
+          "function": "rtdb_history::history_pin::take_slot",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "    if !pin_charge::admits(held, limits.of(pin.class)) { return Err(Refused::ClassFull); }\n",
+          "replace": "    let _ = held;\n"
+        },
+        "a_pin_that_has_ended_is_taken": {
+          "function": "rtdb_history::history_pin::take_slot",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "    if !pin.holds(witnessed) { return Err(Refused::Ended); }\n    let held",
+          "replace": "    let held"
+        },
+        "a_renewal_moves_the_hold_to_another_account": {
+          "function": "rtdb_history::history_pin::place",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "if keeps_account(held.account, pin.account) { Ok(new) }",
+          "replace": "if true { Ok(new) }"
+        },
+        "a_name_that_is_held_gives_way": {
+          "function": "rtdb_history::history_pin::place",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "    let Some(new) = renewed(held, pin) else { return Err(Refused::OtherHold) };",
+          "replace": "    let Some(new) = renewed(held, pin) else { return Ok(pin) };"
+        },
+        "a_cursor_moves_a_pin_that_has_ended": {
+          "function": "rtdb_history::history_pin::cursor_asks",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": " || enrolled > position || !pin.holds(witnessed)\n",
+          "replace": " || enrolled > position\n"
+        },
+        "a_cursor_takes_the_place_of_another_account": {
+          "function": "rtdb_history::history_pin::cursor_asks",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "held.account.is_some() == pin.account.is_some() && ",
+          "replace": ""
+        },
+        "a_lost_enrollment_moves_on": {
+          "function": "rtdb_history::history_pin::cursor_asks",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "match held { Some(held) if acknowledges(held, pin) => Some(CursorAsk::Moves), _ => None }",
+          "replace": "match held { Some(held) if reads_on(held, pin) => Some(CursorAsk::Moves), _ => None }"
+        },
+        "an_enrollment_drops_history_that_the_old_one_kept": {
+          "function": "rtdb_history::history_pin::enroll",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "if supersedes(held, *pin) { Ok(()) }",
+          "replace": "if held.expires.0 <= pin.expires.0 { Ok(()) }"
+        },
+        "another_cursor_renews_the_hold": {
+          "function": "rtdb_history::history_pin::is_feed_hold",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "same_version(held.after, Some(after)) && held.class",
+          "replace": "held.after.is_some() && held.class"
+        },
+        "a_system_pin_takes_the_slots_of_the_application": {
+          "function": "rtdb_history::history_pin::PinLimits::of",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "            PinClass::System => self.system,\n        }\n    }\n}\n\n/// The live occupancy",
+          "replace": "            PinClass::System => self.durable,\n        }\n    }\n}\n\n/// The live occupancy"
         }
       }
     },

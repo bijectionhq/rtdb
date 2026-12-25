@@ -542,8 +542,8 @@ fn linearized_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
 // ---- bounded (`RTDB.System.Sim.resourceBudget`) ------------------------------------------------------------------
 
 /// A seeded load of unit requests against a declared budget, admitted by the Budget law function
-/// (`rtdb_value::budget::slot_admits`, Lean `Budget.slots`'s `admit held 1`, the rule `admit_new_pin` and the
-/// account check decide by) on the charged count until it refuses. The plants admit against a limit above
+/// (`rtdb_value::budget::slot_admits`, Lean `Budget.slots`'s `admit held 1`, the rule that `take_slot` of the pin
+/// register decides by) on the charged count until it refuses. The plants admit against a limit above
 /// the declared one (`NC-DECLARED`), lose one request's charge (`NC-CHARGE`), wake one request past admission
 /// (`NC-WAKE-UNADMITTED`) or charge a nested request of two slots as one (`NC-J8-NEST`); the oracle judges the true
 /// occupancy's peak against the declared envelope.

@@ -982,7 +982,7 @@ rule PinRegisterBudget {
 rule ReadPinRegister {
     -- R45. The one occupancy figure of a database's pin register, register-wide, for hosted and embedded databases alike.
     -- It reports each class's budget and its live keys, counted as PinRegisterBudget counts them: at a fresh keeper-witnessed lower bound, after lapsed pins stop counting, though nothing folded their lapse.
-    -- It also reports each quota account the reader names (owner decision 5, Phase 21): the holder's name, the quota asked, and the account's live keys, the account_charge a new pin of that account is judged against when no request hands one over, at the same witness and in the order named.
+    -- It also reports each quota account the reader names (owner decision 5, Phase 21): the holder's name, the quota asked, and the account's live keys, the charges a new pin of that account is judged against when no request hands one over, at the same witness and in the order named.
     -- A hosted reader names its accounts as its pins name them, scoped to its own principal (PinAccount::of over principal and holder), so it reads only its own accounts.
     -- Each reading is a Budget reading (Logkeeper Budget.classes for the classes, Budget.slots quota for an account): a budget and the charged count held against it; while a handover is unsettled a live count may exceed its budget by the unsettled handovers (PinRegisterBudget).
     -- It names the live pin that keeps the oldest history, with its time and its expiry, and says how many live pins there are.
@@ -1093,7 +1093,7 @@ rule PinAccountQuota {
     -- A renewal that supplies different quota terms, including an account on a previously uncharged pin, is refused PinConflict.
     -- Both engines append a renewal only for an extension or a new arming accepted by the register.
     -- Settlement disarms a surviving pin and keeps its account charged until the pin ends.
-    -- A change-cursor enrollment may name a quota account too (ChangesOpen.cursor_account scoped by the authenticated opener, or the embedded enroll_cursor account): it is charged and refused exactly as a feed pin's, by the one account admission of every new key (history_pin admit_account), so a reader composes its cursor enrollments inside the read class as an account (Budget.quotas_compose).
+    -- A change-cursor enrollment may name a quota account too (ChangesOpen.cursor_account scoped by the authenticated opener, or the embedded enroll_cursor account): it is charged and refused exactly as a feed pin's, by the one account admission of every new key (history_pin take_slot), so a reader composes its cursor enrollments inside the read class as an account (Budget.quotas_compose).
     -- A live cursor reopen preserves omitted terms and rejects a different account or quota, including across writer recovery.
     -- Acknowledgement and supersession preserve the recorded account without readmission.
     -- Native capacity limits distinguish PinRead, PinDurable, PinSystem and PinAccount; data CapacityExceeded retains the class or scoped account.

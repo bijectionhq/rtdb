@@ -2309,14 +2309,10 @@ class WriterShellTests(ShellCase):
             ("a superseding enrollment never lowers the cut and never ends sooner",
              "reads_on(held, pin) && held.expires.0 <= pin.expires.0", ("reads_on(held, pin)", "held.expires.0 <= pin.expires.0", "true")),
             ("the superseding enrollment replaces the old hold whole",
-             "Some(held) if supersedes(held, pin) => Ok(pin),",
-             ("Some(held) if false => Ok(pin),", "Some(held) if supersedes(held, pin) => Ok(held),")),
+             "Some(held) => if supersedes(held, *pin) { Ok(()) }",
+             ("Some(held) => if goes_on(held, *pin) { Ok(()) }",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-        self.check_forbidden_replacements(
-            shell, "a supersession never carries the old deadline forward",
-            "Some(held) if supersedes(held, pin) => Ok(pin),",
-            ("Some(held) if supersedes(held, pin) => Ok(HeldPin { expires: held.expires.max(pin.expires), ..pin }),",))
         for law, original, mutants in (
             ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
              "&& rtdb_value::lapse::before(window.warn_at, witnessed_upper)", ("&& true",)),

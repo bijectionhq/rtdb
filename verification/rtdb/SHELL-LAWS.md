@@ -3034,3 +3034,12 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `session/src/analytical/slice_step.rs` | The number of slices is the operator's setting. |
 | `typed/src/procedure.rs`, `typed/src/reservation.rs`, `columnar/src/batch_contract.rs` | A checked limit of 4,095, and two tests. |
 | `acceptance/src/pgwire.rs` | The client of the acceptance tests. |
+
+## The admission of a history pin
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `capacity-refusal`: ordinary and cursor admissions judge the selected account first | The contract of `history_pin::take_slot`, which both reach. |
+| `capacity-refusal`: class admission projects only the selected register members, account admission uses exactly the scoped id and the same count step | The contracts of `charges` and `is_paid_by`. That every member of the register is given is the new law `both placements are judged against every member of the register`. |
+| `change-feed`: folding a repeated pin keeps the later expiry | The contract of `history_pin::place`. |
+| `cursor-hold`: a supersession never carries the old deadline forward | `fold_cursor_pin` has one answer, the pin that was asked. `a durable cursor pin moves a live generation forward without changing its deadline` requires it. |

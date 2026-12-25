@@ -332,16 +332,6 @@ class ProtocolsShellTests(ShellCase):
             ("Ok(Some(held.expires))", "Ok(longer(held, held.expires, terms.settling))"),
         )
 
-    def test_folding_a_repeated_pin_cannot_take_the_earlier_expiry(self):
-        self.check_rejected_replacements(
-            "change-feed", "folding a repeated pin keeps the later expiry",
-            "Ok(new)\n        }", ("Ok(pin)\n        }",),
-        )
-        self.check_rejected_replacements(
-            "change-feed", "folding a repeated pin keeps the later expiry",
-            "let new = renewed(held, pin)", ("let new = renewed(pin, held)",),
-        )
-
     def test_history_evidence_calls_pass_decoded_requests(self):
         shell = "history-evidence-requests"
         self.check_rejected_replacements(

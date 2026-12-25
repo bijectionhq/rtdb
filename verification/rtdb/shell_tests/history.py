@@ -3055,10 +3055,9 @@ class HistoryShellTests(ShellCase):
     def test_durable_cursor_pin_generation_progress_and_expiry(self):
         law = "a durable cursor pin moves a live generation forward without changing its deadline"
         for original, replacement in (
-            ("|| !pin.holds(witnessed)", ""),
+            ("cursor_asks(held, pin, position, witnessed)", "cursor_asks(None, pin, position, witnessed)"),
             ("if window.expires != pin.expires", "if false"),
-            ("if acknowledges(held, pin) => Ok(pin)", "if true => Ok(pin)"),
-            ("if acknowledges(held, pin) => Ok(pin)", "if acknowledges(held, pin) => Ok(held)"),
+            ("    Ok(pin)\n}\n\n/// The keeper witness", "    Ok(held.unwrap_or(pin))\n}\n\n/// The keeper witness"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(
