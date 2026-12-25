@@ -438,8 +438,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/decimal_row.rs",
-          "find": "precision: 78, scale: 0, bit_width: 256 }",
-          "replace": "precision: 78, scale: 0, bit_width: 128 }"
+          "find": "let shape = DecimalShape { precision: 78, scale: 0, bit_width: 256 }",
+          "replace": "let shape = DecimalShape { precision: 78, scale: 0, bit_width: 128 }"
         }
       ],
       "expect": [

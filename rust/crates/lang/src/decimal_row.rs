@@ -667,7 +667,7 @@ pub fn whole_of(limbs: [u64; 4], scale: i32, to: Toward, quotient: &Wide, rest: 
             if !divides(&dividend, &divisor, quotient, rest) { return None; }
             #[cfg(verus_keep_ghost)]
             proof! { low_is_below_its_place(divisor@, 10); }
-            let far = match sum(rest, rest) { Some(twice) => at_least(&twice, &divisor), None => true };
+            let far = match sum(rest, rest) { Some(double) => at_least(&double, &divisor), None => true };
             (*quotient, *rest, far)
         }
     };
