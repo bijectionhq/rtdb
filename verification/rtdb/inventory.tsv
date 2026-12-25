@@ -15669,6 +15669,7 @@ verification/verus/series_window/laws.rs	-	verus	keep	r-w4-query	SERIES-WINDOW-1
 verification/verus/series_window/laws.rs	series_window	verus	keep	r-w4-query	SERIES-WINDOW-1..2: a series read looks at the instants that it was asked for, and depends on the gaps that it passed	design	active
 rust/crates/geometry/src/float.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/boxes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/geometry/src/arcs/owners.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/spatial_tree/nodes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/spatial_tree/frontier.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/spatial_tree/tiles.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active

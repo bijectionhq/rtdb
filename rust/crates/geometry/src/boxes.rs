@@ -6,10 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{TOLERANCE, float::{at_most, greatest, least, lowered, raised}};
+use crate::{TOLERANCE, float::{at_most, greatest, is_above, least, lowered, raised}};
 
 #[cfg(verus_keep_ghost)]
-use crate::float::{ieee, in_order, less, margin, more, number, order_kept, ordered_are_numbers, rounds_in_order};
+use crate::float::{above, ieee, in_order, less, margin, more, number, order_kept, ordered_are_numbers, rounds_in_order};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -83,6 +83,12 @@ pub open spec fn tried(b: Bounds, boxes: Seq<Bounds>) -> bool {
 
 pub open spec fn some_meet(a: Seq<Bounds>, b: Seq<Bounds>) -> bool {
     exists|i: int, k: int| 0 <= i < a.len() && 0 <= k < b.len() && meet(#[trigger] a[i], #[trigger] b[k])
+}
+
+/// Every place in the box, written a turn on, is in a box that is tried, also where it then lies past 180.
+pub open spec fn also_beyond(b: Bounds, boxes: Seq<Bounds>) -> bool {
+    boxes.len() > 0 && all_round(boxes[0], b)
+        || forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(b, x, y) ==> one_holds(boxes, far, y)
 }
 
 /// `side` is the longer of the box's two sides, as they are rounded.
@@ -168,6 +174,38 @@ pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {
     ensures !geographic ==> out@ == seq![bounds], geographic && rounds_in_order() ==> tried(bounds, out@),
 ))]
 pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
+    turns_beyond(geographic, false, bounds)
+}
+
+/// Whether a box goes on east of 180, where it has the longitudes just east of -180 a turn on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures out == exists|i: int| 0 <= i < boxes@.len() && above(#[trigger] boxes@[i]@[2], HALF_TURN),
+))]
+pub(crate) fn some_pass_the_seam(boxes: &[Bounds]) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant ieee(), i <= boxes@.len(), forall|k: int| 0 <= k < i ==> !above(#[trigger] boxes@[k]@[2], HALF_TURN),
+        decreases boxes@.len() - i,
+    ))]
+    while i < boxes.len() {
+        if is_above(boxes[i][2], HALF_TURN) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// What [`turns`] gives for a box that is sought among boxes as they are written. Where one of those passes 180
+/// (`past_seam`), the box is tried a turn on wherever it lies: such a box has a place east of -180 only a turn on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        !geographic ==> out@ == seq![bounds],
+        geographic && rounds_in_order() ==> tried(bounds, out@) && (past_seam ==> also_beyond(bounds, out@)),
+))]
+pub(crate) fn turns_beyond(geographic: bool, past_seam: bool, bounds: Bounds) -> Vec<Bounds> {
     let mut boxes = Vec::new();
     if !geographic {
         boxes.push(bounds);
@@ -205,7 +243,7 @@ pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
     let onward = [raised(west, TURN), bounds[1], raised(east, TURN), bounds[3]];
     let back = [lowered(west, TURN), bounds[1], lowered(east, TURN), bounds[3]];
     boxes.push(bounds);
-    if at_most(onward[0], past_east) {
+    if past_seam || at_most(onward[0], past_east) {
         boxes.push(onward);
     }
     if at_most(near_east, east) {
@@ -214,6 +252,12 @@ pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(boxes@[0] == bounds);
+        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, x, y) && past_seam && rounds_in_order()
+            implies one_holds(boxes@, far, y) by {
+            assert(order_kept(west, x, TURN) && order_kept(x, east, TURN));
+            assert(more(west, TURN, onward@[0]) && more(x, TURN, far) && more(east, TURN, onward@[2]));
+            assert(boxes@[1] == onward && within(boxes@[1], far, y));
+        }
         assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, x, y) && far.ieee_le(HALF_TURN) && rounds_in_order()
             implies one_holds(boxes@, far, y) by {
             assert(order_kept(west, x, TURN) && order_kept(x, east, TURN));

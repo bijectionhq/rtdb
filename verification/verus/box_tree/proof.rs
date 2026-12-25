@@ -8,6 +8,8 @@ pub const TOLERANCE: f64 = bounds_generated::GEOMETRY_TOLERANCE_DEGREES;
 mod float;
 #[path = "../../../rust/crates/geometry/src/boxes.rs"]
 mod boxes;
+#[path = "../../../rust/crates/geometry/src/arcs/owners.rs"]
+mod owners;
 #[path = "../../../rust/crates/geometry/src/spatial_tree/nodes.rs"]
 mod nodes;
 #[path = "../../../rust/crates/geometry/src/spatial_tree/frontier.rs"]

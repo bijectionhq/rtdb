@@ -41,6 +41,8 @@
     "proof::boxes::meet_round": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::up_to_the_pole": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::turns": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::turns_beyond": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::some_pass_the_seam": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::some_boxes_meet": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::boxes_meet": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::joined": "rust/crates/geometry/src/boxes.rs",
@@ -76,6 +78,9 @@
     "proof::nodes::Nodes::split": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::an_item_stands_alone": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::a_taken_pair_is_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::owners::still_stands": "rust/crates/geometry/src/arcs/owners.rs",
+    "proof::owners::images": "rust/crates/geometry/src/arcs/owners.rs",
+    "proof::owners::pair_of": "rust/crates/geometry/src/arcs/owners.rs",
     "proof::nearest::stays_told": "rust/crates/geometry/src/spatial_tree/nearest.rs",
     "proof::nearest::nearest": "rust/crates/geometry/src/spatial_tree/nearest.rs",
     "proof::frontier::exchange_keeps_all": "rust/crates/geometry/src/spatial_tree/frontier.rs",
@@ -118,6 +123,11 @@
     "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_either": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::laws::all_round_meets_as_written": "verification/verus/box_tree/laws.rs",
+    "proof::laws::what_is_tried_meets": "verification/verus/box_tree/laws.rs",
+    "proof::laws::two_arcs_with_a_common_place_are_a_pair": "verification/verus/box_tree/laws.rs",
+    "proof::laws::an_arc_is_found_where_it_goes": "verification/verus/box_tree/laws.rs",
+    "proof::laws::an_edge_is_found_where_it_goes": "verification/verus/box_tree/laws.rs",
     "proof::laws::no_pair_is_nearer_than_the_answer": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_way_and_the_way_back_go_round": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_pole_has_no_longitude": "verification/verus/box_tree/laws.rs",
@@ -721,14 +731,14 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/boxes.rs",
-          "find": "if at_most(onward[0], past_east) {",
-          "replace": "if at_most(past_east, onward[0]) {"
+          "find": "if past_seam || at_most(onward[0], past_east) {",
+          "replace": "if past_seam || at_most(past_east, onward[0]) {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/geometry/src/boxes.rs",
-          "function": "turns",
+          "function": "turns_beyond",
           "category": "assertion failed"
         }
       ]
@@ -745,7 +755,7 @@
       "expect": [
         {
           "file": "rust/crates/geometry/src/boxes.rs",
-          "function": "turns",
+          "function": "turns_beyond",
           "category": "assertion failed"
         }
       ]
@@ -762,7 +772,7 @@
       "expect": [
         {
           "file": "rust/crates/geometry/src/boxes.rs",
-          "function": "turns",
+          "function": "turns_beyond",
           "category": "assertion failed"
         }
       ]
@@ -934,6 +944,159 @@
           "file": "verification/verus/box_tree/laws.rs",
           "function": "no_pair_is_nearer_than_the_answer",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_past_the_seam_is_missed": {
+      "defect": "A box is not tried a turn on, though an edge passes 180.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "if past_seam || at_most(onward[0], past_east) {",
+          "replace": "if at_most(onward[0], past_east) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "turns_beyond",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "no_edge_passes_the_seam": {
+      "defect": "Boxes that pass 180 are told as if none did.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "            return true;\n        }\n        i += 1;\n    }\n    false\n",
+          "replace": "            return false;\n        }\n        i += 1;\n    }\n    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "some_pass_the_seam",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_belongs_to_the_next_arc": {
+      "defect": "A box a turn apart is told to belong to another arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "find": "            owners.push(owner);\n",
+          "replace": "            owners.push(at);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "function": "images",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_index_of_no_arcs": {
+      "defect": "The index has no box for any arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "find": "pub(crate) fn images(geographic: bool, boxes: &[Bounds]) -> (Vec<Bounds>, Vec<usize>) {\n",
+          "replace": "pub(crate) fn images(geographic: bool, boxes: &[Bounds]) -> (Vec<Bounds>, Vec<usize>) {\n    return (Vec::new(), Vec::new());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "function": "images",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_arcs_are_a_pair_in_one_order_alone": {
+      "defect": "Two arcs are no pair where the second one's box comes first.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "find": "        Some((b, a))\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "function": "pair_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_arcs_of_a_pair_are_the_boxes": {
+      "defect": "The boxes' own places are told in place of their arcs.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "find": "        Some((a, b))\n",
+          "replace": "        Some((i, k))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "function": "pair_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arc_is_sought_with_no_box": {
+      "defect": "The arc is sought with no box at all.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "    (held, owners, tries)\n",
+          "replace": "    let _ = tries; (held, owners, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "an_arc_is_found_where_it_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arc_has_one_box": {
+      "defect": "The arcs are held only as they are written.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "    let out = images(true, boxes);\n",
+          "replace": "    let out = images(false, boxes);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "two_arcs_with_a_common_place_are_a_pair",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_edge_that_passes_the_seam_is_not_told": {
+      "defect": "The search among edges is not told that one passes 180.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "turns_beyond(true, some_pass_the_seam(edges), sought)",
+          "replace": "turns_beyond(true, some_pass_the_seam(edges) && false, sought)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "an_edge_is_found_where_it_goes",
+          "category": "assertion failed"
         }
       ]
     },
@@ -1664,6 +1827,23 @@
         {
           "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
           "function": "hulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_box_among_edges_is_tried_on_no_turn": {
+      "defect": "A box is sought among edges on no turn at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "fn turns_beyond(geographic: bool, past_seam: bool, bounds: Bounds) -> Vec<Bounds> {\n",
+          "replace": "fn turns_beyond(geographic: bool, past_seam: bool, bounds: Bounds) -> Vec<Bounds> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "turns_beyond",
           "category": "postcondition not satisfied"
         }
       ]

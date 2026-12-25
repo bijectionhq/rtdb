@@ -7533,6 +7533,9 @@
         "rust/crates/geometry/src/topology/sectors.rs": 2
       },
       "required": {
+        "rtdb_geometry::arcs::owners::images": "rust/crates/geometry/src/arcs/owners.rs",
+        "rtdb_geometry::arcs::owners::pair_of": "rust/crates/geometry/src/arcs/owners.rs",
+        "rtdb_geometry::arcs::owners::still_stands": "rust/crates/geometry/src/arcs/owners.rs",
         "rtdb_geometry::arcs::point::Point::vertex": "rust/crates/geometry/src/arcs/point.rs",
         "rtdb_geometry::arcs::seam::Ends::is_cut": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::Ends::new": "rust/crates/geometry/src/arcs/seam.rs",
@@ -7564,9 +7567,11 @@
         "rtdb_geometry::boxes::joined": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::meet_round": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::some_boxes_meet": "rust/crates/geometry/src/boxes.rs",
+        "rtdb_geometry::boxes::some_pass_the_seam": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::the_outer_box_meets": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::the_shared_place": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::turns": "rust/crates/geometry/src/boxes.rs",
+        "rtdb_geometry::boxes::turns_beyond": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::up_to_the_pole": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::boxes::wider": "rust/crates/geometry/src/boxes.rs",
         "rtdb_geometry::cells::cover::children_are_last": "rust/crates/geometry/src/cells/cover.rs",

@@ -209,8 +209,7 @@ impl PackedEdges {
             .map(|(p, q)| crate::arcs::edge_bounds(frame, *p, *q))
             .collect();
         let tree = PackedBoxes::new(&boxes, work)?;
-        let past_seam =
-            frame.is_geographic() && boxes.iter().any(|b| b[2] > 180.0);
+        let past_seam = frame.is_geographic() && crate::boxes::some_pass_the_seam(&boxes);
         Ok(Self {
             edges,
             tree,
@@ -227,14 +226,7 @@ impl PackedEdges {
         work: &mut GeometryWork,
     ) -> Result<Vec<(crate::Pos, crate::Pos)>, GeometryRefusal> {
         let geographic = self.frame.is_geographic();
-        let mut queries = crate::arcs::turns(geographic, bbox);
-        // The query's own images cover a query that passes the seam; an
-        // edge box that passes 180 meets a query west of the seam only at
-        // the query's image one turn east.
-        let east = [bbox[0] + 360.0, bbox[1], bbox[2] + 360.0, bbox[3]];
-        if self.past_seam && bbox[2] - bbox[0] < 360.0 && !queries.contains(&east) {
-            queries.push(east);
-        }
+        let queries = crate::boxes::turns_beyond(geographic, self.past_seam, bbox);
         let mut found = Vec::new();
         for query in queries {
             let mut count = 0;

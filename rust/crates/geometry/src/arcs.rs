@@ -18,6 +18,8 @@
 //! plane's straight segment, so the same predicates decide planar topology.
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owners;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod point;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod seam;
@@ -994,14 +996,7 @@ impl ArcIndex {
         work: &mut GeometryWork,
     ) -> Result<Self, GeometryRefusal> {
         work.allocate(boxes.len().saturating_mul(2 * (32 + 8)))?;
-        let mut packed = Vec::with_capacity(boxes.len());
-        let mut owners = Vec::with_capacity(boxes.len());
-        for (owner, bounds) in boxes.iter().enumerate() {
-            for image in turns(geographic, *bounds) {
-                packed.push(image);
-                owners.push(owner);
-            }
-        }
+        let (packed, owners) = owners::images(geographic, boxes);
         let aliased = owners.len() > boxes.len();
         Ok(Self {
             tree: PackedBoxes::new(&packed, work)?,
@@ -1057,10 +1052,9 @@ impl ArcIndex {
         self.tree.pairs(
             &mut |_, _| true,
             &mut |i, j, work| {
-                let (i, j) = (owners[i].min(owners[j]), owners[i].max(owners[j]));
-                if i == j {
+                let Some((i, j)) = owners::pair_of(owners, i, j) else {
                     return Ok(false);
-                }
+                };
                 if aliased {
                     if !seen.insert((i, j)) {
                         return Ok(false);
