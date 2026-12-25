@@ -1,11 +1,16 @@
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use futures::future::BoxFuture;
 use keyhome::{LeaseClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, Result};
 use rtdb_crypto::symmetric::HmacSha256;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_value::byte_reader::Reader;
 
-use crate::keyrings::{LineageSecrets, PublicationKeyHome, leases::Leases};
+use crate::{
+    kek_run::{self, Ask, Leased, Told},
+    key_state::KeyState,
+    keyrings::{LineageSecrets, PublicationKeyHome, held_state, leases::{Leases, Slot}},
+};
 use zeroize::Zeroizing;
 
 const LINEAGE_KEY_FORMAT: &[u8] = b"RLP1";
@@ -31,6 +36,66 @@ enum KekUse {
     Seal,
 }
 
+/// The calls of [`kek_run`] for the key of one pool, and what they found.
+struct KekPort<'a> {
+    kms: &'a PoolLineageKms,
+    slot: &'a Slot<'a, String, HeldKek>,
+    path: String,
+    context: Vec<u8>,
+    /// The end of the lease under which `key` was held, or of the one that begins with this search.
+    until: Duration,
+    stored: Option<keyhome::StoredKey<'a>>,
+    key: Option<Key32>,
+}
+
+impl KekPort<'_> {
+    async fn answer(&mut self, ask: Ask) -> Result<Told<Error>> {
+        let PoolLineageKms { home, kms, keks, .. } = self.kms;
+        Ok(match ask {
+            Ask::Lease => {
+                self.until = keks.now().saturating_add(L_KEY);
+                let Some((held, deadline)) = self.slot.live() else { return Ok(Told::Leased(Leased::Nothing)) };
+                self.until = deadline;
+                let (key, leased) = match held {
+                    HeldKek::Read(key) => (key, Leased::Read),
+                    HeldKek::Settled(key) => (key, Leased::Settled),
+                };
+                self.key = Some(key);
+                Told::Leased(leased)
+            }
+            Ask::Read => {
+                self.stored = home.read(&self.path).await?;
+                Told::Slot(if self.stored.is_some() { KeyState::Live } else { KeyState::Absent })
+            }
+            Ask::Settle => {
+                let held = home.commit(&self.path, Change::Keep).await?.held;
+                let slot = held_state(&held);
+                if let Held::Live(stored) = held { self.stored = Some(stored); }
+                Told::Slot(slot)
+            }
+            Ask::Offer => {
+                let key = Key32::draw(home.runtime().entropy.as_ref())?;
+                let wrapped = kms.wrap(&self.context, &key).await?;
+                let settled = home.commit(&self.path, Change::Create(&wrapped)).await?;
+                let (slot, own) = (held_state(&settled.held), settled.won);
+                if let Held::Live(stored) = settled.held { self.stored = Some(stored); }
+                self.key = own.then_some(key);
+                Told::Offered { slot, own }
+            }
+            Ask::Open => {
+                if self.key.is_none() {
+                    let Some(stored) = self.stored.take() else { return Ok(Told::Slot(KeyState::Absent)) };
+                    self.key = Some(kms.unwrap(&self.context, stored.payload()).await?);
+                }
+                Told::Done
+            }
+            Ask::Keep { settled } => Told::Kept(self.key.clone().is_some_and(|key| {
+                self.slot.store(if settled { HeldKek::Settled(key) } else { HeldKek::Read(key) }, self.until)
+            })),
+        })
+    }
+}
+
 impl PoolLineageKms {
     pub fn open(home: Arc<PublicationKeyHome>, pool: String, kms: Arc<dyn Kms>, clock: Arc<dyn LeaseClock>) -> Result<Arc<LineageSecrets>> {
         let wrapping = Self::new(&home, pool, kms, Arc::clone(&clock))?;
@@ -54,48 +119,22 @@ impl PoolLineageKms {
     async fn kek(&self, pool: &str, use_: KekUse) -> Result<Key32> {
         let slot = self.keks.slot(pool.to_owned());
         let _guard = slot.lock().await;
-        let held = slot.live();
-        let until = self.keks.now().saturating_add(L_KEY);
-        match (held.as_ref().map(|(key, _)| key), &use_) {
-            (Some(HeldKek::Settled(key)), _) | (Some(HeldKek::Read(key)), KekUse::Open) => return Ok(key.clone()),
-            (None | Some(HeldKek::Read(_)), _) => {}
-        }
-
         let path = format!("lineage-kek/{pool}");
         let context = self.context(&path);
-        let (stored, offered) = match use_ {
-            KekUse::Open => {
-                let stored = self.home.read(&path).await?.ok_or_else(missing_kek)?;
-                (stored, None)
-            }
-            KekUse::Seal => match self.home.commit(&path, Change::Keep).await?.held {
-                Held::Live(stored) => (stored, None),
-                Held::Retired => return Err(Error::Punctured),
-                Held::Absent => {
-                    let key = Key32::draw(self.home.runtime().entropy.as_ref())?;
-                    let wrapped = self.kms.wrap(&context, &key).await?;
-                    let settled = self.home.commit(&path, Change::Create(&wrapped)).await?;
-                    match settled.held {
-                        Held::Live(stored) => (stored, settled.won.then_some(key)),
-                        Held::Retired => return Err(Error::Punctured),
-                        Held::Absent => return Err(missing_kek()),
-                    }
-                }
-            },
-        };
-        let (key, until) = match (offered, held) {
-            (Some(key), _) => (key, until),
-            (None, Some((HeldKek::Read(key) | HeldKek::Settled(key), deadline))) => (key, deadline),
-            (None, None) => (self.kms.unwrap(&context, stored.payload()).await?, until),
-        };
-        let held = match use_ {
-            KekUse::Open => HeldKek::Read(key.clone()),
-            KekUse::Seal => HeldKek::Settled(key.clone()),
-        };
-        if !slot.store(held, until) {
-            return Err(Error::Busy("pool lineage KEK lease elapsed during unwrap".into()));
-        }
-        Ok(key)
+        let port = KekPort { kms: self, slot: &slot, path, context, until: Duration::ZERO, stored: None, key: None };
+        let first = kek_run::begin(matches!(use_, KekUse::Seal));
+        let Ok((end, port)) = drive(lent(first, port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            kek_run::Refusal::Failed(error) => error,
+            kek_run::Refusal::Missing => missing_kek(),
+            kek_run::Refusal::Destroyed => Error::Punctured,
+            kek_run::Refusal::Late => Error::Busy("pool lineage KEK lease elapsed during unwrap".into()),
+            kek_run::Refusal::Stray => unordered(),
+        })?;
+        port.key.ok_or_else(unordered)
     }
 }
 
@@ -105,6 +144,7 @@ fn valid_pool(pool: &str) -> bool {
     }))
 }
 
+fn unordered() -> Error { Error::Invalid("a step on a pool's lineage key got the answer of another step".into()) }
 fn missing_kek() -> Error { Error::Unavailable("The lineage pool KEK is missing".into()) }
 fn invalid_lineage_key() -> Error { Error::Corrupt("The wrapped lineage key has an invalid envelope".into()) }
 

@@ -396,6 +396,23 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
 
+    def test_a_keyring_counts_as_retired_changed_or_named_only_by_its_own_bytes(self):
+        for shell, law, original, mutant in (
+            ("page-successors", "only the exact fence bytes count as a fence",
+             "matches!(held, Held::Live(stored) if stored.payload() == RETIRING))",
+             "matches!(held, Held::Live(stored) if stored.payload().starts_with(b\"RTDB\")))"),
+            ("page-successors", "a change counts as landed only by its own bytes",
+             "matches!(&settled.held, Held::Live(latest) if latest.payload() == expected)",
+             "matches!(&settled.held, Held::Live(_))"),
+            ("page-successors", "retirement fences an absent or exact live revision before the permanent tombstone",
+             "            Look::Open | Look::Absent => Err(failed(Error::Conflict)),",
+             "            Look::Open | Look::Absent => Ok(()),"),
+            ("placed-erase-receipt", "the keyring update checks conflicting ownership and intact adoption on every base",
+             "            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                Bind::Keep | Bind::Name => Ok(()),\n                Bind::Gone => Err(keyhome::Error::Punctured),",
+             "            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                Bind::Keep | Bind::Name | Bind::Gone => Ok(()),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_the_waits_and_the_caches_share_the_key_watch(self):
         self.check_rejected_replacements(
             "keyring-lease", "every wait for a retired key counts the watch of its caches",

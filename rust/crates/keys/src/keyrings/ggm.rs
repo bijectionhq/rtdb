@@ -9,6 +9,8 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod apart;
 mod path;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod tiles;
 
 use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
@@ -60,7 +62,9 @@ impl Subtree {
     }
 
     /// The greatest subtrees that hold no object of `named`, which ascends. Together with those objects they are the tree.
-    pub(crate) fn without(named: &[u32]) -> Vec<Self> {
+    /// They are checked as one tiling, because a leaf that is in neither would stay readable and one in both would lose the
+    /// key of a named object.
+    pub(crate) fn without(named: &[u32]) -> Result<Vec<Self>> {
         fn split(at: Subtree, named: &[u32], free: &mut Vec<Subtree>) {
             if named.is_empty() {
                 free.push(at);
@@ -78,7 +82,10 @@ impl Subtree {
         }
         let mut free = Vec::new();
         split(Self { depth: 0, prefix: 0 }, named, &mut free);
-        free
+        let mut spans = named.iter().map(|&object| Self::object(object).map(Self::leaves)).collect::<Result<Vec<_>>>()?;
+        spans.extend(free.iter().map(|at| at.leaves()));
+        spans.sort_unstable_by_key(|span| span.start);
+        if tiles::tiles(&spans) { Ok(free) } else { Err(Error::Corrupt("a keyring's names do not split its tree".into())) }
     }
 
     pub(crate) fn valid(self) -> bool {
@@ -244,11 +251,12 @@ mod tests {
 
     #[test]
     fn a_tree_without_its_named_objects_opens_exactly_those() {
-        assert_eq!(Subtree::without(&[]), [Subtree { depth: 0, prefix: 0 }]);
+        assert_eq!(Subtree::without(&[]).unwrap(), [Subtree { depth: 0, prefix: 0 }]);
+        assert!(Subtree::without(&[3, 3]).is_err(), "an ordinal has one name");
         for named in [vec![0], vec![65535], vec![0, 1, 2, 3], vec![3, 7, 40, 41, 65535]] {
             let original = Cover::new(Key32::new([7; 32]));
             let mut cover = original.clone();
-            let free = Subtree::without(&named);
+            let free = Subtree::without(&named).unwrap();
             assert!(free.len() <= named.len() * usize::from(OBJECT_BITS));
             free.iter().for_each(|gone| cover.puncture(*gone));
             assert!(cover.excludes(&free.into_iter().collect()));

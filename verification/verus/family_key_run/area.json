@@ -1,0 +1,105 @@
+{
+  "summary": "When a family's key or a key of a custody group stands in the key home. It stands only when both regions were read with a live key, a destroyed one is never made again, and a key that another Cell brought is compared with the stored one.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs"
+  ],
+  "required_functions": {
+    "proof::family_key_run::begin": "rust/crates/keys/src/family_key_run.rs",
+    "proof::family_key_run::FamilyKeyRun::step": "rust/crates/keys/src/family_key_run.rs",
+    "proof::laws::a_destroyed_key_does_not_stand": "verification/verus/family_key_run/laws.rs"
+  },
+  "controls": {
+    "a_key_is_offered_unseen": {
+      "defect": "A key is offered before both regions were read.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "find": "{ Next::Ask(Ask::Look, FamilyKeyRun { at: Ask::Look, brought }) }",
+          "replace": "{ Next::Ask(Ask::Offer, FamilyKeyRun { at: Ask::Offer, brought }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_cells_key_is_not_compared": {
+      "defect": "A family key that another Cell brought counts as the stored one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "find": "                    if !brought { return Next::Done(Ok(())); }\n                    Next::Ask(Ask::Compare, FamilyKeyRun { at: Ask::Compare, brought })\n",
+          "replace": "                    Next::Done(Ok(()))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_destroyed_key_is_made_again": {
+      "defect": "A key whose tombstone stands is offered again.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "find": "                CreateKey::RefuseDestroyed => Next::Done(Err(Refusal::Destroyed)),\n",
+          "replace": "                CreateKey::RefuseDestroyed => Next::Ask(Ask::Offer, FamilyKeyRun { at: Ask::Offer, brought }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_offer_that_left_nothing_counts": {
+      "defect": "A key is told as standing although none stands after the offer.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "find": "                    _ => Next::Done(Err(Refusal::Missing)),\n",
+          "replace": "                    _ => Next::Done(Ok(())),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_key_ever_stands": {
+      "defect": "The law is asked of a name without a tombstone.",
+      "mutate": [
+        {
+          "file": "verification/verus/family_key_run/laws.rs",
+          "find": "        both(KeyState::Destroyed),\n        both(",
+          "replace": "        both("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_key_run/laws.rs",
+          "function": "a_destroyed_key_does_not_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

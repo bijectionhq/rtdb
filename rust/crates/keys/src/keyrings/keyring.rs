@@ -23,7 +23,9 @@ use super::{
     KeyringCommit, LineageId, LineageSecrets,
     edit_step::{self, NameStep},
     ggm::{Cover, Leaf, Subtree},
+    held_state,
     page::PageKey,
+    ring_step::{self, Bind, Created, Landed, Look},
 };
 
 mod commit_step;
@@ -41,6 +43,10 @@ pub(super) const RETRIES: u32 = 8;
 /// The home only supports unconditional tombstones. Replace the exact inspected
 /// revision with this seed-free fence first, then finish the tombstone on retry.
 const RETIRING: &[u8] = b"RTDB/keyring/retiring/v1";
+
+fn look(held: &Held<'_>) -> Look {
+    ring_step::look(held_state(held), matches!(held, Held::Live(stored) if stored.payload() == RETIRING))
+}
 
 enum Inventory<'a> {
     Absent,
@@ -125,12 +131,10 @@ impl CondemnedRing<'_> {
             Inventory::Live { base, .. } => Change::Replace { base, payload: RETIRING },
         };
         let failed = |error| super::keyring_error(ring, error);
-        match home.commit(&path(ring.lineage, &name), change).await.map_err(failed)?.held {
-            Held::Retired => Ok(()),
-            Held::Live(held) if held.payload() == RETIRING => {
-                owner.keyrings.retire(ring.lineage, &name).await.map_err(failed)
-            }
-            Held::Live(_) | Held::Absent => Err(failed(Error::Conflict)),
+        match look(&home.commit(&path(ring.lineage, &name), change).await.map_err(failed)?.held) {
+            Look::Destroyed => Ok(()),
+            Look::Fenced => owner.keyrings.retire(ring.lineage, &name).await.map_err(failed),
+            Look::Open | Look::Absent => Err(failed(Error::Conflict)),
         }
     }
 }
@@ -144,13 +148,18 @@ impl super::UnitKeyrings {
         let path = path(ring.lineage, &name);
         let current = Dated::read(self.lineages.home().commit(&path, Change::Keep)).await.map_err(failed)?;
         let since = current.since();
-        let inventory = match current.into_value().held {
-            Held::Retired => return Ok(None),
-            Held::Absent => Inventory::Absent,
-            Held::Live(base) if base.payload() == RETIRING => {
+        let held = current.into_value().held;
+        match look(&held) {
+            Look::Destroyed => return Ok(None),
+            Look::Fenced => {
                 self.finish_retirement(ring).await?;
                 return Ok(None);
             }
+            Look::Open | Look::Absent => {}
+        }
+        let inventory = match held {
+            Held::Retired => return Ok(None),
+            Held::Absent => Inventory::Absent,
             Held::Live(base) => {
                 let keyring = self.keyrings.open(ring.lineage, &name, base.payload()).await.map_err(failed)?;
                 let names = keyring.names.into_values().collect();
@@ -286,17 +295,21 @@ impl Keyring {
         Ok(())
     }
 
-    /// An object that is punctured as a whole takes no name, so no publication names a unit that opens nowhere.
-    pub(super) fn require_not_gone(&self, ordinal: u16) -> Result<()> {
+    /// Gives `ordinal` the name, unless another object has it. One that is punctured as a whole takes no name, so no
+    /// publication names a unit that opens nowhere. The answer says which, and only [`Bind::Name`] changed anything.
+    pub(super) fn bind(&mut self, ordinal: u16, name: &str) -> Result<Bind> {
         let object = Subtree::object(u32::from(ordinal))?;
-        if self.punctures.iter().any(|gone| gone.contains(object)) { Err(Error::Punctured) } else { Ok(()) }
+        let gone = self.punctures.iter().any(|gone| gone.contains(object));
+        let step = ring_step::bind(self.object_name(u32::from(ordinal)).map(|held| held == name), gone);
+        if matches!(step, Bind::Keep | Bind::Name) { self.name_object(u32::from(ordinal), name)?; }
+        Ok(step)
     }
 
     /// Punctures every ordinal without a name. A unit sealed under one opens no more, wherever its bytes arrive, and the
     /// ordinal takes no name.
     pub(super) fn puncture_unnamed(&mut self) -> Result<()> {
         let named: Vec<u32> = self.names.keys().copied().collect();
-        Subtree::without(&named).into_iter().try_for_each(|gone| rotation::puncture(self, gone))
+        Subtree::without(&named)?.into_iter().try_for_each(|gone| rotation::puncture(self, gone))
     }
 
     pub fn object_name(&self, object: u32) -> Option<&str> {
@@ -368,11 +381,11 @@ impl Keyrings {
     ) -> Result<Keyring> {
         let sealed = self.seal(lineage, name, &keyring).await?;
         let settled = self.lineages.home().commit(&path(lineage, name), Change::Create(&sealed)).await?;
-        match settled.held {
-            Held::Live(_) if settled.won => Ok(keyring),
-            Held::Live(stored) => self.open(lineage, name, stored.payload()).await,
-            Held::Retired => Err(Error::Punctured),
-            Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),
+        match (ring_step::created(look(&settled.held), settled.won), settled.held) {
+            (Created::Offered, _) => Ok(keyring),
+            (Created::Stored, Held::Live(stored)) => self.open(lineage, name, stored.payload()).await,
+            (Created::Punctured, _) => Err(Error::Punctured),
+            (Created::Stored | Created::Missing, _) => Err(Error::NotFound(name.as_str().to_owned())),
         }
     }
 
@@ -448,24 +461,17 @@ impl Keyrings {
                 home.commit(&path, Change::Keep).await
             };
             let latest = match commit {
-                Ok(settled) => match settled.held {
-                    Held::Live(latest) if latest.payload() == expected => {
-                        pending.finish(Sent::Committed);
-                        return Ok(UpdateOutcome::Committed(KeyringCommit::InStep));
+                Ok(settled) => {
+                    let same = matches!(&settled.held, Held::Live(latest) if latest.payload() == expected);
+                    let landed = ring_step::landed(held_state(&settled.held), same);
+                    pending.finish(if matches!(landed, Landed::InStep) { Sent::Committed } else { Sent::Refused });
+                    match (landed, settled.held) {
+                        (Landed::InStep, _) => return Ok(UpdateOutcome::Committed(KeyringCommit::InStep)),
+                        (Landed::Other, Held::Live(latest)) => latest,
+                        (Landed::Punctured, _) => return Err(doubt.keep(Error::Punctured)),
+                        (Landed::Other | Landed::Missing, _) => return Err(doubt.keep(missing())),
                     }
-                    Held::Live(latest) => {
-                        pending.finish(Sent::Refused);
-                        latest
-                    }
-                    Held::Retired => {
-                        pending.finish(Sent::Refused);
-                        return Err(doubt.keep(Error::Punctured));
-                    }
-                    Held::Absent => {
-                        pending.finish(Sent::Refused);
-                        return Err(doubt.keep(missing()));
-                    }
-                },
+                }
                 Err(Error::Unsettled(message) | Error::Unavailable(message)) => {
                     pending.finish(Sent::Unknown);
                     doubt.reason = message;
@@ -543,14 +549,14 @@ impl Keyrings {
     /// [`Error::Unavailable`], [`Error::Unsettled`], or [`Error::Busy`] under contention, and the keyring may still be behind in the
     /// secondary. A keyring the key home does not hold refuses [`Error::NotFound`].
     pub async fn settle(&self, lineage: LineageId, name: &KeyringName) -> Result<Settled> {
-        match self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held {
-            Held::Live(held) if held.payload() == RETIRING => {
+        match look(&self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held) {
+            Look::Fenced => {
                 self.retire(lineage, name).await?;
                 Ok(Settled::Retired)
             }
-            Held::Live(_) => Ok(Settled::Live),
-            Held::Retired => Ok(Settled::Retired),
-            Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),
+            Look::Open => Ok(Settled::Live),
+            Look::Destroyed => Ok(Settled::Retired),
+            Look::Absent => Err(Error::NotFound(name.as_str().to_owned())),
         }
     }
 }

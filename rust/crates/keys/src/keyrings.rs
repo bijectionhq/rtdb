@@ -28,14 +28,17 @@ pub(crate) mod leases;
 use leases::{Leases, runs};
 mod lineage_secrets;
 mod page;
+mod ring_step;
 mod swap_answer;
 
 pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{CondemnedRing, KeptRing, Keyring, RingInventory, Successor};
 pub use lineage_secrets::{HomeMedium, LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
+pub(crate) use lineage_secrets::held_state;
 pub use page::PageKey;
 use edit_step::SuccessorStep;
 use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};
+use ring_step::{Bind, Copies};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
@@ -98,6 +101,7 @@ fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
         keyhome::Error::NotFound(_) => HomeRefusal::Missing,
         keyhome::Error::Punctured => HomeRefusal::Retired,
         keyhome::Error::Busy(_) => HomeRefusal::Busy,
+        keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) => HomeRefusal::Unanswered,
         _ => HomeRefusal::Other,
     }
 }
@@ -276,12 +280,14 @@ impl UnitKeyrings {
         match result {
             Ok(Settled::Live) => Ok(KeyringRegions::Live),
             Ok(Settled::Retired) => Ok(KeyringRegions::Retired),
-            // The serving region out of reach, the recovery region refusing the copy, or contention: either may still
-            // lag, and only a later settle tells.
-            Err(keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Busy(_)) => Ok(KeyringRegions::Behind),
-            // The serving region holds no such keyring, and the key home follows only what the serving region holds.
-            Err(keyhome::Error::NotFound(_)) => Ok(KeyringRegions::Absent),
-            Err(error) => Err(keyring_error(ring, error)),
+            Err(error) => match ring_step::copies(home_refusal(&error)) {
+                // The serving region out of reach, the recovery region refusing the copy, or contention: either may still
+                // lag, and only a later settle tells.
+                Copies::Behind => Ok(KeyringRegions::Behind),
+                // The serving region holds no such keyring, and the key home follows only what the serving region holds.
+                Copies::Absent => Ok(KeyringRegions::Absent),
+                Copies::Refused => Err(keyring_error(ring, error)),
+            },
         }
     }
 
@@ -362,14 +368,12 @@ impl UnitKeyrings {
         let mut gone = BTreeSet::new();
         self.keyrings.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
             gone.clear();
-            let named: BTreeMap<String, u32> = keyring.objects().map(|(ordinal, name)| (name.to_owned(), ordinal)).collect();
+            let mut named: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+            for (ordinal, name) in keyring.objects() { named.entry(name.to_owned()).or_default().push(ordinal); }
             for object in objects {
-                match (named.get(object.as_str()), unnamed) {
-                    (Some(ordinal), _) => keyring.puncture_object(*ordinal)?,
-                    (None, Unnamed::Withdrawn) => {}
-                    (None, Unnamed::Kept) => continue,
-                }
-                gone.insert(object.clone());
+                let ordinals = named.get(object.as_str()).map_or(&[][..], Vec::as_slice);
+                ordinals.iter().try_for_each(|&ordinal| keyring.puncture_object(ordinal))?;
+                if ring_step::withdrawn(!ordinals.is_empty(), unnamed == Unnamed::Withdrawn) { gone.insert(object.clone()); }
             }
             match unnamed {
                 Unnamed::Withdrawn => keyring.puncture_unnamed(),
@@ -554,14 +558,13 @@ impl UnitKeyrings {
     async fn register(&self, ring: KeyringId, registration: Registration<'_>) -> Result<()> {
         let mut conflict = None;
         let result = self.keyrings.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
-            let mut bind = |keyring: &mut Keyring, number: u16, name: &str| {
-                let ordinal = u32::from(number);
-                if keyring.object_name(ordinal).is_some_and(|held| held != name) {
+            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {
+                Bind::Keep | Bind::Name => Ok(()),
+                Bind::Gone => Err(keyhome::Error::Punctured),
+                Bind::Taken => {
                     conflict = Some(name.to_owned());
-                    return Err(keyhome::Error::Conflict);
+                    Err(keyhome::Error::Conflict)
                 }
-                if keyring.object_name(ordinal).is_none() { keyring.require_not_gone(number)?; }
-                keyring.name_object(ordinal, name)
             };
             match registration {
                 Registration::Coverage(names) => names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name)),
@@ -612,9 +615,14 @@ impl UnitKeyrings {
                 let greatest = keyring.objects().map(|(ordinal, _)| ordinal).max();
                 let ordinal = edit_step::next_ordinal(named, greatest)
                     .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?;
-                keyring.name_object(u32::from(ordinal), name)?;
-                reserved = Some(ordinal);
-                Ok(())
+                match keyring.bind(ordinal, name)? {
+                    Bind::Keep | Bind::Name => {
+                        reserved = Some(ordinal);
+                        Ok(())
+                    }
+                    Bind::Gone => Err(keyhome::Error::Punctured),
+                    Bind::Taken => Err(keyhome::Error::Conflict),
+                }
             })
             .await
             .map_err(|error| key_error(object, error))?;

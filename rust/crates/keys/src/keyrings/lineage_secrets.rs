@@ -1,16 +1,17 @@
 //! Lineage keys: one per fork family, wrapped by KMS and stored in the key home. A fork shares its parent's lineage key
 //! and keyrings, so a change to a keyring reaches every member of the family with nothing running.
 
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc};
 
 use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
+use rtdb_effects::plan::drive;
 use rtdb_domain::key_home::KeyHomeKind;
 use rtdb_value::ordered_hex::hex_bytes;
 
 use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, Leases}, page};
 use crate::bucket::{KeyBucket, pair_drift};
-use crate::{key_state::{self, CreateKey, KeyState}, lease_run};
+use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run};
 
 /// What the opener of a key home knows of its two buckets.
 #[derive(Clone)]
@@ -94,13 +95,15 @@ fn path(lineage: LineageId) -> String {
 }
 
 /// What both buckets hold under one name, once they agree.
-fn slot(held: &Held<'_>) -> KeyState {
+pub(crate) fn held_state(held: &Held<'_>) -> KeyState {
     match held {
         Held::Absent => KeyState::Absent,
         Held::Live(_) => KeyState::Live,
         Held::Retired => KeyState::Destroyed,
     }
 }
+
+fn unordered() -> Error { Error::Invalid("a step on a lineage key got the answer of another step".into()) }
 
 fn context(lineage: LineageId) -> Vec<u8> {
     [&b"rtdb/keyhome/lineage/v1/"[..], &lineage.0].concat()
@@ -168,6 +171,16 @@ impl<'a> KeyReads for LineageReads<'a> {
     }
 }
 
+/// A key that is to stand in the key home.
+enum Kept<'a> {
+    /// A new one for a family.
+    Family(LineageId),
+    /// The one that a family had in another Cell.
+    Brought(LineageId, &'a Key32),
+    /// A new one for a custody group, under the family's key and bound to `context`.
+    Custody { lineage: LineageId, context: Vec<u8> },
+}
+
 impl LineageSecrets {
     pub fn new(home: Arc<PublicationKeyHome>, kms: Arc<dyn Kms>) -> Self {
         let clock = home.storage().runtime().lease_clock();
@@ -204,11 +217,7 @@ impl LineageSecrets {
 
     /// Creates the lineage key or settles the existing key in both buckets.
     pub async fn create(&self, lineage: LineageId) -> Result<()> {
-        let path = path(lineage);
-        if !self.vacant(&path).await? { return Ok(()); }
-        let key = Key32::draw(self.home().runtime().entropy.as_ref())?;
-        let wrapped = self.kms.wrap(&context(lineage), &key).await?;
-        self.create_key(&path, &wrapped).await
+        self.keep(&path(lineage), &Kept::Family(lineage)).await
     }
 
     /// Holds `key`, a fork family's lineage key recovered from a lost Cell, as `lineage`'s key wrapped under this home's
@@ -216,12 +225,7 @@ impl LineageSecrets {
     /// A retry finds the same key; another key already held refuses [`Error::Conflict`] and a retired family
     /// [`Error::Punctured`], so an adoption never replaces or revives a family key.
     pub(crate) async fn adopt(&self, lineage: LineageId, key: &Key32) -> Result<()> {
-        let path = path(lineage);
-        if !self.vacant(&path).await? { return self.require_held(lineage, key).await; }
-        let wrapped = self.kms.wrap(&context(lineage), key).await?;
-        self.create_key(&path, &wrapped).await?;
-        // A concurrent creator or adopter may have stored its key first.
-        self.require_held(lineage, key).await
+        self.keep(&path(lineage), &Kept::Brought(lineage, key)).await
     }
 
     /// [`Self::adopt`] for the key a recovery authority opened for its certified founder.
@@ -234,26 +238,43 @@ impl LineageSecrets {
         Ok(matches!(self.home().commit(&path(lineage), Change::Keep).await?.held, Held::Live(_)))
     }
 
-    async fn require_held(&self, lineage: LineageId, key: &Key32) -> Result<()> {
+    async fn keep(&self, path: &str, key: &Kept<'_>) -> Result<()> {
+        let Ok(end) = drive(family_key_run::begin(matches!(key, Kept::Brought(..))), |ask| async move {
+            Ok::<_, Infallible>(self.answer(path, key, ask).await.unwrap_or_else(Told::Failed))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            family_key_run::Refusal::Failed(error) => error,
+            family_key_run::Refusal::Destroyed => Error::Punctured,
+            family_key_run::Refusal::Missing => Error::NotFound(path.to_owned()),
+            family_key_run::Refusal::Other => Error::Conflict,
+            family_key_run::Refusal::Stray => unordered(),
+        })
+    }
+
+    async fn answer(&self, path: &str, key: &Kept<'_>, ask: Ask) -> Result<Told<Error>> {
         use subtle::ConstantTimeEq as _;
-        let held = self.key(lineage).await?;
-        if bool::from(held.as_bytes().ct_eq(key.as_bytes())) { Ok(()) } else { Err(Error::Conflict) }
+
+        Ok(match (ask, key) {
+            (Ask::Look, _) => Told::Slot(held_state(&self.home().commit(path, Change::Keep).await?.held)),
+            (Ask::Offer, key) => {
+                let wrapped = self.wrapped(key).await?;
+                Told::Slot(held_state(&self.home().commit(path, Change::Create(&wrapped)).await?.held))
+            }
+            (Ask::Compare, Kept::Brought(lineage, key)) => {
+                Told::Same(bool::from(self.key(*lineage).await?.as_bytes().ct_eq(key.as_bytes())))
+            }
+            (Ask::Compare, Kept::Family(_) | Kept::Custody { .. }) => return Err(unordered()),
+        })
     }
 
-    /// Whether `path` still needs a key. A live key stays, and a retired one refuses: no later create revives it.
-    async fn vacant(&self, path: &str) -> Result<bool> {
-        match key_state::create(slot(&self.home().commit(path, Change::Keep).await?.held)) {
-            CreateKey::Provision => Ok(true),
-            CreateKey::AlreadyLive => Ok(false),
-            CreateKey::RefuseDestroyed => Err(Error::Punctured),
-        }
-    }
-
-    async fn create_key(&self, path: &str, payload: &[u8]) -> Result<()> {
-        match key_state::create(slot(&self.home().commit(path, Change::Create(payload)).await?.held)) {
-            CreateKey::AlreadyLive => Ok(()),
-            CreateKey::RefuseDestroyed => Err(Error::Punctured),
-            CreateKey::Provision => Err(Error::NotFound(path.to_owned())),
+    async fn wrapped(&self, key: &Kept<'_>) -> Result<Vec<u8>> {
+        let entropy = self.home().runtime().entropy.as_ref();
+        match key {
+            Kept::Family(lineage) => self.kms.wrap(&context(*lineage), &Key32::draw(entropy)?).await,
+            Kept::Brought(lineage, key) => self.kms.wrap(&context(*lineage), key).await,
+            Kept::Custody { lineage, context } => {
+                keyhome::seal(&self.key(*lineage).await?, context, Key32::draw(entropy)?.as_bytes(), entropy)
+            }
         }
     }
 
@@ -275,7 +296,7 @@ impl LineageSecrets {
             lease_run::Refusal::Absent => Error::NotFound(path(lineage)),
             lease_run::Refusal::Destroyed => Error::Punctured,
             lease_run::Refusal::Late => Error::Busy("lineage key lease elapsed during unwrap".into()),
-            lease_run::Refusal::Stray => Error::Invalid("a step on a lineage key got the answer of another step".into()),
+            lease_run::Refusal::Stray => unordered(),
         })
     }
 
@@ -306,15 +327,7 @@ impl LineageSecrets {
         group: [u8; 16],
     ) -> Result<()> {
         let path = custody::path(&hex_bytes(&lineage.0), origin, group);
-        if !self.vacant(&path).await? { return Ok(()); }
-        let lineage_key = self.key(lineage).await?;
-        let sealed = keyhome::seal(
-            &lineage_key,
-            &custody::context(lineage.0, origin, group),
-            Key32::draw(self.home().runtime().entropy.as_ref())?.as_bytes(),
-            self.home().runtime().entropy.as_ref(),
-        )?;
-        self.create_key(&path, &sealed).await
+        self.keep(&path, &Kept::Custody { lineage, context: custody::context(lineage.0, origin, group) }).await
     }
 
     /// `group`'s key; [`Error::Punctured`] once it was revoked, and `None` where it was never created.

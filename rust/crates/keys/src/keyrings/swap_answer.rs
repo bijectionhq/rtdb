@@ -15,6 +15,8 @@ pub(super) enum HomeRefusal {
     Retired,
     /// The operation was throttled or contended, and the same one is to be repeated.
     Busy,
+    /// A region gave no answer, or the write has no known end. It says nothing about the floor.
+    Unanswered,
     /// Anything else. It says nothing about the floor.
     Other,
 }

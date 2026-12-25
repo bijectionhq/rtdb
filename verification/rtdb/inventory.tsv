@@ -14137,3 +14137,43 @@ verification/verus/settled_names/proof.rs	settled_names	verus	keep	r-w1-core	NAM
 rust/crates/store-fs/src/settled.rs	settled_names	verus	keep	r-w1-core	NAMES-1..5: what a storage root tells of an object survives a loss of power, and a handle remembers only directories that nobody changed since their sync	design	active
 rust/crates/store-fs/src/names.rs	settled_names	verus	keep	r-w1-core	NAMES-1..5: what a storage root tells of an object survives a loss of power, and a handle remembers only directories that nobody changed since their sync	design	active
 verification/rtdb/shells/synced-answers.json	-	shell	keep	r-w1-core	the filesystem store tells what a directory shows only after its sync [rtdb-store-fs]	design	active
+verification/verus/family_key_run/area.json	-	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+verification/verus/family_key_run/area.json	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+verification/verus/family_key_run/laws.rs	-	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+verification/verus/family_key_run/laws.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+verification/verus/family_key_run/proof.rs	-	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+verification/verus/family_key_run/proof.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+rust/crates/keys/src/family_key_run.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+rust/crates/effects/src/plan/contract.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+rust/crates/keys/src/key_state.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+rust/crates/keys/src/keyrings/lineage_secrets.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+verification/verus/kek_run/area.json	-	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+verification/verus/kek_run/area.json	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+verification/verus/kek_run/laws.rs	-	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+verification/verus/kek_run/laws.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+verification/verus/kek_run/proof.rs	-	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+verification/verus/kek_run/proof.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+rust/crates/keys/src/kek_run.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+rust/crates/effects/src/plan/contract.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+rust/crates/keys/src/key_state.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+rust/crates/keys/src/pool_lineage.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+verification/verus/ring_step/area.json	-	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+verification/verus/ring_step/area.json	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+verification/verus/ring_step/laws.rs	-	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+verification/verus/ring_step/laws.rs	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+verification/verus/ring_step/proof.rs	-	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+verification/verus/ring_step/proof.rs	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+rust/crates/keys/src/keyrings/ring_step.rs	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+rust/crates/keys/src/keyrings/swap_answer.rs	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+rust/crates/keys/src/key_state.rs	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+rust/crates/keys/src/keyrings/keyring.rs	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+rust/crates/keys/src/keyrings.rs	ring_step	verus	keep	r-w1-core	A keyring is told as destroyed only by its tombstone (ring_step)	design	active
+verification/verus/tree_tiles/area.json	-	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+verification/verus/tree_tiles/area.json	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+verification/verus/tree_tiles/laws.rs	-	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+verification/verus/tree_tiles/laws.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+verification/verus/tree_tiles/proof.rs	-	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+verification/verus/tree_tiles/proof.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+rust/crates/keys/src/keyrings/ggm/tiles.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+rust/crates/keys/src/keyrings/ggm/apart.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active
+rust/crates/keys/src/keyrings/ggm.rs	tree_tiles	verus	keep	r-w1-core	A withdrawal punctures every ordinal without a name and no other (tree_tiles)	design	active

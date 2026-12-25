@@ -1,0 +1,180 @@
+{
+  "summary": "What a keyring's slot in the key home says. Only the tombstone in both regions is told as a destroyed keyring, a fence is not, and a refusal without an answer says neither that a keyring is gone nor that there is none. A change landed only when the slot holds its bytes, and a punctured ordinal takes no name.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/keyring.rs",
+    "rust/crates/keys/src/keyrings.rs"
+  ],
+  "required_functions": {
+    "proof::ring_step::look": "rust/crates/keys/src/keyrings/ring_step.rs",
+    "proof::ring_step::created": "rust/crates/keys/src/keyrings/ring_step.rs",
+    "proof::ring_step::landed": "rust/crates/keys/src/keyrings/ring_step.rs",
+    "proof::ring_step::copies": "rust/crates/keys/src/keyrings/ring_step.rs",
+    "proof::ring_step::bind": "rust/crates/keys/src/keyrings/ring_step.rs",
+    "proof::ring_step::withdrawn": "rust/crates/keys/src/keyrings/ring_step.rs",
+    "proof::laws::a_fence_is_no_tombstone": "verification/verus/ring_step/laws.rs",
+    "proof::laws::an_unread_keyring_is_not_absent": "verification/verus/ring_step/laws.rs",
+    "proof::laws::a_punctured_ordinal_takes_no_name": "verification/verus/ring_step/laws.rs"
+  },
+  "controls": {
+    "a_fence_counts_as_a_tombstone": {
+      "defect": "A keyring whose seeds may still be in the recovery region is told as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "KeyState::Live => if fence { Look::Fenced }",
+          "replace": "KeyState::Live => if fence { Look::Destroyed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "function": "look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_beaten_keyring_is_used": {
+      "defect": "A writer seals under the keyring that it offered although another stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "if won { Created::Offered } else { Created::Stored }",
+          "replace": "{ let _ = won; Created::Offered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "function": "created",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_change_counts_as_this_one": {
+      "defect": "A change is told as landed when another stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "if same { Landed::InStep } else { Landed::Other }",
+          "replace": "{ let _ = same; Landed::InStep }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "function": "landed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unanswered_look_is_absent": {
+      "defect": "A keyring that nobody could read is told as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "        HomeRefusal::Missing => Copies::Absent,\n        HomeRefusal::Busy | HomeRefusal::Unanswered => Copies::Behind,\n",
+          "replace": "        HomeRefusal::Missing | HomeRefusal::Unanswered => Copies::Absent,\n        HomeRefusal::Busy => Copies::Behind,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "function": "copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_punctured_ordinal_is_named": {
+      "defect": "An ordinal that opens nothing takes a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "None => if gone { Bind::Gone } else { Bind::Name },",
+          "replace": "None => { let _ = gone; Bind::Name }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "function": "bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_object_without_a_name_is_told_as_gone": {
+      "defect": "An object is told as unreadable although its ordinal is not known and stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "-> bool { named || unnamed_go }",
+          "replace": "-> bool { let _ = named; let _ = unnamed_go; true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "function": "withdrawn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_live_slot_is_a_fence": {
+      "defect": "The law is asked of a slot without the fence.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "find": "look(KeyState::Live, true)",
+          "replace": "look(KeyState::Live, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "function": "a_fence_is_no_tombstone",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_key_homes_own_answer_counts_as_unread": {
+      "defect": "The law is asked of every refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "find": "    requires\n        refusal is Unanswered || refusal is Busy || refusal is Other,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "function": "an_unread_keyring_is_not_absent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ordinal_that_opens_takes_none_either": {
+      "defect": "The law is asked of an ordinal that still opens.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "find": "bind(held, true)",
+          "replace": "bind(held, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "function": "a_punctured_ordinal_takes_no_name",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

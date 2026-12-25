@@ -1,0 +1,106 @@
+{
+  "summary": "Whether the named objects of a keyring and the subtrees that a withdrawal punctures make up the whole tree. Every ordinal without a name is then punctured, and none with a name.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/ggm.rs"
+  ],
+  "required_functions": {
+    "proof::tiles::tiles": "rust/crates/keys/src/keyrings/ggm/tiles.rs",
+    "proof::laws::holder": "verification/verus/tree_tiles/laws.rs",
+    "proof::laws::in_order": "verification/verus/tree_tiles/laws.rs",
+    "proof::laws::a_leaf_is_named_or_punctured": "verification/verus/tree_tiles/laws.rs"
+  },
+  "controls": {
+    "a_gap_is_allowed": {
+      "defect": "An ordinal between two subtrees stays readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/tiles.rs",
+          "find": "if spans[i].start != end ||",
+          "replace": "if spans[i].start < end ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/tiles.rs",
+          "function": "tiles",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_ordinals_are_left_out": {
+      "defect": "The ordinals after the last subtree stay readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/tiles.rs",
+          "find": "    end == WHOLE\n",
+          "replace": "    end <= WHOLE\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/tiles.rs",
+          "function": "tiles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_subtree_holds_every_late_leaf": {
+      "defect": "The first subtree is told as the holder of the last leaves.",
+      "mutate": [
+        {
+          "file": "verification/verus/tree_tiles/laws.rs",
+          "find": "{\n        n - 1\n    }",
+          "replace": "{\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tree_tiles/laws.rs",
+          "function": "holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spans_that_are_not_joined_keep_their_order": {
+      "defect": "The law is asked of any subtrees.",
+      "mutate": [
+        {
+          "file": "verification/verus/tree_tiles/laws.rs",
+          "find": "        0 <= i < j < n <= spans.len(),\n        joined(spans, n, end),\n",
+          "replace": "        0 <= i < j < n <= spans.len(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tree_tiles/laws.rs",
+          "function": "in_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_subtrees_tile_the_tree": {
+      "defect": "The law is asked of subtrees that nobody checked.",
+      "mutate": [
+        {
+          "file": "verification/verus/tree_tiles/laws.rs",
+          "find": "    if tiles(spans) {",
+          "replace": "    if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tree_tiles/laws.rs",
+          "function": "a_leaf_is_named_or_punctured",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}

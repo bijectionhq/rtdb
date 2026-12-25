@@ -1,0 +1,122 @@
+{
+  "summary": "Which key of a pool wraps or opens a family's key. It wraps only after both regions held it, opens from any copy that was read, and does neither after its lease.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/pool_lineage.rs"
+  ],
+  "required_functions": {
+    "proof::kek_run::begin": "rust/crates/keys/src/kek_run.rs",
+    "proof::kek_run::KekRun::step": "rust/crates/keys/src/kek_run.rs",
+    "proof::laws::a_key_of_one_region_wraps_nothing": "verification/verus/kek_run/laws.rs"
+  },
+  "controls": {
+    "the_pool_key_is_offered_unseen": {
+      "defect": "A pool's key is offered before anybody read whether one stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "{ Next::Ask(Ask::Lease, KekRun { at: Ask::Lease, seals }) }",
+          "replace": "{ Next::Ask(Ask::Offer, KekRun { at: Ask::Offer, seals }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_of_one_region_seals": {
+      "defect": "A pool's key that was read in one region wraps a new family key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "            (Ask::Lease, Told::Leased(Leased::Read)) if !seals => return Next::Done(Ok(())),\n",
+          "replace": "            (Ask::Lease, Told::Leased(Leased::Read)) => return Next::Done(Ok(())),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_copy_is_read_for_a_seal": {
+      "defect": "The key that is to wrap is read in one region alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "if seals { Ask::Settle } else { Ask::Read }",
+          "replace": "Ask::Read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_destroyed_pool_key_is_offered_again": {
+      "defect": "A pool's key whose tombstone stands is made again.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "                CreateKey::RefuseDestroyed => return Next::Done(Err(Refusal::Destroyed)),\n                CreateKey::Provision => {",
+          "replace": "                CreateKey::RefuseDestroyed => Ask::Open,\n                CreateKey::Provision => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_pool_key_is_served_after_its_lease": {
+      "defect": "The key is used although its lease ended while it was opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "return Next::Done(Err(Refusal::Late))",
+          "replace": "return Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_of_one_region_opens_nothing": {
+      "defect": "The law is asked of a key that only opens.",
+      "mutate": [
+        {
+          "file": "verification/verus/kek_run/laws.rs",
+          "find": "        seals,\n        !both",
+          "replace": "        !both"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kek_run/laws.rs",
+          "function": "a_key_of_one_region_wraps_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

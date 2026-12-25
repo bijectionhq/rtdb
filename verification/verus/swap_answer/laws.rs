@@ -8,7 +8,7 @@ verus! {
 /// SWAP-ANSWER-1: a floor that may stand is never read as absent, and a close that failed for another reason than
 /// contention reaches the caller.
 fn an_unknown_answer_is_told(refusal: HomeRefusal)
-    requires refusal is Other,
+    requires refusal is Other || refusal is Unanswered,
 {
     let none_stands = proves_no_floor(refusal);
     let owed = leaves_closure_owed(refusal);

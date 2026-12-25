@@ -1,0 +1,149 @@
+//! What a keyring's slot in the key home says, and which ordinal may take a name.
+//!
+//! A keyring is destroyed when both regions hold its tombstone. Before that its seeds are replaced by a fence, which opens
+//! nothing and which no writer replaces. A fence is no tombstone: the recovery region may still hold the seeds. A key home
+//! that gave no answer says neither that a keyring is destroyed nor that there is none.
+//! `verification/verus/ring_step` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use super::swap_answer::HomeRefusal;
+use crate::key_state::KeyState;
+
+/// What stands under the name of a keyring.
+#[derive(Clone, Copy)]
+pub(super) enum Look {
+    Absent,
+    /// Its bytes are those of a keyring.
+    Open,
+    /// The fence stands, and the tombstone is still to be written.
+    Fenced,
+    Destroyed,
+}
+
+/// `state` is what both regions agree on, and `fence` whether the bytes of a live slot are the fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Destroyed <==> state is Destroyed,
+        out is Absent <==> state is Absent,
+        out is Fenced <==> state is Live && fence,
+))]
+pub(super) fn look(state: KeyState, fence: bool) -> Look {
+    match state {
+        KeyState::Absent => Look::Absent,
+        KeyState::Destroyed => Look::Destroyed,
+        KeyState::Live => if fence { Look::Fenced } else { Look::Open },
+    }
+}
+
+/// What a caller that offered a new keyring uses.
+#[derive(Clone, Copy)]
+pub(super) enum Created {
+    /// The offered one, which stands in both regions.
+    Offered,
+    /// The one that stood before it.
+    Stored,
+    Punctured,
+    Missing,
+}
+
+/// `won` says that the offer was the write that made the slot what it is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Offered <==> found is Open && won,
+        out is Stored <==> found is Open && !won,
+        out is Punctured <==> found is Fenced || found is Destroyed,
+))]
+pub(super) fn created(found: Look, won: bool) -> Created {
+    match found {
+        Look::Open => if won { Created::Offered } else { Created::Stored },
+        Look::Fenced | Look::Destroyed => Created::Punctured,
+        Look::Absent => Created::Missing,
+    }
+}
+
+/// What an answered change of a keyring came to.
+#[derive(Clone, Copy)]
+pub(super) enum Landed {
+    /// Both regions hold the change.
+    InStep,
+    /// Another change stands. It is the next base.
+    Other,
+    Punctured,
+    Missing,
+}
+
+/// `same` says that the bytes in the slot are those that the change made.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is InStep <==> state is Live && same,
+        out is Punctured <==> state is Destroyed,
+        out is Missing <==> state is Absent,
+))]
+pub(super) fn landed(state: KeyState, same: bool) -> Landed {
+    match state {
+        KeyState::Live => if same { Landed::InStep } else { Landed::Other },
+        KeyState::Destroyed => Landed::Punctured,
+        KeyState::Absent => Landed::Missing,
+    }
+}
+
+/// What a refusal of the key home says about the two copies of a keyring.
+#[derive(Clone, Copy)]
+pub(super) enum Copies {
+    /// The serving region holds no such keyring.
+    Absent,
+    /// The two may differ, and a later look tells.
+    Behind,
+    /// The refusal goes to the caller.
+    Refused,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Absent <==> refusal is Missing,
+        out is Behind <==> refusal is Busy || refusal is Unanswered,
+))]
+pub(super) fn copies(refusal: HomeRefusal) -> Copies {
+    match refusal {
+        HomeRefusal::Missing => Copies::Absent,
+        HomeRefusal::Busy | HomeRefusal::Unanswered => Copies::Behind,
+        HomeRefusal::Retired | HomeRefusal::Other => Copies::Refused,
+    }
+}
+
+/// What a keyring does with a name for an ordinal that a publication sealed under.
+#[derive(Clone, Copy)]
+pub(super) enum Bind {
+    /// The ordinal has this name.
+    Keep,
+    Name,
+    /// Another object has the ordinal.
+    Taken,
+    /// The ordinal opens nothing more.
+    Gone,
+}
+
+/// `held` is whether the name that the ordinal has is this one, `None` for an ordinal without a name. `gone` says that the
+/// ordinal is punctured as a whole.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Name <==> held is None && !gone,
+        out is Keep <==> held == Some(true),
+        out is Taken <==> held == Some(false),
+))]
+pub(super) fn bind(held: Option<bool>, gone: bool) -> Bind {
+    match held {
+        Some(true) => Bind::Keep,
+        Some(false) => Bind::Taken,
+        None => if gone { Bind::Gone } else { Bind::Name },
+    }
+}
+
+/// Whether an object opens no more once a withdrawal landed. `named` says that the keyring has its name, at ordinals that the
+/// withdrawal all punctures, and `unnamed_go` that the withdrawal punctures every ordinal without a name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named || unnamed_go)))]
+pub(super) fn withdrawn(named: bool, unnamed_go: bool) -> bool { named || unnamed_go }
