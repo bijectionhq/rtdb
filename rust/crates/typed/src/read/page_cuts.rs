@@ -1,19 +1,7 @@
 use rtdb_value::{coord::{Cut, Version}, error::Result};
 
-/// A coordinate named by a continuation carrier.
-#[derive(Clone, Copy)]
-pub enum CursorCut {
-    Section(Cut),
-    Ranked(Cut),
-}
-
-impl CursorCut {
-    fn cut(self) -> Cut {
-        match self {
-            Self::Section(cut) | Self::Ranked(cut) => cut,
-        }
-    }
-}
+pub use super::batch_cut::CursorCut;
+use super::batch_cut::{Stands, joined, stands_at};
 
 /// Reduces carrier coordinates to one cut requirement for the typed batch.
 /// Agreement is a coordinate check. The serving path separately establishes authority for the cut.
@@ -22,15 +10,9 @@ pub struct CursorCuts(Option<CursorCut>);
 
 impl CursorCuts {
     pub fn include(&mut self, next: CursorCut, requested_database: Option<&[u8]>) -> Result<()> {
-        let cut = next.cut();
-        if requested_database.is_some_and(|asked| asked != cut.database_id().as_slice())
-            || self.common().is_some_and(|previous| previous != cut)
-        {
-            return Err(super::invalid_predicate("a cursor must agree with the exact cut of the read"));
-        }
-        if !matches!(self.0, Some(CursorCut::Ranked(_))) {
-            self.0 = Some(next);
-        }
+        let foreign = requested_database.is_some_and(|asked| asked != next.cut().database_id().as_slice());
+        let Some(held) = joined(self.0, next, foreign) else { return Err(disagrees()) };
+        self.0 = Some(held);
         Ok(())
     }
 
@@ -39,14 +21,16 @@ impl CursorCuts {
     }
 
     pub fn require_exact(&self, position: Version) -> Result<()> {
-        match self.0 {
-            Some(CursorCut::Ranked(cut)) =>
-                crate::query::check_ranked_cut(cut, Cut::new(cut.database_id(), position.0)),
-            Some(CursorCut::Section(cut)) if cut.version() != position =>
-                Err(super::invalid_predicate("a cursor must agree with the exact cut of the read")),
-            _ => Ok(()),
+        match stands_at(self.0, position) {
+            Stands::AtCut => Ok(()),
+            Stands::PageEnded => Err(crate::query::page_ended()),
+            Stands::Disagrees => Err(disagrees()),
         }
     }
+}
+
+fn disagrees() -> rtdb_value::error::Anomaly {
+    super::invalid_predicate("a cursor must agree with the exact cut of the read")
 }
 
 #[cfg(test)]

@@ -12961,3 +12961,12 @@ verification/verus/page_note/proof.rs	-	verus	keep	r-w4-query	PAGE-NOTE-1: a com
 verification/verus/page_note/proof.rs	page_note	verus	keep	r-w4-query	PAGE-NOTE-1: a commit that takes away the first item that a page left, or changes an item before it, meets the note of the page	design	active
 verification/verus/page_note/laws.rs	-	verus	keep	r-w4-query	PAGE-NOTE-1: a commit that takes away the first item that a page left, or changes an item before it, meets the note of the page	design	active
 verification/verus/page_note/laws.rs	page_note	verus	keep	r-w4-query	PAGE-NOTE-1: a commit that takes away the first item that a page left, or changes an item before it, meets the note of the page	design	active
+rust/crates/typed/src/read/batch_cut.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+rust/crates/typed/src/read/page_cuts.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+rust/crates/value/src/coord/cut.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+rust/crates/value/src/coord/line.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+rust/crates/value/src/timestamp.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+verification/verus/batch_cut/area.json	-	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+verification/verus/batch_cut/area.json	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+verification/verus/batch_cut/proof.rs	-	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+verification/verus/batch_cut/proof.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active

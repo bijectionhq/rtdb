@@ -1,0 +1,68 @@
+{
+  "summary": "The one cut that the cursors of a batch name. The batch is refused exactly where two of them name different cuts or one names another database, in any order, and a ranked page among them is told that it has ended.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/page_cuts.rs",
+    "rust/crates/value/src/coord/cut.rs",
+    "rust/crates/value/src/coord/line.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::batch_cut::joined": "rust/crates/typed/src/read/batch_cut.rs",
+    "proof::batch_cut::stands_at": "rust/crates/typed/src/read/batch_cut.rs"
+  },
+  "controls": {
+    "a_cursor_of_another_database_joins": {
+      "defect": "Two cursors at one version of two databases count as one cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "find": " || !had.database.same(asked.database)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_section_cursor_hides_a_ranked_one": {
+      "defect": "A section cursor after a ranked one takes its place, so the ended page is told as a bad request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "find": "CursorCut::Ranked(_) => one,\n                CursorCut::Section(_) => next,",
+          "replace": "CursorCut::Ranked(_) => next,\n                CursorCut::Section(_) => next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ended_page_is_a_bad_request": {
+      "defect": "A ranked page whose cut the read has left is told as a request that contradicts itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "find": "CursorCut::Ranked(_) => Stands::PageEnded,",
+          "replace": "CursorCut::Ranked(_) => Stands::Disagrees,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -82,6 +82,8 @@ pub mod operator_cases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aggregate_stop;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_bytes;
 mod page_cuts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

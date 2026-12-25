@@ -173,13 +173,16 @@ mod tests {
         restarts.retry(torn(), Snapshot::Renewed).unwrap();
         let told = restarts.retry(torn(), Snapshot::Renewed).unwrap_err();
         assert!(erased_since_basis(&told));
+        let retired = failed("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
+        ReadRestarts::default().retry(retired, Snapshot::Renewed).unwrap();
         assert!(matches!(told.kind, Kind::Busy(_)));
     }
 
     #[test]
     fn a_read_of_a_kept_snapshot_asks_for_a_new_transaction_at_once() {
         let torn = Anomaly::from_code(rtdb_database::read_progress::ERASED_SINCE_BASIS, "an erase outran the read");
-        for lost in [torn, missing(), punctured()] {
+        let retired = failed("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
+        for lost in [torn, retired, missing(), punctured()] {
             let told = ReadRestarts::default().retry(lost.clone(), Snapshot::Kept).unwrap_err();
             assert_eq!(told.code, crate::errors::SERIALIZATION_FAILURE, "{lost:?}");
         }
