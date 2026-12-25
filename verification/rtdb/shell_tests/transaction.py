@@ -1788,7 +1788,7 @@ class TransactionShellTests(ShellCase):
             ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
              "self.view.head.snapshot().closes_one([digest]);", "self.view.head.snapshot().closes_one([[0; 32]]);"),
             ("A published marker or a same-arm closure refuses the unit",
-             "        // The marker is a definite answer where the masks have to look the unit up.\n        if marked { Ok(true) } else { in_family }", "        in_family"),
+             "any(|version| version.cells.is_some());\n        super::adapter_resolve::is_closed(in_family, marked)", "any(|version| version.cells.is_some());\n        super::adapter_resolve::is_closed(in_family, false)"),
             ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
              "inflight_micros, units, resolves, erase_ordinals,\n        kept_totals,",
              "inflight_micros, units: Vec::new(), resolves, erase_ordinals,\n        kept_totals,"),

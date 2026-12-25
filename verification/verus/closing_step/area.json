@@ -166,6 +166,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_refused_record_is_folded": {
+      "defect": "A record that closes nothing is folded as if it closed.",
+      "mutate": [
+        {
+          "file": "verification/verus/closing_step/laws.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => Some(HeldCopies::Finished { copies: kept }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closing_step/laws.rs",
+          "function": "a_record_that_closes_is_one_that_the_fold_takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_erase_is_appended": {
+      "defect": "An erase that is refused is appended all the same.",
+      "mutate": [
+        {
+          "file": "verification/verus/closing_step/laws.rs",
+          "find": "Closing::Asked | Closing::Refused => false",
+          "replace": "Closing::Asked | Closing::Refused => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closing_step/laws.rs",
+          "function": "no_copy_stays_open_behind_an_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

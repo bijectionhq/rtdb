@@ -208,6 +208,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_row_outside_the_seek_is_taken": {
+      "defect": "A row that the seek did not read is taken for one that ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "find": "            read && ends_in(",
+          "replace": "            !read && ends_in("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "function": "a_row_that_ends_in_the_window_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_edit_counts_as_earlier": {
+      "defect": "An edit after the basis is taken for one before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "find": "    edit_at(at, time, since, clock, latest)\n",
+          "replace": "    EditAt::Before\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "function": "a_later_edit_is_told_or_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_marker_is_not_asked": {
+      "defect": "The marker of a closed unit is left out where the ledgers do not answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "find": "(is_closed(Err(unanswered), true), ",
+          "replace": "(is_closed(Err(unanswered), false), "
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "function": "a_marked_unit_is_closed_whatever_the_ledgers_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_version_is_forgotten": {
+      "defect": "A version that the hold has named is copied again.",
+      "mutate": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "find": "copied(own, Some(true), absent)",
+          "replace": "copied(own, None, absent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "function": "a_version_that_was_named_is_not_copied_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
