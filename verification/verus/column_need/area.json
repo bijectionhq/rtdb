@@ -16,8 +16,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/column_need.rs",
-          "find": "Operator::Distinct | Operator::Set | Operator::Numbered | Operator::Applied => C::every(input),",
-          "replace": "Operator::Distinct => required.with(read),\n        Operator::Set | Operator::Numbered | Operator::Applied => C::every(input),"
+          "find": "Operator::Distinct | Operator::Set | Operator::Numbered | Operator::Applied => true,",
+          "replace": "Operator::Distinct => required || read,\n        Operator::Set | Operator::Numbered | Operator::Applied => true,"
         }
       ],
       "expect": [
@@ -33,8 +33,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/column_need.rs",
-          "find": "Operator::Passing => required.with(read),",
-          "replace": "Operator::Passing => required.copied(),"
+          "find": "Operator::Passing | Operator::Join => required || read,",
+          "replace": "Operator::Passing | Operator::Join => required,"
         }
       ],
       "expect": [
@@ -50,8 +50,25 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/column_need.rs",
-          "find": "required.with(read).of_side(input)",
-          "replace": "read.of_side(input)"
+          "find": "Operator::Passing | Operator::Join => required || read,",
+          "replace": "Operator::Passing => required || read,\n        Operator::Join => read,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/column_need.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_projection_asks_for_its_outputs": {
+      "defect": "A projection asks its input for the columns that its reader needs, and the input has none of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/column_need.rs",
+          "find": "Operator::Projection | Operator::Group => read,",
+          "replace": "Operator::Projection | Operator::Group => required || read,"
         }
       ],
       "expect": [

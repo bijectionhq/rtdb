@@ -1,6 +1,6 @@
 //! Which columns an operator asks of an input, and which outputs of a projection stay.
 //!
-//! [`asked`] names for each operator what its input must show, so that the operator shows its reader the same: the
+//! [`asked`] says for each column of an input whether the operator needs it, so that it shows its reader the same: the
 //! hypotheses of the laws `shows_*` of Lean `RTDB.Query.Columns`. A projection and an aggregate ask for what they read, a
 //! selection and a join also for what their reader reads, and an operator that compares or counts whole rows for every
 //! column (`a_distinct_needs_every_column`). [`stays`] keeps an output that is volatile, because it is computed as often as
@@ -14,6 +14,7 @@ use vstd::prelude::*;
 
 /// An operator by what it does with the columns of its inputs.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Operator {
     /// It shows only what its expressions compute.
     Projection,
@@ -31,75 +32,49 @@ pub enum Operator {
     Applied,
 }
 
-pub trait Columns: Sized {
-    type Id;
-    type Input;
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub trait Held: Columns {
-    spec fn has(&self, id: Self::Id) -> bool;
+/// The operator shows no column of its input as it is, only what it computes.
+pub open spec fn computes(operator: Operator) -> bool { operator is Projection || operator is Group }
 
-    /// Whether the input has the column.
-    spec fn shows(input: Self::Input, id: Self::Id) -> bool;
-}
-
-/// Whether the input must show the column.
-pub open spec fn needs<C: Held>(operator: Operator, required: C, read: C, input: C::Input, id: C::Id) -> bool {
-    match operator {
-        Operator::Projection | Operator::Group => read.has(id),
-        Operator::Passing => required.has(id) || read.has(id),
-        Operator::Join => C::shows(input, id) && (required.has(id) || read.has(id)),
-        Operator::Distinct | Operator::Set | Operator::Numbered | Operator::Applied => C::shows(input, id),
-    }
+/// The operator compares or numbers whole rows, or hands them to a plan that is not walked.
+pub open spec fn takes_whole_rows(operator: Operator) -> bool {
+    operator is Distinct || operator is Set || operator is Numbered || operator is Applied
 }
 
 } // verus!
 
-#[cfg(not(verus_keep_ghost))]
-pub trait Held: Columns {}
-#[cfg(not(verus_keep_ghost))]
-impl<C: Columns> Held for C {}
-
-/// A set of columns.
-pub trait ColumnSets: Held {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|id: Self::Id| #[trigger] out.has(id) == self.has(id),
-    ))]
-    fn copied(&self) -> Self;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|id: Self::Id| #[trigger] out.has(id) == (self.has(id) || other.has(id)),
-    ))]
-    fn with(&self, other: &Self) -> Self;
-
-    /// The columns that the input has, or its first one where it has none of them.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|id: Self::Id| self.has(id) && Self::shows(*input, id) ==> #[trigger] out.has(id),
-    ))]
-    fn of_side(&self, input: &Self::Input) -> Self;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|id: Self::Id| Self::shows(*input, id) ==> #[trigger] out.has(id),
-    ))]
-    fn every(input: &Self::Input) -> Self;
-}
-
-/// The columns that `operator` asks of `input`. It reads the columns `read`, and its own reader needs those of `required`.
+/// Whether `operator` asks an input for a column that the input has. `required` says that the reader of the operator needs the
+/// column, and `read` that the operator itself reads it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures forall|id: C::Id| needs(operator, *required, *read, *input, id) ==> #[trigger] out.has(id),
+    ensures
+        read ==> out,
+        required && !computes(operator) ==> out,
+        takes_whole_rows(operator) ==> out,
+        out ==> read || (required && !computes(operator)) || takes_whole_rows(operator),
 ))]
-pub fn asked<C: ColumnSets>(operator: Operator, required: &C, read: &C, input: &C::Input) -> C {
+pub fn asked(operator: Operator, required: bool, read: bool) -> bool {
     match operator {
-        Operator::Projection | Operator::Group => read.copied(),
-        Operator::Passing => required.with(read),
-        Operator::Join => required.with(read).of_side(input),
-        Operator::Distinct | Operator::Set | Operator::Numbered | Operator::Applied => C::every(input),
+        Operator::Projection | Operator::Group => read,
+        Operator::Passing | Operator::Join => required || read,
+        Operator::Distinct | Operator::Set | Operator::Numbered | Operator::Applied => true,
     }
 }
 
 /// Whether a projection keeps an output.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (required || volatile)))]
 pub fn stays(required: bool, volatile: bool) -> bool { required || volatile }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_operator_asks_for_what_it_reads_and_passes_on() {
+        for (operator, needed) in [(Operator::Projection, [false, true]), (Operator::Passing, [true, true]), (Operator::Distinct, [true, true])] {
+            assert_eq!([asked(operator, true, false), asked(operator, false, true)], needed);
+        }
+        assert!(!asked(Operator::Join, false, false) && asked(Operator::Set, false, false));
+    }
+}

@@ -8,7 +8,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::error::Result;
 use crate::{ColumnId, Field, NamedExpr, Relation, RelationNode, Schema, WindowFunction};
-use crate::column_need::{ColumnSets, Columns, Operator, asked, stays};
+use crate::column_need::{Operator, asked, stays};
 use crate::rewrite::over_children;
 use super::{Rewrite, broken};
 
@@ -19,20 +19,13 @@ pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
     Ok(Rewrite::to(query, plan))
 }
 
-impl Columns for BTreeSet<ColumnId> {
-    type Id = ColumnId;
-    type Input = Relation;
-}
-
-impl ColumnSets for BTreeSet<ColumnId> {
-    fn copied(&self) -> Self { self.clone() }
-    fn with(&self, other: &Self) -> Self { self | other }
-    fn of_side(&self, input: &Relation) -> Self {
-        let mut columns = &input.schema().ids() & self;
-        if columns.is_empty() { columns.extend(input.schema().fields().first().map(|field| field.id)); }
-        columns
-    }
-    fn every(input: &Relation) -> Self { input.schema().ids() }
+/// The columns that `operator` asks of `input`. A side of a join that is asked for none gives its first one, because its rows
+/// still count.
+fn asked_of(operator: Operator, required: &BTreeSet<ColumnId>, read: &BTreeSet<ColumnId>, input: &Relation) -> BTreeSet<ColumnId> {
+    let shown = || input.schema().fields().iter().map(|field| field.id);
+    let mut columns: BTreeSet<_> = shown().filter(|id| asked(operator, required.contains(id), read.contains(id))).collect();
+    if columns.is_empty() && matches!(operator, Operator::Join) { columns.extend(shown().next()); }
+    columns
 }
 
 fn prune(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
@@ -43,7 +36,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
     let relation = narrowed(relation, required)?;
     let Some(operator) = operator_of(relation.node()) else { return Ok(relation) };
     let read = reads(&relation);
-    let pruned = over_children(&relation, |input| prune(Arc::clone(input), &asked(operator, required, &read, &**input)))?;
+    let pruned = over_children(&relation, |input| prune(Arc::clone(input), &asked_of(operator, required, &read, input)))?;
     match pruned {
         Some(node) => Ok(Arc::new(Relation::new(schema_over(&relation, &node)?, node)?)),
         None => Ok(relation),
@@ -101,7 +94,7 @@ fn narrowed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
         }
         RelationNode::Scan(scan) => {
             // Its predicates read the rows of the table that it shows.
-            let columns = asked(Operator::Passing, required, &reads(&relation), &*relation);
+            let columns = asked_of(Operator::Passing, required, &reads(&relation), &relation);
             if scan.columns.iter().map(|field| &field.id).chain(&scan.nullness).all(|id| columns.contains(id)) { return Ok(relation); }
             let mut scan = scan.clone();
             scan.columns.retain(|field| columns.contains(&field.id));
