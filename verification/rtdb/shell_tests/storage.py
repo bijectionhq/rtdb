@@ -655,21 +655,6 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
-            ("each type of a column has its own number in the id of a schema",
-             "DataType::Utf8 => hasher.update([24]),",
-             "DataType::Utf8 => hasher.update([20]),"),
-            ("a name in the id of a schema stands behind its length",
-             "    hasher.update((field.name().len() as u64).to_be_bytes());\n",
-             ""),
-            ("each unit of time has its own number in the id of a schema",
-             "TimeUnit::Nanosecond => 3,",
-             "TimeUnit::Nanosecond => 2,"),
-            ("a frame has no more rows than the ends of its runs can count",
-             "DataType::Int16 => i16::MAX as usize,",
-             "DataType::Int16 => u16::MAX as usize,"),
-            ("runs inside a struct or a union bound a frame as well",
-             "        DataType::Struct(fields) => fields.iter().map(|field| run_end_rows(field.data_type())).min().unwrap_or(usize::MAX),\n",
-             ""),
             ("a projection leaves out a field of a put that it does not name, and nothing below it comes back",
              "            Self::Skip => Self::Skip,\n            _ => Self::Keep,",
              "            _ => Self::Keep,"),

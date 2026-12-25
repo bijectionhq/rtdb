@@ -2,8 +2,8 @@
 //!
 //! [`ColumnKind::of`] translates Arrow's `DataType` once, with an arm for each type. A type that no column has is refused: a
 //! dictionary whose keys are no integers, run ends of another width, a negative size. The rules then decide over the types
-//! here, which a contract can name. The Verus areas `column_shape`, `event_page_rules`, `event_columns`, `cell_copies` and
-//! `schema_text` mount this file.
+//! here, which a contract can name. [`ColumnTree`] is a column with all that lies below it. The Verus areas `column_shape`,
+//! `event_page_rules`, `event_columns`, `schema_text`, `run_limit`, `projection_step` and `cell_rules` mount this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -80,11 +80,73 @@ pub enum ColumnKind {
     RunEnds(EndWidth),
 }
 
+/// A column with its name and everything below it, lent from Arrow's field.
+pub struct ColumnTree<'a> {
+    /// Empty for the values of a dictionary, which are a type and no field.
+    pub name: &'a [u8],
+    pub nullable: bool,
+    /// The tag of a leg in its union, and 0 for a column that is no leg.
+    pub tag: i8,
+    pub kind: ColumnKind,
+    /// The time zone of a timestamp that has one.
+    pub zone: &'a [u8],
+    /// The metadata in the order of its keys.
+    pub pairs: Vec<(&'a [u8], &'a [u8])>,
+    /// The item of a list, the fields of a struct, the legs of a union, the values of a dictionary, or the ends and the values
+    /// of runs.
+    pub children: Vec<ColumnTree<'a>>,
+}
+
 #[cfg(not(verus_keep_ghost))]
 mod arrow {
-    use arrow_schema::{DataType, IntervalUnit as ArrowInterval, TimeUnit as ArrowUnit, UnionMode};
+    use arrow_schema::{DataType, Field, IntervalUnit as ArrowInterval, Schema, TimeUnit as ArrowUnit, UnionMode};
 
-    use super::{ColumnKind, EndWidth, IntervalUnit, KeyWidth, TimeUnit};
+    use super::{ColumnKind, ColumnTree, EndWidth, IntervalUnit, KeyWidth, TimeUnit};
+
+    fn sorted<'a>(metadata: impl IntoIterator<Item = (&'a String, &'a String)>) -> Vec<(&'a [u8], &'a [u8])> {
+        let mut pairs: Vec<_> = metadata.into_iter().map(|(key, value)| (key.as_bytes(), value.as_bytes())).collect();
+        pairs.sort_unstable();
+        pairs
+    }
+
+    impl<'a> ColumnTree<'a> {
+        /// `None` where the column, or one below it, has a type that no column has.
+        pub fn of(field: &'a Field) -> Option<Self> {
+            Some(Self {
+                name: field.name().as_bytes(), nullable: field.is_nullable(), pairs: sorted(field.metadata()),
+                ..Self::of_type(field.data_type())?
+            })
+        }
+
+        /// The columns of a schema as the fields of a struct without a name, with the schema's own metadata.
+        pub fn of_schema(schema: &'a Schema) -> Option<Self> {
+            Some(Self {
+                name: &[], nullable: false, tag: 0, kind: ColumnKind::Struct, zone: &[], pairs: sorted(schema.metadata()),
+                children: schema.fields().iter().map(|field| Self::of(field)).collect::<Option<_>>()?,
+            })
+        }
+
+        fn of_type(data_type: &'a DataType) -> Option<Self> {
+            let children = match data_type {
+                DataType::List(item) | DataType::ListView(item) | DataType::FixedSizeList(item, _) | DataType::LargeList(item)
+                    | DataType::LargeListView(item) | DataType::Map(item, _) => vec![Self::of(item)?],
+                DataType::Struct(fields) => fields.iter().map(|field| Self::of(field)).collect::<Option<_>>()?,
+                DataType::Union(legs, _) =>
+                    legs.iter().map(|(tag, field)| Some(Self { tag, ..Self::of(field)? })).collect::<Option<_>>()?,
+                DataType::Dictionary(_, values) => vec![Self::of_type(values)?],
+                DataType::RunEndEncoded(ends, values) => vec![Self::of(ends)?, Self::of(values)?],
+                DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+                    | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 | DataType::Float16
+                    | DataType::Float32 | DataType::Float64 | DataType::Timestamp(..) | DataType::Date32 | DataType::Date64
+                    | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) | DataType::Interval(_)
+                    | DataType::Binary | DataType::FixedSizeBinary(_) | DataType::LargeBinary | DataType::BinaryView
+                    | DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Decimal32(..)
+                    | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) => Vec::new(),
+            };
+            let zone: &[u8] = match data_type { DataType::Timestamp(_, Some(zone)) => zone.as_bytes(), _ => &[] };
+            Some(Self { name: &[], nullable: false, tag: 0, kind: ColumnKind::of(data_type)?, zone, pairs: Vec::new(), children })
+        }
+    }
 
     impl TimeUnit {
         fn of(unit: ArrowUnit) -> Self {

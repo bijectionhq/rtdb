@@ -3,14 +3,14 @@ use std::{collections::{BTreeMap, BTreeSet}, io::{self, Write}, mem::size_of, op
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_buffer::Buffer;
 use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
-use arrow_schema::{ArrowError, DataType, Field as ArrowField, IntervalUnit, Schema as ArrowSchema, TimeUnit, UnionMode};
+use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use sha2::{Digest, Sha256};
 use crate::ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
 
-use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout};
+use rtdb_columnar::{Column, ColumnBatch, FundedBatch, column_type::ColumnTree, compact_arrow_rows, fragment_column, nested_layout};
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
@@ -20,7 +20,13 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
 mod frames;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod fragment;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod run_limit;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod schema_text;
 mod slice;
+
+use self::{run_limit::most_rows, schema_text::schema_text};
 
 const COLUMN_KEY: &str = "rtdb.fragment.column";
 const NAME_KEY: &str = "rtdb.fragment.name";
@@ -66,7 +72,7 @@ impl RegisteredSchema {
         let dictionary_count = tracker.dict_id().len();
         let decoded_raw = crate::ipc::read_schema_header(&encoded.ipc_message)
             .map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
-        let id = canonical_schema_id(&decoded_raw);
+        let id = canonical_schema_id(&decoded_raw)?;
         Ok(Self {
             id,
             wire_schema: Arc::clone(wire_schema),
@@ -80,7 +86,7 @@ impl RegisteredSchema {
     fn from_schema_message(schema_ipc_bytes: &[u8]) -> Result<Self> {
         let decoded_raw = crate::ipc::read_schema_header(schema_ipc_bytes).map_err(fragment_decode_error)?;
         let column_layouts = parse_wire_column_layouts(&decoded_raw, crate::errors::FRAGMENT_DECODE)?;
-        let id = canonical_schema_id(&decoded_raw);
+        let id = canonical_schema_id(&decoded_raw)?;
         let dictionary_count = count_dictionary_fields(&decoded_raw);
         let decoded_schema = Arc::new(decoded_raw);
         Ok(Self {
@@ -243,140 +249,16 @@ impl SchemaResolver for Arc<SchemaRegistry> {
     fn register(&self, schema: Arc<RegisteredSchema>) { self.register_decoded(schema); }
 }
 
-/// Computes the deterministic 128-bit canonical schema digest for `schema`.
-pub fn canonical_schema_id(schema: &ArrowSchema) -> SchemaId {
+/// The first half of the SHA-256 of [`schema_text()`].
+pub fn canonical_schema_id(schema: &ArrowSchema) -> Result<SchemaId> {
+    let text = ColumnTree::of_schema(schema).and_then(|schema| schema_text(&schema))
+        .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "A column of the schema has a type that no Arrow column has"))?;
     let mut hasher = Sha256::new();
     hasher.update(COMPACT_SCHEMA_DOMAIN);
-    hash_metadata(&mut hasher, schema.metadata());
-    hasher.update((schema.fields().len() as u64).to_be_bytes());
-    for field in schema.fields() {
-        hash_field(&mut hasher, field);
-    }
-    // The id is the first half of the digest.
+    hasher.update(&text);
     let mut id = [0u8; 16];
     for (to, from) in id.iter_mut().zip(hasher.finalize()) { *to = from; }
-    SchemaId(id)
-}
-
-#[allow(clippy::disallowed_types, reason = "Arrow's metadata type; the pairs are sorted before they are hashed")]
-fn hash_metadata(hasher: &mut Sha256, metadata: &std::collections::HashMap<String, String>) {
-    let mut pairs: Vec<(&str, &str)> = metadata.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    pairs.sort_unstable();
-    hasher.update((pairs.len() as u64).to_be_bytes());
-    for (k, v) in pairs {
-        hasher.update((k.len() as u64).to_be_bytes());
-        hasher.update(k.as_bytes());
-        hasher.update((v.len() as u64).to_be_bytes());
-        hasher.update(v.as_bytes());
-    }
-}
-
-fn hash_field(hasher: &mut Sha256, field: &ArrowField) {
-    hasher.update((field.name().len() as u64).to_be_bytes());
-    hasher.update(field.name().as_bytes());
-    hasher.update([u8::from(field.is_nullable())]);
-    hash_data_type(hasher, field.data_type());
-    hash_metadata(hasher, field.metadata());
-}
-
-fn hash_time_unit(hasher: &mut Sha256, unit: &TimeUnit) {
-    hasher.update([match unit {
-        TimeUnit::Second => 0,
-        TimeUnit::Millisecond => 1,
-        TimeUnit::Microsecond => 2,
-        TimeUnit::Nanosecond => 3,
-    }]);
-}
-
-fn hash_data_type(hasher: &mut Sha256, ty: &DataType) {
-    match ty {
-        DataType::Null => hasher.update([0]),
-        DataType::Boolean => hasher.update([1]),
-        DataType::Int8 => hasher.update([2]),
-        DataType::Int16 => hasher.update([3]),
-        DataType::Int32 => hasher.update([4]),
-        DataType::Int64 => hasher.update([5]),
-        DataType::UInt8 => hasher.update([6]),
-        DataType::UInt16 => hasher.update([7]),
-        DataType::UInt32 => hasher.update([8]),
-        DataType::UInt64 => hasher.update([9]),
-        DataType::Float16 => hasher.update([10]),
-        DataType::Float32 => hasher.update([11]),
-        DataType::Float64 => hasher.update([12]),
-        DataType::Timestamp(unit, tz) => {
-            hasher.update([13]);
-            hash_time_unit(hasher, unit);
-            match tz {
-                Some(tz) => {
-                    hasher.update([1]);
-                    hasher.update((tz.len() as u64).to_be_bytes());
-                    hasher.update(tz.as_bytes());
-                }
-                None => hasher.update([0]),
-            }
-        }
-        DataType::Date32 => hasher.update([14]),
-        DataType::Date64 => hasher.update([15]),
-        DataType::Time32(unit) => { hasher.update([16]); hash_time_unit(hasher, unit); }
-        DataType::Time64(unit) => { hasher.update([17]); hash_time_unit(hasher, unit); }
-        DataType::Duration(unit) => { hasher.update([18]); hash_time_unit(hasher, unit); }
-        DataType::Interval(unit) => {
-            hasher.update([19]);
-            hasher.update([match unit {
-                IntervalUnit::YearMonth => 0,
-                IntervalUnit::DayTime => 1,
-                IntervalUnit::MonthDayNano => 2,
-            }]);
-        }
-        DataType::Binary => hasher.update([20]),
-        DataType::FixedSizeBinary(width) => { hasher.update([21]); hasher.update(width.to_be_bytes()); }
-        DataType::LargeBinary => hasher.update([22]),
-        DataType::BinaryView => hasher.update([23]),
-        DataType::Utf8 => hasher.update([24]),
-        DataType::LargeUtf8 => hasher.update([25]),
-        DataType::Utf8View => hasher.update([26]),
-        DataType::List(field) => { hasher.update([27]); hash_field(hasher, field); }
-        DataType::ListView(field) => { hasher.update([28]); hash_field(hasher, field); }
-        DataType::FixedSizeList(field, size) => {
-            hasher.update([29]);
-            hasher.update(size.to_be_bytes());
-            hash_field(hasher, field);
-        }
-        DataType::LargeList(field) => { hasher.update([30]); hash_field(hasher, field); }
-        DataType::LargeListView(field) => { hasher.update([31]); hash_field(hasher, field); }
-        DataType::Struct(fields) => {
-            hasher.update([32]);
-            hasher.update((fields.len() as u64).to_be_bytes());
-            for field in fields { hash_field(hasher, field); }
-        }
-        DataType::Union(fields, mode) => {
-            hasher.update([33]);
-            hasher.update([match mode { UnionMode::Sparse => 0, UnionMode::Dense => 1 }]);
-            hasher.update((fields.len() as u64).to_be_bytes());
-            for (id, field) in fields.iter() {
-                hasher.update([id as u8]);
-                hash_field(hasher, field);
-            }
-        }
-        DataType::Dictionary(key, value) => {
-            hasher.update([34]);
-            hash_data_type(hasher, key);
-            hash_data_type(hasher, value);
-        }
-        DataType::Decimal32(p, s) => { hasher.update([35, *p, *s as u8]); }
-        DataType::Decimal64(p, s) => { hasher.update([36, *p, *s as u8]); }
-        DataType::Decimal128(p, s) => { hasher.update([37, *p, *s as u8]); }
-        DataType::Decimal256(p, s) => { hasher.update([38, *p, *s as u8]); }
-        DataType::Map(field, sorted) => {
-            hasher.update([39, u8::from(*sorted)]);
-            hash_field(hasher, field);
-        }
-        DataType::RunEndEncoded(ends, values) => {
-            hasher.update([40]);
-            hash_field(hasher, ends);
-            hash_field(hasher, values);
-        }
-    }
+    Ok(SchemaId(id))
 }
 
 fn count_dictionary_fields(schema: &ArrowSchema) -> usize {
@@ -569,7 +451,9 @@ fn for_each_frame_range(
     for selected in selected {
         selected.fragment_boundaries(&mut boundaries);
         for (_, field, _) in selected.source_layouts() {
-            frame_rows = frame_rows.min(run_end_rows(field.data_type()));
+            let column = ColumnTree::of(field)
+                .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "A selected column has a type that no Arrow column has"))?;
+            frame_rows = frame_rows.min(most_rows(&column));
         }
     }
     let mut start = 0;
@@ -579,23 +463,6 @@ fn for_each_frame_range(
         start = end;
     }
     Ok(())
-}
-
-/// The most rows a run-end array of `data_type`, or one nested in it row for row, can describe.
-fn run_end_rows(data_type: &DataType) -> usize {
-    match data_type {
-        DataType::RunEndEncoded(ends, values) => {
-            let ends = match ends.data_type() {
-                DataType::Int16 => i16::MAX as usize,
-                DataType::Int32 => i32::MAX as usize,
-                _ => usize::MAX,
-            };
-            ends.min(run_end_rows(values.data_type()))
-        }
-        DataType::Struct(fields) => fields.iter().map(|field| run_end_rows(field.data_type())).min().unwrap_or(usize::MAX),
-        DataType::Union(fields, _) => fields.iter().map(|(_, field)| run_end_rows(field.data_type())).min().unwrap_or(usize::MAX),
-        _ => usize::MAX,
-    }
 }
 
 /// Appends one frame, leaving `out` as it was if the frame fails.

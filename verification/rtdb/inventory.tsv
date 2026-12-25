@@ -12109,3 +12109,23 @@ verification/verus/range_change/laws.rs	-	verus	keep	r-w1-core	What a feed page 
 verification/verus/range_change/laws.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 verification/verus/range_change/proof.rs	-	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 verification/verus/range_change/proof.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
+rust/crates/columnar/src/column_type.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+rust/crates/format/src/batch_ipc.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+rust/crates/format/src/batch_ipc/schema_text.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+rust/crates/value/src/big_endian.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+rust/crates/value/src/field.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+verification/verus/schema_text/area.json	-	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+verification/verus/schema_text/area.json	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+verification/verus/schema_text/laws.rs	-	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+verification/verus/schema_text/laws.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+verification/verus/schema_text/proof.rs	-	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+verification/verus/schema_text/proof.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+rust/crates/columnar/src/column_type.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+rust/crates/format/src/batch_ipc.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+rust/crates/format/src/batch_ipc/run_limit.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+verification/verus/run_limit/area.json	-	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+verification/verus/run_limit/area.json	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+verification/verus/run_limit/laws.rs	-	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+verification/verus/run_limit/laws.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+verification/verus/run_limit/proof.rs	-	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+verification/verus/run_limit/proof.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active

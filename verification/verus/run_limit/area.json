@@ -1,0 +1,67 @@
+{
+  "summary": "A frame of the log takes no more rows than the ends of every run-end column in it can count, at every depth that goes row for row with the frame, and no fewer than they allow.",
+  "caller_sources": [
+    "rust/crates/format/src/batch_ipc.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::run_limit::largest_end": "rust/crates/format/src/batch_ipc/run_limit.rs",
+    "proof::run_limit::most_rows": "rust/crates/format/src/batch_ipc/run_limit.rs",
+    "proof::laws::a_frame_fits_both_columns": "verification/verus/run_limit/laws.rs"
+  },
+  "controls": {
+    "ends_of_16_bits_count_as_unsigned": {
+      "defect": "Ends of 16 bits count twice as far as they do.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "find": "fn largest_end(width: EndWidth) -> usize {\n    match width { EndWidth::Int16 => 0x7fff,",
+          "replace": "fn largest_end(width: EndWidth) -> usize {\n    match width { EndWidth::Int16 => 0xffff,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "function": "largest_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_values_of_runs_are_not_looked_at": {
+      "defect": "Runs inside the values of runs do not bound the frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "find": "if below < own { below } else { own }",
+          "replace": "{ let _ = below; own }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
+          "function": "most_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_column_bounds_the_frame": {
+      "defect": "The second of two columns does not bound the frame.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_limit/laws.rs",
+          "find": "    if other < most { most = other; }\n",
+          "replace": "    let _ = other;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_limit/laws.rs",
+          "function": "a_frame_fits_both_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

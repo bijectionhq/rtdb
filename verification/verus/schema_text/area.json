@@ -1,0 +1,445 @@
+{
+  "summary": "The id of a schema is taken from a text that tells the whole schema: its metadata and its columns in their order, with name, nullability, type and metadata at every depth (SCHEMA-TEXT-1). So two layouts never share a text. That their ids differ as well rests on 128 bits of SHA-256.",
+  "caller_sources": [
+    "rust/crates/format/src/batch_ipc.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::schema_text::octet_of": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::flag_of": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::unit_of": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::interval_of": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::key_of": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::number_of": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_width": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_count": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_named": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_head": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_metadata": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::is_whole": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_children": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_type": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::put_field": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::schema_text::schema_text": "rust/crates/format/src/batch_ipc/schema_text.rs",
+    "proof::laws::a_part_is_told": "verification/verus/schema_text/laws.rs",
+    "proof::laws::pairs_are_told": "verification/verus/schema_text/laws.rs",
+    "proof::laws::metadata_is_told": "verification/verus/schema_text/laws.rs",
+    "proof::laws::a_kind_is_told": "verification/verus/schema_text/laws.rs",
+    "proof::laws::children_are_told": "verification/verus/schema_text/laws.rs",
+    "proof::laws::a_type_is_told": "verification/verus/schema_text/laws.rs",
+    "proof::laws::a_field_is_told": "verification/verus/schema_text/laws.rs",
+    "proof::laws::a_text_tells_its_schema": "verification/verus/schema_text/laws.rs"
+  },
+  "controls": {
+    "a_negative_scale_loses_its_sign": {
+      "defect": "A negative number has the byte of its distance to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "(n as i16 + 256) as u8 } }",
+          "replace": "(-(n as i16)) as u8 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "octet_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_flag_is_always_set": {
+      "defect": "A flag that is not set is written as one that is.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn flag_of(set: bool) -> u8 { if set { 1 } else { 0 } }",
+          "replace": "fn flag_of(set: bool) -> u8 { if set { 1 } else { 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "flag_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_units_have_one_number": {
+      "defect": "Nanoseconds have the number of microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn unit_of(unit: TimeUnit) -> u8 {\n    match unit { TimeUnit::Second => 0, TimeUnit::Millisecond => 1, TimeUnit::Microsecond => 2, TimeUnit::Nanosecond => 3 }",
+          "replace": "fn unit_of(unit: TimeUnit) -> u8 {\n    match unit { TimeUnit::Second => 0, TimeUnit::Millisecond => 1, TimeUnit::Microsecond => 2, TimeUnit::Nanosecond => 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "unit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_intervals_have_one_number": {
+      "defect": "Intervals of days have the number of intervals of months.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn interval_of(unit: IntervalUnit) -> u8 {\n    match unit { IntervalUnit::YearMonth => 0, IntervalUnit::DayTime => 1",
+          "replace": "fn interval_of(unit: IntervalUnit) -> u8 {\n    match unit { IntervalUnit::YearMonth => 0, IntervalUnit::DayTime => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "interval_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_keys_have_one_number": {
+      "defect": "Unsigned keys have the number of signed ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn key_of(key: KeyWidth) -> u8 {\n    match key {\n        KeyWidth::Int8 => 2, KeyWidth::Int16 => 3, KeyWidth::Int32 => 4, KeyWidth::Int64 => 5, KeyWidth::UInt8 => 6",
+          "replace": "fn key_of(key: KeyWidth) -> u8 {\n    match key {\n        KeyWidth::Int8 => 2, KeyWidth::Int16 => 3, KeyWidth::Int32 => 4, KeyWidth::Int64 => 5, KeyWidth::UInt8 => 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "key_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nulls_have_the_number_of_flags": {
+      "defect": "A column of nulls has the number of a column of flags.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "fn number_of(kind: ColumnKind) -> u8 {\n    match kind {\n        ColumnKind::Null => 0,",
+          "replace": "fn number_of(kind: ColumnKind) -> u8 {\n    match kind {\n        ColumnKind::Null => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "number_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_width_is_written_backwards": {
+      "defect": "A width is written with its last byte first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];",
+          "replace": "let encoded = [n as u8, (n >> 8) as u8, (n >> 16) as u8, (n >> 24) as u8];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_width",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_count_is_one_more": {
+      "defect": "A count of nothing is written as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "big_endian::encode(count as u64)",
+          "replace": "big_endian::encode(if count == 0 { 1 } else { count as u64 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_has_no_length": {
+      "defect": "A name is written without its length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "    put_count(text, part.len());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_kind_of_a_union_is_left_out": {
+      "defect": "A dense union and a sparse one are written alike.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "ColumnKind::Union { dense } => text.push(flag_of(dense)),",
+          "replace": "ColumnKind::Union { .. } => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "metadata_loses_its_values": {
+      "defect": "Only the keys of the metadata are written.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "        put_named(text, value);\n",
+          "replace": "        let _ = value;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_metadata",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_without_an_item_is_whole": {
+      "defect": "A list passes with any number of children.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "            | ColumnKind::LargeListView | ColumnKind::Map { .. } | ColumnKind::Dictionary(_) => column.children.len() == 1,\n        ColumnKind::RunEnds(width) => {",
+          "replace": "            | ColumnKind::LargeListView | ColumnKind::Map { .. } | ColumnKind::Dictionary(_) => true,\n        ColumnKind::RunEnds(width) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leg_has_no_tag": {
+      "defect": "A leg of a union is written without its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "                text.push(octet_of(child.tag));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_children",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_struct_has_no_count": {
+      "defect": "The number of the fields of a struct is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "if matches!(column.kind, ColumnKind::Struct | ColumnKind::Union { .. }) {",
+          "replace": "if matches!(column.kind, ColumnKind::Union { .. }) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_type",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "nullability_is_left_out": {
+      "defect": "A column that may be null is written as one that may not.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "    text.push(flag_of(column.nullable));\n",
+          "replace": "    text.push(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "put_field",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_metadata_of_a_schema_is_left_out": {
+      "defect": "The metadata of the schema itself is not in the text.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "find": "    put_metadata(&mut text, schema);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/schema_text.rs",
+          "function": "schema_text",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_is_told_by_its_length": {
+      "defect": "Two names of one length count as one name.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "    heads(a@, b@, x, y);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "a_part_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_keys_are_told": {
+      "defect": "The value of a pair is not compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "        a_part_is_told(p.1, q.1, x, y);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "pairs_are_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "metadata_is_told_by_its_count": {
+      "defect": "Two lists of metadata of one length count as one.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "    pairs_are_told(a, b, a.pairs.len() as int, x, y);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "metadata_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "widths_of_run_ends_are_told_by_the_number": {
+      "defect": "The law claims that the head of run ends tells their width.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "ensures x == y, a == b || (a is RunEnds && b is RunEnds),",
+          "replace": "ensures x == y, a == b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "a_kind_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_child_is_not_told": {
+      "defect": "The last child is not compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "        } else {\n            a_field_is_told(p, q, x, y);\n        }\n",
+          "replace": "        } else {\n        }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "children_are_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_zone_is_not_told": {
+      "defect": "The zone of a timestamp is not compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "        a_part_is_told(a.zone, b.zone, s, t);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "a_type_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_metadata_of_a_field_is_not_told": {
+      "defect": "The metadata of a field is not compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "    metadata_is_told(a, b, x, y);\n}\n\n/// SCHEMA-TEXT-1",
+          "replace": "}\n\n/// SCHEMA-TEXT-1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "a_field_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_columns_of_a_schema_are_not_told": {
+      "defect": "Two schemas with one number of columns count as one.",
+      "mutate": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "find": "    children_are_told(a, b, a.children.len() as int, none, none);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "a_text_tells_its_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
