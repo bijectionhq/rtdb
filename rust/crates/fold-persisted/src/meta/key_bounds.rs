@@ -12,7 +12,7 @@ use vstd::prelude::*;
 
 /// The first `width` bytes of a key, or all of it without a width. None where the key is shorter.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    width is None ==> out matches Some(part) && part@ == key@,
+    width is None ==> (out matches Some(part) && part@ == key@),
     width matches Some(width) ==> match out { Some(part) => part@ == key@.take(width as int), None => key@.len() < width },
 ))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves the range in bounds.")]
