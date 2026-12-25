@@ -1,0 +1,161 @@
+{
+  "summary": "How long a storage credential is used. Neither the cache nor the way out of a failed refresh gives a credential that is over, an old one stands in only where the source was out of reach and the credential states its end, and a file gives only a live one. Premises: Kind::Unavailable names a source that gave no answer, and the clock is the host's.",
+  "caller_sources": [
+    "rust/crates/deploy/src/aws_credentials/refresh.rs",
+    "rust/crates/deploy/src/aws_credentials/mod.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "life_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::life_step::reuses": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+    "proof::life_step::stands_in": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+    "proof::life_step::of_file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+    "proof::life_step::end": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+    "proof::laws::an_ended_credential_is_not_used": "verification/verus/credential_life/laws.rs",
+    "proof::laws::a_refusal_ends_the_use": "verification/verus/credential_life/laws.rs",
+    "proof::laws::a_file_gives_a_live_credential": "verification/verus/credential_life/laws.rs"
+  },
+  "controls": {
+    "a_credential_is_used_up_to_its_end": {
+      "defect": "The margin before the end is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "now as i128 + (margin as i128) < end as i128,",
+          "replace": "(now as i128) < end as i128,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "reuses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_is_not_read_again": {
+      "defect": "A credential without a stated end is used one instant too long.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::ReadAgainAt(end) => now < end,\n    }\n}",
+          "replace": "CredentialLifetime::ReadAgainAt(end) => now <= end,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "reuses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_credential_stands_in": {
+      "defect": "After a failed refresh the old credential is used, also when it is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::ExpiresAt(end) => out_of_reach && now < end,",
+          "replace": "CredentialLifetime::ExpiresAt(_) => out_of_reach,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "stands_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_credential_stands_in": {
+      "defect": "The old credential is used after its source refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::ExpiresAt(end) => out_of_reach && now < end,",
+          "replace": "CredentialLifetime::ExpiresAt(end) => now < end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "stands_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unstated_end_stands_in": {
+      "defect": "A credential that states no end is used after its file could not be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => false,",
+          "replace": "CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => out_of_reach,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "stands_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_gives_an_ended_credential": {
+      "defect": "A file whose credential is over gives it all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "if end <= now as i128 || end > i64::MAX as i128 { return None; }",
+          "replace": "if end > i64::MAX as i128 || end < 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "of_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stated_end_is_forgotten": {
+      "defect": "The end that a file states counts as one that it does not state.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "Some(if stated.is_some() {",
+          "replace": "Some(if stated.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "of_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_again_has_no_end": {
+      "defect": "The instant at which a file is read again is not told as an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "find": "        CredentialLifetime::Unbounded => None,\n        CredentialLifetime::ExpiresAt(end) | CredentialLifetime::ReadAgainAt(end) => Some(end),\n    }\n}\n\n#[cfg(all(",
+          "replace": "        CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => None,\n        CredentialLifetime::ExpiresAt(end) => Some(end),\n    }\n}\n\n#[cfg(all("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

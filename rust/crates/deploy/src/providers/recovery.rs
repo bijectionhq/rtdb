@@ -48,9 +48,8 @@ use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result};
 use super::Bound;
 use crate::deployment::{Cloud, Deployment, KmsKeyArn, RecoveryPartner, RecoveryShipping, RecoveryWitnessTable};
 
-/// STS session bounds for `AssumeRole`.
-const MIN_SESSION_SECONDS: i64 = 900;
-const MAX_SESSION_SECONDS: i64 = 3_600;
+mod read_step;
+use read_step::{FirstName, Unread, listed, session_seconds, unread};
 
 /// The witness through this process's own regional replica of the Cell's table.
 pub(super) fn witness(aws: &Aws, wall: Arc<dyn WallClock>, table: &RecoveryWitnessTable) -> Result<Arc<RecoveryWitness>> {
@@ -271,14 +270,11 @@ impl DeclaredLossSource {
 
     async fn history_reader(&self, cut: &RegionalSourceCut<'_>) -> Result<HistoryReader> {
         let now = self.clock.now().as_micros();
-        let remaining = cut.expires_at.0.saturating_sub(now).div_euclid(1_000_000);
-        if remaining <= 0 {
+        let Some(seconds) = session_seconds(cut.expires_at.0, now) else {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The scoped recovery reader has expired"));
-        }
+        };
         let expires_at = DateTime::from_secs(cut.expires_at.0.div_euclid(1_000_000)).fmt(DateTimeFormat::DateTime)
             .map_err(|_| out_of_scope("The reader expiry has no RFC 3339 form"))?;
-        let seconds = i32::try_from(remaining.clamp(MIN_SESSION_SECONDS, MAX_SESSION_SECONDS))
-            .map_err(|_| out_of_scope("Invalid reader session duration"))?;
         let output = self.sts.assume_role()
             .role_arn(&self.reader.role_arn)
             .role_session_name(format!("rtdb-loss-{}", cut.fence.loss.operation.simple()))
@@ -327,30 +323,13 @@ struct HistoryReader {
     bucket: String,
 }
 
-/// What a failed history read says before any listing.
-#[derive(Debug, Eq, PartialEq)]
-enum Unread {
-    Missing,
-    /// A denial, which may hide a missing object: the exact listing decides.
-    Denied,
-    Unavailable,
-}
-
-fn unread(status: Option<u16>, no_such_key: bool) -> Unread {
-    match (status, no_such_key) {
-        (Some(404), true) => Unread::Missing,
-        (Some(403), _) => Unread::Denied,
-        _ => Unread::Unavailable,
-    }
-}
-
 /// A listing under `locator` returns keys in order, so the exact key, if present, is the first one listed.
 fn listed_exactly(page: &logkeeper_net::Page, locator: &str) -> Result<bool> {
-    match page.keys_with_metadata.as_slice() {
-        [first] if first.key.starts_with(locator) => Ok(first.key == locator),
-        [] if page.next.is_none() => Ok(false),
-        _ => Err(reader_unavailable("Declared-loss history listing did not establish the first key".into())),
-    }
+    listed(match page.keys_with_metadata.as_slice() {
+        [] => FirstName::None { more: page.next.is_some() },
+        [first] => FirstName::One { begins: first.key.starts_with(locator), equal: first.key == locator },
+        _ => FirstName::Several,
+    }).ok_or_else(|| reader_unavailable("Declared-loss history listing did not establish the first key".into()))
 }
 
 impl HistoryReader {

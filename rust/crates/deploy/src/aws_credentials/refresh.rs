@@ -4,31 +4,19 @@ use logkeeper_contract::effects::{WallClock, WallTime};
 use rtdb_value::error::{Kind, Result};
 use tokio::sync::Mutex;
 
-#[derive(Clone, Copy)]
-pub(crate) enum CredentialLifetime {
-    Unbounded,
-    ExpiresAt(WallTime),
-    ReadAgainAt(WallTime),
-}
+use super::life_step::{CredentialLifetime, reuses, stands_in};
 
 impl From<Option<WallTime>> for CredentialLifetime {
     fn from(expiry: Option<WallTime>) -> Self {
         match expiry {
-            Some(expiry) => Self::ExpiresAt(expiry),
+            Some(expiry) => Self::ExpiresAt(expiry.as_micros()),
             None => Self::Unbounded,
         }
     }
 }
 
-impl CredentialLifetime {
-    fn can_reuse(self, now: WallTime, margin: Duration) -> bool {
-        match self {
-            Self::Unbounded => true,
-            Self::ExpiresAt(expiry) => now.saturating_add(margin) < expiry,
-            Self::ReadAgainAt(deadline) => now < deadline,
-        }
-    }
-}
+/// `duration` in microseconds, for the instants of [`super::life_step`].
+pub(super) fn micros(duration: Duration) -> u64 { u64::try_from(duration.as_micros()).unwrap_or(u64::MAX) }
 
 /// Monitor Object: caches a resolved cloud credential until `margin` before its expiry on the
 /// injected [`WallClock`], serializing concurrent refreshes under an async mutex (Pass L §3.5).
@@ -50,7 +38,7 @@ impl<C: Clone> Refreshing<C> {
     {
         let mut slot = self.cached.lock().await;
         if let Some((cred, lifetime)) = slot.as_ref()
-            && lifetime.can_reuse(self.wall.now(), self.margin)
+            && reuses(*lifetime, self.wall.now().as_micros(), micros(self.margin))
         {
             return Ok(cred.clone());
         }
@@ -60,9 +48,8 @@ impl<C: Clone> Refreshing<C> {
                 Ok(cred)
             }
             Err(error) => {
-                if matches!(error.code.kind, Kind::Unavailable(_))
-                    && let Some((cred, CredentialLifetime::ExpiresAt(expiry))) = slot.as_ref()
-                    && self.wall.now() < *expiry
+                if let Some((cred, lifetime)) = slot.as_ref()
+                    && stands_in(*lifetime, matches!(error.code.kind, Kind::Unavailable(_)), self.wall.now().as_micros())
                 {
                     tracing::warn!(code = %error.code.name, "Cloud credential refresh failed; using cached credential");
                     return Ok(cred.clone());
@@ -95,7 +82,7 @@ mod tests {
         let cache = Refreshing::new(clock.clone(), Duration::from_secs(60));
         let expires_at = WallTime::from_secs(120).unwrap();
         let failure = |code| ready(Err(Anomaly::from_code(code, "failed to refresh")));
-        assert_eq!(cache.get_or_refresh(|| ready(Ok(("first", CredentialLifetime::ExpiresAt(expires_at))))).await.unwrap(), "first");
+        assert_eq!(cache.get_or_refresh(|| ready(Ok(("first", CredentialLifetime::ExpiresAt(expires_at.as_micros()))))).await.unwrap(), "first");
 
         clock.0.store(70_000_000, Ordering::Relaxed);
         assert_eq!(cache.get_or_refresh(|| failure(AWS_CREDENTIALS)).await.unwrap(), "first");

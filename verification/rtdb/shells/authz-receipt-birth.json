@@ -201,10 +201,17 @@
     },
     {
       "paths": [
+        "rust/crates/deploy/src/iam/right_step.rs"
+      ],
+      "require": {
+        "only Control has direct access to private cell registers": "\\(Control, CellControlOnly\\) => Grant::write\\(Scope, Write::Conditional, Scope\\),\\s*\\(Node \\| Follower \\| Worker \\| Ingress, CellControlOnly\\) => Grant::NONE,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "only Control has direct access to private cell registers": "\\(Control, CellControlOnly\\) => Grant::write\\(Scope, Write::Conditional, Scope\\),\\s*\\(Node \\| Follower \\| Worker \\| Ingress, CellControlOnly\\) => Grant::NONE,",
         "member list prefixes exclude the private class": "(?s)let listed_cell_classes = \\[GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly\\];.*?prefixes\\.extend\\(listed_cell_classes\\.into_iter\\(\\)\\.map\\(.*?Some\\(Condition::Prefixes\\(prefixes\\)\\)"
       },
       "forbid": {

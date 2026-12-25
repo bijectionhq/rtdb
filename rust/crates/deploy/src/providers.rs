@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use crate::config::{FollowerProcess, LocalProcess, Process};
 use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
 use crate::secret::Environment;
+use standing_step::{Phase, hand_off_at, next_change, phase};
 
 mod evidence;
 mod head_look;
@@ -31,6 +32,7 @@ mod object_token;
 mod keepers;
 mod recovery;
 mod registers;
+mod standing_step;
 
 pub use head_look::{look_at_head, look_at_signed_birth};
 pub use keepers::{KeeperTransport, keeper_zones};
@@ -347,21 +349,20 @@ fn fixed_identity(files: &CertificateFiles, trust: Trust, effects: &Effects) -> 
 /// `Expired`.
 fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: Arc<dyn Monotonic>) -> watch::Receiver<Standing> {
     let not_after_sys = identity.not_after();
-    let not_before = WallTime::from_system_time(identity.not_before());
-    let not_after = WallTime::from_system_time(not_after_sys);
-    let lead = Policy::default().expiry_lead;
-    let expiring_at = not_after.checked_sub(lead).unwrap_or(not_before).max(not_before);
-    let standing = move |now: WallTime| {
-        if now >= not_after { Standing::Expired }
-        else if now >= expiring_at { Standing::Expiring { not_after: not_after_sys } }
-        else { Standing::Serving { not_after: not_after_sys } }
+    let not_after = WallTime::from_system_time(not_after_sys).as_micros();
+    let lead = u64::try_from(Policy::default().expiry_lead.as_micros()).unwrap_or(u64::MAX);
+    let hand_off = hand_off_at(WallTime::from_system_time(identity.not_before()).as_micros(), not_after, lead);
+    let standing = move |now: WallTime| match phase(now.as_micros(), hand_off, not_after) {
+        Phase::Expired => Standing::Expired,
+        Phase::Expiring => Standing::Expiring { not_after: not_after_sys },
+        Phase::Serving => Standing::Serving { not_after: not_after_sys },
     };
     let (sender, receiver) = watch::channel(standing(wall.now()));
     tokio::spawn(async move {
         loop {
             let now = wall.now();
-            let next = if now < expiring_at { expiring_at } else if now < not_after { not_after } else { return };
-            let capped = now.saturating_add(Duration::from_secs(60)).min(next);
+            let Some(next) = next_change(now.as_micros(), hand_off, not_after) else { return };
+            let capped = now.saturating_add(Duration::from_secs(60)).min(WallTime::from_micros(next));
             let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), capped);
             tokio::select! {
                 biased;

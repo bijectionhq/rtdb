@@ -1,0 +1,107 @@
+{
+  "summary": "The standing of a certificate that nobody renews: it hands off its holdings the lead before the end, is expired from the end on, and the process looks again at each change. Premises: the watch task runs, and the clock is the host's.",
+  "caller_sources": [
+    "rust/crates/deploy/src/providers.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "standing_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::standing_step::hand_off_at": "rust/crates/deploy/src/providers/standing_step.rs",
+    "proof::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs",
+    "proof::standing_step::next_change": "rust/crates/deploy/src/providers/standing_step.rs",
+    "proof::laws::it_hands_off_before_the_end": "verification/verus/fixed_certificate/laws.rs",
+    "proof::laws::no_change_is_slept_through": "verification/verus/fixed_certificate/laws.rs"
+  },
+  "controls": {
+    "the_hand_off_starts_at_the_end": {
+      "defect": "The lead is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "find": "let led = not_after as i128 - lead as i128;",
+          "replace": "let led = not_after as i128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "function": "hand_off_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_certificate_expires_later": {
+      "defect": "At the instant of its end the certificate still counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "find": "if now >= not_after { Phase::Expired }",
+          "replace": "if now > not_after { Phase::Expired }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "function": "phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_hand_off_is_not_told": {
+      "defect": "The phase of the hand-off counts as serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "find": "else if now >= hand_off { Phase::Expiring }",
+          "replace": "else if now >= hand_off { Phase::Serving }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "function": "phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_hand_off_is_slept_through": {
+      "defect": "The process sleeps up to the end of the certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "find": "if now < hand_off { Some(hand_off) }",
+          "replace": "if now < hand_off && hand_off > not_after { Some(hand_off) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "function": "next_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_looks_stop_too_early": {
+      "defect": "The process looks no more once the hand-off has begun.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "find": "else if now < not_after { Some(not_after) } else { None }",
+          "replace": "else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/standing_step.rs",
+          "function": "next_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

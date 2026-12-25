@@ -1,5 +1,6 @@
 //! AWS credential sources for the S3 provider, refreshed using the injected wall clock.
 
+mod life_step;
 mod refresh;
 
 #[cfg(test)]
@@ -15,7 +16,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use refresh::{CredentialLifetime, Refreshing};
+use refresh::{Refreshing, micros};
 
 const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
@@ -98,24 +99,17 @@ impl S3CredentialPort for AwsTokenFileSource {
                 if payload.access_key_id.is_empty() || payload.secret_access_key.is_empty() {
                     return Err(Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file must contain non-empty access_key_id and secret_access_key"));
                 }
-                let now = self.wall.now();
-                let expires_at = match payload.expires_at_unix_secs {
-                    Some(secs) => i64::try_from(secs).ok().and_then(WallTime::from_secs),
-                    None => now.checked_add(self.ttl),
-                }.filter(|expiry| now < *expiry).ok_or_else(|| {
+                let lifetime = life_step::of_file(
+                    payload.expires_at_unix_secs, self.wall.now().as_micros(), micros(self.ttl),
+                ).ok_or_else(|| {
                     Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file expiration must be live and within the clock range")
                 })?;
-                let lifetime = if payload.expires_at_unix_secs.is_some() {
-                    CredentialLifetime::ExpiresAt(expires_at)
-                } else {
-                    CredentialLifetime::ReadAgainAt(expires_at)
-                };
                 Ok((
                     S3Credential {
                         access_key_id: payload.access_key_id,
                         secret_access_key: payload.secret_access_key,
                         session_token: payload.session_token,
-                        expires_at: Some(expires_at),
+                        expires_at: life_step::end(lifetime).map(WallTime::from_micros),
                     },
                     lifetime,
                 ))

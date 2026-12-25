@@ -1,0 +1,125 @@
+{
+  "summary": "What a read of a lost cell's history proves and how long its session lasts. An object is told as missing only where the store named it as absent, or where a whole listing in order shows that it is not there. Premises: S3 lists names in order and shows every completed write, and the session's policy ends its rights at the end of the cut.",
+  "caller_sources": [
+    "rust/crates/deploy/src/providers/recovery.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "read_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::read_step::unread": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+    "proof::read_step::listed": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+    "proof::read_step::session_seconds": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+    "proof::laws::no_outage_reads_as_missing": "verification/verus/declared_loss_read/laws.rs",
+    "proof::laws::no_partial_listing_reads_as_absent": "verification/verus/declared_loss_read/laws.rs",
+    "proof::laws::a_session_does_not_outlive_the_cut": "verification/verus/declared_loss_read/laws.rs"
+  },
+  "controls": {
+    "any_404_is_missing": {
+      "defect": "A missing bucket reads as a missing object.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "find": "Some(404) if no_such_key => Unread::Missing,",
+          "replace": "Some(404) => Unread::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "function": "unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_missing": {
+      "defect": "A refused read reads as a missing object.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "find": "Some(403) => Unread::Denied,",
+          "replace": "Some(403) => Unread::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "function": "unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unfinished_listing_shows_absence": {
+      "defect": "An empty page with more pages after it shows that the name is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "find": "        FirstName::None { more: false } => Some(false),\n        FirstName::One { begins: false, .. } | FirstName::None { more: true } | FirstName::Several => None,",
+          "replace": "        FirstName::None { .. } => Some(false),\n        FirstName::One { begins: false, .. } | FirstName::Several => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_name_counts": {
+      "defect": "A longer name that begins with the one that was read counts as that one.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "find": "FirstName::One { begins: true, equal } => Some(equal),",
+          "replace": "FirstName::One { begins: true, .. } => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_session_starts_after_the_cut": {
+      "defect": "A session is asked for when no second is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "find": "if left == 0 { None } else if left <= 900",
+          "replace": "if left <= 900"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "function": "session_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_session_outlives_the_cut": {
+      "defect": "A session always has the longest length.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "find": "else { Some(left as i32) }",
+          "replace": "else { Some(3_600) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "function": "session_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@
 //! Each typed register key is relative to the provider register space (`registers/` at the bucket root).
 //! Its suffix is `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` (`rtdb_store::register::RegisterFamily`),
 //! so a grant is one decision per (principal, grant class) and names no family.
-//! [`grant`] is that decision, an exhaustive match, and every statement here is derived from it.
+//! [`grant`] is that decision, an exhaustive match under contract (`iam/right_step.rs`), and every statement here is derived from it.
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
 //!
 //! A cell deploys as one cell root and one root per pool (round 28 G2), so the statements split by [`Root`]: the cell
@@ -25,20 +25,12 @@ use rtdb_domain::{names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
 
 mod register_access;
+mod right_step;
+pub use right_step::{Grant, Principal, Reach, Write, grant};
+use right_step::{RegisterScope, scope_of, shields};
 
 #[cfg(test)]
 mod tests;
-
-/// The principal classes that touch the registers bucket, one per process role.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Principal {
-    Node,
-    Worker,
-    /// A read follower: it reads what a node reads and writes membership only in its own pool.
-    Follower,
-    Ingress,
-    Control,
-}
 
 impl Principal {
     pub const ALL: [Self; 5] = [Self::Node, Self::Worker, Self::Follower, Self::Ingress, Self::Control];
@@ -92,85 +84,7 @@ const fn class_sid(class: GrantClass) -> &'static str {
     }
 }
 
-/// Which scopes of a class a grant reaches: a pool-scoped class's own pool or every pool of the cell (the wildcard pool
-/// scope, never a list of pools), or the one cell or domain of a cell- or domain-scoped class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reach {
-    OwnPool,
-    EveryPool,
-    Scope,
-}
-
-/// What a principal may write under a class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Write {
-    /// `s3:PutObject` only with `s3:if-none-match = "*"`.
-    CreateOnly,
-    /// Put and delete; the bucket policy refuses every unconditional put.
-    Conditional,
-    /// Put subject to the bucket policy and delete under an observed ETag.
-    Membership,
-    /// Put only over an observed ETag: it neither creates nor deletes.
-    Swap,
-}
-
-/// One principal's access to one grant class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Grant {
-    pub read: Option<Reach>,
-    pub write: Option<(Write, Reach)>,
-}
-
-impl Grant {
-    const NONE: Self = Self { read: None, write: None };
-
-    const fn read(reach: Reach) -> Self {
-        Self { read: Some(reach), write: None }
-    }
-
-    const fn write(read: Reach, write: Write, reach: Reach) -> Self {
-        Self { read: Some(read), write: Some((write, reach)) }
-    }
-}
-
-/// The one access decision: what `principal` may do under `class`.
-pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
-    use GrantClass::*;
-    use Principal::*;
-    use Reach::*;
-    match (principal, class) {
-        (Control, CellControlOnly) => Grant::write(Scope, Write::Conditional, Scope),
-        (Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,
-        (Node | Follower | Worker, SelfOwned) => Grant::write(OwnPool, Write::Membership, OwnPool),
-        (Node, PoolCreateOnly) => Grant::write(EveryPool, Write::CreateOnly, OwnPool),
-        (Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),
-        (Node, CellCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
-        (Node, CellMutable | DomainMutable) => Grant::write(Scope, Write::Conditional, Scope),
-        (Node, CellAdmin | CellTrustCreateOnly) => Grant::read(Scope),
-        (Worker, PoolCreateOnly | PoolMutable | CellCreateOnly | CellMutable | CellAdmin | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
-        (Follower, PoolCreateOnly | PoolMutable) => Grant::read(EveryPool),
-        (Follower, CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::read(Scope),
-        (Follower, CellTrustCreateOnly) => Grant::NONE,
-        (Ingress, SelfOwned) => Grant::read(EveryPool),
-        (Ingress, CellCreateOnly | CellAdmin) => Grant::read(Scope),
-        (Ingress, PoolCreateOnly | PoolMutable | CellMutable | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
-        (Control, SelfOwned) => Grant::write(EveryPool, Write::Swap, EveryPool),
-        (Control, PoolMutable) => Grant::write(EveryPool, Write::Conditional, EveryPool),
-        (Control, CellCreateOnly | CellAdmin) => Grant::write(Scope, Write::Conditional, Scope),
-        (Control, CellTrustCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
-        (Control, PoolCreateOnly | CellMutable | DomainMutable) => Grant::NONE,
-    }
-}
-
 const MEMBER_POOL: &str = "${aws:PrincipalTag/rtdb_pool}";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RegisterScope {
-    Cell,
-    Domain,
-    OwnPool,
-    EveryPool,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RegisterSelection {
@@ -189,13 +103,9 @@ struct RegisterLocator {
 
 impl RegisterLocator {
     fn new(namespace: RegisterNamespace, reach: Reach, selection: RegisterSelection) -> Self {
-        let scope = match (namespace.scope_kind(), reach) {
-            (ScopeKind::Cell, Reach::Scope) => RegisterScope::Cell,
-            (ScopeKind::Domain, Reach::Scope) => RegisterScope::Domain,
-            (ScopeKind::Pool, Reach::OwnPool) => RegisterScope::OwnPool,
-            (ScopeKind::Pool, Reach::EveryPool) => RegisterScope::EveryPool,
-            #[allow(clippy::panic, reason = "The access tables of this module give each reach. A policy over a wrong scope must not be rendered.")]
-            _ => panic!("register scope {:?} cannot use {reach:?}", namespace.scope_kind()),
+        #[allow(clippy::panic, reason = "The access tables of this module give each reach. A policy over a wrong scope must not be rendered.")]
+        let Some(scope) = scope_of(namespace.scope_kind(), reach) else {
+            panic!("register scope {:?} cannot use {reach:?}", namespace.scope_kind())
         };
         Self { namespace, scope, selection }
     }
@@ -390,10 +300,7 @@ fn head_swap() -> Statement {
 /// The classes a node may read but never overwrite, over every scope it reads them in.
 fn node_protected() -> Vec<Resource> {
     CLASSES.into_iter()
-        .filter(|class| {
-            let grant = grant(Principal::Node, *class);
-            grant.read.is_some() && !matches!(grant.write, Some((Write::Conditional | Write::Membership, _)))
-        })
+        .filter(|class| shields(grant(Principal::Node, *class)))
         .map(|class| {
             let reach = match class.scope_kind() { ScopeKind::Pool => Reach::EveryPool, ScopeKind::Cell | ScopeKind::Domain => Reach::Scope };
             register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants)

@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam.rs"
+        "rust/crates/deploy/src/iam/right_step.rs"
       ],
       "require": {
         "writers can read and only Control can conditionally create terminal rows": "\\(Node, CellAdmin \\| CellTrustCreateOnly\\) => Grant::read\\(Scope\\),[\\s\\S]+?\\(Control, CellTrustCreateOnly\\) => Grant::write\\(Scope, Write::CreateOnly, Scope\\),"
