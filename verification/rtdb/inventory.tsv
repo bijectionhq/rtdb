@@ -15578,14 +15578,6 @@ verification/verus/vector_hash/laws.rs	-	verus	keep	r-w1-core	The step of the ve
 verification/verus/vector_hash/laws.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
 verification/verus/vector_hash/proof.rs	-	verus	keep	r-w1-core	The step of the vector hash	design	active
 verification/verus/vector_hash/proof.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
-rust/crates/cell/src/pool_reads/still_head.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
-rust/crates/cell/src/pool_reads.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
-verification/verus/followed_head/area.json	-	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
-verification/verus/followed_head/area.json	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
-verification/verus/followed_head/laws.rs	-	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
-verification/verus/followed_head/laws.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
-verification/verus/followed_head/proof.rs	-	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
-verification/verus/followed_head/proof.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
 rust/crates/maintenance/src/compact/archive_step.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
 rust/crates/maintenance/src/compact/cold_tier.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
 rust/crates/maintenance/src/job.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
