@@ -74,6 +74,7 @@ mod plan_shape;
 mod rule_shapes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod test_stages;
+mod tests_beneath;
 pub mod errors;
 
 pub use join_push::{condition_moves, extends_side};

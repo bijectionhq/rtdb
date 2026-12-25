@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 use rtdb_value::{error::Result, logical::{LogicalType, ScalarType}, value::Value};
-use crate::{BinaryOp, Expr, Ids, NamedExpr, Relation, RelationNode, Schema};
+use crate::{BinaryOp, ColumnId, Expr, Ids, NamedExpr, Relation, RelationNode, Schema};
 use crate::can_fail::infallible;
+use crate::tests_beneath::needle;
 use crate::test_places::{Place, parted};
 use super::{Rewrite, decorrelate::{Correlation, hidden}};
 
@@ -88,17 +89,12 @@ pub(super) fn id_in_mark_disjunction(child: &Relation, dependent: &Relation, com
     }
     let [candidate_field] = dependent.schema().fields() else { return None };
     let Expr::Binary { op: BinaryOp::Eq, left, right } = comparison else { return None };
-    let needle = match (left.as_ref(), right.as_ref()) {
-        (Expr::Column { id: a, data_type: a_ty }, Expr::Column { id: b, .. }) if *b == candidate_field.id => {
-            (*a, a_ty)
-        }
-        (Expr::Column { id: a, .. }, Expr::Column { id: b, data_type: b_ty }) if *a == candidate_field.id => {
-            (*b, b_ty)
-        }
-        _ => return None,
-    };
-    let needle_id = needle.0;
-    let needle_ty = needle.1;
+    let column = |operand: &Expr| operand.direct_column_id().map(|id| id.0);
+    let needle_id = ColumnId(needle(column(left), column(right), candidate_field.id.0)?);
+    let needle_ty = [left, right].into_iter().find_map(|operand| match operand.as_ref() {
+        Expr::Column { id, data_type } if *id == needle_id => Some(data_type),
+        _ => None,
+    })?;
     let is_id_column = child.schema().get(needle_id).is_some_and(|field| field.name == "_id")
         || matches!(
             child.node(),

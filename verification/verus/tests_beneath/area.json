@@ -1,0 +1,103 @@
+{
+  "summary": "The mark of a short list of constants is true just where one of the equalities is, and a scan that tests the stored cell of a backfilled column leaves out no row whose shown cell passes the test.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules/membership.rs",
+    "rust/crates/plan/src/backfill.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::laws::a_row_is_listed_where_one_equality_holds": "verification/verus/tests_beneath/laws.rs",
+    "proof::laws::no_row_of_the_answer_is_left_out": "verification/verus/tests_beneath/laws.rs"
+  },
+  "controls": {
+    "the_candidate_is_its_own_needle": {
+      "defect": "The mark compares a candidate with itself, and each row is in the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "    if left != candidate && right == candidate {",
+          "replace": "    if right == candidate {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "function": "needle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_comparison_without_the_candidate_is_a_mark": {
+      "defect": "a = b, which reads no candidate, becomes a test of a against the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "    } else {\n        None\n    }",
+          "replace": "    } else {\n        Some(left)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "function": "needle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_cells_are_forgotten": {
+      "defect": "Beneath the projection only the rows without a cell are kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "    if stores { Beneath::StoredOrMissing } else { Beneath::Missing }\n}",
+          "replace": "    if stores { Beneath::Missing } else { Beneath::Missing }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "function": "beneath",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_with_a_cell_shows_the_backfill": {
+      "defect": "An older version stores a cell of its own and shows the backfill: the scan tests the cell and loses the row.",
+      "mutate": [
+        {
+          "file": "verification/verus/tests_beneath/laws.rs",
+          "find": "        stands ==> cell is None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tests_beneath/laws.rs",
+          "function": "no_row_of_the_answer_is_left_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_test_passes_for_null": {
+      "defect": "The rewritten test is one that is true beside NULL, such as a IS NULL.",
+      "mutate": [
+        {
+          "file": "verification/verus/tests_beneath/laws.rs",
+          "find": "        test(None) != Some(true),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tests_beneath/laws.rs",
+          "function": "no_row_of_the_answer_is_left_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

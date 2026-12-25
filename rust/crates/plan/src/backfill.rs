@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::{SystemColumn, relation_types::Backfill};
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
-use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
+use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION}, tests_beneath::{Beneath, beneath}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +100,9 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
 /// The test of the stored cells that every row passes whose shown cell passes `predicate`, a comparison of one backfilled
 /// output of `expressions` with constants: the stored cell passes it, or the row has none and the backfill passes it. The
 /// scan can skip pages by it, and `predicate` stays above to decide.
+///
+/// It relies on that a row which shows the backfill stores no cell. A definition keeps each column of the one before it
+/// (`rtdb_typed::model::TableDef::evolution`), so no version before the one that added a column holds a cell of it.
 pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> Option<Expr> {
     if !compares_with_constants(predicate) { return None; }
     let columns = predicate.referenced_columns();
@@ -118,8 +121,10 @@ pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> O
     };
     let missing = Expr::binary(BinaryOp::And, Expr::unary(UnaryOp::IsNull, stored.clone()), of(value));
     // A column that no version stores yet has no cell to compare.
-    if stored.data_type() == LogicalType::Null { return Some(missing); }
-    Some(Expr::binary(BinaryOp::Or, of(stored), missing))
+    Some(match beneath(stored.data_type() != LogicalType::Null) {
+        Beneath::Missing => missing,
+        Beneath::StoredOrMissing => Expr::binary(BinaryOp::Or, of(stored), missing),
+    })
 }
 
 fn compares_with_constants(predicate: &Expr) -> bool {
