@@ -23,6 +23,7 @@ use self::root_basis::{
     Again, NewestImage, ParkCheck, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, completes_now, holds_object, park_check, repeats,
     stays_in_force, still_stands,
 };
+use self::root_place::Placed;
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, owed_outside, withheld};
@@ -64,6 +65,7 @@ mod derived_step;
 mod drop_scope;
 mod idle_root;
 mod root_basis;
+mod root_place;
 mod root_run;
 mod root_size;
 mod root_step;
@@ -377,15 +379,93 @@ pub(super) struct RetentionPlan {
 
 pub(super) struct PreparedCut {
     pages: PreparedRoot,
+    tip: CutTip,
+    policy: PreparedPolicy,
+    root: CertifiedRoot,
+}
+
+/// A floor and a trim, with all that they were judged under.
+struct PreparedPolicy {
     snapshot: RetentionSnapshot,
     pin: Option<Timestamp>,
-    tip: CutTip,
     segment: logkeeper_contract::SegmentId,
     slots: Option<logkeeper_contract::Digest32>,
     in_force: RestorableFloor,
     floor: RestorableFloor,
     trim: Option<DeadlineTrim>,
+}
+
+/// A certified root whose object is not written yet, with its pages.
+struct Unplaced {
     root: CertifiedRoot,
+    pages: PreparedRoot,
+}
+
+/// A root that the register holds, and whether files retire with it.
+struct Registered {
+    staged: StagedRoot,
+    root: CertifiedRoot,
+    retires: bool,
+}
+
+/// Which floor a root needs in force before it is published.
+enum FloorRule<'a> {
+    /// The one that was prepared with the cut, while its policy stands.
+    Prepared(&'a PreparedPolicy),
+    /// The one that `window` leaves at `through`.
+    Window { through: Timestamp, window: Duration },
+}
+
+/// Carries out the steps of [`root_place`] for one root whose pages are claimed until `expires`.
+struct PlacePort<'a> {
+    read: FlushRead<'a>,
+    epoch: AppendAuthority,
+    expires: u64,
+    floor: FloorRule<'a>,
+}
+
+type PlaceTold = root_place::Told<Registered, (Stored<RootPublish>, bool), Anomaly>;
+
+impl PlacePort<'_> {
+    async fn answer(&self, ask: root_place::Ask<Box<Unplaced>, Registered>) -> Result<PlaceTold> {
+        use root_place::{Ask, Told};
+        Ok(match ask {
+            Ask::Floor => Told::Floored(self.put_floor().await?),
+            Ask::Lease => Told::Outlasts(self.read.has_upload_lease_margin(self.expires).await?),
+            Ask::Register(unplaced) => {
+                self.read.require_settled_root(self.epoch)?;
+                let Unplaced { root, pages } = *unplaced;
+                let (staged, retires) = self.read.register_pending(self.epoch, &root.root().root_publish, pages.retirement).await?;
+                Told::Registered(Registered { staged, root, retires })
+            }
+            Ask::Put(Registered { staged, root, retires }) =>
+                Told::Stored((put_root(&self.read.database.store, &staged, &root, self.expires).await?, retires)),
+        })
+    }
+
+    async fn put_floor(&self) -> Result<bool> {
+        match self.floor {
+            FloorRule::Prepared(policy) => self.read.commit_retention(self.epoch, policy).await,
+            FloorRule::Window { through, window } => {
+                self.read.require_settled_root(self.epoch)?;
+                self.read.advance_restorable_floor(self.epoch, through, window).await.map(|_| true)
+            }
+        }
+    }
+
+    /// Writes the object of `root`, whose pages are `pages`, in the order of [`root_place`]. Answers with it whether files
+    /// retire with the root.
+    async fn place(self, root: CertifiedRoot, pages: PreparedRoot) -> Result<Placed<Box<Unplaced>, (Stored<RootPublish>, bool)>> {
+        let first = root_place::begin(Box::new(Unplaced { root, pages }));
+        let Ok((end, _)) = drive(lent(first, self), |(ask, port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(root_place::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            root_place::Refusal::Failed(error) => error,
+            root_place::Refusal::Stray => Anomaly::from_code(crate::errors::FLUSH, "A step of the root's placing answered another one"),
+        })
+    }
 }
 
 pub(super) enum CutWork {
@@ -610,8 +690,8 @@ impl RetentionPlan {
             gate.wait().await;
         }
         Ok(PreparedCut {
-            pages: self.pages, snapshot: self.snapshot, pin: self.pin, tip: self.tip, segment: *segment,
-            slots, in_force, floor, trim, root,
+            pages: self.pages, tip: self.tip, root,
+            policy: PreparedPolicy { snapshot: self.snapshot, pin: self.pin, segment: *segment, slots, in_force, floor, trim },
         })
     }
 }
@@ -1660,18 +1740,17 @@ impl FlushWriter<'_> {
             Standing::Overtaken => return Ok(Some(CutWork::Image(retry))),
             Standing::Current => {}
         }
-        if !self.database.flush_read().commit_retention(writer_epoch, &prepared).await? {
-            return Ok(Some(CutWork::Retention(Box::new(prepared.pages))));
-        }
-        let upload_expires = prepared.pages.upload_expires;
-        if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
-            return Ok(Some(CutWork::Image(retry)));
-        }
-        let root = prepared.root;
-        let read = self.database.flush_read();
-        let (staged, retires) = read.register_pending(writer_epoch, &root.root().root_publish, prepared.pages.retirement).await?;
-        let stored = put_root(&self.database.store, &staged, &root, upload_expires).await?;
-        if self.append_root(writer_epoch, stored, retires, Some(&basis.erase)).await?.is_none() {
+        let mark = basis.erase.clone();
+        let PreparedCut { pages, policy, root, .. } = prepared;
+        let port = PlacePort {
+            read: self.database.flush_read(), epoch: writer_epoch, expires: pages.upload_expires, floor: FloorRule::Prepared(&policy),
+        };
+        let (stored, retires) = match port.place(root, pages).await? {
+            Placed::Stored(stored) => stored,
+            Placed::Moved(unplaced) => return Ok(Some(CutWork::Retention(Box::new(unplaced.pages)))),
+            Placed::Late => return Ok(Some(CutWork::Image(retry))),
+        };
+        if self.append_root(writer_epoch, stored, retires, Some(&mark)).await?.is_none() {
             return Ok(Some(CutWork::Image(retry)));
         }
         Ok(Some(CutWork::Segments(Box::new(self.segment_scan()?))))
@@ -1684,24 +1763,21 @@ impl FlushWriter<'_> {
     }
 
     async fn stage_prepared_root(&mut self, writer_epoch: AppendAuthority, pages: PreparedRoot) -> Result<Option<(Stored<RootPublish>, bool)>> {
-        let PreparedRoot { basis, image, chain, retirement, upload_expires } = pages;
-        if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
-            return Ok(None);
-        }
-        let meta = &basis.meta;
+        let held = Arc::clone(&pages.basis.meta);
+        let meta = &held;
         let t_through = meta.head().system_time;
         let lane = self.database.history_lane(t_through, meta.readable_window()).await?;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(meta, lane).await?;
         let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
-        let root_publish = basis.publication(&image, &chain, reader_lease_floor, writer_history_floor)?;
-        self.database.flush_read().require_settled_root(writer_epoch)?;
-        self.database.flush_read().advance_restorable_floor(
-            writer_epoch, t_through, meta.readable_window(),
-        ).await?;
+        let root_publish = pages.basis.publication(&pages.image, &pages.chain, reader_lease_floor, writer_history_floor)?;
         let read = self.database.flush_read();
-        let (staged, retires) = read.register_pending(writer_epoch, &root_publish, retirement).await?;
-        let stored = read.put_root_object_leased(&staged, root_publish, meta.fork_depth(), upload_expires).await?;
-        Ok(Some((stored, retires)))
+        let root = read.certified_root(root_publish, meta.fork_depth()).await?;
+        let floor = FloorRule::Window { through: t_through, window: meta.readable_window() };
+        let port = PlacePort { read, epoch: writer_epoch, expires: pages.upload_expires, floor };
+        Ok(match port.place(root, pages).await? {
+            Placed::Stored(stored) => Some(stored),
+            Placed::Moved(_) | Placed::Late => None,
+        })
     }
 
     async fn root_erasure_current(&mut self, planned: Option<&rtdb_fold_core::erasure::LedgerMark>) -> Result<bool> {
@@ -2737,7 +2813,7 @@ impl FlushRead<'_> {
         Ok(observed)
     }
 
-    async fn commit_retention(&self, epoch: AppendAuthority, prepared: &PreparedCut) -> Result<bool> {
+    async fn commit_retention(&self, epoch: AppendAuthority, prepared: &PreparedPolicy) -> Result<bool> {
         let observed = self.policy_head(epoch).await?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let log = &seat.log;
@@ -2981,12 +3057,12 @@ impl FlushRead<'_> {
         &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32,
     ) -> Result<Stored<RootPublish>> {
         let staged = StagedRoot::fixture(self.database.options.database, writer_epoch.epoch.0, registered(&root_publish));
-        self.put_root_object_leased(&staged, root_publish, depth, 0).await
+        let root = self.certified_root(root_publish, depth).await?;
+        put_root(&self.database.store, &staged, &root, 0).await
     }
 
-    pub(super) async fn put_root_object_leased(
-        &self, staged: &StagedRoot, root_publish: RootPublish, depth: u32, upload_expires: u64,
-    ) -> Result<Stored<RootPublish>> {
+    /// The root of `root_publish` with the checkpoint that certifies it.
+    async fn certified_root(&self, root_publish: RootPublish, depth: u32) -> Result<CertifiedRoot> {
         let through = Lsn(root_publish.through.0);
         let last_masking = self.last_masking().await?.min(through);
         let state = self.database.require_prefix()?;
@@ -2995,8 +3071,7 @@ impl FlushRead<'_> {
         let owed = self.database.unresolved_birth_erases(root_publish.frontier)?;
         let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let root = certify_root(seat, tip, consumed, root).await?;
-        put_root(&self.database.store, staged, &root, upload_expires).await
+        certify_root(seat, tip, consumed, root).await
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.

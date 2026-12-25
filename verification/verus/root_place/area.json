@@ -1,0 +1,139 @@
+{
+  "summary": "The order in which the object of a certified root is written. The floor of its policy is in force first, then the claim on its pages lasts long enough, then the register holds the root, and only then its object goes to the store.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "required_functions": {
+    "proof::root_place::begin": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+    "proof::root_place::PlaceRun::step": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+    "proof::root_place::a_root_is_registered_over_its_floor": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+    "proof::root_place::no_object_goes_before_its_name": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+    "proof::laws::a_placed_root_was_named_first": "verification/verus/root_place/laws.rs"
+  },
+  "controls": {
+    "the_floor_is_not_waited_for": {
+      "defect": "The run asks for the floor and goes on as if it were in force.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "Next::Ask(Ask::Floor, PlaceRun { stage: Stage::Flooring { work } })",
+          "replace": "Next::Ask(Ask::Floor, PlaceRun { stage: Stage::Leasing { work } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_policy_goes_on": {
+      "defect": "A root is placed although a hold, a pin or the floor moved since its policy was judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "Told::Floored(true)) =>",
+          "replace": "Told::Floored(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapsing_claim_goes_on": {
+      "defect": "A root is registered although the claim on its pages could end before it is published.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "Told::Outlasts(true)) =>",
+          "replace": "Told::Outlasts(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_and_answers_put_without_a_name": {
+      "defect": "The contract lets an object go to the store before the register holds its root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "Ask::Put(ticket)) => in_force() && outlasts() && protects(ticket),",
+          "replace": "Ask::Put(ticket)) => in_force() && outlasts(),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "=> protects(ticket) ==> guarded(stored),",
+          "replace": "=> guarded(stored),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "function": "no_object_goes_before_its_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_and_answers_forget_the_claim": {
+      "defect": "The contract no longer asks that the claim on the pages lasts.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "(Stage::Registering, Ask::Register(_)) => in_force() && outlasts(),",
+          "replace": "(Stage::Registering, Ask::Register(_)) => in_force(),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "in_force() && outlasts() && protects(ticket),",
+          "replace": "in_force() && protects(ticket),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "=> in_force() && outlasts() && guarded(stored),",
+          "replace": "=> in_force() && guarded(stored),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "function": "a_root_is_registered_over_its_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placed_root_promises_no_name": {
+      "defect": "The end of a run no longer says that the register held the root first.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "=> in_force() && outlasts() && guarded(stored),",
+          "replace": "=> in_force() && outlasts(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_place/laws.rs",
+          "function": "a_placed_root_was_named_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

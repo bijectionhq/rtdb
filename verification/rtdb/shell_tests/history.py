@@ -52,6 +52,8 @@ class HistoryShellTests(ShellCase):
              "in_flight == 0 && head.0.checked_add(1) == Some(next.0)"),
             ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
              "CertifiedRoot::of(root, checkpoint, consumed)?", "CertifiedRoot::of(root, checkpoint, ImageEnd::Opened)?"),
+            ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
+             "self.read.require_settled_root(self.epoch)?;\n                let Unplaced", "let Unplaced"),
             ("a park cuts its root when it is settled and puts it once the seal holds that end",
              "if fenced.end() != end {", "if false {"),
             ("a restore folds its record first and cuts a root only once the fence holds that record",
