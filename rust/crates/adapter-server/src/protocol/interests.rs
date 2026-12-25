@@ -8,6 +8,7 @@
 
 pub(crate) mod admission_step;
 mod interval_step;
+mod interval_tree;
 mod intervals;
 mod place;
 mod witnesses;

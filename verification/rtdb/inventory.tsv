@@ -12011,7 +12011,7 @@ verification/verus/held_windows/area.json	held_windows	verus	keep	r-w4-query	HEL
 verification/verus/held_windows/proof.rs	-	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
 verification/verus/held_windows/proof.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
 rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
-rust/crates/adapter-server/src/protocol/interests/intervals.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_reach/area.json	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_reach/area.json	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
@@ -12454,3 +12454,19 @@ verification/verus/angular_sectors/laws.rs	-	verus	keep	r-w4-query	Every way tha
 verification/verus/angular_sectors/laws.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
 verification/verus/angular_sectors/proof.rs	-	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
 verification/verus/angular_sectors/proof.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/intervals.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interval_tree/area.json	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interval_tree/area.json	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interval_tree/laws.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interval_tree/laws.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interval_tree/proof.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interval_tree/proof.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/typed/src/ordered_merge/keyset.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/typed/src/ordered_merge/page.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/typed/src/ordered_merge/position.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/typed/src/ordered_merge/selection.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/value/src/algebra/heap.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/value/src/index_key/bound.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/value/src/lex.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active

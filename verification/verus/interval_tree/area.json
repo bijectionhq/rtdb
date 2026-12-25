@@ -1,0 +1,267 @@
+{
+  "summary": "The balanced tree of intervals behind the interest index. Adding, removing and turning keep the order, the furthest ends and every other interval, and a probe names exactly the intervals that hold a key.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/interests/intervals.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::interval_tree::copied": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::height": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::lies": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::stands": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::furthest": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::settled": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::turned_left": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::turned_right": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::balanced": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::insert": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::first_taken": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::remove": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::probe": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::two": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::three": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::two_starts": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::three_starts": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::chained": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::apart": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::beside_level": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::across": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::opened": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::within_all": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::the_further_end_covers_both": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::nothing_ends_later": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::a_later_key_is_held_by_none": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::a_key_is_held_by_none_behind": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::interval_tree::pushed": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+    "proof::laws::positions_serve_as_bounds": "verification/verus/interval_tree/laws.rs",
+    "proof::laws::what_was_added_is_found": "verification/verus/interval_tree/laws.rs",
+    "proof::laws::what_was_removed_is_gone": "verification/verus/interval_tree/laws.rs"
+  },
+  "controls": {
+    "a_copied_end_is_open": {
+      "defect": "A copied end is open, so nothing is skipped by it and nothing is what was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "match end { None => None, Some(at) => Some(Arc::clone(at)) }",
+          "replace": "match end { None => None, Some(_) => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_part_is_high": {
+      "defect": "An empty part of the tree has a height.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "match tree { None => 0, Some(node) => node.height }",
+          "replace": "match tree { None => 1, Some(node) => node.height }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "height",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_is_compared_with_the_key": {
+      "defect": "The comparison of a key with a bound is turned about.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "Some(by.compare(key, at))",
+          "replace": "Some(by.compare(at, key))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "lies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_start_ties": {
+      "defect": "An interval without a start ties with one that has a start.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "(Some(a), Some(b)) => by.compare(a, b),\n        (None, None) => Ordering::Equal,\n        (None, Some(_)) => Ordering::Less,",
+          "replace": "(Some(a), Some(b)) => by.compare(a, b),\n        (None, None) => Ordering::Equal,\n        (None, Some(_)) => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_further_child_is_ignored": {
+      "defect": "A node keeps its own end although one below it ends later.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "Further::Child => &node.most,",
+          "replace": "Further::Child => end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "furthest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_right_part_is_forgotten": {
+      "defect": "A node keeps no end of its right part, so a probe skips intervals there.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "copied(furthest(by, furthest(by, &out.entry.through, &out.left), &out.right))",
+          "replace": "copied(furthest(by, &out.entry.through, &out.left))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_left_turn_drops_the_middle": {
+      "defect": "A turn to the left loses the part between the two nodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "low.right = high.left.take();",
+          "replace": "let _ = high.left.take();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "turned_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_right_turn_drops_the_middle": {
+      "defect": "A turn to the right loses the part between the two nodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "high.left = low.right.take();",
+          "replace": "let _ = low.right.take();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "turned_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_high_node_is_left_unsettled": {
+      "defect": "A node that is too high to the left is given back with the end that it kept before.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "        return turned_right(by, out);\n",
+          "replace": "        return out;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "balanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_end_is_ignored": {
+      "defect": "An interval that is told again keeps the end that it had, and a change behind that end is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "Ordering::Equal => node.entry = entry,",
+          "replace": "Ordering::Equal => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "insert",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rest_is_dropped_with_the_first": {
+      "defect": "Taking the first interval loses what stood beside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "node.left = rest;",
+          "replace": "let _ = rest;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "first_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_removal_drops_the_left_part": {
+      "defect": "Removing an interval loses every one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "if left.is_none() {",
+          "replace": "if left.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_probe_stops_at_a_short_interval": {
+      "defect": "A probe looks no further where the interval of a node ends before the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "find": "if takes.later { probe(by, &node.right, key, found); }",
+          "replace": "if takes.here { probe(by, &node.right, key, found); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
+          "function": "probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
