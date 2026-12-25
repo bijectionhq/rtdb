@@ -128,6 +128,15 @@ pub fn is_held_units(table: &TableRef) -> bool {
 /// The `units` entries of `unit`.
 pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&UnitDigest::of(unit).0) }
 
+/// The `units` entries of `unit` on the rows at `places`, one range for each place in the order of their keys: every such
+/// entry, and none of a row at another place ([`reach::unit_ranges`]). `None` for a place that no storage key can name.
+pub fn unit_entries_at(unit: &[u8], places: &BTreeSet<Vec<u8>>) -> Option<Vec<KeyRange>> {
+    let mut places: Vec<&[u8]> = places.iter().map(Vec::as_slice).collect();
+    // A storage key begins with the length of its place.
+    places.sort_unstable_by_key(|place| (place.len(), *place));
+    reach::unit_ranges(&UnitDigest::of(unit).0, &places)
+}
+
 /// The `units` entries of the unit whose digest is `digest`: what a database seeks for a unit an erase ledger entry
 /// names, holding no plaintext unit.
 pub fn digest_entries(digest: &[u8; 32]) -> KeyRange { prefixed(digest.to_vec()) }
@@ -1096,6 +1105,27 @@ mod tests {
         for key in [row_key(b"", b"a"), row_key(b"t\0a", b"z"), row_key(b"\xff", b"\xff")] {
             assert!(within(&whole_range(), &key));
         }
+    }
+
+    #[test]
+    fn the_entries_of_a_unit_at_a_place_hold_no_row_of_another_place() {
+        // In the order of their storage keys, which is not the order of their names.
+        let places: [&[u8]; 6] = [b"", b"a", b"\xff", b"a\0", b"ab", b"a\0b"];
+        let ranges = unit_entries_at(b"u1", &places.iter().map(|place| place.to_vec()).collect()).unwrap();
+        assert_eq!(ranges.len(), places.len());
+        assert!(ranges.is_sorted());
+        for (range, at) in ranges.iter().zip(places) {
+            for place in places {
+                for id in [b"".as_slice(), b"a", b"\0b", b"\xff"] {
+                    assert_eq!(within(range, &units_key(b"u1", &row_key(place, id))), place == at);
+                    assert!(!within(range, &units_key(b"u2", &row_key(place, id))));
+                }
+            }
+        }
+        assert_eq!(unit_entries_at(b"u1", &BTreeSet::new()), Some(Vec::new()));
+        assert_eq!(unit_entries_at(b"u1", &[vec![0; 65536]].into()), None);
+        assert_eq!(reach::unit_ranges(&[0; 32], &[b"ab".as_slice(), b"a"]), None, "a page can't go on over ranges out of their order");
+        assert_eq!(reach::unit_ranges(&[0; 32], &[b"a".as_slice(), b"a"]), None);
     }
 
     #[test]

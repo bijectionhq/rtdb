@@ -375,6 +375,8 @@ When the bounded primary window cannot establish the next match, either row spel
 The page distinguishes exhausted input, a known matching successor and unresolved progress.
 An unresolved empty prefix receives a typed refusal and a page with unresolved continuation has no answer witness.
 A unit cursor uses `UnitRows`.
+Such a page seeks the unit's entries at each selected place by itself, so its work says nothing of a place that the query leaves out.
+A count, an aggregate and the recorded answer of a unit still walk all entries of the unit and drop the other places after it.
 The row page records the erasure subjects of its admitted inputs for answer custody.
 Capturing the witness uses these dependencies without opening the whole primary range again.
 Counts and aggregates retain their separate row reduction route.

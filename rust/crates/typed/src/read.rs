@@ -7,6 +7,7 @@
 //!
 //! A query whose filter requires `_units` to contain a unit ([`index::sought_unit`]) seeks that unit's `units` entries
 //! instead, at every place at once, then reads by point the rows they name at its places.
+//! A page of such rows ([`Shape::UnitRows`]) seeks the entries of its places alone.
 //! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
 //! ([`index::read_seek`]) reads that index's entries asserted at the cut at its places (its head and file sections, the
 //! one read path, `rtdb_fold_persisted::index::repaired_sections_at`, which derives a missing or damaged file section
@@ -49,7 +50,7 @@ use crate::planning::{
 };
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
-    filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect},
+    filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, NamedPlaces, Predicate, ValidSelect},
     index_projection::{ordered_slices, section_key},
     key_walk,
     maintained::{RankedIndexVersion, TextCorpusMode},
@@ -592,6 +593,33 @@ async fn unit_point_rows<S: SectionSource>(
     Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
 }
 
+/// The parts of the unit's entries that a page reads, in the order of their keys. They hold every entry of each place that
+/// the read selects and none of another place ([`index::unit_entries_at`]), so the work of a page says nothing of the places
+/// that it leaves out. Every put writes the entry of its place in its own batch, so the members of a family are those at the
+/// cut. A member without that entry would be missing from the page, and nothing would show it.
+async fn unit_ranges<S: SectionSource>(
+    source: &S, predicate: &Predicate, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>, budget: &mut S::Budget,
+) -> Result<Vec<KeyRange>> {
+    let found: BTreeSet<Vec<u8>>;
+    let places = match (destinations, predicate.named_places()) {
+        (Some(places), _) => places,
+        (None, NamedPlaces::Every) => return Ok(vec![index::unit_entries(unit)]),
+        (None, NamedPlaces::Listed(places)) => places.all(),
+        (None, NamedPlaces::Families { listed, families }) => {
+            let members = families.all().iter().map(|family| index::family_entries(family)).collect();
+            let entries = source.keys(KeyIndex::Places, &predicate.table, members, None, budget).await?;
+            let members = entries.iter().filter_map(|key| split_ordered_place_cow(key)).map(|(place, _)| place.into_owned())
+                .filter(|place| predicate.admits_place(place));
+            found = listed.iter().cloned().chain(members).collect();
+            &found
+        }
+        (None, NamedPlaces::Members) =>
+            return Err(invalid_predicate("The places of a registry were not resolved for a unit page")),
+    };
+    index::unit_entries_at(unit, places).ok_or_else(|| invalid_predicate("A selected place has no storage key"))
+}
+
+/// A page of the rows of a unit at the selected places. It walks one place after the other ([`unit_ranges`]).
 async fn unit_page<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
@@ -599,48 +627,52 @@ async fn unit_page<S: SectionSource>(
     let Shape::UnitRows { project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     let limit = effective_limit(*limit);
     let wanted = limit + 1;
-    let mut unread = index::unit_entries(unit);
+    let mut ranges = unit_ranges(source, &query.predicate, unit, destinations, budget).await?;
     if let Some(after) = after.as_ref().and_then(crate::query::unit_page_key) {
-        unread = key_walk::after(false, unread, &index::units_key(unit, after), false);
+        let cursor = index::units_key(unit, after);
+        for range in &mut ranges { *range = key_walk::after(false, std::mem::take(range), &cursor, false); }
+        ranges.retain(|range| key_walk::open(&range.0, &range.1));
     }
     let mut page = Vec::new();
     let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut emitted = 0;
     let mut last = None;
-    loop {
-        let entries = source.keys(KeyIndex::Units, &query.predicate.table, vec![unread.clone()], Some(wanted), budget).await?;
-        let keys: BTreeSet<_> = entries.iter().filter_map(|entry| index::unit_row(entry)).collect();
-        let exhausted = keys.len() < wanted;
-        let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();
-        let Some(next) = keys.last() else { break; };
-        unread = key_walk::after(false, unread, &index::units_key(unit, next), false);
+    for mut unread in ranges {
+        loop {
+            let entries = source.keys(KeyIndex::Units, &query.predicate.table, vec![unread.clone()], Some(wanted), budget).await?;
+            let keys: BTreeSet<_> = entries.iter().filter_map(|entry| index::unit_row(entry)).collect();
+            let exhausted = keys.len() < wanted;
+            let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();
+            let Some(next) = keys.last() else { break; };
+            unread = key_walk::after(false, unread, &index::units_key(unit, next), false);
 
-        let hydrated = unit_point_rows(source, defined, &query.predicate, keys, destinations, budget).await?;
-        let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();
-        for (_, (row, origin)) in hydrated {
-            if query.predicate.matches(&row) {
-                rows.entry(row.key()).or_default().push((row, origin));
-            }
-        }
-        for (key, mut slices) in rows {
-            if let Some(work) = &mut work { work.examined(slices.len() as u64, true); }
-            if emitted == limit {
-                return Ok(Answer::Rows { rows: page, resume: last });
-            }
-            let next_resume = Keyset(vec![TypedValue::Binary(key)]);
-            if let Some(bytes) = &mut page_bytes {
-                let row_bytes = slices.iter()
-                    .try_fold(0u64, |sum, (row, _)| sum.checked_add(crate::query::checked_projected_hit_bytes(row, project)?));
-                if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_resume))? {
-                    return Ok(Answer::Rows { rows: page, resume: last });
+            let hydrated = unit_point_rows(source, defined, &query.predicate, keys, destinations, budget).await?;
+            let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();
+            for (_, (row, origin)) in hydrated {
+                if query.predicate.matches(&row) {
+                    rows.entry(row.key()).or_default().push((row, origin));
                 }
             }
-            slices.sort_unstable_by_key(|(row, _)| row.valid.from);
-            page.extend(slices.into_iter().map(|(row, origin)| (project.apply(row), origin)));
-            last = Some(next_resume);
-            emitted += 1;
+            for (key, mut slices) in rows {
+                if let Some(work) = &mut work { work.examined(slices.len() as u64, true); }
+                if emitted == limit {
+                    return Ok(Answer::Rows { rows: page, resume: last });
+                }
+                let next_resume = Keyset(vec![TypedValue::Binary(key)]);
+                if let Some(bytes) = &mut page_bytes {
+                    let row_bytes = slices.iter()
+                        .try_fold(0u64, |sum, (row, _)| sum.checked_add(crate::query::checked_projected_hit_bytes(row, project)?));
+                    if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_resume))? {
+                        return Ok(Answer::Rows { rows: page, resume: last });
+                    }
+                }
+                slices.sort_unstable_by_key(|(row, _)| row.valid.from);
+                page.extend(slices.into_iter().map(|(row, origin)| (project.apply(row), origin)));
+                last = Some(next_resume);
+                emitted += 1;
+            }
+            if exhausted { break; }
         }
-        if exhausted { break; }
     }
     Ok(Answer::Rows { rows: page, resume: None })
 }

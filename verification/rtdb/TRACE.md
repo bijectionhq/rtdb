@@ -904,7 +904,7 @@ The table says what is registered. A run record says what passed.
 | [`census_tree`](../verus/census_tree/area.json) | 7 | 5 | `rust/crates/fold-persisted/src/catalog/pages/census_shape.rs` |
 | [`change_images`](../verus/change_images/area.json) | 35 | 27 | `rust/crates/index/src/derive/moves.rs`, `rust/crates/index/src/derive/row_changes.rs`, `rust/crates/typed/src/judge/row_history.rs`, `rust/crates/typed/src/liveness.rs` |
 | [`change_posting`](../verus/change_posting/area.json) | 17 | 18 | `rust/crates/typed/src/seek/posting.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/place/key.rs` |
-| [`change_reach`](../verus/change_reach/area.json) | 22 | 19 | `rust/crates/typed/src/seek/reach.rs`, `rust/crates/typed/src/seek/row_postings.rs`, `rust/crates/typed/src/seek/term.rs`, `rust/crates/value/src/index_key/field.rs` |
+| [`change_reach`](../verus/change_reach/area.json) | 24 | 22 | `rust/crates/typed/src/seek/reach.rs`, `rust/crates/typed/src/seek/row_postings.rs`, `rust/crates/typed/src/seek/term.rs`, `rust/crates/value/src/index_key/field.rs` |
 | [`child_edit_run`](../verus/child_edit_run/area.json) | 7 | 11 | `rust/crates/lineage/src/lineage/child_edit_run.rs` |
 | [`chosen_rows`](../verus/chosen_rows/area.json) | 12 | 16 | `rust/crates/value/src/rows.rs` |
 | [`civil_date`](../verus/civil_date/area.json) | 10 | 10 | `rust/crates/value/src/calendar/civil_date.rs` |
@@ -3230,6 +3230,7 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 | `a_comparison_is_its_key_range`, `keys_of_a_place_order_as_its_ids` | A comparison of an id with a constant is the key range the page narrows to, and keys of one place order as its ids. | `compared`, `narrow` |
 | `an_id_condition_is_its_key_condition` | A comparison of an id, or a prefix of it, is the same condition on the storage key, so the narrowed range holds each row that meets it and no other. | `place_range`, through `compared` and `begun` |
 | `a_unit_walk_reports_every_entry`, `no_two_windows_report_an_entry` | The windows of a unit's walk report each of its entries once, whether or not a window holds a row the page keeps. | `unit_page`, through `after` |
+| `change_reach` `unit_ranges`, `place_begins` | The range of a unit at a selected place holds the entry of a row exactly if the row stands at that place. There is one range for each selected place, and they follow each other in key order. So the laws of the unit's walk hold place by place, and a page reads no entry of another place. Read, not proved: that `unit_page` walks these ranges one after the other, and that the `places` index names every member of a family at the cut. A member without its entry would be missing from the page, and nothing would show it. | `seek::unit_entries_at`, through `unit_page` |
 | `an_entry_names_one_unit_and_its_row` | A unit's range holds the entry of each row put with the unit, the entry names that row, and no entry is of two units. | `units_key`, `unit_row`, `unit_entries` |
 | `a_page_without_a_continuation_is_the_last` | A page ends the chain only when no range is left, so its walk observed the whole selection. | `PrimaryWalk::unresolved`, `leaves_keys`, `window_end` |
 | `a_later_slice_is_in_an_owed_key` | A continuation's ranges hold every slice after its cursor. | `after` |

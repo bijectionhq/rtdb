@@ -574,7 +574,7 @@ The first gives no error. The second is refused in its usual form.
   So `Absent` with a filter for any other unit would always hold, although copies carry that unit.
   Such a guard is refused as `InvalidPredicate` where the test is the whole filter or a term of its top conjunction (`Unmet::HeldUnit`).
   Inside an `Or` it is not refused, and there it still tests nothing. A read with such a filter answers no rows.
-  To look for the copies of one record, read by its unit (`rtdb_value::unit_digest::held_source` of the record's id). A `UnitRows` page serves every place and every hold at once.
+  To look for the copies of one record, read by its unit (`rtdb_value::unit_digest::held_source` of the record's id). A `UnitRows` page serves every place and every hold at once, and one that names places reads the entries of those places alone.
   To look for the copies of a person, read the table and compare their images.
 
 **A possible design, not planned: a floor for copies.**

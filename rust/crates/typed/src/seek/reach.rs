@@ -2,21 +2,26 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::index_key::{KeyRange, ordered_place, successor};
+use rtdb_value::{index_key::{KeyRange, ordered_place, successor}, place::row_key_into};
 
 use super::posting::changes_key;
 use super::row_postings::expires_key;
+use crate::key_walk::{disjoint, unit_entry};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::posting::{changes_key_spec, position_spec};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::row_postings::expires_spec;
+use super::row_postings::{expires_spec, units_spec};
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use crate::key_walk::{apart, bytes};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::big_endian;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, signed_spec, signed_words, split_extends, words_split};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::lex;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use rtdb_value::place::row_key_spec;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -87,6 +92,31 @@ proof fn instants_sort(place: Seq<u8>, at: i64, id: Seq<u8>, from: i64)
     } else {
         let i = words_split(word, other);
         split_extends(prefix, big_endian::bytes(word), id, big_endian::bytes(other), none, i, at < from);
+    }
+}
+
+/// A unit's entry begins with the unit and the row key of a place without an id exactly if its row stands at that place.
+/// The length of the place comes first in the key, so a longer name that begins with this one is another place.
+proof fn place_begins(digest: Seq<u8>, at: Seq<u8>, place: Seq<u8>, id: Seq<u8>)
+    requires at.len() <= 65535, place.len() <= 65535,
+    ensures
+        extends(units_spec(digest, row_key_spec(place, id)), units_spec(digest, row_key_spec(at, Seq::empty())))
+            == (place == at),
+{
+    let key = units_spec(digest, row_key_spec(place, id));
+    let front = units_spec(digest, row_key_spec(at, Seq::empty()));
+    let n = digest.len() as int;
+    if place == at {
+        assert forall|i: int| 0 <= i < front.len() implies key[i] == front[i] by {}
+    }
+    if extends(key, front) {
+        assert(key[n] == front[n]);
+        assert(key[n + 1] == front[n + 1]);
+        assert(place.len() == at.len());
+        assert forall|i: int| 0 <= i < at.len() implies place[i] == at[i] by {
+            assert(key[n + 2 + i] == front[n + 2 + i]);
+        }
+        assert(place =~= at);
     }
 }
 
@@ -235,4 +265,49 @@ pub fn family_entries(family: &[u8]) -> KeyRange {
         }
     }
     (lo, hi)
+}
+
+/// The `units` entries of the unit `digest` at `places`: one range for each place, which holds the entry of a row exactly if
+/// the row stands there. The ranges follow each other in the order of their keys, so a page can go on after its last key.
+/// `None` where the places are not in the order of their row keys, one stands there twice, or no row key holds its name.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    ensures
+        out matches Some(ranges) ==> ranges@.len() == places@.len(),
+        out matches Some(ranges) ==> forall|n: int, place: Seq<u8>, id: Seq<u8>|
+            0 <= n < places@.len() && place.len() <= 65535
+                ==> #[trigger] reaches(ranges@[n], units_spec(digest@, row_key_spec(place, id))) == (place == places@[n]@),
+        out matches Some(ranges) ==> forall|n: int|
+            1 <= n < ranges@.len() ==> apart(false, bytes(ranges@[n - 1]), bytes(#[trigger] ranges@[n])),
+))]
+pub(super) fn unit_ranges(digest: &[u8], places: &[&[u8]]) -> Option<Vec<KeyRange>> {
+    let mut ranges: Vec<KeyRange> = Vec::with_capacity(places.len());
+    let mut index: usize = 0;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            index <= places@.len(),
+            ranges@.len() == index,
+            forall|n: int, place: Seq<u8>, id: Seq<u8>| 0 <= n < index && place.len() <= 65535
+                ==> #[trigger] reaches(ranges@[n], units_spec(digest@, row_key_spec(place, id))) == (place == places@[n]@),
+            forall|n: int| 1 <= n < index ==> apart(false, bytes(ranges@[n - 1]), bytes(#[trigger] ranges@[n])),
+        decreases places@.len() - index,
+    ))]
+    while index < places.len() {
+        let at: &[u8] = places[index];
+        if at.len() > 65535 { return None; }
+        let mut key = Vec::new();
+        row_key_into(at, &[], &mut key);
+        let range = prefixed(unit_entry(digest, &key));
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! {
+            assert(key@ =~= row_key_spec(at@, Seq::empty()));
+            assert forall|place: Seq<u8>, id: Seq<u8>| place.len() <= 65535
+                implies #[trigger] reaches(range, units_spec(digest@, row_key_spec(place, id))) == (place == at@) by {
+                place_begins(digest@, at@, place, id);
+            }
+        }
+        if index > 0 && !disjoint(&ranges[index - 1].1, &range.0) { return None; }
+        ranges.push(range);
+        index += 1;
+    }
+    Some(ranges)
 }

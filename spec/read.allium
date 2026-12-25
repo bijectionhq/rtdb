@@ -1120,6 +1120,8 @@ entity TypedRead {
     -- R42 and R66 answer records that depend on held images bind their stored attachments under the hold ID visibility rule.
     -- A record issued before that premise requires a new read and is retired by erasure collection.
     -- UnitRows walks the nominated unit's postings in ascending storage-key order.
+    -- Where the query names places, it seeks the postings of each selected place by itself and reads none of another place, so neither the answer nor its work tells what stands there.
+    -- The members of a family are the places that the places index names at the same cut. Every put writes that entry in its own batch.
     -- Hosted reads nominate live posting and typed row identities solely from ordered key ranges.
     -- A limited seek settles a key only after accounting for earlier keys from both live ranges and matching file pages.
     -- An unlimited seek resolves settled keys in bounded batches through that same order.

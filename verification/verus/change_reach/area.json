@@ -1,5 +1,5 @@
 {
-  "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins. A put posts an entry for each unit and for its expiry, where the seeks for them look, and a sweep ends no expiry entry that a visible version needs. The range sought for a filter's expiry comparisons holds the entry of every row that satisfies them, under the meaning the row matcher uses.",
+  "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins. A put posts an entry for each unit and for its expiry, where the seeks for them look, and a sweep ends no expiry entry that a visible version needs. The range sought for a filter's expiry comparisons holds the entry of every row that satisfies them, under the meaning the row matcher uses. The entries of a unit at selected places lie in one range for each place, which holds the entry of a row exactly if it stands there, and the ranges follow each other in key order.",
   "caller_sources": [
     "rust/crates/typed/src/seek.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
@@ -18,6 +18,8 @@
     "proof::term::expiry_window": "rust/crates/typed/src/seek/term.rs",
     "proof::laws::a_selected_expiry_is_sought": "verification/verus/change_reach/laws.rs",
     "proof::reach::prefixed": "rust/crates/typed/src/seek/reach.rs",
+    "proof::reach::place_begins": "rust/crates/typed/src/seek/reach.rs",
+    "proof::reach::unit_ranges": "rust/crates/typed/src/seek/reach.rs",
     "proof::reach::changed_after": "rust/crates/typed/src/seek/reach.rs",
     "proof::reach::family_entries": "rust/crates/typed/src/seek/reach.rs",
     "proof::reach::stamps_sort": "rust/crates/typed/src/seek/reach.rs",
@@ -35,6 +37,57 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "a_place_takes_its_neighbours": {
+      "defect": "The range of a place holds rows of its neighbours too, also of a place whose name begins with this one's.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "find": "        row_key_into(at, &[], &mut key);\n",
+          "replace": "        key.push((at.len() / 256) as u8);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "function": "unit_ranges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_place_loses_its_first_entry": {
+      "defect": "The range of a place begins after its first entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "find": "        let range = prefixed(unit_entry(digest, &key));\n",
+          "replace": "        let range = { let whole = prefixed(unit_entry(digest, &key)); (crate::key_walk::after_row(&whole.0), whole.1) };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "function": "unit_ranges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "places_stand_out_of_order": {
+      "defect": "Places out of the order of their row keys are taken, so a page that goes on after its last key loses a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "find": "        if index > 0 && !disjoint(&ranges[index - 1].1, &range.0) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "function": "unit_ranges",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "a_sweep_removes_what_is_visible": {
       "defect": "A sweep removes a row with a version that hasn't expired.",
       "mutate": [

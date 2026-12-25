@@ -5048,7 +5048,7 @@ class TransactionShellTests(ShellCase):
              "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar)",
              "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar | PageOperator::Units(_))"),
             ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
-             "unread = key_walk::after(false, unread, &index::units_key(unit, after), false);", "unread = (index::units_key(unit, after), unread.1);"),
+             "*range = key_walk::after(false, std::mem::take(range), &cursor, false);", "*range = (cursor.clone(), std::mem::take(range).1);"),
             ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
              "vec![unread.clone()], Some(wanted), budget", "vec![unread.clone()], None, budget"),
             ("hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)",

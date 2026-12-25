@@ -308,6 +308,11 @@ A reader who may see some places of a table alone seeks the copies from those pl
 A page in the order of the index needs `source_place` before `source_id` in its order.
 The stored form of `sys.held` changed: reset a database that holds a copy.
 
+=== A page of a unit's rows reads its selected places alone
+
+A `UnitRows` read that names places or families reads the entries of the unit at those places and no other.
+Before, its work grew with the rows of the unit at every place. The rows, their order and the cursors stay the same.
+
 === A guard on `sys.held` for a unit that no filter sees is refused
 
 In `sys.held` a filter over `_units` sees only the unit of the hold and the unit of the record.

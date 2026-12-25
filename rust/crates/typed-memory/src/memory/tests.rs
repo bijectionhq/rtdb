@@ -2915,20 +2915,67 @@ fn a_unit_page_passes_the_windows_that_hold_none_of_its_rows() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    let elsewhere = |id| {
-        let mut mutation = put(id, "elsewhere", b"unit/subject");
-        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-        row.place = b"aa".to_vec();
-        mutation
-    };
-    // Each window of the walk holds two entries, and the first two windows hold none of the selected place.
-    apply(&mut db, 2, vec![elsewhere(1), elsewhere(2), elsewhere(3), elsewhere(4), put(5, "last", b"unit/subject")]);
+    let other = |id| put(id, "other", b"unit/subject");
+    // Each window of the walk holds two entries, and the first two windows hold no row that the filter selects.
+    apply(&mut db, 2, vec![other(1), other(2), other(3), other(4), put(5, "last", b"unit/subject")]);
     let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
-    query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
+    query.predicate.filter = Some(Filter::And(vec![
+        Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) },
+        Filter::Compare { column: Column::Field("body".into()), op: rtdb_typed::filter::Compare::Eq, value: Value::Utf8("last".into()) },
+    ]));
     let mut read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
     assert_eq!(rows.into_iter().map(|(row, _)| row.id).collect::<Vec<_>>(), vec![vec![5]]);
     assert_eq!(resume, None);
+}
+
+/// The pages of a unit at some places give the same rows, cursors and work, whatever stands at the other places.
+#[test]
+fn a_unit_page_reads_nothing_of_a_place_that_it_does_not_select() {
+    use rtdb_typed::filter::{Column, Filter, Keyset};
+
+    let database = |elsewhere: u8| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        // The order of the storage keys is z, zz, team, team\0a, which is not the order of the names.
+        let mut ops: Vec<_> = [b"team".as_slice(), b"team\0a", b"z", b"zz"].into_iter()
+            .flat_map(|place| [1, 2].map(|id| census_put(place, id, b"unit/subject"))).collect();
+        for place in [b"aa".as_slice(), b"tean", b"teams\0a", b"zzz"] {
+            ops.extend((0..elsewhere).map(|id| census_put(place, id, b"unit/subject")));
+        }
+        apply(&mut db, 2, ops);
+        db
+    };
+    let pages = |db: &MemoryDatabase, places: &[&[u8]], families: &[&[u8]], budget: usize| {
+        let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
+        query.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+        query.predicate.families = families.iter().map(|family| family.to_vec()).collect();
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
+        let mut found = Vec::<((Vec<u8>, Vec<u8>), Option<Keyset>)>::new();
+        loop {
+            let mut read = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, budget, db.cut().system_time, None)).ok()?;
+            let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
+            let [(row, _)] = rows.as_slice() else { panic!("a page of one row") };
+            found.push(((row.place.clone(), row.id.clone()), resume.clone()));
+            let Some(next) = resume else { return Some(found) };
+            let Shape::UnitRows { after, .. } = &mut query.shape else { unreachable!() };
+            *after = Some(next);
+        }
+    };
+    let (alone, among) = (database(0), database(200));
+    let at = |place: &[u8]| [1, 2].map(|id| (place.to_vec(), vec![id]));
+    let cases: [(&[&[u8]], &[&[u8]], Vec<(Vec<u8>, Vec<u8>)>); 3] = [
+        (&[b"z", b"team"], &[], [at(b"z"), at(b"team")].concat()),
+        (&[], &[b"team"], [at(b"team"), at(b"team\0a")].concat()),
+        (&[b"zz"], &[b"team"], [at(b"zz"), at(b"team"), at(b"team\0a")].concat()),
+    ];
+    for (places, families, expected) in cases {
+        let rows = pages(&alone, places, families, 1 << 20).unwrap();
+        assert_eq!(rows.iter().map(|(row, _)| row.clone()).collect::<Vec<_>>(), expected);
+        for budget in (0..=20).map(|bits| 1 << bits) {
+            assert_eq!(pages(&among, places, families, budget), pages(&alone, places, families, budget), "{places:?} {families:?} {budget}");
+        }
+    }
 }
 
 #[test]
