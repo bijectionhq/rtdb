@@ -11685,6 +11685,14 @@ verification/verus/family_member/laws.rs	-	verus	keep	r-w1-core	A member of a fa
 verification/verus/family_member/laws.rs	family_member	verus	keep	r-w1-core	A member of a family is read under one authority that holds the right [rtdb-adapter-server]	design	active
 verification/verus/family_member/proof.rs	-	verus	keep	r-w1-core	A member of a family is read under one authority that holds the right [rtdb-adapter-server]	design	active
 verification/verus/family_member/proof.rs	family_member	verus	keep	r-w1-core	A member of a family is read under one authority that holds the right [rtdb-adapter-server]	design	active
+verification/verus/family_walk/area.json	-	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
+verification/verus/family_walk/area.json	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
+verification/verus/family_walk/laws.rs	-	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
+verification/verus/family_walk/laws.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
+verification/verus/family_walk/proof.rs	-	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
+verification/verus/family_walk/proof.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
+rust/crates/cell/src/pool_reads/family.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	inferred	active
+rust/crates/cell/src/pool_reads/family_step.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	inferred	active
 verification/verus/publication_step/area.json	-	verus	keep	r-w1-core	What the writer may let go, admit and tell for a staged publication, given what is recorded (publication_step)	design	active
 verification/verus/publication_step/area.json	publication_step	verus	keep	r-w1-core	What the writer may let go, admit and tell for a staged publication, given what is recorded (publication_step)	design	active
 verification/verus/publication_step/laws.rs	-	verus	keep	r-w1-core	What the writer may let go, admit and tell for a staged publication, given what is recorded (publication_step)	design	active

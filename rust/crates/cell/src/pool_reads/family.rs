@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::standing::Standing;
 use super::*;
+use super::family_step::{Met, ReadBy, Rest, Takes, read_by, takes};
 use crate::cut_views::{CutView, HeadSelector};
 
 const CROSS_POOL: Code = Code::new(
@@ -135,17 +136,19 @@ impl PoolReads {
                 return Ok(Some(std::mem::take(&mut roster.members)));
             };
             *visits -= 1;
-            if member != roster.root {
-                if receipts.disposal_settled(member.uuid()).await?.is_some() {
-                    continue;
-                }
-                // F13-9: a database admitted for disposal has its roots swept and dropped segments retired early,
-                // so it is not opened for scans; still traverse its edges until disposal settles so live children stay reachable.
-                if !receipts.disposal_admitted(member.uuid()).await? {
-                    roster.members.insert(member);
-                }
+            let met = if member == roster.root {
+                Met::Root
+            } else if receipts.disposal_settled(member.uuid()).await?.is_some() {
+                Met::Disposed
+            } else if receipts.disposal_admitted(member.uuid()).await? {
+                Met::Disposing
             } else {
-                roster.members.insert(member);
+                Met::Live
+            };
+            match takes(met) {
+                Takes::Nothing => continue,
+                Takes::Children => {}
+                Takes::Both => { roster.members.insert(member); }
             }
             roster.active = Some((member, lineage::FamilyEdges::Start));
         }
@@ -270,17 +273,22 @@ impl PoolReads {
     /// Inspect the local pool's head and, if it has no writer, open a cut view of its recorded or ended prefix.
     pub async fn family_member(&self, member: DatabaseId) -> Result<FamilyMember> {
         let (log, head) = self.family_head(member).await?;
-        let selector = match &head.value {
-            Head::Hot { .. } => return Ok(FamilyMember::Hot),
-            Head::Cold(image) => {
-                let fresh = FreshProbe::new(log).cut().await?;
-                if !matches!(fresh, FreshCut::Cold { through, .. } if through == image.cut.through)
-                {
-                    return Err(incomplete());
-                }
-                HeadSelector::Recorded(head)
-            }
-            Head::End { .. } => HeadSelector::Ended(head),
+        let rest = match &head.value {
+            Head::Hot { .. } => Rest::Awake,
+            Head::Cold(image) => Rest::Parked {
+                recorded: image.cut.through.0,
+                answered: match FreshProbe::new(log).cut().await? {
+                    FreshCut::Cold { through, .. } => Some(through.0),
+                    FreshCut::Hot { .. } => None,
+                },
+            },
+            Head::End { .. } => Rest::Ended,
+        };
+        let selector = match read_by(rest) {
+            ReadBy::Writer => return Ok(FamilyMember::Hot),
+            ReadBy::Nobody => return Err(incomplete()),
+            ReadBy::Prefix if matches!(rest, Rest::Ended) => HeadSelector::Ended(head),
+            ReadBy::Prefix => HeadSelector::Recorded(head),
         };
         Ok(FamilyMember::Dormant(self.views.open_cut_view(member, selector).await?))
     }

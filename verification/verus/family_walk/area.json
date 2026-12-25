@@ -1,0 +1,72 @@
+{
+  "summary": "Which databases of a fork family a scan reads: the one it was asked for and every live descendant, the children of one that is being disposed of but not that one itself, and a parked member without its writer only at the prefix that a quorum confirms.",
+  "caller_sources": [
+    "rust/crates/cell/src/pool_reads/family.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::family_step::takes": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::family_step::read_by": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::laws::no_living_child_is_hidden": "verification/verus/family_walk/laws.rs",
+    "proof::laws::an_unconfirmed_prefix_is_not_read": "verification/verus/family_walk/laws.rs"
+  },
+  "controls": {
+    "a_member_under_disposal_is_read": {
+      "defect": "A member whose roots are being swept is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "        Met::Root | Met::Live => Takes::Both,\n        Met::Disposing => Takes::Children,",
+          "replace": "        Met::Root | Met::Live | Met::Disposing => Takes::Both,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_children_of_a_disposal_are_left_out": {
+      "defect": "The living children of a member under disposal are left out of the scan without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "        Met::Disposing => Takes::Children,\n        Met::Disposed => Takes::Nothing,",
+          "replace": "        Met::Disposing | Met::Disposed => Takes::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_head_is_read_as_parked": {
+      "defect": "A member that woke or parked again since is read at its old prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "if answered == recorded { ReadBy::Prefix } else { ReadBy::Nobody }",
+          "replace": "ReadBy::Prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "read_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

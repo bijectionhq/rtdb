@@ -27,6 +27,7 @@ use rtdb_cell_records::records::{NamePlace, NameRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
 
 mod family;
+mod family_step;
 mod still_head;
 pub use family::{FamilyMember, FamilyRoster};
 use still_head::{Found, still_head};
