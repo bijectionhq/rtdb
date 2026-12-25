@@ -64,7 +64,7 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "A retired critical placed opening refuses before protobuf decoding": "if schema\\.critical\\.contains\\(&tag\\) \\{\\s*return Err\\(crate::status::edep_refusal\\(super::certificate::unsupported_extension\\(\\)\\)\\);"
+        "A retired critical placed opening refuses before protobuf decoding": "Err\\(Outside::Extension\\) => return Err\\(crate::status::edep_refusal\\(super::certificate::unsupported_extension\\(\\)\\)\\),\\s*"
       }
     }
   ]

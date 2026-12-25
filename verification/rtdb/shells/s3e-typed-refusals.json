@@ -42,7 +42,7 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "A retired critical wire field refuses before Prost can discard it": "let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(malformed_reply\\)\\?;\\s*if schema\\.critical\\.contains\\(&tag\\) \\{\\s*return Err\\(crate::status::edep_refusal\\(super::certificate::unsupported_extension\\(\\)\\)\\);"
+        "A retired critical wire field refuses before Prost can discard it": "let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(malformed_reply\\)\\?;\\s*let field = match field_at\\(&schema\\.numbers, &schema\\.critical, tag\\) \\{\\s*Ok\\(place\\) => &schema\\.fields\\[place\\],\\s*Err\\(Outside::Extension\\) => return Err\\(crate::status::edep_refusal\\(super::certificate::unsupported_extension\\(\\)\\)\\),\\s*"
       }
     },
     {
@@ -58,7 +58,7 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "a reserved protobuf field is refused before decode": "return Err\\(Status::invalid_argument\\(\"Message carries a retired protobuf field\"\\)\\);"
+        "a protobuf field outside its table is refused before decode": "Err\\(Outside::NoField\\) => return Err\\(unread\\(schema, tag, mode\\)\\),"
       }
     },
     {

@@ -74,7 +74,7 @@ message QueryRequest {
   bool track = 4;
   Page page = 5;
   // A request with the branch of its Source, 13 (custody_review) or 16 is refused rtdb/invalid-request, because those named
-  // other rows. 6 and 7 (custody_release_evidence) asked for evidence beside the same rows and are ignored.
+  // other rows. 6 and 7 (custody_release_evidence) asked for evidence beside the same rows and are refused too.
   reserved 6, 7, 13, 16;
   reserved "observe_receiver_clock", "exact_read_scope";
   // Require a tracked exact cut whose full applied branch view is proved clear.
@@ -420,7 +420,7 @@ enum Images {
   IMAGES_BOTH = 4;
 }
 message ChangesRequest {
-  // A request with a branch is refused rtdb/invalid-request. 11 (custody_release_evidence) is ignored.
+  // A request with a branch is refused rtdb/invalid-request. So is one with 11 (custody_release_evidence).
   reserved 1;
   reserved "branch";
   repeated string tables = 2;

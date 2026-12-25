@@ -91,7 +91,7 @@ use tonic::{
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, publication_target, right_of};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, RequestCodec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
@@ -2269,7 +2269,7 @@ where
     F: FnOnce(Request<M>) -> Fut,
     Fut: Future<Output = Result<Response<R>, Status>>,
 {
-    crate::dispatch::grpc(RequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
+    crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
         .unary(crate::dispatch::Handler::new(forward), request).await
 }
 
@@ -2315,7 +2315,7 @@ impl DataService {
             data_paths::ABANDON => unary_route!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::FAMILY_RELAY_CAPABILITIES => unary_route!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities,
-                RequestCodec::default(), Some(crate::cell::service::MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
+                CheckedRequestCodec::default(), Some(crate::cell::service::MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
             data_paths::FAMILY_SCAN => streaming_route!(
                 streaming, request, move |request: Request<Streaming<proto::FamilyScanCommand>>| async move { service.family_scan(request).await },
                 CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
@@ -2327,7 +2327,7 @@ impl DataService {
             data_paths::WATCH_INDEX_COVERAGE => unary_route!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
             data_paths::SUBSCRIBE_GLOBAL_CHANGES => streaming_route!(
                 server_streaming, request, move |request: Request<proto::SubscribeGlobalChangesRequest>| async move { service.subscribe_global_changes(request).await },
-                RequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),

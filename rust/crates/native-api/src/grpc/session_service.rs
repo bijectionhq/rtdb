@@ -44,7 +44,6 @@ use tonic::{
     metadata::MetadataMap,
     server::{Grpc, NamedService, ServerStreamingService, UnaryService},
 };
-use tonic_prost::ProstCodec;
 use tower::Service;
 use uuid::Uuid;
 
@@ -545,7 +544,7 @@ impl Service<http::Request<Body>> for NativeService {
             native_paths::CHANGES => server_streaming!(service, request, changes, proto::ChangesRequest, proto::ChangesFrame, RequestCodec::of(&request)),
             native_paths::TRANSACT => unary!(service, request, transact, proto::TransactRequest, proto::Receipt, RequestCodec::of(&request)),
             native_paths::TX_STATUS => unary!(service, request, tx_status, proto::TxStatusRequest, proto::Receipt, RequestCodec::of(&request)),
-            native_paths::CAPABILITIES => unary!(service, request, capabilities, proto::CapabilitiesRequest, Capabilities, ProstCodec::default()),
+            native_paths::CAPABILITIES => unary!(service, request, capabilities, proto::CapabilitiesRequest, Capabilities, RequestCodec::of(&request)),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }

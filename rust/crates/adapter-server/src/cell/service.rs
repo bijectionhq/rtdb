@@ -591,7 +591,7 @@ impl CellService {
         match call {
             CellCall::WatchSession => streaming_route!(
                 streaming, request, move |request: Request<Streaming<proto::WatchSessionRequest>>| async move { service.watch_session(request).await },
-                crate::protocol::decode::data::RequestCodec::default(), Some(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES), Some(MAX_MESSAGE_BYTES)
+                crate::protocol::decode::data::CheckedRequestCodec::default(), Some(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             CellCall::Heads => unary_route!(service, request, heads, proto::HeadsRequest, proto::HeadsReply),
             CellCall::SealsAfter => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply),
@@ -602,9 +602,9 @@ impl CellService {
                 unary_route!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply)
             }
             CellCall::GrantRoots => unary_route!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply,
-                crate::protocol::decode::data::RequestCodec::default(), Some(MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
+                crate::protocol::decode::data::CheckedRequestCodec::default(), Some(MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
             CellCall::RotateGrantRoot => unary_route!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply,
-                crate::protocol::decode::data::RequestCodec::default(), Some(rtdb_trust::rotation::Rotation::MAX_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
+                crate::protocol::decode::data::CheckedRequestCodec::default(), Some(rtdb_trust::rotation::Rotation::MAX_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
             CellCall::FeedPosition => {
                 unary_route!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply)
             }

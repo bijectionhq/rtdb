@@ -17,6 +17,7 @@ use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::kept_fields;
 use crate::reach::{limit_of, one_limit, reach, says};
 use crate::submit::Instant;
+use crate::table::{field_at, Outside};
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
 use vstd::prelude::*;
 
@@ -163,6 +164,15 @@ fn a_window_crosses(not_before: Option<i64>, before: Option<i64>) {
         one_limit(told.to, to->Ok_0, before);
     }
     assert(from->Ok_0 == not_before && to->Ok_0 == before);
+}
+
+/// A field that the table of its message does not have is refused, whatever its number and whatever else the message is
+/// made of.
+fn a_field_outside_the_table_is_never_passed_over(fields: &[u32], extensions: &[u32], number: u32)
+    requires !fields@.contains(number),
+{
+    let read = field_at(fields, extensions, number);
+    assert(read is Err);
 }
 
 /// The restore that a marker was made for is the one that is read from it.

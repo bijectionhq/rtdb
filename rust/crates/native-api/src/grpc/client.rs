@@ -1,10 +1,11 @@
-//! The client of `rtdb.v1.Rtdb`: hand-written over `tonic::client::Grpc` with the prost codec, one method per RPC, over
+//! The client of `rtdb.v1.Rtdb`: hand-written over `tonic::client::Grpc` with a codec that refuses an answer whose field it does
+//! not have, one method per RPC, over
 //! any `GrpcService` (a `tonic` channel, or an in-process service in tests).
 //!
 //! `authorization` and the capability chain (`x-rtdb-capability-chain`) stay request metadata; the database is the
 //! typed `database` field of each request. An answer that ends without its gRPC status is an error, never a whole one.
 
-use rtdb_adapter_api::whole_stream::WholeAnswers;
+use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, whole_stream::WholeAnswers};
 use rtdb_wire::session::v1::Capabilities;
 use tonic::{
     IntoRequest, Response, Status,
@@ -12,7 +13,6 @@ use tonic::{
     codec::Streaming,
     codegen::{Body, Bytes, StdError, http::uri::PathAndQuery},
 };
-use tonic_prost::ProstCodec;
 
 use rtdb_wire::v1 as proto;
 
@@ -54,30 +54,30 @@ where
     /// The features `rtdb.v1` serves and the limits it enforces.
     pub async fn capabilities(&mut self, request: impl IntoRequest<proto::CapabilitiesRequest>) -> Result<Response<Capabilities>, Status> {
         self.ready().await?;
-        self.inner.unary(request.into_request(), PathAndQuery::from_static(native_paths::CAPABILITIES), ProstCodec::default()).await
+        self.inner.unary(request.into_request(), PathAndQuery::from_static(native_paths::CAPABILITIES), CheckedReplyCodec::default()).await
     }
 
     /// A read-only query: its answer's Arrow IPC messages, then one trailer.
     pub async fn query(&mut self, request: impl IntoRequest<proto::QueryRequest>) -> Result<Response<Streaming<proto::QueryFrame>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(native_paths::QUERY), ProstCodec::default()).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(native_paths::QUERY), CheckedReplyCodec::default()).await
     }
 
     /// One transaction under its retry key, answered with its receipt.
     pub async fn transact(&mut self, request: impl IntoRequest<proto::TransactRequest>) -> Result<Response<proto::Receipt>, Status> {
         self.ready().await?;
-        self.inner.unary(request.into_request(), PathAndQuery::from_static(native_paths::TRANSACT), ProstCodec::default()).await
+        self.inner.unary(request.into_request(), PathAndQuery::from_static(native_paths::TRANSACT), CheckedReplyCodec::default()).await
     }
 
     /// The receipt of the transaction a retry key names.
     pub async fn tx_status(&mut self, request: impl IntoRequest<proto::TxStatusRequest>) -> Result<Response<proto::Receipt>, Status> {
         self.ready().await?;
-        self.inner.unary(request.into_request(), PathAndQuery::from_static(native_paths::TX_STATUS), ProstCodec::default()).await
+        self.inner.unary(request.into_request(), PathAndQuery::from_static(native_paths::TX_STATUS), CheckedReplyCodec::default()).await
     }
 
     /// One page of the change feed: its Arrow IPC messages, a restore marker when one falls in it, then one trailer.
     pub async fn changes(&mut self, request: impl IntoRequest<proto::ChangesRequest>) -> Result<Response<Streaming<proto::ChangesFrame>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(native_paths::CHANGES), ProstCodec::default()).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(native_paths::CHANGES), CheckedReplyCodec::default()).await
     }
 }

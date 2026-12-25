@@ -1,14 +1,13 @@
 //! Only a registered Control process dispatches maintenance to a node.
 //! The operator connection ends at Control and never reaches this protocol.
 use std::sync::Arc;
-use rtdb_adapter_api::{maintenance::v1 as proto, status::invalid_request_status, whole_stream::WholeAnswers};
+use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, maintenance::v1 as proto, status::invalid_request_status, whole_stream::WholeAnswers};
 use rtdb_cell::{agent::Agent, control::ControlPlane, peer::{self, ExtensionProtocol, MAINTENANCE_ALPN}};
 use rtdb_identity::{Certified, PoolAddress, network_caps::CellChannel};
 use rtdb_trust::operator::Permit;
 use rtdb_value::coord::DatabaseId;
 use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataValue}, server::NamedService};
-use tonic_prost::ProstCodec;
-use crate::protocol::{requirement::require_known_features, status::{forbidden_status, unsupported_status}};
+use crate::protocol::{decode::data::CheckedRequestCodec, requirement::require_known_features, status::{forbidden_status, unsupported_status}};
 use super::root_admin::{Connection, channel};
 
 const APPLY: &str = "/rtdb.maintenance.v1.Maintenance/Apply";
@@ -53,7 +52,7 @@ impl Maintenance {
         if request.uri().path() != APPLY {
             return Box::pin(async { Ok(unsupported_status("maintenance.method", "Unknown maintenance method").into_http()) });
         }
-        crate::dispatch::unary_route!(self.clone(), request, apply, proto::Work, proto::Result, ProstCodec::default(), Some(4096), Some(1024))
+        crate::dispatch::unary_route!(self.clone(), request, apply, proto::Work, proto::Result, CheckedRequestCodec::default(), Some(4096), Some(1024))
     }
 
     async fn apply(&self, request: Request<proto::Work>) -> Result<Response<proto::Result>, Status> {
@@ -92,5 +91,5 @@ pub(super) async fn dispatch(
     let mut request = Request::new(proto::Work { action: Some(action) });
     if let Some(value) = authorization { request.metadata_mut().insert("authorization", value); }
     plane.advance_operator(permit).await.map_err(rtdb_wire::grpc::anomaly)?;
-    client.unary(request, http::uri::PathAndQuery::from_static(APPLY), ProstCodec::default()).await.map(Response::into_inner)
+    client.unary(request, http::uri::PathAndQuery::from_static(APPLY), CheckedReplyCodec::default()).await.map(Response::into_inner)
 }

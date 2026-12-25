@@ -132,7 +132,7 @@
         "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
-        "write frames reject retired fields before Prost discards them": "(?s)fn decode_checked_request[^\\n]*\\n\\s*let walked = check_request_fields::<M>\\(&frame\\)\\.map_err\\(\\|status\\| invalid_request_status\\(status\\.message\\(\\)\\)\\)\\?;\\s*let _charged = charge_walked\\(walked, memory\\)\\?;\\s*M::decode\\(frame\\)"
+        "write frames reject retired fields before Prost discards them": "(?s)fn decode_checked_request[^\\n]*\\n\\s*let walked = check_request_fields::<M>\\(&frame\\)\\.map_err\\(refused_frame\\)\\?;\\s*let _charged = charge_walked\\(walked, memory\\)\\?;\\s*M::decode\\(frame\\)"
       }
     },
     {
@@ -140,9 +140,9 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "retired fields are taken from the message reserved ranges": "(?s)reserved: message\\.reserved_range.*?let retired = schema\\.reserved\\.iter\\(\\)\\.any\\(\\|range\\| \\(range\\.start\\(\\)\\.\\.range\\.end\\(\\)\\)\\.contains\\(&\\(tag as i32\\)\\)\\);\\s*if retired && \\(mode\\.refuses_retired\\(\\) && !schema\\.advisory\\.contains\\(&tag\\) \\|\\| schema\\.binding\\.contains\\(&tag\\)\\) \\{\\s*return Err\\(Status::invalid_argument\\(",
-        "an unknown arm of a choice never passes for an absent choice": "(?s)unknown \\|= field\\.is_none\\(\\) && !retired;.*?if mode\\.refuses_unknown_choice\\(\\) && unknown && chosen != schema\\.choices \\{\\s*return Err\\(",
-        "the retired attachment check descends through all declared message fields": "(?s)message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.type_name\\(\\).*?field\\.number\\(\\).*?let field = schema\\.fields\\.get\\(&tag\\);.*?let Some\\(nested\\) = field\\.and_then\\(\\|field\\| field\\.child\\).*?check\\(body, &SCHEMAS\\.messages\\[nested\\], mode, remaining\\)\\?;"
+        "a field that the table of its message does not have is refused": "(?s)let \\(numbers, fields\\) = message\\.field\\.into_iter\\(\\)\\.map\\(\\|field\\| \\{.*?\\(field\\.number\\(\\) as u32, FieldSchema \\{ child, memory, queries \\}\\)\\s*\\}\\)\\.unzip\\(\\);.*?let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(malformed_reply\\)\\?;\\s*let field = match field_at\\(&schema\\.numbers, &schema\\.critical, tag\\) \\{\\s*Ok\\(place\\) => &schema\\.fields\\[place\\],\\s*Err\\(Outside::Extension\\) => return Err\\(crate::status::edep_refusal\\(super::certificate::unsupported_extension\\(\\)\\)\\),\\s*Err\\(Outside::NoField\\) => return Err\\(unread\\(schema, tag, mode\\)\\),",
+        "the refusal of an unread field names it and never says of an answer that nothing was applied": "(?s)fn unread\\(schema: &MessageSchema, number: u32, mode: Check\\) -> Status \\{\\s*let request = crate::status::unread_field_status\\(&schema\\.name, number\\);\\s*if mode == Check::Request \\{\\s*return request;\\s*\\}.*?with_prior_use_unknown\\(\\)\\);.*?data::RefusalEffect::MayHaveApplied\\);",
+        "the retired attachment check descends through all declared message fields": "(?s)message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.type_name\\(\\).*?field\\.number\\(\\).*?let field = match field_at\\(.*?let Some\\(nested\\) = field\\.child.*?check\\(body, &SCHEMAS\\.messages\\[nested\\], mode, remaining\\)\\?;"
       }
     },
     {

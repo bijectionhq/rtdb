@@ -33,10 +33,9 @@ use tonic::{
     body::Body,
     server::NamedService,
 };
-use tonic_prost::ProstCodec;
 
 use crate::protocol::{
-    RefusalEffect, Verb, requirement::require_known_features,
+    RefusalEffect, Verb, decode::data::CheckedRequestCodec, requirement::require_known_features,
     status::{cancelled_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_verb_anomaly, unsupported_status, write_of},
 };
 
@@ -146,9 +145,9 @@ impl AdminService {
         let service = self.clone();
         match request.uri().path() {
             admin_paths::CREATE_INSTALLATION =>
-                unary_route!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation, ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+                unary_route!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             admin_paths::DELETE_INSTALLATION =>
-                unary_route!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof, ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+                unary_route!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             _ => {
                 let answer = unimplemented();
                 Box::pin(async move { Ok(answer) })

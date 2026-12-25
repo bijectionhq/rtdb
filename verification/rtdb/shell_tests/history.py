@@ -141,9 +141,9 @@ class HistoryShellTests(ShellCase):
             ("a top page refuses the retired anchor-table reference",
              "let _: PageRef = read(&mut rest)?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::extension::retired_layout());",
              "let _: PageRef = read(&mut rest)?;"),
-            ("a reserved protobuf field is refused before decode",
-             'return Err(Status::invalid_argument("Message carries a retired protobuf field"));',
-             'return Ok(());'),
+            ("a protobuf field outside its table is refused before decode",
+             "Err(Outside::NoField) => return Err(unread(schema, tag, mode)),",
+             "Err(Outside::NoField) => return Ok(Walked::default()),"),
             ("ChangesOpen reserves the retired certificate reuse flag",
              'reserved 13;\n  reserved "reuse_certificates";',
              'bool reuse_certificates = 13;'),
@@ -167,8 +167,8 @@ class HistoryShellTests(ShellCase):
             ("Retired erase jobs refuse during queue selection",
              "&& !marker.is_after_erase()", "&& false"),
             ("A retired critical wire field refuses before Prost can discard it",
-             "if schema.critical.contains(&tag) {",
-             "if false {"),
+             "let field = match field_at(&schema.numbers, &schema.critical, tag) {",
+             "let field = match field_at(&schema.numbers, &[], tag) {"),
         ):
             self.check_rejected_replacements("s3e-typed-refusals", law, original, (mutant,))
 

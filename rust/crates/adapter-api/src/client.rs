@@ -19,7 +19,6 @@ use tonic::{
 use crate::evidence::retired_wire::CheckedReplyCodec;
 
 use rtdb_wire::admin::v1 as admin;
-use tonic_prost::ProstCodec;
 
 use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator, whole_stream::WholeAnswers};
 
@@ -447,7 +446,7 @@ where
 
 client!(
     /// The client of `rtdb.admin.v1.Admin`'s installation administration, on a pool's listener.
-    AdminClient, ProstCodec, ProstCodec::new
+    AdminClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
 impl<T> AdminClient<T>

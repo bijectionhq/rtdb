@@ -4,7 +4,7 @@
 use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell};
 
 use prost::{Message, Name, bytes::Bytes, encoding::{WireType, encode_key, encode_varint}};
-use rtdb_adapter_api::{cell::v1 as cell, data::v1 as data, evidence::retired_wire::{check_request_choices, check_request_fields}};
+use rtdb_adapter_api::{cell::v1 as cell, data::v1 as data, evidence::retired_wire::check_request_fields};
 use rtdb_wire::v1 as native;
 
 thread_local! {
@@ -55,8 +55,7 @@ fn fields(tag: u32, body: &[u8], count: usize) -> Vec<u8> {
 
 /// Decodes `wire` from one buffer that it may keep, and from a slice that it must copy.
 fn covers<M: Name + Default>(shape: &str, wire: Vec<u8>) {
-    let walked = check_request_choices::<M>(&wire).unwrap().memory;
-    assert_eq!(walked, check_request_fields::<M>(&wire).unwrap().memory);
+    let walked = check_request_fields::<M>(&wire).unwrap().memory;
     let frame = Bytes::from(wire);
     let copied = frame.clone();
     for kept in [true, false] {

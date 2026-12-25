@@ -87,7 +87,7 @@
         "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
-        "D5 rejects old write input before decoding": "(?s)fn decode_checked_request[^\\n]*\\n\\s*let walked = check_request_fields::<M>\\(&frame\\)\\.map_err\\(\\|status\\| invalid_request_status\\(status\\.message\\(\\)\\)\\)\\?;\\s*let _charged = charge_walked\\(walked, memory\\)\\?;\\s*M::decode\\(frame\\)"
+        "D5 rejects old write input before decoding": "(?s)fn decode_checked_request[^\\n]*\\n\\s*let walked = check_request_fields::<M>\\(&frame\\)\\.map_err\\(refused_frame\\)\\?;\\s*let _charged = charge_walked\\(walked, memory\\)\\?;\\s*M::decode\\(frame\\)"
       }
     },
     {

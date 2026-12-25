@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::{Ar
 use bytes::{Buf, Bytes};
 use super::order_step::{ArchiveAsk, ArchiveFault, FeedAsk, FeedFault, archive_fault, feed_fault};
 use prost::{Message, Name};
-use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_choices, check_request_fields};
+use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_fields};
 use rtdb_adapter_api::carried::{self, FeedForm, PinForm, SealedForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::told::{field::present, reach::{Reach, limit_of}};
@@ -27,7 +27,7 @@ use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, requi
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, judge};
 use crate::protocol::Verb;
-use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, internal_status, limit_exceeded_status, status_from_anomaly, status_from_external, unappended_write_status, unsupported_status};
+use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, decode_status_refusal, internal_status, limit_exceeded_status, status_from_anomaly, status_from_external, unappended_write_status, unsupported_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -87,7 +87,7 @@ fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf, memory: &DecodeMemory) -
     let bytes = frame.remaining();
     M::check_frame_budget(bytes)?;
     let validate = |data: &[u8]| {
-        let walked = M::check_fields(data).map_err(|status| invalid_request_status(status.message()))?;
+        let walked = check_request_fields::<M>(data).map_err(refused_frame)?;
         charge_walked(walked, memory)
     };
     let (_charged, request) = if frame.chunk().len() == bytes {
@@ -122,8 +122,6 @@ fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result:
 }
 
 pub trait ReadFrame: Name + Default {
-    fn check_fields(frame: &[u8]) -> std::result::Result<Walked, Status> { check_request_choices::<Self>(frame) }
-
     /// The bytes that a request may carry above the envelope for its continuations: none, unless its type says otherwise.
     fn resume_budget() -> usize { 0 }
 
@@ -201,13 +199,9 @@ impl ReadFrame for proto::SealedReadRequest {
     fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
 }
 
-impl ReadFrame for proto::SealedChangesRequest {
-    fn check_fields(frame: &[u8]) -> std::result::Result<Walked, Status> { check_request_fields::<Self>(frame) }
-}
+impl ReadFrame for proto::SealedChangesRequest {}
 
 impl ReadFrame for proto::PlanJoinOrderRequest {
-    fn check_fields(frame: &[u8]) -> std::result::Result<Walked, Status> { check_request_fields::<Self>(frame) }
-
     fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
         let limit = typed_wire::planning::PLAN_JOIN_ORDER_MAX_BYTES;
         require_at_most(bytes, limit, proto::refusal::LimitKind::ReadRequestBytes, "the join-order plan request exceeds its receive budget")
@@ -218,7 +212,7 @@ impl ReadFrame for proto::PlanJoinOrderRequest {
     }
 }
 
-/// Inspect requests before Prost can discard retired fields.
+/// The codec of a request. One that carries a field which this build does not have is refused before Prost can discard it.
 pub struct CheckedRequestCodec<Reply, Request>(ProstCodec<Reply, Request>, DecodeMemory);
 
 impl<Reply, Request> Default for CheckedRequestCodec<Reply, Request> {
@@ -248,42 +242,6 @@ impl<Request: Name + Default> Decoder for CheckedRequestDecoder<Request> {
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
         decode_checked_request(frame.copy_to_bytes(frame.remaining()), &self.1).map(Some)
-    }
-}
-
-/// The codec of every other request: a retired field is ignored, and a choice that this build does not know is refused.
-pub struct RequestCodec<Reply, Request>(ProstCodec<Reply, Request>, DecodeMemory);
-
-impl<Reply, Request> Default for RequestCodec<Reply, Request> {
-    fn default() -> Self { Self(ProstCodec::new(), DecodeMemory::alone()) }
-}
-
-impl<Reply, Request> Charging for RequestCodec<Reply, Request> {
-    fn charging(self, memory: DecodeMemory) -> Self { Self(self.0, memory) }
-}
-
-impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for RequestCodec<Reply, Request> {
-    type Encode = Reply;
-    type Decode = Request;
-    type Encoder = ProstEncoder<Reply>;
-    type Decoder = RequestDecoder<Request>;
-
-    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
-
-    fn decoder(&mut self) -> Self::Decoder { RequestDecoder(PhantomData, self.1.clone()) }
-}
-
-pub struct RequestDecoder<Request>(PhantomData<Request>, DecodeMemory);
-
-impl<Request: Name + Default> Decoder for RequestDecoder<Request> {
-    type Item = Request;
-    type Error = Status;
-
-    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
-        let frame = frame.copy_to_bytes(frame.remaining());
-        let walked = check_request_choices::<Request>(&frame).map_err(|status| invalid_request_status(status.message()))?;
-        let _charged = charge_walked(walked, &self.1)?;
-        Request::decode(frame).map(Some).map_err(malformed_request_frame)
     }
 }
 
@@ -322,9 +280,15 @@ impl<Request: Name + Default> Decoder for KeyedRequestDecoder<Request> {
 }
 
 fn decode_checked_request<M: Name + Default>(frame: Bytes, memory: &DecodeMemory) -> std::result::Result<M, Status> {
-    let walked = check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;
+    let walked = check_request_fields::<M>(&frame).map_err(refused_frame)?;
     let _charged = charge_walked(walked, memory)?;
     M::decode(frame).map_err(malformed_request_frame)
+}
+
+/// The refusal of a frame that its table does not admit. The one that names a field passes as it is.
+fn refused_frame(status: Status) -> Status {
+    let named = decode_status_refusal(&status).is_some_and(|refusal| refusal.effect() == RefusalEffect::NotApplied);
+    if named { status } else { invalid_request_status(status.message()) }
 }
 
 fn malformed_request_frame(error: impl std::fmt::Display) -> Status {

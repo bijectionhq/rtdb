@@ -1,4 +1,5 @@
-//! Admit the declared protobuf shape before decoding can discard retired fields, or a choice that this build does not know.
+//! Admits a message only if its table has every field that it carries. Prost drops the others, so a request with a retired
+//! field, or with one of a later build, would run without what it asks for, and a client would take an answer for whole.
 //! The same walk sums what Prost may allocate for a request, so that its codec charges the memory before it decodes.
 
 use std::{collections::{BTreeMap, HashMap, HashSet}, marker::PhantomData, sync::LazyLock};
@@ -9,37 +10,38 @@ use prost::{
     encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field},
 };
 use prost_types::{
-    DescriptorProto, FieldDescriptorProto, FileDescriptorSet, descriptor_proto::ReservedRange, field_descriptor_proto::{Label, Type},
+    DescriptorProto, FieldDescriptorProto, FileDescriptorSet, field_descriptor_proto::{Label, Type},
 };
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
 use rtdb_typed::model::MAX_QUERIES;
+use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
+use rtdb_wire::told::table::{Outside, field_at};
 
-use crate::data::v1 as data;
+use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
+
+/// An answer carries a field that this build does not have. What it tells of may have happened.
+pub const UNREAD_ANSWER: Code = Code::new("rtdb.adapter/unread-answer", Kind::Incorrect(IncorrectKind::Invalid));
 
 type AdmitReply = fn(&[u8]) -> Result<(), Status>;
 
 struct MessageSchema {
+    /// The full name, as a refusal tells it.
+    name: String,
+    /// Numbers of a placed certificate, which this build cannot check.
     critical: Vec<u32>,
-    /// Retired numbers that a request may carry, because they asked only for evidence beside the same rows.
-    advisory: &'static [u32],
-    /// Retired numbers that no request may carry, because what is done without them is not what the request asks for.
-    binding: &'static [u32],
-    reserved: Vec<ReservedRange>,
-    fields: HashMap<u32, FieldSchema>,
-    /// One bit for each oneof of the message.
-    choices: u64,
+    /// The number of each field, in the order of `fields`.
+    numbers: Vec<u32>,
+    fields: Vec<FieldSchema>,
     admit: Option<AdmitReply>,
 }
 
 struct FieldSchema {
     /// The place of a message field's type in [`Schemas::messages`].
     child: Option<usize>,
-    /// The bit of the oneof that the field is an arm of, or zero.
-    choice: u64,
     memory: FieldMemory,
     /// Whether the field holds the queries of a read, of which there are at most [`MAX_QUERIES`].
     queries: bool,
@@ -164,17 +166,14 @@ impl MessageSchema {
     fn of(
         name: &str, message: DescriptorProto, children: &Children<'_>, admission: &HashMap<String, AdmitReply>,
     ) -> Self {
-        let fields: HashMap<u32, FieldSchema> = message.field.into_iter().map(|field| {
-            // protoc declares an optional scalar as a oneof of its own, whose absence is no choice.
-            let choice = field.oneof_index.filter(|_| !field.proto3_optional()).map_or(0, |index| 1 << index);
+        let (numbers, fields) = message.field.into_iter().map(|field| {
             let child = (field.r#type() == Type::Message)
                 .then(|| *children.places.get(field.type_name()).expect("a message field has a declared type"));
             let size = child.map_or(0, |_| *children.sizes.get(field.type_name()).expect("a declared message has a size"));
             let memory = FieldMemory::of(&field, size, children.maps.contains(field.type_name()));
             let queries = matches!(name, ".rtdb.data.v1.ReadRequest" | ".rtdb.data.v1.SealedReadRequest") && field.name() == "queries";
-            (field.number() as u32, FieldSchema { child, choice, memory, queries })
-        }).collect();
-        let choices = fields.values().fold(0, |choices, field| choices | field.choice);
+            (field.number() as u32, FieldSchema { child, memory, queries })
+        }).unzip();
         let critical = match name {
             ".rtdb.data.v1.EdepEvidence" => vec![2],
             ".rtdb.data.v1.CutCertificate" => vec![17],
@@ -188,24 +187,8 @@ impl MessageSchema {
             ".rtdb.cell.v1.RestoreDone" => vec![7, 8, 9, 10, 11],
             _ => Vec::new(),
         };
-        let advisory: &[u32] = match name {
-            // observe_receiver_clock and custody_release_evidence.
-            ".rtdb.v1.QueryRequest" => &[6, 7],
-            // custody_release_evidence.
-            ".rtdb.v1.ChangesRequest" => &[11],
-            _ => &[],
-        };
-        let binding: &[u32] = match name {
-            // offset: the page would begin at the first contributor again.
-            ".rtdb.data.v1.Query.CountContributors" => &[4],
-            // keyset: the page would begin at the first subject again.
-            ".rtdb.data.v1.FamilyMemberPageRequest" => &[4],
-            // grants: the tenants it names would not be admitted.
-            ".rtdb.cell.v1.AttachRequest" => &[4],
-            _ => &[],
-        };
         let admit = admission.get(name).copied();
-        Self { critical, advisory, binding, reserved: message.reserved_range, fields, choices, admit }
+        Self { name: name.trim_start_matches('.').to_owned(), critical, numbers, fields, admit }
     }
 }
 
@@ -215,20 +198,30 @@ fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
         .ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {name}")))
 }
 
-#[derive(Clone, Copy)]
+/// What the message is. Every kind is refused for a field that its table does not have.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Check {
-    RetiredFields,
-    /// A request. A choice that this build does not know is refused, because an absent one has a meaning of its own.
+    /// Refused before anything is done for it.
     Request,
-    /// A request whose retired fields its decoder ignores, unless one is critical or binding.
-    Choices,
+    /// The details of a refusal, whose evidence its reader admits.
+    Refusal,
     Reply,
 }
 
-impl Check {
-    fn refuses_retired(self) -> bool { !matches!(self, Self::Choices) }
-
-    fn refuses_unknown_choice(self) -> bool { matches!(self, Self::Request | Self::Choices) }
+/// The refusal of a message for the field `number`, which would be lost. What an answer that cannot be read tells of is
+/// unknown, so its refusal never says that nothing was applied.
+fn unread(schema: &MessageSchema, number: u32, mode: Check) -> Status {
+    let request = crate::status::unread_field_status(&schema.name, number);
+    if mode == Check::Request {
+        return request;
+    }
+    let status = rtdb_wire::grpc::anomaly(Anomaly::from_code(UNREAD_ANSWER, request.message()).with_prior_use_unknown());
+    let refusal = data::Refusal::new(Reason::InvalidRequest(InvalidRequest {
+        unread: Some(UnreadField { message: schema.name.clone(), number }), ..Default::default()
+    }), data::RefusalEffect::MayHaveApplied);
+    Status::with_details_and_metadata(
+        status.code(), status.message(), refusal.encode_to_vec().into(), status.metadata().clone(),
+    )
 }
 
 // Bound this traversal before Prost's own recursion checks run.
@@ -240,28 +233,22 @@ fn malformed_reply(error: prost::DecodeError) -> Status {
 
 fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Result<Walked, Status> {
     let mut fields = bytes;
-    let (mut chosen, mut unknown) = (0, false);
     let (mut walked, mut queries) = (Walked::default(), 0);
     while !fields.is_empty() {
         let (tag, wire) = decode_key(&mut fields).map_err(malformed_reply)?;
-        if schema.critical.contains(&tag) {
-            return Err(crate::status::edep_refusal(super::certificate::unsupported_extension()));
-        }
-        let retired = schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32)));
-        if retired && (mode.refuses_retired() && !schema.advisory.contains(&tag) || schema.binding.contains(&tag)) {
-            return Err(Status::invalid_argument("Message carries a retired protobuf field"));
-        }
-        let field = schema.fields.get(&tag);
-        chosen |= field.map_or(0, |field| field.choice);
-        unknown |= field.is_none() && !retired;
-        let memory = field.map_or(FieldMemory::default(), |field| field.memory);
+        let field = match field_at(&schema.numbers, &schema.critical, tag) {
+            Ok(place) => &schema.fields[place],
+            Err(Outside::Extension) => return Err(crate::status::edep_refusal(super::certificate::unsupported_extension())),
+            Err(Outside::NoField) => return Err(unread(schema, tag, mode)),
+        };
+        let memory = field.memory;
         walked.memory = walked.memory.saturating_add(memory.each);
-        if field.is_some_and(|field| field.queries) {
+        if field.queries {
             queries += 1;
             walked.too_many_queries |= queries > MAX_QUERIES;
         }
         if wire == WireType::LengthDelimited
-            && let Some(nested) = field.and_then(|field| field.child)
+            && let Some(nested) = field.child
         {
             let remaining = depth.checked_sub(1)
                 .ok_or_else(|| Status::invalid_argument("Protobuf message nesting is too deep"))?;
@@ -281,45 +268,37 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
             }
         }
     }
-    if mode.refuses_unknown_choice() && unknown && chosen != schema.choices {
-        return Err(Status::invalid_argument("Message leaves a choice open and carries a field that this build does not know"));
-    }
     if let (Check::Reply, Some(admit)) = (mode, schema.admit) {
         admit(bytes)?;
     }
     Ok(walked)
 }
 
-fn check_request<M: Name>(bytes: &[u8], mode: Check) -> Result<Walked, Status> {
-    let walked = check(bytes, schema::<M>()?, mode, PROTO_RECURSION_LIMIT)?;
+/// Rejects a request that carries a field which its table, or that of a message in it, does not have, before Prost decodes it.
+pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
+    let walked = check(bytes, schema::<M>()?, Check::Request, PROTO_RECURSION_LIMIT)?;
     // The bytes of a request may stay with the message, whose fields point into them.
     let own = bytes.len().saturating_add(size_of::<M>() + TEXT_BYTES);
     Ok(Walked { memory: walked.memory.saturating_add(own), ..walked })
 }
 
-/// Rejects reserved numbers, except the advisory ones, and unknown choices in a request and its declared message fields before Prost decodes it.
-pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
-    check_request::<M>(bytes, Check::Request)
-}
-
-/// Rejects a request, or a message in it, that leaves a oneof without an arm and carries a field unknown to this build. Prost
-/// drops the field, so a new arm would pass for the absent choice: a read at a cut that a later build can name would answer the head.
-pub fn check_request_choices<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
-    check_request::<M>(bytes, Check::Choices)
-}
-
 /// Decodes the wire shape for status relays. Client code uses `crate::status::decode_refusal`.
 pub fn decode_refusal(bytes: &[u8]) -> Result<data::Refusal, Status> {
-    check(bytes, schema::<data::Refusal>()?, Check::RetiredFields, PROTO_RECURSION_LIMIT)?;
+    check(bytes, schema::<data::Refusal>()?, Check::Refusal, PROTO_RECURSION_LIMIT)?;
     data::Refusal::decode(bytes).map_err(malformed_reply)
 }
 
-pub(crate) struct CheckedReplyCodec<W, R> {
+/// The codec of a client. An answer with a field that this build does not have is refused, and never taken without it.
+pub struct CheckedReplyCodec<W, R> {
     prost: ProstCodec<W, R>,
 }
 
+impl<W, R> Default for CheckedReplyCodec<W, R> {
+    fn default() -> Self { Self::new() }
+}
+
 impl<W, R> CheckedReplyCodec<W, R> {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self { prost: ProstCodec::new() }
     }
 }
@@ -340,7 +319,7 @@ impl<W: Message + Send + 'static, R: Name + Default + Send + 'static> Codec for 
     }
 }
 
-pub(crate) struct CheckedReply<R> {
+pub struct CheckedReply<R> {
     schema: Result<&'static MessageSchema, Status>,
     message: PhantomData<R>,
 }
@@ -361,8 +340,16 @@ impl<R: Message + Default> Decoder for CheckedReply<R> {
 mod tests {
     use super::*;
     use crate::{evidence::certificate::UNSUPPORTED_CUT_EXTENSION, status};
-    use data::{edep_evidence::Observation, refusal::Reason};
+    use data::edep_evidence::Observation;
     use prost::encoding::bytes::encode;
+
+    fn assert_unread(status: Status, message: &str, number: u32, effect: data::RefusalEffect) {
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
+        let refusal = status::decode_refusal(&status).unwrap().unwrap();
+        assert_eq!(refusal, data::Refusal::new(Reason::InvalidRequest(InvalidRequest {
+            unread: Some(UnreadField { message: message.into(), number }), ..Default::default()
+        }), effect));
+    }
 
     fn check_reply<R: Name>(reply: R) -> Result<(), Status> {
         check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply, PROTO_RECURSION_LIMIT).map(drop)
@@ -509,27 +496,28 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_arm_of_a_choice_never_passes_for_an_absent_choice() {
+    fn a_field_that_the_build_does_not_have_is_named_wherever_it_stands() {
         let unknown = |mut request: Vec<u8>| { encode(4000, &vec![1], &mut request); request };
         let head = data::ReadRequest { database: "orders".into(), writer_epoch: Some(3), ..Default::default() };
         let named = data::ReadRequest { selector: Some(data::read_request::Selector::At(7)), ..head.clone() };
-        let checks = [check_request_choices::<data::ReadRequest>, check_request_fields::<data::ReadRequest>];
-        for check in checks {
-            check(&head.encode_to_vec()).unwrap();
-            check(&unknown(named.encode_to_vec())).unwrap();
-            assert_eq!(check(&unknown(head.encode_to_vec())).unwrap_err().code(), tonic::Code::InvalidArgument);
+        let checked = check_request_fields::<data::ReadRequest>;
+        for request in [head.encode_to_vec(), named.encode_to_vec()] {
+            checked(&request).unwrap();
+            assert_unread(checked(&unknown(request)).unwrap_err(), "rtdb.data.v1.ReadRequest", 4000, data::RefusalEffect::NotApplied);
         }
         let mut nested = Vec::new();
         encode(3, &unknown(Vec::new()), &mut nested);
-        assert!(check_request_choices::<data::ReadRequest>(&nested).is_err(), "a query of an unknown shape");
+        assert_unread(checked(&nested).unwrap_err(), "rtdb.data.v1.Query", 4000, data::RefusalEffect::NotApplied);
         let mut retired = head.encode_to_vec();
         prost::encoding::bool::encode(19, &true, &mut retired);
-        check_request_choices::<data::ReadRequest>(&retired).unwrap();
-        assert!(decode_refusal(&unknown(Vec::new())).is_ok(), "a reply may grow");
+        assert_unread(checked(&retired).unwrap_err(), "rtdb.data.v1.ReadRequest", 19, data::RefusalEffect::NotApplied);
+        assert_unread(
+            decode_refusal(&unknown(Vec::new())).unwrap_err(), "rtdb.data.v1.Refusal", 4000, data::RefusalEffect::MayHaveApplied,
+        );
     }
 
     #[test]
-    fn a_request_that_asks_for_something_else_in_a_retired_field_is_refused_whatever_checks_it() {
+    fn a_retired_field_is_refused_whatever_it_asked_for() {
         use crate::cell::v1 as cell;
 
         fn refused<M: Name>(tag: u32, nested: &[u32]) {
@@ -540,9 +528,9 @@ mod tests {
                 encode(*outer, &bytes, &mut envelope);
                 bytes = envelope;
             }
-            for check in [check_request_choices::<M>, check_request_fields::<M>] {
-                assert_eq!(check(&bytes).unwrap_err().message(), "Message carries a retired protobuf field", "{} {tag}", M::NAME);
-            }
+            let refusal = status::decode_refusal(&check_request_fields::<M>(&bytes).unwrap_err()).unwrap().unwrap();
+            assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(InvalidRequest { unread: Some(UnreadField { number, .. }), .. }))
+                if number == tag), "{} {tag}", M::NAME);
         }
         refused::<cell::AttachRequest>(4, &[]);
         refused::<data::FamilyMemberPageRequest>(4, &[]);
@@ -550,9 +538,8 @@ mod tests {
         refused::<data::SealedReadRequest>(4, &[3, 27]);
         refused::<data::FamilyMemberPageRequest>(4, &[2, 3, 27]);
 
-        let mut ignored = Vec::new();
-        encode(8, &b"evidence".to_vec(), &mut ignored);
-        check_request_choices::<data::ReadRequest>(&ignored).unwrap();
+        // It asked only for evidence beside the same rows.
+        refused::<data::ReadRequest>(8, &[]);
     }
 
     #[test]
@@ -564,7 +551,7 @@ mod tests {
         checked(&request).unwrap();
         let mut retired = request.clone();
         encode(11, &Vec::new(), &mut retired);
-        assert_eq!(checked(&retired).unwrap_err().message(), "Message carries a retired protobuf field");
+        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.TransactRequest", 11, data::RefusalEffect::NotApplied);
         let nested = |tags: &[u32], leaf: Vec<u8>| tags.iter().rev().fold(leaf, |body, tag| {
             let mut outer = Vec::new();
             encode(*tag, &body, &mut outer);
@@ -615,7 +602,7 @@ mod placed_wire_tests {
         assert!(check_request_fields::<data::ChangesCommand>(&[10, 0]).is_ok());
         let refusal = check_request_fields::<data::ChangesCommand>(&command).unwrap_err();
         assert_eq!(refusal.code(), tonic::Code::InvalidArgument);
-        assert_eq!(refusal.message(), "Message carries a retired protobuf field");
+        assert!(refusal.message().contains("rtdb.data.v1.ChangesOpen"));
     }
 
     #[test]

@@ -9,7 +9,6 @@ use tonic::{
     codec::Codec,
     server::{Grpc, ServerStreamingService, StreamingService, UnaryService},
 };
-use tonic_prost::ProstCodec;
 
 pub(crate) type HttpReply = BoxFuture<'static, Result<http::Response<tonic::body::Body>, Infallible>>;
 
@@ -27,11 +26,6 @@ pub(crate) fn grpc<C: Codec>(codec: C, decode: Option<usize>, encode: Option<usi
 /// A codec that charges each request before it decodes it. A codec by itself has a budget of its own.
 pub(crate) trait Charging: Sized {
     fn charging(self, memory: DecodeMemory) -> Self;
-}
-
-/// The administrative calls that Prost decodes unchecked take at most 1 MiB.
-impl<Reply, Request> Charging for ProstCodec<Reply, Request> {
-    fn charging(self, _: DecodeMemory) -> Self { self }
 }
 
 /// Where the requests of a call are charged, by the shape of the call.
@@ -117,7 +111,7 @@ macro_rules! streaming_route {
 
 macro_rules! unary_route {
     ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {
-        $crate::dispatch::unary_route!($service, $request, $handler, $req, $reply, $crate::protocol::decode::data::RequestCodec::default())
+        $crate::dispatch::unary_route!($service, $request, $handler, $req, $reply, $crate::protocol::decode::data::CheckedRequestCodec::default())
     };
     ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {
         $crate::dispatch::unary_route!(

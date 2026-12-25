@@ -15,6 +15,8 @@ mod cut;
 pub mod holds;
 #[path = "../../../rust/crates/wire/src/told/reach.rs"]
 pub mod reach;
+#[path = "../../../rust/crates/wire/src/told/table.rs"]
+pub mod table;
 #[path = "../../../rust/crates/wire/src/told/unit.rs"]
 mod unit;
 #[path = "../../../rust/crates/typed/src/fence/issued.rs"]

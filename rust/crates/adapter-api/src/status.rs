@@ -34,6 +34,7 @@
 //! | a reaction cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Wait until the head reaches it. No position is told. |
 //! | `rtdb/stale-work-bound-lowered` | native service only, `BOUND_LOWERED` | with other values | Read the bound, and name one that is not below it under a new retry key. |
 //! | `rtdb.adapter/database-end-not-current`, `rtdb.adapter/regional-head-not-current` | never on the wire: [`crate::evidence`] returns them to its caller | with other values | Ask for the statement again, with a new challenge. |
+//! | `rtdb.adapter/unread-answer` | never sent: a client answers it for a reply with a field that it does not have | as it is | Ask what became of a write under its retry key, with a client that has the field. |
 //!
 //! # Refusals that are never repeated, on purpose
 //!

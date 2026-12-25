@@ -19,6 +19,7 @@ pub(super) trait CheckedRequest: Name + Default + Send + 'static {
     fn refusal(error: Anomaly) -> Anomaly { error }
 }
 
+impl CheckedRequest for proto::CapabilitiesRequest {}
 impl CheckedRequest for proto::QueryRequest {}
 impl CheckedRequest for proto::ChangesRequest {}
 impl CheckedRequest for proto::TxStatusRequest {}
@@ -112,12 +113,12 @@ mod tests {
     }
 
     #[test]
-    fn a_read_that_asks_for_retired_evidence_beside_its_rows_answers_the_rows() {
+    fn a_read_that_asks_for_retired_evidence_beside_its_rows_is_refused_too() {
         let query = proto::QueryRequest { database: "orders".into(), ..Default::default() };
         for tag in [6, 7] {
-            assert_eq!(checked::<proto::QueryRequest>(with(&query, |frame| encoding::bool::encode(tag, &true, frame)), &DecodeMemory::alone()).unwrap(), query);
+            assert_refused::<proto::QueryRequest>(with(&query, |frame| encoding::bool::encode(tag, &true, frame)), false);
         }
         let changes = proto::ChangesRequest { database: "orders".into(), ..Default::default() };
-        assert_eq!(checked::<proto::ChangesRequest>(with(&changes, |frame| encoding::bool::encode(11, &true, frame)), &DecodeMemory::alone()).unwrap(), changes);
+        assert_refused::<proto::ChangesRequest>(with(&changes, |frame| encoding::bool::encode(11, &true, frame)), false);
     }
 }
