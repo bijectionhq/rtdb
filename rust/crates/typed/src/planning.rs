@@ -877,7 +877,8 @@ pub struct JoinAccessInputs {
     pub rows: bool,
     /// The right relation discloses rows only one at a time.
     pub per_row: bool,
-    /// The probed index is unique and its only unbound field is the join key.
+    /// The probed index is unique and its only unbound field is the join key, over all places that the reader sees. A unique
+    /// condition holds at one place, so it says this only where the key fixes the place of its row too.
     pub unique_point: bool,
     /// The reading transaction staged writes to the right relation. A
     /// grouped read measures committed facts only, so it would miss them.

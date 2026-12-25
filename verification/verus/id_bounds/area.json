@@ -1,0 +1,117 @@
+{
+  "summary": "The bounds that a query over rows puts on ids. A read of single rows looks up every row that the terms of its filter can take: each such row has one of the named ids. A page that ended early is held as the whole answer to its query over just the keys that it looked at: the bound adds none and loses none, and it is used only where ids tell how far the page got.",
+  "caller_sources": [
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/recorded_answer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "point_ids",
+    "--verify-module",
+    "early_page"
+  ],
+  "required_functions": {
+    "proof::point_ids::ids_of": "rust/crates/typed/src/read/point_ids.rs",
+    "proof::point_ids::bound": "rust/crates/typed/src/read/point_ids.rs",
+    "proof::point_ids::one_id": "rust/crates/typed/src/read/point_ids.rs",
+    "proof::point_ids::point_ids": "rust/crates/typed/src/read/point_ids.rs",
+    "proof::point_ids::ids_compare": "rust/crates/typed/src/read/point_ids.rs",
+    "proof::early_page::ids_tell_how_far": "rust/crates/typed/src/recorded_answer/early_page.rs",
+    "proof::early_page::through": "rust/crates/typed/src/recorded_answer/early_page.rs",
+    "proof::early_page::one_place_walks_by_id": "rust/crates/typed/src/recorded_answer/early_page.rs",
+    "proof::early_page::the_bound_holds_what_was_met": "rust/crates/typed/src/recorded_answer/early_page.rs",
+    "proof::early_page::a_term_joins": "rust/crates/typed/src/recorded_answer/early_page.rs"
+  },
+  "controls": {
+    "a_value_that_is_no_id_is_skipped": {
+      "defect": "A list with a value that is no id is taken for the ids that are left of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "find": "                    _ => return None,\n                }\n                at += 1;",
+          "replace": "                    _ => {}\n                }\n                at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "function": "ids_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "two_wide_bounds_name_one_id": {
+      "defect": "Two bounds that leave more than one id are read as the first id alone, and the other rows are missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "find": "matches!(lex::compare(below.as_slice(), end.as_slice()), Ordering::Equal)",
+          "replace": "matches!(lex::compare(below.as_slice(), end.as_slice()), Ordering::Equal | Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/point_ids.rs",
+          "function": "one_id",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cursor_inside_a_row_is_held": {
+      "defect": "A page that ended between two slices of a row is held as if it had shown all of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "find": "Some(at) => at == i64::MAX, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "function": "ids_tell_how_far",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_of_another_place_is_held": {
+      "defect": "A page is held by a cursor that names a place outside of its query.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "find": "places == 1 && named && whole",
+          "replace": "places == 1 && whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "function": "ids_tell_how_far",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ascending_page_is_held_without_its_bound": {
+      "defect": "An early page is held for keys that it never looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "find": "    terms.push(bound);",
+          "replace": "    if descending { terms.push(bound); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/early_page.rs",
+          "function": "through",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}

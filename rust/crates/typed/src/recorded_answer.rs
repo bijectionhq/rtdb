@@ -11,11 +11,11 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_index::{derive::signed, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload}, section::{SectionKey, Sign, WideSummary}, total};
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
-use crate::filter::{Column, Compare, Filter, NamedPlaces, ValidSelect, WitnessSelection};
+use crate::filter::{NamedPlaces, ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
-    model::{Defined, F64, IndexKind, Row, TableDef, TableName, Value},
+    model::{Defined, F64, IndexKind, Row, TableDef, TableName},
     query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe},
     read::{Admission, KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
     seek,
@@ -24,8 +24,10 @@ use crate::{
     workspace::Workspace,
 };
 
+mod early_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recordable;
+use early_page::{ids_tell_how_far, through};
 use recordable::{Asked, Compared, recordable};
 
 /// What `query` asks for, as far as holding its answer goes. `indexed` says that a registry names its places.
@@ -935,23 +937,12 @@ fn section_position(cursor: &crate::query::SectionCursor) -> &SectionPosition {
 fn through_cursor<R>(query: &Query, answer: &Answer<R>) -> Option<Query> {
     let Answer::Rows { resume: Some(cursor), .. } = answer else { return None; };
     let (key, start) = primary_position(cursor)?;
-    if start.is_some_and(|start| start != i64::MAX) { return None; }
     let (place, id) = rtdb_value::place::split_key(key)?;
     let places = query.predicate.closed_places()?;
-    if places.len() != 1 || !places.contains(place) { return None; }
+    if !ids_tell_how_far(places.len(), places.contains(place), start) { return None; }
     let descending = matches!(&query.shape, Shape::Rows { order, .. } if order.first().is_some_and(|key| key.descending));
-    let through = Filter::Compare {
-        column: Column::Id, op: if descending { Compare::Ge } else { Compare::Le }, value: Value::Id(id.to_vec()),
-    };
     let mut query = query.clone();
-    query.predicate.filter = Some(match query.predicate.filter.take() {
-        None => through,
-        Some(Filter::And(mut terms)) => {
-            terms.push(through);
-            Filter::And(terms)
-        }
-        Some(filter) => Filter::And(vec![filter, through]),
-    });
+    query.predicate.filter = Some(through(query.predicate.filter.take(), id.to_vec(), descending));
     Some(query)
 }
 
@@ -1014,6 +1005,7 @@ fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{filter::{Column, Compare, Filter}, model::Value};
     use crate::{filter::{OrderKey, Predicate}, query::Projection};
     use rtdb_value::coord::Cut;
 

@@ -50,7 +50,7 @@ use crate::planning::{
 };
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
-    filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, NamedPlaces, Predicate, ValidSelect},
+    filter::{Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, NamedPlaces, Predicate, ValidSelect},
     index_projection::{ordered_slices, section_key},
     key_walk,
     maintained::{RankedIndexVersion, TextCorpusMode},
@@ -91,6 +91,8 @@ mod page_bytes;
 mod page_cuts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_room;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod point_ids;
 mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_reach;
@@ -111,6 +113,7 @@ use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
 use page_bytes::{PageBytes, Room};
+use point_ids::point_ids;
 use reader_reach::{Opens, Sight, opens, serves_in_order};
 
 /// The caller's managed writer scope, when the request names an epoch.
@@ -170,19 +173,9 @@ pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>
         Filter::And(terms) => terms.as_slice(),
         term => std::slice::from_ref(term),
     };
-    let ids = terms.iter().find_map(|term| {
-        if let Filter::In { column: Column::Id, values } = term
-            && !(1..=4096).contains(&values.len())
-        {
-            return None;
-        }
-        match term {
-            Filter::Compare { .. } | Filter::In { .. } => term.pinned_ids(),
-            _ => None,
-        }
-    }).or_else(|| Filter::only_id(terms).map(|id| BTreeSet::from([id.to_vec()])))?;
+    let ids: BTreeSet<&Vec<u8>> = point_ids(terms)?.into_iter().collect();
     Some(predicate.places.iter().flat_map(|place| {
-        ids.iter().map(move |id| (place.clone(), id.clone()))
+        ids.iter().map(move |id| (place.clone(), (*id).clone()))
     }).collect())
 }
 
@@ -4301,7 +4294,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
 #[cfg(test)]
 mod point_keys_tests {
     use super::*;
-    use crate::{filter::Compare, query::Projection};
+    use crate::{filter::{Column, Compare}, query::Projection};
 
     #[test]
     fn spatial_batches_reuse_empty_and_partial_timelines_only_until_eviction() {
@@ -4394,6 +4387,7 @@ mod point_keys_tests {
 #[cfg(test)]
 mod ranked_access_tests {
     use super::*;
+    use crate::filter::Column;
 
     #[test]
     fn a_place_label_scope_opens_only_the_places_it_admits_whole() {

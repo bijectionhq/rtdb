@@ -279,7 +279,8 @@ pub fn compose_computed(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinSpec {
     pub mode: Mode,
-    /// True iff the right join key is unique (at most one partner per left tuple).
+    /// True iff the right join key is unique (at most one partner per left tuple) over all places that the reader sees.
+    /// A unique condition holds at one place, so it says this only where the key fixes the place of its row too.
     pub right_unique: bool,
     /// True iff the join streams pairs directly (binary equijoin page) rather than folding a chain.
     pub streaming: bool,

@@ -1,0 +1,126 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+pub mod bound;
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+pub mod decimal_order;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+pub mod ordered;
+#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+pub mod field;
+#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+pub mod order;
+#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+pub mod value;
+pub mod index_key {
+    pub use crate::bound::*;
+    pub use crate::field::{self, Scalar};
+    pub use crate::value::{self, FieldValue};
+    pub use crate::order::compare_scalars;
+}
+#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+pub mod algebra_heap;
+pub mod algebra { pub use crate::algebra_heap as heap; }
+
+#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+pub mod selection;
+#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+pub mod page;
+#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+pub mod position;
+#[path = "../../../rust/crates/typed/src/ordered_merge/keyset.rs"]
+pub mod keyset;
+pub mod ordered_merge { pub use crate::{keyset, page, position}; }
+
+#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+pub mod term;
+
+pub mod seek { pub use crate::term; }
+
+#[path = "../filter_meaning/leaf.rs"]
+pub mod leaf;
+
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+pub mod alike;
+use alike::alike;
+#[path = "../typed_value_order/outside.rs"]
+mod outside;
+use outside::{unkeyed, unkeyed_order};
+
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+pub mod value_order;
+
+/// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
+/// the crate's. Only what it hands to `leaf` and `cells` has another carrier here.
+pub mod filter {
+    pub use crate::{leaf, meaning, needs};
+    use vstd::prelude::*;
+    use crate::model::Value;
+
+    verus! {
+    #[derive(Clone, Copy)]
+    pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
+    pub enum Column { Id, Units, ValidFrom, ValidTo, Expires, Field(u64) }
+    pub struct OrderKey { pub column: Column, pub descending: bool }
+    pub struct Keyset(pub Vec<Value>);
+    pub enum KeysetSide { After, Through }
+    pub struct IndexedMembership(pub u64);
+    pub struct PlaceSetUnion(pub u64);
+    pub enum Filter {
+        Compare { column: Column, op: Compare, value: Value },
+        In { column: Column, values: Vec<Value> },
+        Prefix { column: Column, prefix: Value },
+        IsNull(Column),
+        Contains { column: Column, value: Value },
+        Keyset { order: Vec<OrderKey>, key: Keyset, side: KeysetSide },
+        And(Vec<Filter>),
+        Or(Vec<Filter>),
+        Not(Box<Filter>),
+        PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
+        PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
+    }
+    }
+}
+
+#[path = "../typed_value_order/model.rs"]
+pub mod model;
+
+#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+pub mod index_value;
+
+#[path = "../../../rust/crates/typed/src/filter/meaning.rs"]
+pub mod meaning;
+
+#[path = "../../../rust/crates/typed/src/filter/needs.rs"]
+pub mod needs;
+
+#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+pub mod key_walk;
+#[path = "../../../rust/crates/value/src/place/key.rs"]
+pub mod place_key;
+pub mod place { pub use crate::place_key::row_key_spec; }
+
+#[path = "../../../rust/crates/typed/src/read/point_ids.rs"]
+pub mod point_ids;
+pub mod read { pub use crate::point_ids; }
+
+#[path = "../../../rust/crates/typed/src/recorded_answer/early_page.rs"]
+pub mod early_page;
+
+fn main() {}
