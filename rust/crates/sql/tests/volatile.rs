@@ -72,6 +72,33 @@ async fn sql_rejects_expression_only_random_calls() {
     }
 }
 
+/// (Unrun.) An ON that fails for a pair fails with the first draw of that pair, and nothing draws a second one.
+#[test]
+fn a_join_condition_that_fails_draws_once_for_a_pair() {
+    let effects = || rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(3),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let probe = "SELECT GEN_RANDOM_UUID()";
+    let det = effects();
+    let effects_of = det.effects();
+    let reference = det.block_on(async move {
+        let mut drawn = Vec::new();
+        for _ in 0..4 { drawn.push(query_with(probe, Some(&effects_of)).await.unwrap()); }
+        drawn
+    });
+    let det = effects();
+    let effects_of = det.effects();
+    det.block_on(async move {
+        // The text of a UUID is no number, so the condition fails for each of the two pairs.
+        let failing = "SELECT a.x FROM (VALUES (1), (2)) AS a(x) JOIN (VALUES (1), (2)) AS b(y) \
+            ON a.x = b.y AND CAST(CAST(GEN_RANDOM_UUID() AS TEXT) AS BIGINT) = a.x";
+        assert!(query_with(failing, Some(&effects_of)).await.is_err());
+        let after = query_with(probe, Some(&effects_of)).await.unwrap();
+        assert!(reference[1..=2].contains(&after), "a pair was drawn twice");
+    });
+}
+
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

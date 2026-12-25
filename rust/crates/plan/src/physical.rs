@@ -193,6 +193,8 @@ fn projection_source(projections: &[NamedExpr], id: ColumnId) -> Option<ColumnId
     projections.iter().find(|projection| projection.field.id == id)?.expr.direct_column_id()
 }
 
+/// Whether a second run of `input` gives the same rows. The top-k window opens its input again when its memory runs out, so
+/// nothing here computes a value: columns are copied, a stored scan has no predicate and literal bounds, and rows are literals.
 fn replayable(mut input: &PhysicalNode) -> bool {
     loop {
         match input.operator() {
@@ -547,6 +549,24 @@ mod tests {
             limit.order,
             WindowNumericOrder::Single([WindowNumericOrderColumn { position: 1, float: false, descending: false, nulls_first: false }]),
         );
+
+        // A drawn column makes another input of a second run.
+        let number = Field { data_type: LogicalType::Scalar(ScalarType::F64), ..i64_field(3, "r") };
+        let drawn = Arc::new(Arc::clone(&scan).extend(vec![NamedExpr {
+            field: number, expr: Expr::call(crate::ScalarId::Random, vec![]).unwrap(),
+        }]).unwrap());
+        let drawn_window = Arc::new(Relation::new(
+            drawn.schema().concat(&Schema::new(vec![rn.clone()]).unwrap()).unwrap(),
+            RelationNode::Window {
+                input: drawn,
+                partition_by: vec![part.id],
+                order_by: order_by.clone(),
+                expressions: vec![WindowExpr { field: rn.clone(), function: WindowFunction::RowNumber }],
+            },
+        ).unwrap());
+        let filtered = Arc::new(drawn_window.filter(Expr::binary(BinaryOp::LtEq, rn.expression(), Expr::Literal(Value::I64(5)))).unwrap());
+        let lowered = PhysicalNode::lower(filtered);
+        assert!(matches!(lowered.operator(), PhysicalOperator::Filter { row_number_limit: None, .. }));
 
         let sorted = Arc::new(Relation::new(
             scan.schema().clone(),

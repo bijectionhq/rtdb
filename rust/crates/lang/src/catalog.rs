@@ -650,6 +650,8 @@ pub struct FunctionCatalog {
     by_name: BTreeMap<String, Resolved>,
     scalars: BTreeMap<ScalarId, FunctionDef>,
     defer_bind_fold: BTreeSet<ScalarId>,
+    /// The names of the functions that draw a value ([`Volatility::Volatile`]).
+    drawing: Vec<&'static str>,
     aggregates: BTreeMap<AggregateId, AggregateDef>,
     windows: BTreeMap<WindowId, WindowDef>,
     tables: BTreeMap<TableFnId, TableFnDef>,
@@ -673,6 +675,13 @@ impl FunctionCatalog {
     /// Surface-free name lookup (expects already-canonical lowercase snake_case spelling).
     pub fn resolve(&self, name: &str) -> Option<Resolved> {
         self.by_name.get(name).copied()
+    }
+
+    /// Whether a statement of this text may draw a value. No is certain: a call of a volatile function writes its name, and the
+    /// text of an inline XTQL query may write it with escapes. Yes may be wrong, as for a string that holds such a name.
+    pub fn may_draw(&self, text: &str) -> bool {
+        self.drawing.iter().copied().chain(["xtql"])
+            .any(|name| text.as_bytes().windows(name.len()).any(|part| part.eq_ignore_ascii_case(name.as_bytes())))
     }
 
     /// Whether folding may descend into this callable and evaluate its literal operands.
@@ -929,6 +938,7 @@ impl FunctionCatalogBuilder {
 
     pub fn build(self) -> Result<FunctionCatalog> {
         let mut by_name = BTreeMap::new();
+        let mut drawing = Vec::new();
         let mut scalars = BTreeMap::new();
         let mut aggregates = BTreeMap::new();
         let mut windows = BTreeMap::new();
@@ -947,6 +957,9 @@ impl FunctionCatalogBuilder {
         for def in self.scalars {
             let id = def.id;
             register_names(&def.names, Resolved::Scalar(id))?;
+            if matches!(&def.body, Body::Compute(overloads) if overloads.iter().any(|overload| overload.volatility.is_volatile())) {
+                drawing.extend(def.names.all_names());
+            }
             if scalars.insert(id, def).is_some() {
                 return Err(Anomaly::from_code(crate::errors::CATALOG_ID_CLASH, format!("Duplicate scalar id {id:?}")));
             }
@@ -977,6 +990,7 @@ impl FunctionCatalogBuilder {
             by_name,
             scalars,
             defer_bind_fold: self.defer_bind_fold,
+            drawing,
             aggregates,
             windows,
             tables,

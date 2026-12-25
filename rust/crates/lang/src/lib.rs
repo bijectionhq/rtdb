@@ -203,6 +203,21 @@ mod tests {
 
     /// (Unrun.)
     #[test]
+    fn a_text_that_may_draw_names_a_volatile_function() {
+        let catalog = FunctionCatalog::shared_builtins();
+        for text in [
+            "INSERT INTO docs (_id) VALUES (gen_random_uuid())", "DELETE FROM docs WHERE RaNdOm() < 0.5",
+            "UPDATE docs SET v = pg_catalog.\"random\"()", "INSERT INTO docs XTQL ($$(rel [{:_id 1}] [_id])$$)",
+        ] {
+            assert!(catalog.may_draw(text), "{text}");
+        }
+        for text in ["", "INSERT INTO docs (_id) VALUES (1)", "DELETE FROM docs WHERE v < CURRENT_TIMESTAMP"] {
+            assert!(!catalog.may_draw(text), "{text}");
+        }
+    }
+
+    /// (Unrun.)
+    #[test]
     fn the_sign_of_a_half_float_leaves_it_a_half_float() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();

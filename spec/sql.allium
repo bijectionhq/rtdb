@@ -292,6 +292,10 @@
 -- The operand of a BETWEEN or an IN is evaluated once for a row, and a subquery that fails to give its rows still fails.
 -- A volatile expression is drawn once for a row. A form that reads it twice, and a page that is evaluated again after a failure, get the value that was drawn, so a repeat never lets a failure go that the first draw had met.
 -- An equality of an ON with a volatile side is no key of the join. It is asked for each pair.
+-- No operator evaluates a volatile expression a second time because an attempt failed: an input that runs again holds no volatile expression, or its rows were kept.
+-- A bound of a period (FOR VALID_TIME, FOR SYSTEM_TIME, FOR PORTION OF) calls no volatile function, because each partition and the write evaluate it for themselves.
+-- A write that may draw a value is resolved at a confirmed basis from the start, so a draw that makes it fail or select nothing is final. Only a conflict with another writer resolves the whole statement again, and then nothing of the first resolution remains.
+-- A read that loses a file before its first page starts again as a whole on the newest root, and draws anew.
 -- A semi join and an anti join ask whether the condition is true for some pair, so a true pair lets the failure of another one go, in whatever order the pairs meet.
 -- A WHERE, an ON, an IS TRUE and the FILTER of an aggregate ask a conjunction only whether it is true. There a conjunct that is false or unknown for a row decides, and a failure counts only where every other conjunct is true. So a condition that is run whole and one that is split into selections fail for the same rows.
 -- The conjuncts of one WHERE run in any order. Those that can fail run last and as one condition. A condition that can fail keeps its join in its written place, and is asked only for pairs.

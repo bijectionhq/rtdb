@@ -315,6 +315,9 @@ impl Program {
         Self::bind(expr, schema, FunctionCatalog::shared_builtins())
     }
 
+    /// Whether a run draws a value that another run does not give again.
+    pub fn draws(&self) -> bool { self.draw_count != 0 }
+
     pub fn root(&self) -> &ProgramNode {
         &self.root
     }

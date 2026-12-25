@@ -14,6 +14,10 @@ pub enum TemporalFilter {
 }
 
 impl TemporalFilter {
+    /// Whether a bound is volatile. Every partition, and the write of the rows that a scan selects, evaluates the bounds for
+    /// itself, so such a bound would name several periods.
+    pub fn is_drawn(&self) -> bool { self.expressions().into_iter().any(Expr::is_volatile) }
+
     pub fn expressions(&self) -> Vec<&Expr> {
         match self { Self::At(at) => vec![at], Self::FromTo { from, to } | Self::Between { from, to } => vec![from, to], _ => vec![] }
     }
@@ -642,6 +646,10 @@ impl Relation {
             RelationNode::Scan(scan) => {
                 if self.schema.fields() != scan.columns { return invalid("Scan columns differ from output schema"); }
                 for expression in scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions()) { expression.validate_columns_with(|_| false)?; }
+                // Each partition evaluates the bounds, and a page that is read again evaluates the predicates again.
+                if scan.valid_time.is_drawn() || scan.system_time.is_drawn() || scan.predicates.iter().any(Expr::is_volatile) {
+                    return invalid("A scan has a volatile bound or predicate");
+                }
             }
             RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. } => {
                 if !self.schema.fields().iter().eq(expressions.iter().map(|expr| &expr.field)) { return invalid("Projection fields differ from output schema"); }

@@ -48,6 +48,8 @@ pub(crate) open spec fn read(txn: Txn, auto_commit: bool, fresh: int) -> (Txn, O
 pub(crate) struct Write {
     /// The client asks for the written rows.
     pub returning: bool,
+    /// The write may draw a value, such as a random number.
+    pub draws: bool,
     /// The optimistic basis, and whether it was found confirmed.
     pub optimistic: int,
     pub found_confirmed: bool,
@@ -65,9 +67,9 @@ pub(crate) open spec fn write(txn: Txn, w: Write) -> Txn {
     };
     if stages(txn.stands) is ReadOnly {
         txn
-    } else if w.returning {
+    } else if confirmed_first(w.returning, w.draws) {
         let next = confirmed(begun, w.fresh);
-        if w.fails { Txn { stands: Stands::Failed, ..next } } else { Txn { shown: true, ..next } }
+        if w.fails { Txn { stands: Stands::Failed, ..next } } else { Txn { shown: next.shown || w.returning, ..next } }
     } else {
         let open = if begun.stands is Unopened {
             Txn { stands: Stands::Staged { confirmed: w.found_confirmed }, at: w.optimistic, ..begun }
@@ -198,6 +200,28 @@ fn an_unconfirmed_answer_is_not_given() {
     assert(nothing is Fresh);
     let failed = judged_at(crate::basis::settled(false, false), Found::Failed);
     assert(failed is Fresh);
+}
+
+/// LAW: a write that draws is resolved once at the basis it has. A failure of it fails the transaction, and a commit after it
+/// is judged at that basis, whatever its resolution came to. So no draw is let go for a better one. A conflict with another
+/// writer resolves the whole commit again, and that has no other cause than the other writer.
+proof fn a_write_that_draws_is_not_tried_twice(txn: Txn, w: Write, found: Found)
+    requires w.draws, !(stages(txn.stands) is ReadOnly),
+    ensures
+        ({
+            let next = write(txn, w);
+            &&& w.fails ==> next.stands is Failed
+            &&& !w.fails ==> next.stands == (Stands::Staged { confirmed: true }) && judged(true, found) is Kept
+        }),
+{
+}
+
+/// The same for a commit whose operations come together. The shell takes no unconfirmed basis for them.
+fn a_commit_that_draws_opens_confirmed(returning: bool, found: Found) {
+    let first = opens_confirmed(returning, true);
+    assert(first);
+    let at = judged_at(crate::basis::settled(first, false), found);
+    assert(at is Kept);
 }
 
 /// The mark of one database in a session's read floor, after each of its submissions in turn. A submission that failed or

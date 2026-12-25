@@ -61,7 +61,7 @@ fn not_distinct(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
     Ok(OrderKey::from_value(a, ctx.timezone)?.not_distinct(&OrderKey::from_value(b, ctx.timezone)?))
 }
 
-/// `===`, which only XTQL has: `Value`'s own `==`. It converts nothing, so numbers of two types differ, it takes the two zeros
+/// `===`: `Value`'s own `==`. XTQL writes it, and an SQL UPDATE asks it whether an assigned value differs from the stored one. It converts nothing, so numbers of two types differ, it takes the two zeros
 /// for one and a NaN for none, and NULL equals NULL. Two sets are never equal here. It is not `Value::is_same`, which tells the
 /// zeros apart, nor the equality of keys and groups.
 fn eval_strict_eq(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

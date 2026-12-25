@@ -1013,6 +1013,15 @@ Bind it again inside the transaction.
 The first `INSERT`, `UPDATE` or `DELETE` of a pipeline outside a transaction closes such a portal too, because the commit at Sync did not check its rows either.
 A pipeline that binds, describes and executes each statement in turn does not change.
 
+=== A statement that draws a random value
+
+A bound of a period (`FOR VALID_TIME`, `FOR SYSTEM_TIME`, `FOR PORTION OF`, and `:for-valid-time` and `:for-system-time` in XTQL) can no longer call `GEN_RANDOM_UUID` or `random`.
+The read of the rows and their write each evaluated the bound for themselves, so a `DELETE` could read one period and a `PATCH` write another.
+Such a statement is refused when it is prepared.
+
+A write that calls one of these functions confirms its database head before it runs, which costs one round to the log.
+It used to run on an unconfirmed head and, if it failed or changed nothing, a second time with other values, so a value that made it fail could be passed over.
+
 === Other SQL answers that change
 
 Numbers:

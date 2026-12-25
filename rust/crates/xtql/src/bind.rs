@@ -197,7 +197,7 @@ impl Compiler<'_, '_> {
             }
             self.expr(expr, &mut Bound::unit(), parameters)
         };
-        Ok(match filter {
+        let filter = match filter {
             None => PTemporal::Default,
             Some(TemporalFilter::All) => PTemporal::All,
             Some(TemporalFilter::At(at)) => PTemporal::At(endpoint(at)?),
@@ -205,7 +205,11 @@ impl Compiler<'_, '_> {
                 from: from.as_ref().map(&mut endpoint).transpose()?.unwrap_or(PExpr::Literal(Value::Null)),
                 to: to.as_ref().map(endpoint).transpose()?.unwrap_or(PExpr::Literal(Value::Null)),
             },
-        })
+        };
+        if filter.is_drawn() {
+            return Err(error(crate::errors::INVALID_EXPRESSION, "A temporal scan filter must be one value for the query, so it cannot call a volatile function"));
+        }
+        Ok(filter)
     }
 
     fn outputs(&mut self, mut bound: Bound, bindings: &[Binding], star: Option<&BTreeSet<String>>, parameters: &Parameters) -> Result<Bound> {

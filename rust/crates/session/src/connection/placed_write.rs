@@ -18,7 +18,7 @@ use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
-use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{Found, JudgedAt, judged_at, settled}};
+use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{Found, JudgedAt, judged_at, opens_confirmed, settled}};
 
 /// How a session write opens its resolution read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +29,11 @@ pub enum WriteReadMode {
     Optimistic,
     /// Confirm the head with a quorum linearizable read before resolving.
     Linearizable,
+}
+
+/// Whether resolving `operation` may draw a value, such as a random number. No is certain.
+pub(crate) fn may_draw(operation: &TxOp) -> bool {
+    matches!(operation, TxOp::Sql { sql, .. } if rtdb_lang::FunctionCatalog::shared_builtins().may_draw(sql))
 }
 
 /// A session's write staged on its placed database, resolving as its statements run.
@@ -116,7 +121,7 @@ pub async fn submit_placed_write(
     let intent = WriteIntent::new(operations, fingerprinted(options));
     let memory = &database.memory;
     let fingerprint = intent.fingerprint(memory).map_err(|error| submitting.key().unasked(error))?;
-    let mut force_linearizable = open.is_some();
+    let force_linearizable = open.is_some() || opens_confirmed(false, intent.operations.iter().any(may_draw));
     let first = match open {
         Some(open) => {
             let settled = open.is_settled();
@@ -131,10 +136,7 @@ pub async fn submit_placed_write(
                 Err(error) => return Err(failed_unsent(&writer, submitting.key(), &namespace, error, cancellation).await),
             }
         }
-        None => {
-            force_linearizable = false;
-            FirstAttempt::None
-        }
+        None => FirstAttempt::None,
     };
     let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation, force_linearizable };
     complete_write(&writer, &mut submitting, &namespace, fingerprint, admitted.as_ref(), first, &mut fresh, clocks, database.interactive_conflicts(), memory, cancellation).await

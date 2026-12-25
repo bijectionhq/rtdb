@@ -647,10 +647,12 @@ fn parameter_projection_backing(array: &ArrayRef, direct: bool, arguments: &Fund
         })
 }
 
+/// Whether a parameter projection computes `expression`. It may leave the row to the ordinary plan after that, so nothing
+/// that draws is computed here.
 fn parameter_projection_expression(expression: &Expr) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match expression {
         Expr::Parameter { .. } | Expr::Column { .. } => true,
-        _ => rtdb_eval::is_compute_expr(expression),
+        _ => rtdb_eval::is_compute_expr(expression) && !expression.is_volatile(),
     })
 }
 

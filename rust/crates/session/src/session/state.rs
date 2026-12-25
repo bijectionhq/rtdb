@@ -11,14 +11,14 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector};
 use rtdb_query::{HeldJudgement, QueryAdmission};
-use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 mod applied;
@@ -909,7 +909,8 @@ impl SessionState {
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
         self.service.admit_staged_erasure(self.database(), &operation, &self.work).await?;
         let memory = Arc::clone(self.service.memory());
-        if returning {
+        let confirmed_first = opens_confirmed(returning, may_draw(operation.operation()));
+        if confirmed_first {
             self.confirm_writing().await?;
         } else {
             self.open_writing(WriteReadMode::Optimistic).await?;
@@ -925,7 +926,7 @@ impl SessionState {
                 None => Ok(None),
             }
         };
-        let needs_linearizable_retry = !returning
+        let needs_linearizable_retry = !confirmed_first
             && applied.is_err()
             && !self.work.is_cancelled()
             && confirm(self.txn.stands()) == Confirm::Reopen;

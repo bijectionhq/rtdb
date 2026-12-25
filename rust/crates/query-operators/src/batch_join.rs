@@ -738,6 +738,8 @@ impl Spec {
         if self.theta.is_empty() && residual.is_none() {
             self.probe_arrow_keys(table, &probe, hashed.as_ref(), &mut matches)?;
         } else if let Some(predicates) = self.residual.as_ref().filter(|predicates| residual.is_some()
+            // The row path asks again what the columns fail for, and a second draw could let the failure of the first go.
+            && !predicates.expression.is_volatile()
             && (self.shape == [BatchShape::Native; 2] || predicates.schema.fields().iter().all(|field| date_free(&field.data_type))))
             && let ArrowPredicateAdmission::Bound(kernel) = ArrowPredicate::bind(&predicates.expression, &predicates.schema, context.memory())?
             && self.probe_residual_columns(table, &probe, hashed.as_ref(), predicates, &kernel, &mut matches).is_ok()

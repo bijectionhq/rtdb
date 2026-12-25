@@ -22,6 +22,20 @@ fn projected(expression: Expr) -> PreparedQuery {
     PreparedQuery::new(Arc::new(relation)).unwrap()
 }
 
+/// (Unrun.) The quick answer of a parameter projection may give the row to the ordinary plan after it computed it.
+#[test]
+fn a_parameter_projection_draws_nothing() {
+    let parameter = || Expr::Parameter { index: 0, data_type: Value::I64(0).logical_type() };
+    let query = |drawn: Option<Expr>| {
+        let expressions = std::iter::once(parameter()).chain(drawn).enumerate().map(|(index, expr)| NamedExpr {
+            field: Field { id: ColumnId(index as u32), name: format!("c{index}"), ..field(expr.data_type()) }, expr,
+        }).collect();
+        PreparedQuery::new(Arc::new(Arc::new(Relation::unit()).project(expressions).unwrap())).unwrap()
+    };
+    assert!(query(None).is_parameter_projection());
+    assert!(!query(Some(Expr::call(rtdb_plan::ScalarId::Random, vec![]).unwrap())).is_parameter_projection());
+}
+
 fn sleep_effect(input: Arc<Relation>, output: Field) -> Arc<Relation> {
     let args = vec![Expr::Literal(Value::Duration { value: 60_000, unit: TimeUnit::Millisecond })];
     let rtdb_lang::Selected::Effect { dispatch, .. } = rtdb_lang::FunctionCatalog::shared_builtins()

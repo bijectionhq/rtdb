@@ -198,6 +198,8 @@ pub(crate) open spec fn confirms(stands: Stands) -> Confirm {
     }
 }
 
+pub(crate) open spec fn confirmed_first(returning: bool, draws: bool) -> bool { returning || draws }
+
 // lean-link: transaction_basis = RTDB.Query.ExplicitSession.stages
 pub(crate) open spec fn stages(stands: Stands) -> Stage {
     match stands {
@@ -288,6 +290,11 @@ pub(crate) fn stage(stands: Stands) -> Stage {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (confirmed || shown)))]
 pub(crate) fn settled(confirmed: bool, shown: bool) -> bool { confirmed || shown }
 
+/// Whether a write is resolved at a confirmed basis from the start. Its rows go to the client, or it draws values: a write
+/// that fails or changes nothing at an unconfirmed basis is resolved again, and a second draw could let the first one go.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == confirmed_first(returning, draws)))]
+pub(crate) fn opens_confirmed(returning: bool, draws: bool) -> bool { returning || draws }
+
 /// The basis at which the first attempt of a commit is judged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == judged(settled, found)))]
 pub(crate) fn judged_at(settled: bool, found: Found) -> JudgedAt {
@@ -374,6 +381,7 @@ fn a_basis_that_a_client_saw_is_never_replaced() {
         assert_eq!(judged_at(settled(false, true), found), JudgedAt::Kept);
     }
     assert!(!resolves_again(true));
+    assert!(opens_confirmed(false, true) && opens_confirmed(true, false) && !opens_confirmed(false, false));
 }
 
 #[cfg(test)]

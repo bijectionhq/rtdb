@@ -1529,7 +1529,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         };
         let mut input = ExpressionInput::Scalar(ExpressionScope::TablePeriod);
         let replacements = BTreeMap::new();
-        Ok(match spec {
+        let filter = match spec {
             ast::TemporalSpec::All => TemporalFilter::All,
             ast::TemporalSpec::AsOf(expr) => {
                 TemporalFilter::At(self.expression_binder().expr_bound(expr, &mut input, &replacements)?)
@@ -1545,7 +1545,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 from: self.expression_binder().expr_bound(start, &mut input, &replacements)?,
                 to: self.expression_binder().expr_bound(end, &mut input, &replacements)?,
             },
-        })
+        };
+        if filter.is_drawn() {
+            return Err(error("A bound of a time period must be one value for the statement, so it cannot call a volatile function"));
+        }
+        Ok(filter)
     }
 
     fn ranked_table(

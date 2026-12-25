@@ -936,6 +936,8 @@ enum TargetSpec<'a> {
     Vectorized { template: &'a VectorizedAccumulator, argument: Option<usize>, filter: Option<&'a rtdb_eval::Program> },
 }
 
+/// What each worker computes, or `None` where the serial pass takes the batch from the start. A FILTER that draws is one of
+/// these: the workers may leave the batch to the serial pass, which would draw again.
 fn build_target_specs<'a>(
     batch: &ColumnBatch,
     targets: &'a [ParallelAggTarget<'_>],
@@ -944,13 +946,13 @@ fn build_target_specs<'a>(
     for target in targets {
         match target {
             ParallelAggTarget::Counts { all, argument, filter, .. } => {
-                if !can_accumulate_counts(batch, *all, *argument) {
+                if filter.is_some_and(rtdb_eval::Program::draws) || !can_accumulate_counts(batch, *all, *argument) {
                     return None;
                 }
                 specs.push(TargetSpec::Counts { all: *all, argument: *argument, filter: *filter });
             }
             ParallelAggTarget::Vectorized { acc, argument, filter } => {
-                if !acc.can_accumulate(batch, *argument) {
+                if filter.is_some_and(rtdb_eval::Program::draws) || !acc.can_accumulate(batch, *argument) {
                     return None;
                 }
                 specs.push(TargetSpec::Vectorized { template: acc, argument: *argument, filter: *filter });

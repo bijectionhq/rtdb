@@ -1,5 +1,5 @@
 {
-  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it. A failed transaction accepts no work and always accepts its end, and staged writes keep their time zone. A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under the same key. A key that was first used at another birth of its name is free only after a miss in the whole history of that birth. Work that a transaction lost while its client asked for nothing is told before anything else succeeds.",
+  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it. A failed transaction accepts no work and always accepts its end, and staged writes keep their time zone. A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under the same key. A key that was first used at another birth of its name is free only after a miss in the whole history of that birth. Work that a transaction lost while its client asked for nothing is told before anything else succeeds. A write that may draw a value is resolved at a confirmed basis from the start, so a draw that fails or finds nothing is not let go.",
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
@@ -45,7 +45,10 @@
     "proof::laws::the_newest_rows_need_a_fresh_clock": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::an_unknown_send_attests_no_taken_key": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_key_is_released_only_by_a_miss_in_its_whole_history": "verification/verus/transaction_basis/laws.rs",
-    "proof::laws::lost_work_is_told_before_anything_succeeds": "verification/verus/transaction_basis/laws.rs"
+    "proof::laws::lost_work_is_told_before_anything_succeeds": "verification/verus/transaction_basis/laws.rs",
+    "proof::basis::opens_confirmed": "rust/crates/session/src/txn/basis.rs",
+    "proof::laws::a_write_that_draws_is_not_tried_twice": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::a_commit_that_draws_opens_confirmed": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
     "a_second_read_takes_a_fresh_basis": {
@@ -384,6 +387,23 @@
         {
           "file": "rust/crates/session/src/txn/basis.rs",
           "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_that_draws_is_tried_twice": {
+      "defect": "A random number that makes a write fail is drawn again until the write fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "fn opens_confirmed(returning: bool, draws: bool) -> bool { returning || draws }",
+          "replace": "fn opens_confirmed(returning: bool, draws: bool) -> bool { returning }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "opens_confirmed",
           "category": "postcondition not satisfied"
         }
       ]

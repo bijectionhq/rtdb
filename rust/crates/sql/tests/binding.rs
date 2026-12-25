@@ -35,6 +35,21 @@ fn table_periods_have_no_local_or_outer_column_scope() {
     assert!(prepare("SELECT * FROM foo FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP", &Fixture, &PrepareOptions::default()).is_ok());
 }
 
+/// (Unrun.) Each partition and the write itself would evaluate such a bound for itself.
+#[test]
+fn a_bound_of_a_time_period_calls_no_volatile_function() {
+    let bound = "CASE WHEN GEN_RANDOM_UUID() IS NULL THEN CURRENT_TIMESTAMP ELSE CURRENT_TIMESTAMP END";
+    for source in [
+        format!("SELECT * FROM foo FOR VALID_TIME AS OF {bound}"),
+        format!("SELECT * FROM foo FOR SYSTEM_TIME BETWEEN CURRENT_TIMESTAMP AND {bound}"),
+        format!("DELETE FROM foo FOR PORTION OF VALID_TIME FROM {bound} TO DATE '2030-01-01'"),
+        format!("PATCH INTO foo FOR PORTION OF VALID_TIME FROM {bound} TO DATE '2030-01-01' RECORDS {{_id: 1}}"),
+    ] {
+        let error = prepare(&source, &Fixture, &PrepareOptions::default()).unwrap_err();
+        assert!(error.message.as_deref().is_some_and(|message| message.contains("cannot call a volatile function")), "{source}: {error:?}");
+    }
+}
+
 #[test]
 fn insert_values_without_a_projection_reports_both_planning_diagnostics() {
     let sql = "INSERT INTO foo VALUES (1, unresolved_function())";
