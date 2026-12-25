@@ -9638,3 +9638,5 @@ Owed: `verus` for the areas `scalar_table` with 26 controls and `column_page` wi
   Not told by anything that is stored: a ledger that was lost together with its mark before the end.
 - **A witness is judged again when its time has passed (adapter-server, 2026-12-25, by reading).** `interests/recheck_step.rs` holds the live and the fresh witnesses and their rechecks; `witnesses.rs` drives it.
   Owes the area `witness_recheck` with its 11 planted errors, the areas `interval_tree` and `interest_postings` again (three proof functions are visible to their neighbours now), the shell `change-feed`, and the build and tests of `rtdb-adapter-server`.
+- **One family for a pass and for its wait on the postings (erasure, 2026-12-25, by reading).** `PostingWait::of` takes the family of the pass.
+  Owes the shell `erased-units` with its planted errors, the area `resolved_posting`, and the build and tests of `rtdb-erasure` and `rtdb-writer` (new: `a_pass_for_an_ended_successor_leaves_the_posting_for_a_fork_from_before_the_loss`).

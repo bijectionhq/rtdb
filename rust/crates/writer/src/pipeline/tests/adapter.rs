@@ -8379,6 +8379,51 @@ async fn a_pass_leaves_the_posting_until_a_sleeping_fork_has_named_its_own_versi
     assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
 }
 
+/// Unrun. The fork was taken before its parent was lost, and it wrote the row again. The successor erases the unit and ends while
+/// the fork sleeps. The pass over the relatives of the successor leaves the posting, so the woken fork still finds its own version.
+#[tokio::test(start_paused = true)]
+async fn a_pass_for_an_ended_successor_leaves_the_posting_for_a_fork_from_before_the_loss() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    const FORK: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut lost, epoch) = writer_with_history(&cell).await;
+    let first = submission(&cell, &lost, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
+    submit(&mut lost, epoch, first).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut lost, FORK, ForkFrom::Head).await;
+    let again = submission(&cell, &fork, 2, vec![], vec![put_in_family(b"ada", b"again", &[UNIT])]);
+    let again = submit(&mut fork, fork_epoch, again).await;
+    let parked = fork.seat_lifecycle().park_cold().await.unwrap();
+    fork.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(fork);
+
+    let (at, root) = lost.forks().retained_root(None).await.unwrap();
+    cell.loss_successor(DATABASE, at, root).await;
+    drop(lost);
+    cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    let mut successor = cell.writer(CHILD, 1).await;
+    let epoch = successor.writes().adapter_writer().await.unwrap().epoch;
+    let erase = submission(&cell, &successor, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut successor, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&successor, CHILD).await;
+    let domain = successor.options.domain.clone();
+    drop(successor);
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(CHILD));
+    collector().dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    let roots = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
+    assert!(cell.store.list(Some(&roots)).await.unwrap().is_empty(), "the pass runs without an image of the issuer");
+
+    collector().run_erasures(CHILD).await.unwrap_err();
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), &domain).evidence(CHILD, position).await.unwrap();
+    assert!(!evidence.covered.contains_key(&FORK), "the fork is not covered while the posting stands");
+
+    let mut fork = cell.writer(FORK, 2).await;
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    let resolved = resolution_of(&fork, FORK, CHILD, position).await.expect("the woken fork resolves the erase of the successor");
+    assert_eq!(named_versions(&fork, FORK, resolved).await, [again.basis.position()]);
+}
+
 /// Unrun. The root wrote the row twice before its fork was taken, and a restore in place then took the second version back in
 /// the root alone. The root's erase names the first version. The fork's resolution names the second one, which its own history
 /// still holds.

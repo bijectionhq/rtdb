@@ -1279,7 +1279,7 @@ impl Collector {
             let clean = std::mem::take(&mut prior.audited);
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
-            let wait = posting_wait::PostingWait::of(self, issuer, position, &entry);
+            let wait = posting_wait::PostingWait::of(self, issuer, &family, position, &entry);
             let awaited = wait.members().await?;
             let erased = Erased {
                 issuer, position, subjects: &subjects, closed_units, rows_owed: entry.rows_owed, leaves_postings: !awaited.is_empty(),

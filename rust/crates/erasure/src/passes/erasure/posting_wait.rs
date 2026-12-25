@@ -12,23 +12,25 @@ use rtdb_typed::seek::is_units;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{plan::{ErasePlan, Member, family, in_subtree}, taken_step::{Below, Standing, may_take, waits_for}};
+use super::{plan::{ErasePlan, Member, in_subtree}, taken_step::{Below, Standing, may_take, waits_for}};
 use crate::passes::collector::Collector;
 
 /// The erases by unit whose rows an entry of `issuer` names, and which its members resolve each for itself.
 pub(super) struct PostingWait<'a> {
     collector: &'a Collector,
     issuer: Uuid,
+    /// The databases whose descendants the erase reaches, as the pass itself takes them ([`super::plan::family`]).
+    family: &'a BTreeSet<Uuid>,
     erases: BTreeSet<(Uuid, u64)>,
 }
 
 impl<'a> PostingWait<'a> {
     /// The wait of the entry of `issuer` at `position`: for its own erase by unit, for one that it resolves, and for one of
     /// which it names a part. An erase of whole rows waits for nobody.
-    pub(super) fn of(collector: &'a Collector, issuer: Uuid, position: u64, entry: &Entry) -> Self {
+    pub(super) fn of(collector: &'a Collector, issuer: Uuid, family: &'a BTreeSet<Uuid>, position: u64, entry: &Entry) -> Self {
         let own = (!entry.units.is_empty() && entry.resolves.is_empty()).then_some((issuer, position));
         let named = entry.resolves.iter().copied().chain(entry.part_of).map(|(database, at)| (Uuid::from_bytes(database), at));
-        Self { collector, issuer, erases: own.into_iter().chain(named).collect() }
+        Self { collector, issuer, family, erases: own.into_iter().chain(named).collect() }
     }
 
     /// The living members below the issuer whose newest root does not show one of the erases resolved, as they stand now, and the
@@ -50,12 +52,8 @@ impl<'a> PostingWait<'a> {
             attempts.extend(recorded.edges.into_iter().filter(|(_, edge)| !edge.loss).map(|(child, _)| (database, child)));
         }
         let members = plan.members(self.issuer, &plan.scope(self.issuer).await?).await?;
-        let family = match members.iter().find(|member| member.database == self.issuer) {
-            Some(own) => family(self.issuer, &own.losses(store).await?),
-            None => BTreeSet::from([self.issuer]),
-        };
         let mut standing = BTreeMap::new();
-        for member in members.iter().filter(|member| member.database != self.issuer && in_subtree(&family, member)) {
+        for member in members.iter().filter(|member| member.database != self.issuer && in_subtree(self.family, member)) {
             let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;
             let unposted = !member.catalog.table_catalog().tables().keys().any(is_units);
             let resolved = !ended && !unposted && self.resolved(member).await?;
@@ -64,7 +62,7 @@ impl<'a> PostingWait<'a> {
         for (parent, child) in attempts {
             let child = Uuid::parse_str(&child).map_err(|_| super::corrupt("A fork edge names no database"))?;
             if members.iter().any(|member| member.database == child) { continue; }
-            let Some(parent) = members.iter().find(|member| member.database == parent && in_subtree(&family, member)) else { continue };
+            let Some(parent) = members.iter().find(|member| member.database == parent && in_subtree(self.family, member)) else { continue };
             let parent_restored = self.collector.storage.open_head(&parent.catalog)?.is_some_and(|image| image.restore_links().next().is_some());
             standing.insert(child, Below::Unborn { parent_restored });
         }

@@ -402,7 +402,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not": "let wait = posting_wait::PostingWait::of\\(self, issuer, position, &entry\\);\\s*let awaited = wait\\.members\\(\\)\\.await\\?;\\s*let erased = Erased \\{[^}]*leaves_postings: !awaited\\.is_empty\\(\\),\\s*\\};[\\s\\S]*?\\} else if !awaited\\.is_empty\\(\\) \\{[\\s\\S]*?\\} else if outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\) \\{"
+        "a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not": "let wait = posting_wait::PostingWait::of\\(self, issuer, &family, position, &entry\\);\\s*let awaited = wait\\.members\\(\\)\\.await\\?;\\s*let erased = Erased \\{[^}]*leaves_postings: !awaited\\.is_empty\\(\\),\\s*\\};[\\s\\S]*?\\} else if !awaited\\.is_empty\\(\\) \\{[\\s\\S]*?\\} else if outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\) \\{"
       }
     },
     {
@@ -426,7 +426,7 @@
         "rust/crates/erasure/src/passes/erasure/posting_wait.rs"
       ],
       "require": {
-        "the postings wait for every living member below the issuer, as its newest root shows it": "for database in plan\\.scope\\(self\\.issuer\\)\\.await\\? \\{[\\s\\S]*?attempts\\.extend\\(recorded\\.edges[\\s\\S]*?let members = plan\\.members\\(self\\.issuer, &plan\\.scope\\(self\\.issuer\\)\\.await\\?\\)\\.await\\?;[\\s\\S]*?members\\.iter\\(\\)\\.filter\\(\\|member\\| member\\.database != self\\.issuer && in_subtree\\(&family, member\\)\\)[\\s\\S]*?let resolved = !ended && !unposted && self\\.resolved\\(member\\)\\.await\\?;[\\s\\S]*?standing\\.insert\\(child, Below::Unborn \\{ parent_restored \\}\\);[\\s\\S]*?if may_take\\(&standing\\.values\\(\\)\\.copied\\(\\)\\.collect::<Vec<_>>\\(\\)\\)"
+        "the postings wait for every living member below the issuer, as its newest root shows it": "for database in plan\\.scope\\(self\\.issuer\\)\\.await\\? \\{[\\s\\S]*?attempts\\.extend\\(recorded\\.edges[\\s\\S]*?let members = plan\\.members\\(self\\.issuer, &plan\\.scope\\(self\\.issuer\\)\\.await\\?\\)\\.await\\?;[\\s\\S]*?members\\.iter\\(\\)\\.filter\\(\\|member\\| member\\.database != self\\.issuer && in_subtree\\(self\\.family, member\\)\\)[\\s\\S]*?let resolved = !ended && !unposted && self\\.resolved\\(member\\)\\.await\\?;[\\s\\S]*?standing\\.insert\\(child, Below::Unborn \\{ parent_restored \\}\\);[\\s\\S]*?if may_take\\(&standing\\.values\\(\\)\\.copied\\(\\)\\.collect::<Vec<_>>\\(\\)\\)"
       }
     },
     {
