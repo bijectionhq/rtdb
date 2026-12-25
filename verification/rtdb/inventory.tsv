@@ -11071,6 +11071,7 @@ rust/crates/value/src/coercion.rs	integer_result	verus	keep	r-w4-query	An intege
 rust/crates/value/src/widening.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/lang/src/integer_result.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/lang/src/operator_row.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
+rust/crates/lang/src/functions/arithmetic.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 verification/verus/integer_result/area.json	-	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 verification/verus/integer_result/area.json	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 verification/verus/integer_result/proof.rs	-	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
@@ -12632,3 +12633,12 @@ verification/verus/region_end/area.json	-	verus	keep	r-w4-query	REGION-END-1: a 
 verification/verus/region_end/area.json	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
 verification/verus/region_end/proof.rs	-	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
 verification/verus/region_end/proof.rs	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
+rust/crates/value/src/calendar/civil_date.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+rust/crates/value/src/logical/time_unit.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+rust/crates/value/src/coercion.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+rust/crates/lang/src/bits.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+rust/crates/lang/src/functions/bitwise.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+verification/verus/bits/area.json	-	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+verification/verus/bits/area.json	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+verification/verus/bits/proof.rs	-	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
+verification/verus/bits/proof.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active

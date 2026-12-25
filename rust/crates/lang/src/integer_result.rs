@@ -46,3 +46,23 @@ pub fn result_width(left: Width, right: Width, value: i128) -> Result<Width, Ref
         },
     }
 }
+
+/// `-value`, or the size of `value`, or none where the type of the operand does not hold it. Only the least number of a
+/// type has no counterpart there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires fits(value as int, width),
+    ensures
+        out matches Some(number) ==> number == if absolute && value >= 0 { value as int } else { -value },
+        out matches Some(number) ==> fits(number as int, width),
+        out is None ==> value == -most(width) - 1,
+))]
+pub fn sign_changed(value: i64, width: Width, absolute: bool) -> Option<i64> {
+    if absolute && value >= 0 { return Some(value); }
+    let least = match width {
+        Width::W8 => -0x80,
+        Width::W16 => -0x8000,
+        Width::W32 => -0x8000_0000,
+        Width::W64 => i64::MIN,
+    };
+    if value == least { None } else { Some(-value) }
+}

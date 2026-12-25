@@ -1,0 +1,160 @@
+//! The operators over the bits of an integer: `&`, `|`, `#`, `<<` and `>>`.
+//!
+//! An integer is its two's complement, as long as one likes. So a result of `&`, `|` and `#` lies in each integer type
+//! that holds both operands, signed or not, and never overflows. A shift is the one of PostgreSQL: it counts by the low
+//! bits of its count, and what leaves the type to the left is gone. `verification/verus/bits` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::coercion::Width;
+
+#[cfg(verus_keep_ghost)]
+use rtdb_value::coercion::{fits, most};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum BitOp {
+    And,
+    Or,
+    Xor,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Bit `at` of a number, the lowest first.
+pub open spec fn bit(number: i128, at: i128) -> bool { (number >> at) & 1 == 1 }
+
+pub open spec fn bit_of(number: i64, at: i64) -> bool { (number >> at) & 1 == 1 }
+
+pub open spec fn joined(op: BitOp, left: bool, right: bool) -> bool {
+    match op {
+        BitOp::And => left && right,
+        BitOp::Or => left || right,
+        BitOp::Xor => left != right,
+    }
+}
+
+/// The unsigned integer type of this width holds the number.
+pub open spec fn fits_unsigned(number: int, width: Width) -> bool { 0 <= number <= 2 * most(width) + 1 }
+
+pub open spec fn length(width: Width) -> int {
+    match width { Width::W8 => 8, Width::W16 => 16, Width::W32 => 32, Width::W64 => 64 }
+}
+
+/// The places that a shift moves.
+pub open spec fn places(width: Width, count: i64) -> i64 { if width is W64 { count & 63 } else { count & 31 } }
+
+/// The bit that a shift brings to `at`. The sign follows from the left where `>>` runs out of bits.
+pub open spec fn brought(left: bool, value: i64, by: i64, at: i64) -> bool {
+    if left {
+        at >= by && bit_of(value, (at - by) as i64)
+    } else {
+        bit_of(value, if at + by < 64 { (at + by) as i64 } else { 63 })
+    }
+}
+
+}
+
+/// `left op right`, bit by bit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|at: i128| 0 <= at < 128 ==> #[trigger] bit(out, at) == joined(op, bit(left, at), bit(right, at)),
+    forall|width: Width| #[trigger] fits(left as int, width) && fits(right as int, width) ==> fits(out as int, width),
+    forall|width: Width| #[trigger] fits_unsigned(left as int, width) && fits_unsigned(right as int, width)
+        ==> fits_unsigned(out as int, width),
+))]
+pub fn combined(op: BitOp, left: i128, right: i128) -> i128 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let (a, b) = (left, right);
+        assert forall|at: i128| 0 <= at < 128 implies
+            #[trigger] bit(a & b, at) == (bit(a, at) && bit(b, at)) by {
+            assert((((a & b) >> at) & 1 == 1) == ((a >> at) & 1 == 1 && (b >> at) & 1 == 1)) by (bit_vector) requires 0 <= at < 128;
+        }
+        assert forall|at: i128| 0 <= at < 128 implies
+            #[trigger] bit(a | b, at) == (bit(a, at) || bit(b, at)) by {
+            assert((((a | b) >> at) & 1 == 1) == ((a >> at) & 1 == 1 || (b >> at) & 1 == 1)) by (bit_vector) requires 0 <= at < 128;
+        }
+        assert forall|at: i128| 0 <= at < 128 implies
+            #[trigger] bit(a ^ b, at) == (bit(a, at) != bit(b, at)) by {
+            assert((((a ^ b) >> at) & 1 == 1) == (((a >> at) & 1 == 1) != ((b >> at) & 1 == 1))) by (bit_vector) requires 0 <= at < 128;
+        }
+        assert(-0x80 <= a <= 0x7f && -0x80 <= b <= 0x7f ==> -0x80 <= (a & b) <= 0x7f && -0x80 <= (a | b) <= 0x7f && -0x80 <= (a ^ b) <= 0x7f) by (bit_vector);
+        assert(-0x8000 <= a <= 0x7fff && -0x8000 <= b <= 0x7fff ==> -0x8000 <= (a & b) <= 0x7fff && -0x8000 <= (a | b) <= 0x7fff && -0x8000 <= (a ^ b) <= 0x7fff) by (bit_vector);
+        assert(-0x8000_0000 <= a <= 0x7fff_ffff && -0x8000_0000 <= b <= 0x7fff_ffff ==> -0x8000_0000 <= (a & b) <= 0x7fff_ffff && -0x8000_0000 <= (a | b) <= 0x7fff_ffff && -0x8000_0000 <= (a ^ b) <= 0x7fff_ffff) by (bit_vector);
+        assert(-0x8000_0000_0000_0000 <= a <= 0x7fff_ffff_ffff_ffff && -0x8000_0000_0000_0000 <= b <= 0x7fff_ffff_ffff_ffff ==> -0x8000_0000_0000_0000 <= (a & b) <= 0x7fff_ffff_ffff_ffff && -0x8000_0000_0000_0000 <= (a | b) <= 0x7fff_ffff_ffff_ffff && -0x8000_0000_0000_0000 <= (a ^ b) <= 0x7fff_ffff_ffff_ffff) by (bit_vector);
+        assert(0 <= a <= 0xff && 0 <= b <= 0xff ==> 0 <= (a & b) <= 0xff && 0 <= (a | b) <= 0xff && 0 <= (a ^ b) <= 0xff) by (bit_vector);
+        assert(0 <= a <= 0xffff && 0 <= b <= 0xffff ==> 0 <= (a & b) <= 0xffff && 0 <= (a | b) <= 0xffff && 0 <= (a ^ b) <= 0xffff) by (bit_vector);
+        assert(0 <= a <= 0xffff_ffff && 0 <= b <= 0xffff_ffff ==> 0 <= (a & b) <= 0xffff_ffff && 0 <= (a | b) <= 0xffff_ffff && 0 <= (a ^ b) <= 0xffff_ffff) by (bit_vector);
+        assert(0 <= a <= 0xffff_ffff_ffff_ffff && 0 <= b <= 0xffff_ffff_ffff_ffff ==> 0 <= (a & b) <= 0xffff_ffff_ffff_ffff && 0 <= (a | b) <= 0xffff_ffff_ffff_ffff && 0 <= (a ^ b) <= 0xffff_ffff_ffff_ffff) by (bit_vector);
+    }
+    match op {
+        BitOp::And => left & right,
+        BitOp::Or => left | right,
+        BitOp::Xor => left ^ right,
+    }
+}
+
+/// `value << count` or `value >> count` over the integer type of this width, or none where the count of a type below
+/// BIGINT is no INTEGER.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires fits(value as int, width),
+    ensures
+        out is None <==> !(width is W64) && !fits(count as int, Width::W32),
+        out matches Some(moved) ==> fits(moved as int, width),
+        out matches Some(moved) ==> forall|at: i64| 0 <= at < length(width) ==>
+            #[trigger] bit_of(moved, at) == brought(left, value, places(width, count), at),
+))]
+pub fn shifted(left: bool, value: i64, width: Width, count: i64) -> Option<i64> {
+    let by = match width {
+        Width::W64 => count & 63,
+        _ => {
+            if count < -0x8000_0000 || count > 0x7fff_ffff { return None; }
+            count & 31
+        }
+    };
+    let spare: i64 = match width { Width::W8 => 56, Width::W16 => 48, Width::W32 => 32, Width::W64 => 0 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0 <= (count & 63) < 64 && 0 <= (count & 31) < 32) by (bit_vector);
+        let cut = ((value << by) << spare) >> spare;
+        assert forall|at: i64| 0 <= at < 64 - spare implies #[trigger] bit_of(cut, at) == brought(true, value, by, at) by {
+            assert(((((value << by) << spare) >> spare) >> at) & 1 == ((value << by) >> at) & 1) by (bit_vector)
+                requires 0 <= at, 0 <= spare < 64, at < sub(64, spare);
+            if at >= by {
+                assert(((value << by) >> at) & 1 == (value >> sub(at, by)) & 1) by (bit_vector) requires 0 <= by <= at < 64;
+            } else {
+                assert(((value << by) >> at) & 1 == 0) by (bit_vector) requires 0 <= at < by < 64;
+            }
+        }
+        assert forall|at: i64| 0 <= at < 64 implies #[trigger] bit_of(value >> by, at) == brought(false, value, by, at) by {
+            if at + by < 64 {
+                assert(((value >> by) >> at) & 1 == (value >> add(at, by)) & 1) by (bit_vector) requires 0 <= at < 64, 0 <= by < 64, add(at, by) < 64;
+            } else {
+                assert(((value >> by) >> at) & 1 == (value >> 63) & 1) by (bit_vector) requires 0 <= at < 64, 0 <= by < 64, add(at, by) >= 64;
+            }
+        }
+        assert(-0x80 <= ((value << by) << 56) >> 56 <= 0x7f) by (bit_vector);
+        assert(-0x8000 <= ((value << by) << 48) >> 48 <= 0x7fff) by (bit_vector);
+        assert(-0x8000_0000 <= ((value << by) << 32) >> 32 <= 0x7fff_ffff) by (bit_vector);
+        assert(value >= 0 ==> 0 <= (value >> by) <= value) by (bit_vector) requires 0 <= by < 64;
+        assert(value < 0 ==> value <= (value >> by) < 0) by (bit_vector) requires 0 <= by < 64;
+    }
+    Some(if left { ((value << by) << spare) >> spare } else { value >> by })
+}
+
+/// (Unrun.)
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn bits_stay_in_the_type_and_shifts_drop_what_leaves_it() {
+    let high = 1i128 << 63;
+    assert_eq!(combined(BitOp::And, high | 1, u64::MAX.into()), high | 1);
+    assert_eq!(combined(BitOp::Or, high, 1), high | 1);
+    assert_eq!(combined(BitOp::Xor, -1, 5), -6);
+    assert_eq!(shifted(true, 127, Width::W8, 1), Some(-2));
+    assert_eq!(shifted(true, 1, Width::W64, 65), Some(2));
+    assert_eq!(shifted(false, -4, Width::W32, 1), Some(-2));
+    assert_eq!(shifted(true, 1, Width::W32, 1 << 31), None);
+}

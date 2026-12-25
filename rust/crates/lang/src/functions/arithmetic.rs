@@ -25,6 +25,7 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::common_type::Number;
 use crate::context::EvalContext;
 use crate::errors::overflow;
+use crate::integer_result::sign_changed;
 use crate::kernel::{Kernel, Operand, RowFn};
 use crate::operator_row::{self, Computed, Elsewhere, Fault, Outcome};
 use crate::operator_type::Arithmetic;
@@ -299,10 +300,10 @@ fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match a {
         Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
         | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. } => operator_row::scale(a.held(), -1).map(stored).map_err(faulted),
-        Value::I8(v) => v.checked_neg().map(Value::I8).ok_or_else(overflow),
-        Value::I16(v) => v.checked_neg().map(Value::I16).ok_or_else(overflow),
-        Value::I32(v) => v.checked_neg().map(Value::I32).ok_or_else(overflow),
-        Value::I64(v) => v.checked_neg().map(Value::I64).ok_or_else(overflow),
+        Value::I8(v) => sign_changed((*v).into(), Width::W8, false).map(|v| Value::I8(v as i8)).ok_or_else(overflow),
+        Value::I16(v) => sign_changed((*v).into(), Width::W16, false).map(|v| Value::I16(v as i16)).ok_or_else(overflow),
+        Value::I32(v) => sign_changed((*v).into(), Width::W32, false).map(|v| Value::I32(v as i32)).ok_or_else(overflow),
+        Value::I64(v) => sign_changed(*v, Width::W64, false).map(Value::I64).ok_or_else(overflow),
         Value::F16(bits) => Ok(Value::F16(bits ^ HALF_SIGN)),
         Value::F32(v) => Ok(Value::F32(-v)),
         Value::F64(v) => Ok(Value::F64(-v)),
@@ -321,10 +322,10 @@ fn eval_abs(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Ok(Value::Null);
     }
     match a {
-        Value::I8(v) => v.checked_abs().map(Value::I8).ok_or_else(overflow),
-        Value::I16(v) => v.checked_abs().map(Value::I16).ok_or_else(overflow),
-        Value::I32(v) => v.checked_abs().map(Value::I32).ok_or_else(overflow),
-        Value::I64(v) => v.checked_abs().map(Value::I64).ok_or_else(overflow),
+        Value::I8(v) => sign_changed((*v).into(), Width::W8, true).map(|v| Value::I8(v as i8)).ok_or_else(overflow),
+        Value::I16(v) => sign_changed((*v).into(), Width::W16, true).map(|v| Value::I16(v as i16)).ok_or_else(overflow),
+        Value::I32(v) => sign_changed((*v).into(), Width::W32, true).map(|v| Value::I32(v as i32)).ok_or_else(overflow),
+        Value::I64(v) => sign_changed(*v, Width::W64, true).map(Value::I64).ok_or_else(overflow),
         Value::F16(bits) => Ok(Value::F16(bits & !HALF_SIGN)),
         Value::F32(v) => Ok(Value::F32(v.abs())),
         Value::F64(v) => Ok(Value::F64(v.abs())),
@@ -356,10 +357,9 @@ fn sign_column(
             };
         }
         macro_rules! signed {
-            ($arrow:ty, $value:ident, $native:ty) => {
+            ($arrow:ty, $value:ident, $native:ty, $width:ident) => {
                 apply!($arrow, $value, |v: $native| {
-                    let result = if abs { v.checked_abs() } else { v.checked_neg() };
-                    result.ok_or_else(overflow)
+                    sign_changed(v.into(), Width::$width, abs).map(|v| v as $native).ok_or_else(overflow)
                 });
             };
         }
@@ -367,10 +367,10 @@ fn sign_column(
         if !matches!(input, Operand::Null | Operand::Constant(Value::Null | Value::Undefined))
             && !matches!(input, Operand::Column { array, .. } if array.data_type() == &arrow_schema::DataType::Null)
         {
-            signed!(Int8Type, I8, i8);
-            signed!(Int16Type, I16, i16);
-            signed!(Int32Type, I32, i32);
-            signed!(Int64Type, I64, i64);
+            signed!(Int8Type, I8, i8, W8);
+            signed!(Int16Type, I16, i16, W16);
+            signed!(Int32Type, I32, i32, W32);
+            signed!(Int64Type, I64, i64, W64);
             apply!(Float32Type, F32, |v: f32| Ok(if abs { v.abs() } else { -v }));
             apply!(Float64Type, F64, |v: f64| Ok(if abs { v.abs() } else { -v }));
         }

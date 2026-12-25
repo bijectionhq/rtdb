@@ -1,14 +1,16 @@
 {
-  "summary": "The type of an integer result. A row has the wider of the operands' types where that type holds the number, widens to INTEGER or BIGINT where it does not, and is refused past BIGINT, so no number is cut (result_width). The plan gives the same wider type (common_width against ScalarType::promote in rtdb_value, read and not proved). That the place where a result is written refuses a number past the planned type is read in query-operators/src/result.rs.",
+  "summary": "The type of an integer result. A row has the wider of the operands' types where that type holds the number, widens to INTEGER or BIGINT where it does not, and is refused past BIGINT, so no number is cut (result_width). The plan gives the same wider type (common_width against ScalarType::promote in rtdb_value, read and not proved). That the place where a result is written refuses a number past the planned type is read in query-operators/src/result.rs. -x and ABS of an integer are exact and refuse the least number of the type alone (sign_changed); the column and the single form both call it.",
   "caller_sources": [
-    "rust/crates/lang/src/operator_row.rs"
+    "rust/crates/lang/src/operator_row.rs",
+    "rust/crates/lang/src/functions/arithmetic.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::integer_result::common_width": "rust/crates/lang/src/integer_result.rs",
-    "proof::integer_result::result_width": "rust/crates/lang/src/integer_result.rs"
+    "proof::integer_result::result_width": "rust/crates/lang/src/integer_result.rs",
+    "proof::integer_result::sign_changed": "rust/crates/lang/src/integer_result.rs"
   },
   "controls": {
     "the_narrower_type_is_common": {
@@ -75,6 +77,40 @@
         {
           "file": "rust/crates/lang/src/integer_result.rs",
           "function": "result_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_least_number_changes_its_sign": {
+      "defect": "-(-128) is a TINYINT.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "if value == least { None } else { Some(-value) }",
+          "replace": "if value == i64::MIN { None } else { Some(-value) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "function": "sign_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_size_keeps_the_sign": {
+      "defect": "ABS(-3) is -3.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "if absolute && value >= 0 { return Some(value); }",
+          "replace": "if absolute { return Some(value); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "function": "sign_changed",
           "category": "postcondition not satisfied"
         }
       ]

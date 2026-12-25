@@ -18,6 +18,7 @@
 
 pub mod aggregate;
 mod arrow_kernel;
+mod bits;
 pub mod cast;
 mod cast_table;
 mod integer_result;

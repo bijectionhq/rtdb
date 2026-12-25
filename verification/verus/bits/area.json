@@ -1,0 +1,100 @@
+{
+  "summary": "The operators over the bits of an integer. Each bit of &, | and # is the one of the operator over the two bits, and the result lies in each integer type, signed or not, that holds both operands, so it never overflows (combined). A shift brings each bit from its place, >> fills with the sign, << drops what leaves the type, and the count goes by its low bits as in PostgreSQL (shifted).",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/bitwise.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bits::combined": "rust/crates/lang/src/bits.rs",
+    "proof::bits::shifted": "rust/crates/lang/src/bits.rs"
+  },
+  "controls": {
+    "or_is_read_as_xor": {
+      "defect": "1 | 1 is 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "        BitOp::Or => left | right,\n",
+          "replace": "        BitOp::Or => left ^ right,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "combined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shift_right_fills_with_zeros": {
+      "defect": "-4 >> 1 is positive.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "else { value >> by })",
+          "replace": "else { ((value as u64) >> (by as u64)) as i64 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shift_left_leaves_its_type": {
+      "defect": "127 << 1 over a TINYINT is no TINYINT.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "Width::W8 => 56,",
+          "replace": "Width::W8 => 48,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_long_count_is_taken_by_its_low_bits": {
+      "defect": "A count past INTEGER moves a shorter integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": " || count > 0x7fff_ffff {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bigint_counts_to_31": {
+      "defect": "A BIGINT shifted by 32 places stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "Width::W64 => count & 63,",
+          "replace": "Width::W64 => count & 31,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
