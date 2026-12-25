@@ -1766,6 +1766,7 @@ A column type that lost a part, such as the scale of a decimal or the unit of a 
 A list whose loss would leave a duty undone or give a right has the number of its entries beside it: the holds, the pins, the open erases, the fences, the caps of a fork and the rows that an inherited erase names.
 A list that got lost was read as an empty one, so nobody was held to it. Now the record is refused.
 The same holds for a transaction in the log: the units of a row that it writes or deletes, the units, versions and expiry entries of an erase, the units of a receipt, the labels that it ended and the losses of the holds.
+A table's definition says its label column, or that it has none. One that had lost its column was a table that every reader sees.
 
 === A stored column has the type of its own cells
 

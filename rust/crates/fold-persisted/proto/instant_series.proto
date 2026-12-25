@@ -74,6 +74,8 @@ message InstantSeriesManifest {
   }
   // The system time of each retained commit that edited a series, by which the read floor settles the history.
   repeated EditTime edit_times = 12;
+  // How many entries `erased` has. A list that got lost reads as an empty one, so one without its count is refused.
+  optional uint64 erased_count = 13;
 }
 
 // What one transaction changes in the instant series, as its log entry carries it.

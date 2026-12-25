@@ -682,7 +682,12 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
         }).collect(),
         generation: Some(table.generation),
         dropped: Some(table.dropped),
-        visibility_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),
+        visible_by: Some(match &table.visibility {
+            Some(visibility) => proto::branch_table_entry::VisibleBy::VisibilityColumn(visibility.column.clone()),
+            None => proto::branch_table_entry::VisibleBy::NoneNamed(proto::EmptyType {}),
+        }),
+        constraints_count: Some(table.constraints.len() as u64),
+        grouped_constraints_count: Some(table.grouped_constraints.len() as u64),
         single_label_per_tx: Some(table.single_label_per_tx),
         erasable: Some(table.erasable),
         history: Some((match table.history {
@@ -759,7 +764,7 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         return Err(invalid("A staged index collides with an active index"));
     }
     let mut constraints = BTreeMap::new();
-    for entry in table.constraints {
+    for entry in listed(table.constraints_count, table.constraints, "constraints")? {
         let CountFields { key, schema, table, index, ends: EndsTold { lower, upper, valid_at }, n } = folded_fields::count(entry);
         let range = CountRange {
             table: TableRef::new(SNAPSHOT.required(schema, "a count range's schema")?, SNAPSHOT.required(table, "a count range's table")?),
@@ -772,7 +777,7 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         SNAPSHOT.once(constraints.insert(SNAPSHOT.required(key, "a count range's key")?, range).is_none(), "a count range")?;
     }
     let mut grouped_constraints = BTreeMap::new();
-    for entry in table.grouped_constraints {
+    for entry in listed(table.grouped_constraints_count, table.grouped_constraints, "grouped_constraints")? {
         let mut equals = BTreeMap::new();
         for equal in entry.equals {
             SNAPSHOT.once(equals.insert(SNAPSHOT.required(equal.column, "a group filter's column")?, SNAPSHOT.required(equal.value, "a group filter's value")?).is_none(), "a group filter")?;
@@ -801,7 +806,10 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         grouped_constraints,
         generation: SNAPSHOT.required(table.generation, "a table's generation")?,
         dropped: SNAPSHOT.required(table.dropped, "a table's dropped flag")?,
-        visibility: table.visibility_column.map(|column| Visibility { column }),
+        visibility: match SNAPSHOT.required(table.visible_by, "whether a table names a label column")? {
+            proto::branch_table_entry::VisibleBy::VisibilityColumn(column) => Some(Visibility { column }),
+            proto::branch_table_entry::VisibleBy::NoneNamed(_) => None,
+        },
         single_label_per_tx: SNAPSHOT.required(table.single_label_per_tx, "a table's label rule")?,
         erasable: SNAPSHOT.required(table.erasable, "a table's erasable flag")?,
         history,
@@ -1234,6 +1242,13 @@ mod tests {
         assert_eq!(decoded.tables, definitions.tables);
         assert_eq!(decoded.changed, definitions.changed);
         assert_eq!(decoded.encode()?, definitions.encode()?);
+        let name = TableRef::new("public", "open");
+        let open = encode_branch_table(&BranchTable::default());
+        assert!(decode_branch_table(&name, open.clone())?.visibility.is_none());
+        let silent = proto::BranchTableEntry { visible_by: None, ..open.clone() };
+        assert!(decode_branch_table(&name, silent).is_err(), "a table that lost its label column is not open to every reader");
+        let uncounted = proto::BranchTableEntry { constraints_count: Some(1), ..open };
+        assert!(decode_branch_table(&name, uncounted).is_err(), "a table that lost a constraint does not let every row in");
         Ok(())
     }
 

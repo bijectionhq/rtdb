@@ -846,6 +846,7 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
         .map(|(at, time)| manifest_wire::EditTime { version: Some(at.0), time: Some(time.0) }).collect();
     Ok(proto::InstantSeriesManifest {
         retained_floor: Some(manifest.retained_floor), registered_tables, series, events, erased, edit_times,
+        erased_count: Some(manifest.erased.len() as u64),
     })
 }
 
@@ -877,7 +878,10 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new(),
         edit_times: BTreeMap::new(),
     };
-    for mark in msg.erased {
+    // A reader of the feed learns from these marks that samples went. One that got lost would leave it with the old ones.
+    let marks = rtdb_value::needed::whole("erased", msg.erased_count, msg.erased)
+        .map_err(|refused| invalid(format!("InstantSeriesManifest's {refused}")))?;
+    for mark in marks {
         let table = decode_table_ref(mark.schema, mark.table)?;
         let spans = mark.spans.iter().map(|span| Ok(EraseSpan {
             first: SNAPSHOT.required(span.first, "the first erase of a series mark")?, last: SNAPSHOT.required(span.last, "the last erase of a series mark")?,

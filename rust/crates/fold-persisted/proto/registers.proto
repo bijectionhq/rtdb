@@ -460,7 +460,11 @@ message BranchTableEntry {
   repeated GroupedCountEntry grouped_constraints = 6;
   optional uint64 generation = 7;
   optional bool dropped = 8;
-  optional string visibility_column = 9;
+  // Required, so that a table that lost its label column is not one that every reader sees.
+  oneof visible_by {
+    string visibility_column = 9;
+    EmptyType none_named = 17;
+  }
   optional bool single_label_per_tx = 10;
   optional bool erasable = 11;
   optional HistoryAccessKind history = 12;
@@ -470,6 +474,9 @@ message BranchTableEntry {
   repeated SideIndexStageEntry side_index_stages = 15;
   // The dependency domain the table's writes advance, absent for a table that declares none.
   optional DomainDeclEntry domain = 16;
+  // How many entries each of these lists has. A list that got lost is refused, and never read as an empty one.
+  optional uint64 constraints_count = 18;
+  optional uint64 grouped_constraints_count = 19;
 }
 
 message DomainDeclEntry {
