@@ -753,7 +753,7 @@ impl BoundedCatalog {
                         ..scalars
                     });
                 }
-                if let Some(floor) = record.retry_floor() { next.root.fold.fold_reclaimed(floor); }
+                if let Some(floor) = record.retry_floor() { next.root.fold.fold_reclaimed(floor.0); }
             }
             CatalogEvent::Removed(names) => {
                 let mut changed = Vec::new();

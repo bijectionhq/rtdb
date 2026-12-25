@@ -15,6 +15,7 @@ use rtdb_columnar::{ArrowCell, copy_nullable_cells, copy_selected_cells};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::StatsSeed, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
 
+use crate::row_times::{merged, Extremes, RowTimes};
 use crate::{
     held::Held,
     list_ends::ListEnds,
@@ -388,7 +389,7 @@ pub struct MetadataBuilder {
     column_count: usize,
     page_count: usize,
     row_count: i64,
-    temporal: crate::trie::proto::TemporalMetadata,
+    temporal: RowTimes,
     iids: Option<crate::IidPrefixRange>,
     /// The latest end of the rows below each of `nodes`, None where it has none or the file does not part its rows by it.
     ends: Vec<Option<i64>>,
@@ -406,7 +407,7 @@ enum SketchFold {
 struct LeafMetadata {
     columns: LeafColumns,
     rows: usize,
-    temporal: crate::trie::proto::TemporalMetadata,
+    temporal: RowTimes,
     iids: Option<crate::IidPrefixRange>,
     latest_end: Option<i64>,
 }
@@ -495,7 +496,7 @@ impl MetadataBuilder {
     /// A file whose blooms, every byte-backed column's when `calculate_blooms` and a root `_iid`'s always, hash under `seed`.
     pub fn new(recency_branches: bool, calculate_blooms: bool, seed: StatsSeed) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
-            temporal: crate::trie::proto::TemporalMetadata::default(), iids: None, ends: Vec::new(), recency_branches,
+            temporal: RowTimes::default(), iids: None, ends: Vec::new(), recency_branches,
             blooms: Blooms { all: calculate_blooms, seed }, sketches: SketchFold::Off }
     }
 
@@ -555,7 +556,7 @@ impl MetadataBuilder {
         self.column_count = column_count;
         self.page_count += 1;
         self.row_count = row_count;
-        self.temporal = merge_temporal(&self.temporal, &page.temporal);
+        self.temporal = merged(self.temporal, page.temporal);
         self.iids = crate::IidPrefixRange::joined(self.iids, page.iids);
         Ok(index)
     }
@@ -674,12 +675,12 @@ impl LeafMetadata {
         for (&lower, &upper) in valid_from.iter().zip(valid_to) {
             Interval::new(Timestamp(lower), Timestamp(upper))?;
         }
-        let extremes = |times: &[i64]| crate::page_instants::extremes(times).unzip();
-        let (min_valid_from, max_valid_from) = extremes(valid_from);
-        let (min_valid_to, max_valid_to) = extremes(valid_to);
-        let (min_system_from, max_system_from) = extremes(system_from);
-        let temporal = crate::trie::proto::TemporalMetadata {
-            min_valid_from, max_valid_from, min_valid_to, max_valid_to, min_system_from, max_system_from,
+        let extremes = |times: &[i64]| {
+            let (least, most) = crate::page_instants::extremes(times).unzip();
+            Extremes { least, most }
+        };
+        let temporal = RowTimes {
+            valid_from: extremes(valid_from), valid_to: extremes(valid_to), system_from: extremes(system_from),
         };
         let latest_end = if recency { crate::page_bounds::latest_end(times("_recency")?) } else { None };
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
@@ -698,21 +699,6 @@ fn fold_sketches(sketches: &BTreeMap<String, Vec<u8>>, page: BTreeMap<String, Ve
         folded.insert(name, joined);
     }
     Ok(folded)
-}
-
-fn merge_temporal(
-    left: &crate::trie::proto::TemporalMetadata, right: &crate::trie::proto::TemporalMetadata,
-) -> crate::trie::proto::TemporalMetadata {
-    let min = |left: Option<i64>, right: Option<i64>| left.into_iter().chain(right).min();
-    let max = |left: Option<i64>, right: Option<i64>| left.into_iter().chain(right).max();
-    crate::trie::proto::TemporalMetadata {
-        min_valid_from: min(left.min_valid_from, right.min_valid_from),
-        max_valid_from: max(left.max_valid_from, right.max_valid_from),
-        min_valid_to: min(left.min_valid_to, right.min_valid_to),
-        max_valid_to: max(left.max_valid_to, right.max_valid_to),
-        min_system_from: min(left.min_system_from, right.min_system_from),
-        max_system_from: max(left.max_system_from, right.max_system_from),
-    }
 }
 
 impl MetadataFile {

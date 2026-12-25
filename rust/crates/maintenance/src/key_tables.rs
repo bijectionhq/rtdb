@@ -184,7 +184,7 @@ impl SegmentCompactor {
             }))
             .filter(|key| carry_step::carries(
                 maintained.contains(key), routers.contains(&key.identity), closes, rtdb_index::occupancy::is_occupancy(key),
-                key.generation, job.dropped_below.map(|below| below.0),
+                key.generation, job.dropped_below.map(|below| below.0.0),
             ))
             .collect();
         'keys: for key in keys {

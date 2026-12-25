@@ -1,9 +1,10 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
 // structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed alone say what they mean.
 use crate::carried::{
-    bound_message, bound_says, entry_ids, erase_hold, fork, id_range, restored, restored_message, retract, series_span, span_message, total, window, window_message,
+    self, bound_message, bound_says, entry_ids, erase_hold, fork, id_range, restored, restored_message, retract, series_span, span_message, total, window, window_message,
     RestoredForm,
 };
+use crate::cold_summary_fields;
 use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
 use crate::holds::{
     one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
@@ -17,11 +18,13 @@ use crate::hold_and_mask_fields;
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::kept_fields;
 use crate::native_fields;
+use crate::publication_fields;
 use crate::reach::{limit_of, one_limit, reach, says};
 use crate::submit::Instant;
 use crate::said_limits;
 use crate::restore_fields;
 use crate::root_fields;
+use crate::row_times;
 use crate::table::{field_at, Outside};
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
 use crate::v1::{CountAtMost, CountRangeConstraint, TransactRequest};
@@ -375,6 +378,105 @@ fn a_write_without_its_deadline_is_refused(wire: TransactRequest)
     let told = native_fields::write(wire);
     let read = limit_of("window.before", told.window.before);
     assert(read is Err);
+}
+
+/// A change of a cold archive is judged against the root and the manifest that it was planned over.
+fn a_cold_plan_names_its_root(
+    row: publication_fields::ColdPlanRow, planned: crate::proto::publication::PlannedMark, next: publication_fields::ColdPlanRow,
+    successor_key: String,
+) {
+    let ghost sent = row;
+    let ghost wanted = next;
+    let ghost key = successor_key;
+    let wire = publication_fields::replacement_message(row, planned);
+    let told = publication_fields::replacement(&wire);
+    assert(told.plan.through == Some(sent.through) && told.plan.frontier == Some(sent.frontier));
+    assert(*told.plan.root == Some(sent.root) && *told.plan.manifest == Some(sent.manifest));
+    let wire = publication_fields::successor_message(next, successor_key, Vec::new(), None);
+    let told = publication_fields::successor(&wire);
+    assert(told.plan.through == Some(wanted.through) && told.plan.frontier == Some(wanted.frontier));
+    assert(*told.plan.manifest_key == Some(wanted.manifest_key) && *told.successor_key == Some(key));
+}
+
+/// A rewrite may leave out the rows that its writer named, and none for the reason of another bound.
+fn a_publication_keeps_its_bounds(wire: crate::proto::Publication, sent: publication_fields::Bounds) {
+    let wire = publication_fields::planned_over(wire, sent);
+    let told = publication_fields::bounds(&wire);
+    assert(told.base == sent.base && told.absorbs_erase == sent.absorbs_erase);
+    assert(told.drop_markers_below == sent.drop_markers_below && told.dropped_below == sent.dropped_below);
+    assert(told.horizon == sent.horizon && told.pruning_horizon == sent.pruning_horizon && told.retry_floor == sent.retry_floor);
+}
+
+/// The bounds by which a read passes over a cold manifest are those that were stored.
+fn a_cold_summary_keeps_its_bounds(row: cold_summary_fields::SummaryRow) {
+    let ghost sent = row;
+    let told = cold_summary_fields::summary(cold_summary_fields::summary_message(row));
+    assert(told.min_system_from == Some(sent.min_system_from) && told.max_system_from == Some(sent.max_system_from));
+    assert(told.min_recency == Some(sent.min_recency) && told.max_recency == Some(sent.max_recency));
+    assert(told.erase_settled_through == Some(sent.erase_settled_through) && told.max_through == Some(sent.max_through));
+}
+
+/// The stored times of a file that was written from two parts enclose each row of both.
+fn a_file_encloses_the_rows_of_its_parts(left: row_times::RowTimes, right: row_times::RowTimes, valid_from: i64, system_from: i64)
+    requires left.valid_from.encloses(valid_from), right.system_from.encloses(system_from),
+{
+    let wire = row_times::row_times_message(row_times::merged(left, right));
+    let told = row_times::row_times(&wire);
+    assert(told.valid_from.encloses(valid_from));
+    assert(told.system_from.encloses(system_from));
+}
+
+/// A guard watches the places and the families that its sender named, on the wire and in the log.
+fn a_guard_watches_what_was_named(
+    table: crate::messages::data::v1::Table, rows: carried::SelectorRow, valid: crate::messages::data::v1::ValidSelect,
+    filter: Option<crate::messages::data::v1::Filter>, stored: kept_fields::SelectorRow,
+) {
+    let ghost sent = rows;
+    let ghost asked = filter;
+    let wire = carried::guarded_message(table, rows, valid, filter);
+    assert(wire.filter == asked);
+    let told = carried::guarded(&wire);
+    assert(*told.places == sent.places && *told.families == sent.families);
+    let ghost sent = stored;
+    let told = kept_fields::guarded(kept_fields::guarded_message(stored));
+    assert(told.places == sent.places && told.families == sent.families && told.filter == sent.filter);
+}
+
+/// A feed delivers the rows that were selected.
+fn a_feed_selects_what_was_named(
+    table: crate::messages::data::v1::Table, rows: carried::SelectorRow, filter: Option<crate::messages::data::v1::Filter>,
+) {
+    let ghost sent = rows;
+    let ghost asked = filter;
+    let wire = carried::selected_message(table, rows, filter, false, None);
+    assert(wire.filter == asked && !wire.ids_only);
+    let told = carried::selected(&wire);
+    assert(*told.places == sent.places && *told.families == sent.families);
+}
+
+/// A client makes its guard of what the answer read.
+fn a_footprint_keeps_what_was_read(
+    table: crate::messages::data::v1::Table, row: carried::FootprintRow, dependency: crate::messages::data::v1::read_footprint::Dependency,
+) {
+    let ghost sent = row;
+    let wire = carried::footprint_message(table, row, dependency);
+    let told = carried::footprint(&wire);
+    assert(*told.rows.places == sent.rows.places && *told.rows.families == sent.rows.families);
+    assert(told.statistics_limited == sent.statistics_limited && told.may_be_sampled == sent.may_be_sampled);
+    assert(*told.count_digest == sent.count_digest && *told.aggregate_digest == sent.aggregate_digest);
+}
+
+/// Who holds a unique name is told whole, on the wire and in the log.
+fn a_holder_crosses_whole(row: carried::HolderRow, stored: kept_fields::HolderRow) {
+    let ghost sent = row;
+    let wire = carried::holder_message(row);
+    let told = carried::holder(&wire);
+    assert(*told.id == sent.id && *told.database == sent.database && *told.custody == sent.custody);
+    assert(told.position == sent.position && told.valid_from == sent.valid_from && told.valid_to == sent.valid_to);
+    let ghost sent = stored;
+    let told = kept_fields::holder(kept_fields::holder_message(stored));
+    assert(told.id == Some(sent.id) && told.database == Some(sent.database) && told.custody == Some(sent.custody));
+    assert(told.position == Some(sent.position) && told.valid_from == Some(sent.valid_from) && told.valid_to == sent.valid_to);
 }
 
 }

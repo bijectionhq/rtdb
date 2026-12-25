@@ -1026,7 +1026,7 @@ mod tests {
         let summary = |name: &str, through: u64, sections: Vec<([u8; 32], u64)>| ColdManifestSummary {
             manifest_sha256: [7; 32], manifest_key: ObjectKey::new(format!("tables/1/cold/{name}.rcm")).unwrap(),
             min_system_from: Timestamp(1), max_system_from: Timestamp(2), min_recency: Timestamp(2), max_recency: Timestamp(3),
-            run_count: 3, byte_len: 1024, erase_settled_through: Version(0), compartment: None, max_through: Version(through),
+            run_count: 3, byte_len: 1024, erase_settled_through: Version(0), compartment: None, max_through: rtdb_catalog::RunsThrough(Version(through)),
             sections,
         };
         let mut root = ColdArchiveRoot::default();

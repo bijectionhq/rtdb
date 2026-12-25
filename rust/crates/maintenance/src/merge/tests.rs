@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::fs::File;
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_catalog::{ForkCap, io::{open_input, read_page}};
+use rtdb_catalog::{DroppedBelow, ForkCap, RetryFloor, io::{open_input, read_page}};
 use rtdb_format::{DataFormat, EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile, table_keys::TrieKey};
 use rtdb_value::{error::Kind, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
 use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
@@ -170,7 +170,7 @@ async fn merged_under(rows: &[StoredEvent], horizon: Option<Timestamp>) -> Resul
 async fn merged_receipts(rows: &[StoredEvent], floor: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
     merged_by(rows, None, |job| {
         job.table = rtdb_fold_core::temporal::time_map::receipts_table();
-        job.retry_floor = floor;
+        job.retry_floor = floor.map(RetryFloor);
     }).await
 }
 
@@ -192,7 +192,7 @@ async fn a_merge_leaves_out_every_row_below_the_last_drop_and_an_erase_with_the_
     ];
     let below = |below: Option<u64>| merged_by(&rows, None, move |job| {
         job.table = TableRef::new("public", "docs");
-        job.dropped_below = below.map(rtdb_value::coord::Version);
+        job.dropped_below = below.map(|below| DroppedBelow(rtdb_value::coord::Version(below)));
     });
     assert_eq!(versions(below(None).await?), [(1, 7), (1, 3), (2, 5)], "without a drop an erase stays");
     assert_eq!(versions(below(Some(5)).await?), [(1, 7), (2, 5)], "an erase in the later generation stays");
@@ -363,7 +363,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let job = CompactionJob {
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: Some(Timestamp(99)),
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: Some(RetryFloor(Timestamp(99))),
         dropped_below: None, mask: Some(Arc::clone(&mask)), purge: None,
     };
     let schema = OutputSchema {
@@ -389,7 +389,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: inputs2[0].key.clone().after_epoch(0).unwrap(), recency_mode: RecencyMode::Preserve,
-        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: Some(Timestamp(100)),
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: Some(RetryFloor(Timestamp(100))),
         dropped_below: None, mask: None, purge: None,
     };
     let schema2 = OutputSchema {

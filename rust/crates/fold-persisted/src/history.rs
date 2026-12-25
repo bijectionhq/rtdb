@@ -5,6 +5,7 @@
 
 mod address_history;
 mod cold_archive;
+mod cold_summary_fields;
 #[cfg(any(test, feature = "test-support"))]
 mod compared;
 use rtdb_value::coord::HOME_OWNER;

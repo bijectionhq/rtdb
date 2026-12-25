@@ -17,6 +17,7 @@ pub mod basis;
 pub mod bloom;
 pub mod catalog;
 pub mod catalog_time;
+pub mod row_times;
 pub mod census;
 pub mod columns;
 pub mod batch;

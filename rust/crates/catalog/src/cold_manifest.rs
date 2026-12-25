@@ -43,7 +43,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use crate::{Admission, CatalogTrie, ForkCap, TrieCatalog};
+use crate::{Admission, CatalogTrie, ForkCap, RunsThrough, TrieCatalog};
 
 mod recorded_sections;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -427,7 +427,7 @@ impl ColdManifest {
             byte_len,
             erase_settled_through: Version(all.settled),
             compartment,
-            max_through: Version(all.through),
+            max_through: RunsThrough(Version(all.through)),
             sections,
         })
     }
@@ -485,7 +485,7 @@ pub struct ColdManifestSummary {
     /// Set iff every run in this manifest is aligned to one erasure compartment unit.
     pub compartment: Option<UnitDigest>,
     /// Highest `TrieKey::through()` among runs in this manifest, binding inherited [`ForkCap`]s.
-    pub max_through: Version,
+    pub max_through: RunsThrough,
     /// The index section keys `(projection identity, generation)` that every run of this manifest either advertises on
     /// its descriptor or predates, ascending: a read or coverage count of such a key reads this manifest's runs' own
     /// sections, and one of any other key it reaches counts the manifest's runs as missing.
@@ -546,14 +546,14 @@ impl ColdManifestSummary {
     /// Whether a run of this manifest may hold rows of a table generation starting at `generation`: its newest run's
     /// `through` reaches it. A manifest that does not holds no row an index section of that generation covers.
     pub fn reaches(&self, generation: u64) -> bool {
-        recorded_sections::reaches(self.max_through.0, generation)
+        recorded_sections::reaches(self.max_through.0.0, generation)
     }
 
     /// Whether every run of this manifest a read of `key` reads carries `key`'s section: the manifest holds no row of the
     /// key's generation, or its summary records the key.
     pub fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
         let recorded = self.sections.binary_search(&(key.identity, key.generation)).is_ok();
-        recorded_sections::manifest_answers(self.max_through.0, key.generation, recorded)
+        recorded_sections::manifest_answers(self.max_through.0.0, key.generation, recorded)
     }
 
     fn sort_key(&self) -> (Timestamp, Timestamp, &ObjectKey) {
@@ -1043,7 +1043,7 @@ mod tests {
         assert_eq!(summary.byte_len, 131_072);
         assert_eq!(summary.erase_settled_through, Version(5), "summary tracks min settled version");
         assert_eq!(summary.compartment, Some(tenant));
-        assert_eq!(summary.max_through, Version(20));
+        assert_eq!(summary.max_through, RunsThrough(Version(20)));
         assert!(summary.holds_none_below(Timestamp(1_000)), "the first run starts at the floor");
         assert!(!summary.holds_none_below(Timestamp(1_001)), "the later run starts above it, and the first does not");
 

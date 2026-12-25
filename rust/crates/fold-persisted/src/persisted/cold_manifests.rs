@@ -110,7 +110,7 @@ pub(super) async fn matching_cold_tries(
         archive,
         window,
         // The caps of the newest run stand for those of every run (COLD-SKIP-1, `HeadState::check_cold_archive`).
-        |summary| snapshot.inherited_cold_cap(table, summary.max_through),
+        |summary| snapshot.inherited_cold_cap(table, summary.max_through.0),
         stats.as_deref_mut(),
     );
     if selected.is_empty() {
@@ -118,7 +118,7 @@ pub(super) async fn matching_cold_tries(
     }
     let mut tries = Vec::new();
     for (summary, _) in selected {
-        if !reaches(summary.max_through.0, written.0) { continue; }
+        if !reaches(summary.max_through.0.0, written.0) { continue; }
         let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
         if manifest.summary(summary.manifest_key.clone())? != *summary {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,

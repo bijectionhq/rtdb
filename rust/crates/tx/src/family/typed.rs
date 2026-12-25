@@ -12,7 +12,7 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, TotalForm, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
@@ -597,17 +597,17 @@ fn valid_select_of(valid: proto::ValidSelect) -> Result<ValidSelect> {
 }
 
 fn predicate(predicate: &Predicate) -> proto::Predicate {
-    proto::Predicate {
-        table: Some(table(&predicate.table)),
+    kept_fields::guarded_message(SelectorRow {
+        table: table(&predicate.table),
         places: set(&predicate.places),
         families: set(&predicate.families),
-        valid: Some(valid_select(predicate.valid)),
+        valid: valid_select(predicate.valid),
         filter: predicate.filter.as_ref().map(filter),
-    }
+    })
 }
 
 fn predicate_of(predicate: Option<proto::Predicate>) -> Result<Predicate> {
-    let predicate = required(predicate, "a predicate")?;
+    let predicate = kept_fields::guarded(required(predicate, "a predicate")?);
     Ok(Predicate {
         table: table_name_of(predicate.table)?,
         places: set_of(predicate.places, "a predicate's places")?,
@@ -1353,14 +1353,14 @@ fn scoped_unique(condition: &ScopedUnique) -> proto::ScopedUnique {
         held_through: condition.held().map(|(cut, _)| cut.through.0),
         tuples: condition.held().into_iter().flat_map(|(_, tuples)| tuples).map(|tuple| proto::scoped_unique::Tuple {
             values: tuple.values.iter().map(value).collect(),
-            holders: tuple.holders.iter().map(|holder| proto::scoped_unique::Holder {
-                id: Some(holder.id.clone()),
-                database: Some(holder.database.to_vec()),
-                position: Some(holder.position),
-                valid_from: Some(holder.valid_from),
+            holders: tuple.holders.iter().map(|holder| kept_fields::holder_message(HolderRow {
+                id: holder.id.clone(),
+                database: holder.database.to_vec(),
+                position: holder.position,
+                valid_from: holder.valid_from,
                 valid_to: holder.valid_to,
-                custody: Some(holder.custody.to_vec()),
-            }).collect(),
+                custody: holder.custody.to_vec(),
+            })).collect(),
             final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
                 id: Some(holder.id.clone()),
                 custody: Some(holder.custody.to_vec()),
@@ -1371,7 +1371,7 @@ fn scoped_unique(condition: &ScopedUnique) -> proto::ScopedUnique {
 
 fn scoped_unique_of(condition: proto::ScopedUnique) -> Result<ScopedUnique> {
     let tuples = condition.tuples.into_iter().map(|tuple| {
-        let holders = tuple.holders.into_iter().map(|holder| Ok(ScopedHolder {
+        let holders = tuple.holders.into_iter().map(kept_fields::holder).map(|holder| Ok(ScopedHolder {
             id: required(holder.id, "a scoped holder id")?,
             database: required(holder.database, "a scoped holder database")?.try_into()
                 .map_err(|_| invalid("A scoped holder database is 16 bytes"))?,

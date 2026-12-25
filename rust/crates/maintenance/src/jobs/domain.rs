@@ -23,7 +23,7 @@ use rtdb_erase_ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
-use rtdb_catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{ColdPlan, PublishRecord, proto::publication};
 use rtdb_fold_persisted::index::{FileSection, Repair, derive_section_runs, file_section, unsectioned};
 use rtdb_fold_persisted::persisted::cold_run_trie;
 use rtdb_index::section::{Section, SectionKey};
@@ -760,17 +760,13 @@ impl DomainJobs {
         ).await?;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         use rtdb_catalog::proto::publication;
-        let publication = PublishRecord::offload(entry.oid, rtdb_value::coord::Lsn(catalog.at().0), &inputs, publication::ColdReplacement {
-            database: Some(request.database_id.to_vec()),
-            schema: Some(table.schema.clone()), table: Some(table.table.clone()),
-            root: Some(request.root.digest.to_vec()), through: Some(request.root.through),
-            frontier: Some(request.root.frontier()), manifest_key: Some(outcome.summary.manifest_key.to_string()),
-            manifest: Some(outcome.manifest.encode()?),
-            planned: Some(publication::PlannedMark {
-                ledgers: request.ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger {
-                    issuer: Some(issuer.to_vec()), newest: *newest,
-                }).collect(),
-            }),
+        let publication = PublishRecord::offload(entry.oid, rtdb_value::coord::Lsn(catalog.at().0), &inputs, ColdPlan {
+            database: request.database_id, table, root: request.root.planned(),
+            manifest_key: &outcome.summary.manifest_key, manifest: &outcome.manifest,
+        }, publication::PlannedMark {
+            ledgers: request.ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger {
+                issuer: Some(issuer.to_vec()), newest: *newest,
+            }).collect(),
         })?;
         Ok(Some(ColdOffloadRecord { publication }))
     }
@@ -882,8 +878,9 @@ impl DomainJobs {
         let successor_key = rtdb_blob::key::ObjectKey::new(names.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
         let record = PublishRecord::cold_sections_of(
-            oid, catalog.at(), *db_id.as_bytes(), &key.table, root.digest, root.through, root.frontier(),
-            &summary.manifest_key, &loaded, &successor_key, runs,
+            oid, catalog.at(), ColdPlan {
+                database: *db_id.as_bytes(), table: &key.table, root: root.planned(), manifest_key: &summary.manifest_key, manifest: &loaded,
+            }, &successor_key, runs,
         )?;
         Self::stage_cold_successor(store, record, cancellation).await.map(Some)
     }
@@ -1733,7 +1730,7 @@ mod tests {
         // does not, and every read of the owed key refuses until the manifest's successor lands.
         let root4 = JobRoot::covering(4, 4, top.digest, Timestamp::MIN, 1);
         let reached = SectionKey { table: archive_table.clone(), identity: [1; 32], generation: 0 };
-        let beyond = SectionKey { generation: cold.summary.max_through.0 + 1, ..reached.clone() };
+        let beyond = SectionKey { generation: cold.summary.max_through.0.0 + 1, ..reached.clone() };
         assert!(DomainJobs::owed_cold_sections(&reopened, &beyond, 0).next().is_none());
         assert!(DomainJobs::owed_cold_sections(&reopened, &reached, 0).eq([&cold.summary]));
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(reopened.snapshot(), &reached), 1);
@@ -1750,8 +1747,10 @@ mod tests {
         };
         let successor_key = ObjectKey::new(names.allocate()?.to_string())?;
         let sectioned = PublishRecord::cold_sections_of(
-            oid, Version(4), *database.as_bytes(), &archive_table, top.digest, 4, root4.frontier(), &cold.summary.manifest_key,
-            &manifest, &successor_key,
+            oid, Version(4), ColdPlan {
+                database: *database.as_bytes(), table: &archive_table, root: root4.planned(),
+                manifest_key: &cold.summary.manifest_key, manifest: &manifest,
+            }, &successor_key,
             vec![(manifest.entries[0].trie_key.clone(), backfill.clone(), manifest.entries[0].meta_key.clone())],
         )?;
         let successor = sectioned.cold_successor().unwrap();

@@ -215,7 +215,7 @@ fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
     let publication = Publication {
         table_oid: oid(&table()), base: Lsn(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
         outputs: outputs.iter().copied().map(output).collect(), tail: tail.map(|(lo, hi)| (Version(lo), Version(hi))),
-        drop_markers_below: prune.map(Version), absorbs_erase: witness.map(Version), horizon: None,
+        drop_markers_below: prune.map(|below| rtdb_catalog::MarkersBelow(Version(below))), absorbs_erase: witness.map(Version), horizon: None,
     };
     let mut descriptors: Vec<_> = outputs.into_iter().map(l0).collect();
     if at == 7 { descriptors[0].data.as_mut().unwrap().length = Some(2); }

@@ -2418,7 +2418,7 @@ impl DerivedPort<'_, '_> {
             None => PlanningRoot::Unbound,
             Some(cold) => match self.writer.database.flush_read().job_root() {
                 None => PlanningRoot::Unknown,
-                Some(root) if (root.digest, root.through, root.frontier()) == (cold.root, cold.through, cold.frontier) => PlanningRoot::Same,
+                Some(root) if root.planned() == cold.root => PlanningRoot::Same,
                 Some(_) => PlanningRoot::Moved,
             },
         };

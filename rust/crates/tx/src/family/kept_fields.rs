@@ -18,7 +18,7 @@ use rtdb_wire::told::reach::{reach, Reach};
 use crate::family::proto::{
     self, erase_units::Spared, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, BoundedAdd, CountRange, Cut, Effects,
     Empty, EntityId, EraseUnits, FieldDelta, Guard, GuardedWrite, HeldErasureLosses, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
-    TableRef, TypedValidTime, Window,
+    TableRef, TypedValidTime, Window, scoped_unique::Holder, Filter, Predicate, TypedTable, ValidSelect,
 };
 
 /// The two ends of a stretch of time. An end that was left out is `None`, and one without a limit says so.
@@ -430,4 +430,81 @@ pub(crate) fn hold_step(wire: HoldStep) -> StepFields {
 pub(crate) fn hold_step_message(step: StepRow) -> HoldStep {
     let StepRow { observed_at, floor, command } = step;
     HoldStep { observed_at: Some(observed_at), floor: Some(floor), command: Some(command) }
+}
+
+/// The rows that a stored guard watches. A family names every place under it.
+pub(crate) struct SelectorFields {
+    pub(crate) table: Option<TypedTable>,
+    pub(crate) places: Vec<Vec<u8>>,
+    pub(crate) families: Vec<Vec<u8>>,
+    pub(crate) valid: Option<ValidSelect>,
+    /// Without a filter the guard watches every row of its places.
+    pub(crate) filter: Option<Filter>,
+}
+
+/// The same as its writer has it.
+pub(crate) struct SelectorRow {
+    pub(crate) table: TypedTable,
+    pub(crate) places: Vec<Vec<u8>>,
+    pub(crate) families: Vec<Vec<u8>>,
+    pub(crate) valid: ValidSelect,
+    pub(crate) filter: Option<Filter>,
+}
+
+/// A row that holds a unique name, as a scoped decision read it. Without `valid_to` it holds the name for good.
+pub(crate) struct HolderFields {
+    pub(crate) id: Option<Vec<u8>>,
+    pub(crate) database: Option<Vec<u8>>,
+    pub(crate) position: Option<u64>,
+    pub(crate) valid_from: Option<i64>,
+    pub(crate) valid_to: Option<i64>,
+    pub(crate) custody: Option<Vec<u8>>,
+}
+
+/// The same as its writer has it.
+pub(crate) struct HolderRow {
+    pub(crate) id: Vec<u8>,
+    pub(crate) database: Vec<u8>,
+    pub(crate) position: u64,
+    pub(crate) valid_from: i64,
+    pub(crate) valid_to: Option<i64>,
+    pub(crate) custody: Vec<u8>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == wire.table, out.places == wire.places, out.families == wire.families, out.valid == wire.valid,
+    out.filter == wire.filter,
+))]
+pub(crate) fn guarded(wire: Predicate) -> SelectorFields {
+    let Predicate { table, places, families, valid, filter } = wire;
+    SelectorFields { table, places, families, valid, filter }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == Some(row.table), out.places == row.places, out.families == row.families, out.valid == Some(row.valid),
+    out.filter == row.filter,
+))]
+pub(crate) fn guarded_message(row: SelectorRow) -> Predicate {
+    let SelectorRow { table, places, families, valid, filter } = row;
+    Predicate { table: Some(table), places, families, valid: Some(valid), filter }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.id == wire.id, out.database == wire.database, out.position == wire.position, out.valid_from == wire.valid_from,
+    out.valid_to == wire.valid_to, out.custody == wire.custody,
+))]
+pub(crate) fn holder(wire: Holder) -> HolderFields {
+    let Holder { id, database, position, valid_from, valid_to, custody } = wire;
+    HolderFields { id, database, position, valid_from, valid_to, custody }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.id == Some(row.id), out.database == Some(row.database), out.position == Some(row.position),
+    out.valid_from == Some(row.valid_from), out.valid_to == row.valid_to, out.custody == Some(row.custody),
+))]
+pub(crate) fn holder_message(row: HolderRow) -> Holder {
+    let HolderRow { id, database, position, valid_from, valid_to, custody } = row;
+    Holder {
+        id: Some(id), database: Some(database), position: Some(position), valid_from: Some(valid_from), valid_to, custody: Some(custody),
+    }
 }

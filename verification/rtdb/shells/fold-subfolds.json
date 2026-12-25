@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "a root keeps the highest retry floor its merges reclaimed under": "let mut reclaimed = HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\);\\s*reclaimed\\.witness\\(floor\\);\\s*self\\.reclaimed_through = reclaimed\\.0\\.map\\(\\|floor\\| floor\\.0\\);[\\s\\S]*?HeadWitness\\(retry_floor\\)\\.covers\\(HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\)\\)[\\s\\S]*?if let Some\\(floor\\) = record\\.retry_floor\\(\\) \\{ next\\.root\\.fold\\.fold_reclaimed\\(floor\\); \\}"
+        "a root keeps the highest retry floor its merges reclaimed under": "let mut reclaimed = HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\);\\s*reclaimed\\.witness\\(floor\\);\\s*self\\.reclaimed_through = reclaimed\\.0\\.map\\(\\|floor\\| floor\\.0\\);[\\s\\S]*?HeadWitness\\(retry_floor\\)\\.covers\\(HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\)\\)[\\s\\S]*?if let Some\\(floor\\) = record\\.retry_floor\\(\\) \\{ next\\.root\\.fold\\.fold_reclaimed\\(floor\\.0\\); \\}"
       }
     },
     {
@@ -125,7 +125,7 @@
         "rust/crates/maintenance/src/job.rs"
       ],
       "require": {
-        "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon": "let dead_below = first_read\\.and_then\\(\\|first\\| meta\\.as_ref\\(\\)\\?\\.dead_below\\(table, first\\)\\)[\\s\\S]*?plan_dropped_table_jobs\\([\\s\\S]*?let has_older = job\\.names\\(\\)\\.any\\(\\|name\\| older\\.contains\\(&name\\)\\);\\s*job\\.dropped_below = has_older\\.then_some\\(below\\);[\\s\\S]*?const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;[\\s\\S]*?file\\.first < below && !taken\\.contains[\\s\\S]*?take\\(DROPPED_TABLE_REWRITES_PER_PLAN\\)"
+        "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon": "let dead_below = first_read\\.and_then\\(\\|first\\| meta\\.as_ref\\(\\)\\?\\.dead_below\\(table, first\\)\\)[\\s\\S]*?plan_dropped_table_jobs\\([\\s\\S]*?let has_older = job\\.names\\(\\)\\.any\\(\\|name\\| older\\.contains\\(&name\\)\\);\\s*job\\.dropped_below = has_older\\.then_some\\(DroppedBelow\\(below\\)\\);[\\s\\S]*?const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;[\\s\\S]*?file\\.first < below && !taken\\.contains[\\s\\S]*?take\\(DROPPED_TABLE_REWRITES_PER_PLAN\\)"
       }
     },
     {
@@ -149,9 +149,9 @@
         "rust/crates/fold-persisted/src/catalog/pages/publication_view.rs"
       ],
       "require": {
-        "a rewrite leaves out the rows a drop hides only below what the head and the horizon give": "if !drops_only_dead\\(self\\.catalog, self\\.meta, record, self\\.compaction_horizon\\) \\{\\s*return Err\\([\\s\\S]*?meta\\.dead_below\\(table, horizon\\)\\)\\.is_some_and\\(\\|dead\\| below <= dead\\)",
+        "a rewrite leaves out the rows a drop hides only below what the head and the horizon give": "if !drops_only_dead\\(self\\.catalog, self\\.meta, record, self\\.compaction_horizon\\) \\{\\s*return Err\\([\\s\\S]*?meta\\.dead_below\\(table, horizon\\)\\)\\.is_some_and\\(\\|dead\\| below\\.0 <= dead\\)",
         "the publication decision checks its prospective horizon against the writer’s current bound": "check_bounds\\(record, self\\.compaction_horizon, last_restore, self\\.meta\\.effective_retry_floor\\(\\)\\)\\?;\\s*let decision = self\\.catalog\\.decide\\(at, record\\)\\.into_table\\(\\)\\?;[\\s\\S]*?match bounds\\(\\s*publication\\.horizon\\.map\\(\\|first\\| first\\.0\\), compaction_horizon\\.0,",
-        "a rewrite reclaims receipts only below the writer's witnessed floor and leaves out rows only for reasons its head and planned ledgers give": "if decision != Decision::Applied \\{ return Ok\\(decision\\); \\}[\\s\\S]*?granted\\(table, self\\.meta\\.inherited_file_cap\\(table, capped_at\\)\\.is_some\\(\\), erase, request\\.planned\\(\\)\\)[\\s\\S]*?Ok\\(unaccounted\\.unwrap_or\\(decision\\)\\)[\\s\\S]*?let erased = planned\\.0\\.iter\\(\\)\\.any\\(\\|\\(_, newest\\)\\| newest\\.is_some\\(\\)\\);\\s*let grants = Grants \\{ cap: capped, retry_floor: receipts, mask: erased, marker: recorded \\|\\| erased, \\.\\.Grants::every\\(\\)\\s*\\};\\s*if receipts \\{ grants\\.of_receipts\\(\\) \\} else \\{ grants \\}[\\s\\S]*?record\\.retry_floor\\(\\)\\.is_none_or\\(\\|floor\\| retry_floor\\.is_some_and\\(\\|witnessed\\| floor <= witnessed\\)\\)[\\s\\S]*?if !reclaims_below\\(record, retry_floor\\) \\{\\s*return Err\\("
+        "a rewrite reclaims receipts only below the writer's witnessed floor and leaves out rows only for reasons its head and planned ledgers give": "if decision != Decision::Applied \\{ return Ok\\(decision\\); \\}[\\s\\S]*?granted\\(table, self\\.meta\\.inherited_file_cap\\(table, capped_at\\)\\.is_some\\(\\), erase, request\\.planned\\(\\)\\)[\\s\\S]*?Ok\\(unaccounted\\.unwrap_or\\(decision\\)\\)[\\s\\S]*?let erased = planned\\.0\\.iter\\(\\)\\.any\\(\\|\\(_, newest\\)\\| newest\\.is_some\\(\\)\\);\\s*let grants = Grants \\{ cap: capped, retry_floor: receipts, mask: erased, marker: recorded \\|\\| erased, \\.\\.Grants::every\\(\\)\\s*\\};\\s*if receipts \\{ grants\\.of_receipts\\(\\) \\} else \\{ grants \\}[\\s\\S]*?record\\.retry_floor\\(\\)\\.is_none_or\\(\\|floor\\| retry_floor\\.is_some_and\\(\\|witnessed\\| floor\\.0 <= witnessed\\)\\)[\\s\\S]*?if !reclaims_below\\(record, retry_floor\\) \\{\\s*return Err\\("
       }
     },
     {
@@ -159,7 +159,7 @@
         "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
-        "the output of a rewrite past a drop starts at the bound": "record\\.dropped_below\\(\\)\\.map_or\\(first, \\|below\\| first\\.max\\(below\\)\\)",
+        "the output of a rewrite past a drop starts at the bound": "record\\.dropped_below\\(\\)\\.map_or\\(first, \\|below\\| first\\.max\\(below\\.0\\)\\)",
         "the catalog applies a rewrite only where its own row count of each input and the reasons it knows agree with the record": "self\\.unaccounted\\(own, record, \\|_, _\\| Grants::every\\(\\)\\)\\.unwrap_or\\(Decision::Applied\\)[\\s\\S]*?let erase = record\\.rewritten\\(\\)\\.any\\([\\s\\S]*?records_erase\\(file\\.descriptor\\(\\)\\)[\\s\\S]*?let recorded = super::publish_record::held_rows\\(file\\.descriptor\\(\\)\\);\\s*let known = Grants \\{\\s*level_zero: file\\.meta\\(\\)\\.level == 0,\\s*retry_floor: record\\.retry_floor\\(\\)\\.is_some\\(\\),\\s*horizon: record\\.publication\\(\\)\\.horizon\\.is_some\\(\\),\\s*generation: record\\.dropped_below\\(\\)\\.is_some\\(\\),\\s*\\.\\.Grants::every\\(\\)\\s*\\};\\s*let grants = known\\.and\\(others\\(life\\.capped_at\\(own, file\\), erase\\)\\);\\s*\\(!agrees\\(tally, &grants, Some\\(recorded\\)\\)\\)"
       }
     },

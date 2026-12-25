@@ -12566,3 +12566,13 @@ verification/verus/bucket_run/laws.rs	-	verus	keep	r-w1-core	The keys of recover
 verification/verus/bucket_run/laws.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
 verification/verus/bucket_run/proof.rs	-	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
 verification/verus/bucket_run/proof.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+rust/crates/value/src/coord/line.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/value/src/timestamp.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/catalog/src/named.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/catalog/src/publication_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/history/cold_summary_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/format/src/row_times.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/catalog/src/publish_record.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/history/cold_archive.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/format/src/catalog_time.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/format/src/metadata.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active

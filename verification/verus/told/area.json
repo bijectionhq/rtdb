@@ -12,12 +12,16 @@
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
+    "rust/crates/catalog/src/publish_record.rs",
+    "rust/crates/fold-persisted/src/history/cold_archive.rs",
     "rust/crates/fold-persisted/src/history/edits.rs",
     "rust/crates/fold-persisted/src/history/fence_floors.rs",
     "rust/crates/fold-persisted/src/history/held_copies.rs",
     "rust/crates/fold-persisted/src/history/lineage_mask.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
+    "rust/crates/format/src/catalog_time.rs",
+    "rust/crates/format/src/metadata.rs",
     "rust/crates/history/src/lineage/restore.rs",
     "rust/crates/native-api/src/grpc/changes.rs",
     "rust/crates/native-api/src/transact.rs",
@@ -60,6 +64,12 @@
     "root_fields",
     "--verify-module",
     "restore_fields",
+    "--verify-module",
+    "publication_fields",
+    "--verify-module",
+    "cold_summary_fields",
+    "--verify-module",
+    "row_times",
     "--verify-module",
     "laws"
   ],
@@ -117,6 +127,14 @@
     "proof::carried::import": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restored": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restored_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::guarded": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::guarded_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::selected": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::selected_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::footprint": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::footprint_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::holder": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::holder_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::kept_fields::bound": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::bound_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::retract": "rust/crates/tx/src/family/kept_fields.rs",
@@ -141,6 +159,10 @@
     "proof::kept_fields::hold_release_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::hold_step": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::hold_step_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::guarded": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::guarded_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::holder": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::holder_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::copies_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -187,7 +209,26 @@
     "proof::restore_fields::restored_message": "rust/crates/history/src/lineage/restore_fields.rs",
     "proof::restore_fields::scope": "rust/crates/history/src/lineage/restore_fields.rs",
     "proof::restore_fields::scope_message": "rust/crates/history/src/lineage/restore_fields.rs",
+    "proof::publication_fields::version": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::position": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::time": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::version_message": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::time_message": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::bounds": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::planned_over": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::replacement": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::replacement_message": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::successor": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::publication_fields::successor_message": "rust/crates/catalog/src/publication_fields.rs",
+    "proof::cold_summary_fields::time": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+    "proof::cold_summary_fields::summary": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+    "proof::cold_summary_fields::summary_message": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+    "proof::row_times::joined": "rust/crates/format/src/row_times.rs",
+    "proof::row_times::merged": "rust/crates/format/src/row_times.rs",
+    "proof::row_times::row_times": "rust/crates/format/src/row_times.rs",
+    "proof::row_times::row_times_message": "rust/crates/format/src/row_times.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_decision_keeps_the_restore_that_it_names": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::a_region_decision_crosses": "verification/verus/told/laws.rs",
@@ -223,7 +264,15 @@
     "proof::laws::a_hold_keeps_its_basis_and_its_end": "verification/verus/told/laws.rs",
     "proof::laws::a_mask_reaches_what_it_named": "verification/verus/told/laws.rs",
     "proof::laws::a_root_covers_what_it_said": "verification/verus/told/laws.rs",
-    "proof::laws::a_write_without_its_deadline_is_refused": "verification/verus/told/laws.rs"
+    "proof::laws::a_write_without_its_deadline_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_cold_plan_names_its_root": "verification/verus/told/laws.rs",
+    "proof::laws::a_publication_keeps_its_bounds": "verification/verus/told/laws.rs",
+    "proof::laws::a_cold_summary_keeps_its_bounds": "verification/verus/told/laws.rs",
+    "proof::laws::a_file_encloses_the_rows_of_its_parts": "verification/verus/told/laws.rs",
+    "proof::laws::a_guard_watches_what_was_named": "verification/verus/told/laws.rs",
+    "proof::laws::a_feed_selects_what_was_named": "verification/verus/told/laws.rs",
+    "proof::laws::a_footprint_keeps_what_was_read": "verification/verus/told/laws.rs",
+    "proof::laws::a_holder_crosses_whole": "verification/verus/told/laws.rs"
   },
   "controls": {
     "a_missing_field_has_a_wrong_length": {
@@ -2413,18 +2462,18 @@
       ]
     },
     "the_reader_of_a_guard_promises_nothing": {
-      "defect": "The reader of a guard does not say when its time is lost.",
+      "defect": "The reader of a guard does not say which families it watches.",
       "mutate": [
         {
-          "file": "rust/crates/native-api/src/native_fields.rs",
-          "find": "    out.range.valid_at == time_says(wire.valid_at),\n",
-          "replace": ""
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "ensures *out.places == wire.places, *out.families == wire.families))]\npub fn guarded(",
+          "replace": "ensures *out.places == wire.places))]\npub fn guarded("
         }
       ],
       "expect": [
         {
           "file": "verification/verus/told/laws.rs",
-          "function": "a_guard_without_its_time_is_refused",
+          "function": "a_guard_watches_what_was_named",
           "category": "assertion failed"
         }
       ]
@@ -3190,6 +3239,533 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_kept_write_keeps_its_arms",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cold_run_is_replaced_at_its_frontier": {
+      "defect": "A change of a cold archive takes the version of its root for the log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "through: Some(through.0),\n        frontier: Some(frontier.0), manifest_key: Some(manifest_key), manifest: Some(manifest), planned",
+          "replace": "through: Some(frontier.0),\n        frontier: Some(frontier.0), manifest_key: Some(manifest_key), manifest: Some(manifest), planned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "replacement_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_new_manifest_takes_the_name_of_the_old": {
+      "defect": "The successor of a cold manifest is stored under the key of the manifest that it replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "    SuccessorFields { plan, successor_key, runs, settled }",
+          "replace": "    SuccessorFields { plan, successor_key: manifest_key, runs, settled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cold_plan_reads_the_manifest_as_its_root": {
+      "defect": "The root of a cold plan is read from its manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "        database, schema, table, root, through: position(*through), frontier: version(*frontier), manifest_key, manifest,\n    };\n    ReplacementFields",
+          "replace": "        database, schema, table, root: manifest, through: position(*through), frontier: version(*frontier), manifest_key, manifest,\n    };\n    ReplacementFields"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absorbed_erase_drops_the_markers": {
+      "defect": "The erase that the outputs absorb is read as the version below which markers go.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "drop_markers_below: match version(*drop_markers_below)",
+          "replace": "drop_markers_below: match version(*absorbs_erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absorbed_erase_is_a_drop": {
+      "defect": "The erase that the outputs absorb is recorded as a drop of the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "dropped_below: match dropped_below { Some(at) => Some(at.0.0), None => None },",
+          "replace": "dropped_below: version_message(absorbs_erase),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "planned_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retry_floor_prunes": {
+      "defect": "The time at which receipts were reclaimed is read as the horizon of the versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "horizon: time(*horizon), pruning",
+          "replace": "horizon: time(*retry_floor), pruning"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewrite_loses_its_retry_floor": {
+      "defect": "The record of a rewrite does not say that it reclaimed receipts.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "retry_floor: match retry_floor { Some(at) => Some(at.0.0), None => None },",
+          "replace": "retry_floor: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "function": "planned_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_recency_of_a_cold_run_is_its_system_time": {
+      "defect": "The first system time of a cold manifest is read from its first recency.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "find": "min_system_from: time(min_system_from),",
+          "replace": "min_system_from: time(min_recency),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "function": "summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cold_manifest_is_settled_through_its_runs": {
+      "defect": "A cold manifest is recorded as settled up to its newest run.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "find": "erase_settled_through: Some(erase_settled_through.0)",
+          "replace": "erase_settled_through: Some(max_through.0.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "function": "summary_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cold_manifest_without_its_newest_run_ends_at_zero": {
+      "defect": "A summary that lost its newest version is read as one that ends at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "find": "max_through: match max_through { Some(at) => Some(RunsThrough(Version(at))), None => None },",
+          "replace": "max_through: match max_through { Some(at) => Some(RunsThrough(Version(at))), None => Some(RunsThrough(Version(0))) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "function": "summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_a_file_is_its_start": {
+      "defect": "The first end of the valid times of a file is read from its last start.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "find": "valid_to: Extremes { least: *min_valid_to,",
+          "replace": "valid_to: Extremes { least: *max_valid_from,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "function": "row_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_time_of_a_file_is_its_last": {
+      "defect": "The first system time of a file is stored as its last.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "find": "min_system_from: system_from.least,",
+          "replace": "min_system_from: system_from.most,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "function": "row_times_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_parts_keep_the_later_start": {
+      "defect": "The times of two parts together begin with the later of the two starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "find": "Some(if left <= right { left } else { right })",
+          "replace": "Some(if left <= right { right } else { left })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_cold_plan_promises_nothing": {
+      "defect": "The reader of a change of a cold archive does not say which position its root has.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "    out.plan.through == position_told(wire.through), out.plan.frontier == version_told(wire.frontier),\n    *out.plan.manifest_key == wire.manifest_key, *out.plan.manifest == wire.manifest, *out.planned",
+          "replace": "    *out.plan.manifest_key == wire.manifest_key, *out.plan.manifest == wire.manifest, *out.planned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_cold_plan_names_its_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_the_bounds_promises_nothing": {
+      "defect": "The reader of a publication does not say which erase it absorbs.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": " out.absorbs_erase == version_told(wire.absorbs_erase),\n    out.horizon",
+          "replace": "\n    out.horizon"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_publication_keeps_its_bounds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_cold_summary_promises_nothing": {
+      "defect": "The reader of a cold summary does not say through which erase it is settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
+          "find": "    out.erase_settled_through == version_told(wire.erase_settled_through), out.compartment",
+          "replace": "    out.compartment"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_cold_summary_keeps_its_bounds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_times_of_two_parts_promise_nothing": {
+      "defect": "The times of two parts together do not say that they enclose the system times.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/row_times.rs",
+          "find": "\n    out.system_from.joins(left.system_from, right.system_from),\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_file_encloses_the_rows_of_its_parts",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_guard_watches_families_as_places": {
+      "defect": "A guard on the wire takes the families for its places.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "valid: _, filter: _ } = wire;\n    SelectorForm { places, families }",
+          "replace": "valid: _, filter: _ } = wire;\n    SelectorForm { places: families, families }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "guarded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_guard_is_sent_without_its_filter": {
+      "defect": "A guard is sent without the condition that its rows have to satisfy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "valid: Some(valid), filter }\n}",
+          "replace": "valid: Some(valid), filter: None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "guarded_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_selects_places_as_families": {
+      "defect": "A feed is asked for its places as if they were families.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Selection { table: Some(table), places, families, filter,",
+          "replace": "Selection { table: Some(table), places: families, families: places, filter,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "selected_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ranked_answer_hides_its_sample": {
+      "defect": "The footprint says of a sampled score that the statistics gave up.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "may_be_sampled: *text_scores_may_be_sampled,",
+          "replace": "may_be_sampled: *text_statistics_partition_limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "footprint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_digest_of_a_count_is_that_of_a_total": {
+      "defect": "The digest of the rows of a total is sent as that of a count.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest,",
+          "replace": "count_contributor_digest: aggregate_digest, aggregate_contributor_digest: count_digest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "footprint_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_is_named_by_its_custody": {
+      "defect": "The holder of a unique name is read with the digest of its units as its id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "HolderForm { id, database, position: *position,",
+          "replace": "HolderForm { id: custody, database, position: *position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_never_ends_on_the_wire": {
+      "defect": "A holder whose time ends is sent as one that holds the name for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "    Holder { id, database, position, valid_from, valid_to, custody }",
+          "replace": "    Holder { id, database, position, valid_from, valid_to: None, custody }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "holder_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_guard_watches_families_as_places": {
+      "defect": "A stored guard takes the families for its places.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    SelectorFields { table, places, families, valid, filter }",
+          "replace": "    SelectorFields { table, places: families, families: places, valid, filter }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "guarded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_guard_loses_its_filter": {
+      "defect": "A stored guard loses the condition that its rows have to satisfy.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    Predicate { table: Some(table), places, families, valid: Some(valid), filter }",
+          "replace": "    Predicate { table: Some(table), places, families, valid: Some(valid), filter: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "guarded_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_holder_ends_when_it_starts": {
+      "defect": "A stored holder ends at the time from which it holds the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    HolderFields { id, database, position, valid_from, valid_to, custody }",
+          "replace": "    HolderFields { id, database, position, valid_from, valid_to: valid_from, custody }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_holder_never_ends": {
+      "defect": "A holder whose time ends is stored as one that holds the name for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "valid_from: Some(valid_from), valid_to, custody",
+          "replace": "valid_from: Some(valid_from), valid_to: None, custody"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "holder_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_selection_promises_nothing": {
+      "defect": "The reader of a selection does not say which places it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "ensures *out.places == wire.places, *out.families == wire.families))]\npub fn selected(",
+          "replace": "ensures *out.families == wire.families))]\npub fn selected("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_feed_selects_what_was_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_footprint_promises_nothing": {
+      "defect": "The reader of a footprint does not say whether the scores come from a sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": ", out.may_be_sampled == wire.text_scores_may_be_sampled,\n",
+          "replace": ",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_footprint_keeps_what_was_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_holder_promises_nothing": {
+      "defect": "The reader of a stored holder does not say when it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    out.valid_to == wire.valid_to, out.custody == wire.custody,",
+          "replace": "    out.custody == wire.custody,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_holder_crosses_whole",
           "category": "assertion failed"
         }
       ]

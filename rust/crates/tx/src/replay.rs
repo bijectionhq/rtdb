@@ -2301,14 +2301,14 @@ impl Committed {
                     }
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Publish(publication.clone()))? {
                         if let Some(cold) = publication.cold_replacement() {
-                            if !control_order::follows_its_plan(cold.through, lsn.0, self.cut.is_some()) {
+                            if !control_order::follows_its_plan(cold.root.through.0, lsn.0, self.cut.is_some()) {
                                 return Err(invalid("Cold retirement must follow its planning root outside a flush cut"));
                             }
                             // The ordered record embeds the checked manifest. Opening its objects is
                             // a dependency of historical reads and collection, not of receipt recovery.
                         }
                         if let Some(cold) = publication.cold_successor()
-                            && !control_order::follows_its_plan(cold.through, lsn.0, self.cut.is_some())
+                            && !control_order::follows_its_plan(cold.root.through.0, lsn.0, self.cut.is_some())
                         {
                             return Err(invalid("A cold manifest's successor must follow its planning root outside a flush cut"));
                         }

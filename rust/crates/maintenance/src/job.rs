@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{DroppedBelow, PublishRecord, RetryFloor, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, TableTries};
@@ -132,10 +132,10 @@ pub struct CompactionJob {
     /// For a job over the receipts table, the witnessed lower bound its planning root folded: the merge drops the receipt
     /// of every bounded key whose horizon it reached. Every head that can read the job's output folds this root or a
     /// later one, so it refuses such a key before it reads the missing row.
-    pub(crate) retry_floor: Option<Timestamp>,
+    pub(crate) retry_floor: Option<RetryFloor>,
     /// For a job that takes a file with rows from before the last drop of its table: every row below this version is left
     /// out, because no read at or after the planning horizon shows one (`DbHead::dead_below`).
-    pub(crate) dropped_below: Option<Version>,
+    pub(crate) dropped_below: Option<DroppedBelow>,
     /// The one lineage erasure mask this merge applies to every input row.
     pub mask: Option<Arc<LineageErasures>>,
     /// For a job that takes a file holding a closed unit (SHARD-v2 §5.1 K11): the earliest rewrite deadline of the units its
@@ -408,7 +408,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
                 )?);
             }
             for job in &mut planned {
-                job.retry_floor = retry_floor;
+                job.retry_floor = retry_floor.map(RetryFloor);
             }
         }
         // The files keep no row past the catalog's position, which is all that a dropped table needs.
@@ -432,7 +432,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
             let older = before_drop(&tries, below);
             for job in &mut planned {
                 let has_older = job.names().any(|name| older.contains(&name));
-                job.dropped_below = has_older.then_some(below);
+                job.dropped_below = has_older.then_some(DroppedBelow(below));
             }
         }
         jobs.extend(planned);
@@ -761,7 +761,7 @@ pub fn plan_receipt_reclamation_jobs(
                 absorbs_erase: if file.tainted { witness } else { None },
                 horizon: None,
                 certifies_pruning: false,
-                retry_floor: Some(retry_floor),
+                retry_floor: Some(RetryFloor(retry_floor)),
                 dropped_below: None,
                 mask: mask.cloned(),
                 purge: None,
@@ -796,7 +796,7 @@ fn plan_dropped_table_jobs(
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
                 inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None,
-                certifies_pruning: false, retry_floor: None, dropped_below: Some(below), mask: mask.cloned(), purge: None,
+                certifies_pruning: false, retry_floor: None, dropped_below: Some(DroppedBelow(below)), mask: mask.cloned(), purge: None,
             })
         })
         .collect()

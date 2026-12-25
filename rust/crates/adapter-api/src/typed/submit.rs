@@ -13,7 +13,7 @@ use rtdb_domain::{cell::KeyHashRange};
 use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::{Reach, limit_of, reach}, unit::{Unit, UnitForm, unit_form}};
 use tonic::Status;
 
-use crate::status::field_refused;
+use crate::{carried::{self, HolderRow}, status::field_refused};
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
 
 /// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
@@ -244,14 +244,14 @@ pub fn submit_to_wire(
                 held_through: condition.held().map_or(0, |(cut, _)| cut.through.0),
                 tuples: condition.held().into_iter().flat_map(|(_, tuples)| tuples).map(|tuple| proto::scoped_unique::Tuple {
                     values: tuple.values.iter().map(super::value_to_wire).collect(),
-                    holders: tuple.holders.iter().map(|holder| proto::scoped_unique::Holder {
+                    holders: tuple.holders.iter().map(|holder| carried::holder_message(HolderRow {
                         id: holder.id.clone().into(),
                         database: holder.database.to_vec().into(),
                         position: holder.position,
                         valid_from: holder.valid_from,
                         valid_to: holder.valid_to,
                         custody: holder.custody.to_vec().into(),
-                    }).collect(),
+                    })).collect(),
                     final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
                         id: holder.id.clone().into(),
                         custody: holder.custody.to_vec().into(),

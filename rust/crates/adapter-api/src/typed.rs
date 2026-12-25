@@ -16,7 +16,7 @@ use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::Vis
 use tonic::Status;
 
 use crate::{
-    carried::{self, series_span, span_message, SpanForm, TotalForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
+    carried::{self, series_span, span_message, FootprintRow, SelectorRow, SpanForm, TotalForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
     told::{field::present, reach::limit_of},
 };
 
@@ -676,8 +676,9 @@ fn valid_select(select: Option<&proto::ValidSelect>) -> Result<ValidSelect, Stat
 
 pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Status> {
     let predicate = predicate.ok_or_else(|| invalid("missing typed predicate"))?;
-    let places: BTreeSet<Vec<u8>> = predicate.places.iter().map(|place| place.to_vec()).collect();
-    let families: BTreeSet<Vec<u8>> = predicate.families.iter().map(|family| family.to_vec()).collect();
+    let rows = carried::guarded(predicate);
+    let places: BTreeSet<Vec<u8>> = rows.places.iter().map(|place| place.to_vec()).collect();
+    let families: BTreeSet<Vec<u8>> = rows.families.iter().map(|family| family.to_vec()).collect();
     Ok(Predicate {
         table: table(predicate.table.as_ref())?,
         places,
@@ -764,16 +765,13 @@ pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: FootprintWitn
         FootprintWitness::PlaceWide => (Dependency::PlaceWide(proto::Empty {}), None),
         FootprintWitness::Derived(token) => (Dependency::Derived(Bytes::copy_from_slice(token)), Some(token)),
     };
-    proto::ReadFootprint {
-        edep_evidence: None,
-        table: Some(table_to_wire(&footprint.table)), places: encode::keys_to_wire(&footprint.places),
-        families: encode::keys_to_wire(&footprint.families),
-        dependency: Some(dependency),
-        text_statistics_partition_limit: footprint.text_statistics_partition_limit,
-        text_scores_may_be_sampled: footprint.text_scores_may_be_sampled,
-        count_contributor_digest: witness.and(footprint.count_contributor_digest).map(|digest| Bytes::copy_from_slice(&digest)),
-        aggregate_contributor_digest: witness.and(footprint.aggregate_contributor_digest).map(|digest| Bytes::copy_from_slice(&digest)),
-    }
+    carried::footprint_message(table_to_wire(&footprint.table), FootprintRow {
+        rows: SelectorRow { places: encode::keys_to_wire(&footprint.places), families: encode::keys_to_wire(&footprint.families) },
+        statistics_limited: footprint.text_statistics_partition_limit,
+        may_be_sampled: footprint.text_scores_may_be_sampled,
+        count_digest: witness.and(footprint.count_contributor_digest).map(|digest| Bytes::copy_from_slice(&digest)),
+        aggregate_digest: witness.and(footprint.aggregate_contributor_digest).map(|digest| Bytes::copy_from_slice(&digest)),
+    }, dependency)
 }
 
 pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
@@ -1509,13 +1507,14 @@ pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjectio
 
 pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection, Status> {
     let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
-    if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {
+    let rows = carried::selected(selection);
+    if !rows.places.iter().chain(rows.families).all(|bytes| keyable(bytes)) {
         return Err(invalid("a selected place or family is longer than any key holds"));
     }
     let selection = Selection {
         table: table(selection.table.as_ref())?,
-        places: selection.places.iter().map(|place| place.to_vec()).collect(),
-        families: selection.families.iter().map(|family| family.to_vec()).collect(),
+        places: rows.places.iter().map(|place| place.to_vec()).collect(),
+        families: rows.families.iter().map(|family| family.to_vec()).collect(),
         filter: selection.filter.as_ref().map(filter).transpose()?,
         projection: change_projection(selection)?,
     };

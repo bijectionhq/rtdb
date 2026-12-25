@@ -8,7 +8,7 @@ use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesOrdered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_directory::PageDirectory};
-use rtdb_format::trie::proto::TemporalMetadata;
+use rtdb_format::row_times::{Extremes, RowTimes};
 use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publication, recorded_rows};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
@@ -259,17 +259,12 @@ pub(crate) async fn write_l0(
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new(), memory)?;
     let metadata = objects.put(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
 
-    let (first_valid_from, last_valid_from) = covered.valid_from_range();
-    let (first_valid_to, last_valid_to) = covered.valid_to_range();
-    let (first_system_from, last_system_from) = covered.system_from_range();
+    let extremes = |(first, last): (rtdb_value::timestamp::Timestamp, rtdb_value::timestamp::Timestamp)| Extremes { least: Some(first.0), most: Some(last.0) };
     summary.record_format(rtdb_format::DataFormat::ArrowIpc);
-    summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(TemporalMetadata {
-        min_valid_from: Some(first_valid_from.0),
-        max_valid_from: Some(last_valid_from.0),
-        min_valid_to: Some(first_valid_to.0),
-        max_valid_to: Some(last_valid_to.0),
-        min_system_from: Some(first_system_from.0),
-        max_system_from: Some(last_system_from.0),
+    summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(RowTimes {
+        valid_from: extremes(covered.valid_from_range()),
+        valid_to: extremes(covered.valid_to_range()),
+        system_from: extremes(covered.system_from_range()),
     }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
     let unit_set = objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;

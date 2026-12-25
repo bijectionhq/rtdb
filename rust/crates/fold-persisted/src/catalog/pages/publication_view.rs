@@ -47,14 +47,14 @@ fn granted(table: &TableRef, capped: bool, recorded: bool, planned: &LedgerMark)
 /// Whether every receipt `record` leaves out had a horizon that `retry_floor`, the bound a head folded, already passed.
 /// A head below it would report such a key absent and could decide it again, so replay asks this of each record it reads.
 pub fn reclaims_below(record: &PublishRecord, retry_floor: Option<Timestamp>) -> bool {
-    record.retry_floor().is_none_or(|floor| retry_floor.is_some_and(|witnessed| floor <= witnessed))
+    record.retry_floor().is_none_or(|floor| retry_floor.is_some_and(|witnessed| floor.0 <= witnessed))
 }
 
 /// Whether every row that `record` leaves out as hidden by a drop is below what the definitions of `meta` hide from each
 /// read at or after `horizon`. A bound that no head gives any more only refuses the record. Replay asks this again.
 pub fn drops_only_dead(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord, horizon: Timestamp) -> bool {
     let Some(below) = record.dropped_below() else { return true };
-    catalog.published_table(record).ok().and_then(|table| meta.dead_below(table, horizon)).is_some_and(|dead| below <= dead)
+    catalog.published_table(record).ok().and_then(|table| meta.dead_below(table, horizon)).is_some_and(|dead| below.0 <= dead)
 }
 
 fn check_bounds(

@@ -5269,6 +5269,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
         "rust/crates/fold-persisted/src/census/held.rs",
         "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
+        "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
         "rust/crates/fold-persisted/src/history/folded_fields.rs",
         "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
         "rust/crates/fold-persisted/src/history/lineage/caps.rs",

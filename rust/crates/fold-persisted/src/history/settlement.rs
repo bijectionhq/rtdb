@@ -40,7 +40,7 @@ impl HeadState {
 
     fn held_archive(&self) -> impl Iterator<Item = Held> + '_ {
         self.meta.cold_index().iter().flat_map(|(_, archive)| &archive.manifests)
-            .map(|manifest| self.archived(manifest.max_through))
+            .map(|manifest| self.archived(manifest.max_through.0))
     }
 
     /// Everything this head can open: each file of its catalog and each manifest of its cold archive. It loads every

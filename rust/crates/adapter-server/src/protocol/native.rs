@@ -477,7 +477,7 @@ fn lower_branches(
                 Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
                 Condition::ScopedUnique(condition) => {
                     let tuples = condition.tuples.iter().map(|tuple| {
-                        let holders = tuple.holders.iter().map(|holder| Ok(tx::ScopedHolder {
+                        let holders = tuple.holders.iter().map(rtdb_adapter_api::carried::holder).map(|holder| Ok(tx::ScopedHolder {
                             id: holder.id.to_vec(),
                             database: holder.database.as_ref().try_into().map_err(|_| invalid())?,
                             position: holder.position,

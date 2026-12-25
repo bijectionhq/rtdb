@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use imbl::OrdMap;
-use crate::{PublishRecord, proto::publication};
+use crate::{MarkersBelow, PublishRecord, proto::publication};
 use crate::{Decision, account::{Grants, agrees}};
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
@@ -55,7 +55,7 @@ pub struct Publication {
     pub tail: Option<(Version, Version)>,
     pub outputs: Vec<ObjectRef>,
     /// The version below which the publication closes the table's markers.
-    pub drop_markers_below: Option<Version>,
+    pub drop_markers_below: Option<MarkersBelow>,
     /// The version of the erase transaction the outputs absorb.
     pub absorbs_erase: Option<Version>,
     /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
@@ -351,7 +351,7 @@ impl TableCat {
     /// (`spec/erasure.allium` `SettleColdErasure`). Whether the archive holds the predecessor, and so whether it applies or
     /// is already applied, is the ordering head's (`HeadState::check_cold_successor`).
     fn decide_cold_successor(&self, at: Version, p: &Publication, cold: &crate::ColdSuccessor) -> Decision {
-        if at <= p.base_version() || cold.frontier >= at.0 { return Decision::BaseNotBeforePublication; }
+        if at <= p.base_version() || cold.root.frontier >= at { return Decision::BaseNotBeforePublication; }
         match self.last_erase {
             Some(erase) if erase_standing(p.base_version(), erase, at, None, &[]) != EraseStanding::Masked => Decision::ErasedSincePlan(erase),
             last_erase => cold_successor_settles(
@@ -392,12 +392,12 @@ impl TableCat {
         if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
         if let Some(refusal) = self.erase_refusal(at, own, p, &p.inputs) { return refusal; }
         if let Some(cold) = record.cold_replacement() {
-            if cold.frontier >= at.0 { return Decision::BaseNotBeforePublication; }
+            if cold.root.frontier >= at { return Decision::BaseNotBeforePublication; }
             if let Some(name) = p.inputs.iter().find(|name| !self.matches_cold_input(**name, own, cold)) {
                 return Decision::InvalidHeldEvidence(*name);
             }
         }
-        if let Some(prune) = p.drop_markers_below {
+        if let Some(MarkersBelow(prune)) = p.drop_markers_below {
             if !can_close_below(prune, self.floor, self.flushed) { return Decision::MarkerAboveFloor; }
             if let Some(name) = self.live().filter(|file| !p.inputs.contains(&file.object.name) && self.might_cover_below(file, prune))
                 .map(|file| file.object.name).min()
@@ -450,7 +450,7 @@ impl TableCat {
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| lo.next_or_last())).min().unwrap_or(at);
         // The outputs hold no row below it, and a file that still said so would be rewritten again for ever.
-        let first = record.dropped_below().map_or(first, |below| first.max(below));
+        let first = record.dropped_below().map_or(first, |below| first.max(below.0));
         let mut next = self.clone();
         for input in &p.inputs {
             next.leaves.edit(input, |leaf| {

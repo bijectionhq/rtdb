@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use arrow_schema::DataType;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{PublishRecord, RecordedUnits, io::read_event_page};
+use rtdb_catalog::{DroppedBelow, PublishRecord, RecordedUnits, io::read_event_page};
 use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::{PartitionValue, index::Maintained, persisted::{data_told, metadata_told}, snapshot::Snapshot};
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
@@ -459,7 +459,7 @@ impl SegmentCompactor {
             }).collect();
         }
         // Rows that a drop of the table hides. A row without a recorded transaction has no version to judge it by.
-        if let Some(below) = job.dropped_below {
+        if let Some(DroppedBelow(below)) = job.dropped_below {
             events.retain(|event| {
                 let header = event.header();
                 stays(Found::Generation { dead: header.position.is_some() && header.version().transaction_version() < below })
@@ -471,11 +471,12 @@ impl SegmentCompactor {
             charges.extend(reservations);
         }
         if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) {
+            let retry_floor = job.retry_floor.map(|floor| floor.0);
             for event in &mut events {
                 event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
-                stays(Found::Retry { expired: rtdb_value::retry_identity::expired(event.retry_horizon, job.retry_floor) });
+                stays(Found::Retry { expired: rtdb_value::retry_identity::expired(event.retry_horizon, retry_floor) });
             }
-            rtdb_value::retry_identity::retain_unexpired(&mut events, job.retry_floor, |event| event.retry_horizon);
+            rtdb_value::retry_identity::retain_unexpired(&mut events, retry_floor, |event| event.retry_horizon);
         }
         if let Some(mask) = &job.mask {
             let (mut row, mut retained) = (0, 0);

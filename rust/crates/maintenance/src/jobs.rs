@@ -21,7 +21,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
-use rtdb_catalog::PublishRecord;
+use rtdb_catalog::{PlannedRoot, PublishRecord};
 use rtdb_index::section::SectionKey;
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
@@ -125,6 +125,13 @@ impl JobRoot {
 
     /// The version the root covers, which the job's reads are exact at.
     pub fn frontier(&self) -> u64 { self.frontier.unwrap_or(self.through) }
+
+    /// The root as a change of a cold archive names it.
+    pub fn planned(&self) -> PlannedRoot {
+        PlannedRoot {
+            digest: self.digest, through: rtdb_value::coord::Lsn(self.through), frontier: rtdb_value::coord::Version(self.frontier()),
+        }
+    }
 
     /// The job root of a root covering the version `frontier` at the log position `through`.
     pub fn covering(frontier: u64, through: u64, digest: [u8; 32], horizon: Timestamp, epoch: u64) -> Self {
@@ -312,7 +319,7 @@ pub struct ColdOffloadRecord {
 impl ColdOffloadRecord {
     pub fn check_root(&self, root: &JobRoot) -> Result<()> {
         let cold = self.publication.cold_replacement().ok_or_else(|| malformed("Missing cold replacement"))?;
-        if (cold.through, cold.root, cold.frontier) != (root.through, root.digest, root.frontier()) {
+        if cold.root != root.planned() {
             return Err(malformed("Cold replacement names another planning root"));
         }
         Ok(())
@@ -358,7 +365,7 @@ impl JobReply {
                 if !record.cold_successor().is_some_and(|cold| cold.database == request.database_id && cold.table == key.table
                     && cold.section_key() == Some((key.identity, key.generation))
                     && cold.summary.manifest_key.as_str() == manifest.as_str()
-                    && (cold.through, cold.root, cold.frontier) == (root.through, root.digest, root.frontier()))
+                    && cold.root == root.planned())
                 {
                     return Err(malformed("A cold manifest's successor names another database, key, manifest or planning root"));
                 }
@@ -369,7 +376,7 @@ impl JobReply {
                 if !record.cold_successor().is_some_and(|cold| cold.database == request.database_id && cold.table == *table
                     && cold.erase_settlement().is_some()
                     && cold.summary.manifest_key.as_str() == manifest.as_str()
-                    && (cold.through, cold.root, cold.frontier) == (root.through, root.digest, root.frontier()))
+                    && cold.root == root.planned())
                 {
                     return Err(malformed("A cold erase settlement names another database, table, manifest or planning root"));
                 }
@@ -901,15 +908,15 @@ use std::sync::Mutex;
             descriptor: file.descriptor_body(), producer: space, source_catalog: space, admitted: Version(2), sections_view: None,
         });
         let manifest = ColdManifest::new(vec![run]).unwrap();
-        let replacement = publication::ColdReplacement {
-            database: Some(vec![1; 16]), schema: Some(table.schema), table: Some(table.table),
-            through: Some(9), frontier: Some(9), root: Some(vec![2; 32]),
-            manifest_key: Some("~objects/00000000000040008000000000000009/00".into()),
-            manifest: Some(manifest.encode().unwrap()), planned: Some(publication::PlannedMark {
-                ledgers: vec![publication::PlannedLedger { issuer: Some(vec![1; 16]), newest: None }],
-            }),
+        let manifest_key = rtdb_blob::key::ObjectKey::new("~objects/00000000000040008000000000000009/00").unwrap();
+        let plan = rtdb_catalog::ColdPlan {
+            database: [1; 16], table: &table, manifest_key: &manifest_key, manifest: &manifest,
+            root: PlannedRoot { digest: [2; 32], through: Lsn(9), frontier: Version(9) },
         };
-        let expected = ColdOffloadRecord { publication: PublishRecord::offload(1, Lsn(9), &[input_name], replacement).unwrap() };
+        let planned = publication::PlannedMark {
+            ledgers: vec![publication::PlannedLedger { issuer: Some(vec![1; 16]), newest: None }],
+        };
+        let expected = ColdOffloadRecord { publication: PublishRecord::offload(1, Lsn(9), &[input_name], plan, planned).unwrap() };
         let mut wrong = cold_req.clone();
         wrong.root.digest = [3; 32];
         assert!(JobReply::ColdOffloaded(expected.clone()).check_request(&wrong).is_err());

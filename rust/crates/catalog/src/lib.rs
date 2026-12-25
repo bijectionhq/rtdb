@@ -10,6 +10,8 @@
 pub mod account;
 pub mod rebuild_account;
 pub mod cold_manifest;
+mod named;
+mod publication_fields;
 pub mod derived;
 pub mod errors;
 pub mod io;
@@ -40,8 +42,9 @@ pub use rtdb_typed::client_write::untyped_may_write;
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 pub use pressure::{Admission, LEVEL_ZERO_FILES, Limits, StagingRoom, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
+pub use named::{DroppedBelow, MarkersBelow, RetryFloor, RunsThrough};
 pub use publish_record::{
-    ColdEraseSettlement, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, file_meta, index_backfill, recorded_rows,
+    ColdEraseSettlement, ColdPlan, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PlannedRoot, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, file_meta, index_backfill, recorded_rows,
     sealed_under,
 };
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};

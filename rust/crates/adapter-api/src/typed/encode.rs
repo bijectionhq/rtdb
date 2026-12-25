@@ -9,6 +9,7 @@ use rtdb_typed::{
 };
 use tonic::Status;
 
+use crate::carried::{self, SelectorRow};
 use super::{
     SealedSectionCursor, invalid, keyset_to_wire, proto, ranked_cursor_to_wire,
     supports_section_cursor, table_to_wire, value_to_wire, Value,
@@ -173,27 +174,25 @@ fn valid_select_to_wire(valid: ValidSelect) -> proto::ValidSelect {
 }
 
 pub fn predicate_to_wire(predicate: &Predicate) -> proto::Predicate {
-    proto::Predicate {
-        table: Some(table_to_wire(&predicate.table)),
-        places: keys_to_wire(&predicate.places),
-        families: keys_to_wire(&predicate.families),
-        valid: Some(valid_select_to_wire(predicate.valid)),
-        filter: predicate.filter.as_ref().map(filter_to_wire),
-    }
+    carried::guarded_message(
+        table_to_wire(&predicate.table),
+        SelectorRow { places: keys_to_wire(&predicate.places), families: keys_to_wire(&predicate.families) },
+        valid_select_to_wire(predicate.valid),
+        predicate.filter.as_ref().map(filter_to_wire),
+    )
 }
 
 pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
-    proto::Selection {
-        table: Some(table_to_wire(&selection.table)),
-        places: keys_to_wire(&selection.places),
-        families: keys_to_wire(&selection.families),
-        filter: selection.filter.as_ref().map(filter_to_wire),
-        ids_only: selection.projection == ChangeProjection::Ids,
-        columns: match &selection.projection {
+    carried::selected_message(
+        table_to_wire(&selection.table),
+        SelectorRow { places: keys_to_wire(&selection.places), families: keys_to_wire(&selection.families) },
+        selection.filter.as_ref().map(filter_to_wire),
+        selection.projection == ChangeProjection::Ids,
+        match &selection.projection {
             ChangeProjection::Columns(names) => Some(proto::ChangeColumns { names: names.iter().cloned().collect() }),
             ChangeProjection::Full | ChangeProjection::Ids => None,
         },
-    }
+    )
 }
 
 pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, tonic::Status> {

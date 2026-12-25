@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use rtdb_catalog::{ColdEraseSettlement, ColdManifestSummary, PublishRecord};
+use rtdb_catalog::{ColdEraseSettlement, ColdManifestSummary, ColdPlan, PublishRecord};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, timestamp::Timestamp};
@@ -78,8 +78,9 @@ impl DomainJobs {
         let successor_key = rtdb_blob::key::ObjectKey::new(store.object_allocator()?.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(table)?.oid;
         let record = PublishRecord::cold_erase_settlement_of(
-            oid, catalog.at(), *db_id.as_bytes(), table, root.digest, root.through, root.frontier(),
-            &summary.manifest_key, &loaded, &successor_key, &settled,
+            oid, catalog.at(), ColdPlan {
+                database: *db_id.as_bytes(), table, root: root.planned(), manifest_key: &summary.manifest_key, manifest: &loaded,
+            }, &successor_key, &settled,
         )?;
         Self::stage_cold_successor(store, record, cancellation).await.map(Some)
     }

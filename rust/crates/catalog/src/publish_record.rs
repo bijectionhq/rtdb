@@ -7,6 +7,8 @@ use rtdb_unit_store::recovery_point::{Reached, Recorded};
 use sha2::{Digest as _, Sha256};
 
 use crate::account::{self, Grants, KeptRows, Tally};
+use crate::named::{DroppedBelow, RetryFloor};
+use crate::publication_fields::{self as fields, Bounds, ColdPlanFields, ColdPlanRow, ReplacementFields, SuccessorFields};
 use crate::publish::{LiveFile, Publication};
 use crate::proto::{self, publication};
 use rtdb_format::table_keys::TrieKey;
@@ -311,8 +313,8 @@ pub struct Rewrite {
     pub base: Lsn,
     pub absorbs_erase: Option<Version>,
     pub horizon: Option<Timestamp>,
-    pub retry_floor: Option<Timestamp>,
-    pub dropped_below: Option<Version>,
+    pub retry_floor: Option<RetryFloor>,
+    pub dropped_below: Option<DroppedBelow>,
 }
 
 /// The rows that `files` record that they hold, or `None` if one records no count.
@@ -569,14 +571,54 @@ pub fn derived_retirement(table_oid: u32, base: Version, retirements: Vec<Retire
 /// The wire messages hold no floating-point field, so their equality is an equivalence.
 impl Eq for PublishRecord {}
 
+/// The published root that a change of a cold archive was planned at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlannedRoot {
+    pub digest: [u8; 32],
+    /// The log position of the root.
+    pub through: Lsn,
+    /// The version that it covers.
+    pub frontier: Version,
+}
+
+/// What a change of `table`'s cold archive was planned over: the root, and the manifest that it writes or replaces.
+#[derive(Clone, Copy, Debug)]
+pub struct ColdPlan<'a> {
+    pub database: [u8; 16],
+    pub table: &'a rtdb_value::id::TableRef,
+    pub root: PlannedRoot,
+    pub manifest_key: &'a rtdb_blob::key::ObjectKey,
+    pub manifest: &'a crate::ColdManifest,
+}
+
+impl ColdPlan<'_> {
+    fn row(&self) -> Result<ColdPlanRow> {
+        Ok(ColdPlanRow {
+            database: self.database.to_vec(), schema: self.table.schema.clone(), table: self.table.table.clone(),
+            root: self.root.digest.to_vec(), through: self.root.through, frontier: self.root.frontier,
+            manifest_key: self.manifest_key.to_string(), manifest: self.manifest.encode()?,
+        })
+    }
+}
+
+/// The database, the table and the root that a stored plan names.
+fn planned_at(plan: &ColdPlanFields<'_>) -> Result<([u8; 16], rtdb_value::id::TableRef, PlannedRoot)> {
+    let named = |name: &Option<String>, what: &str| name.clone().filter(|name| !name.is_empty()).ok_or_else(|| missing(what));
+    let database = plan.database.as_deref().and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| missing("cold database"))?;
+    let root = PlannedRoot {
+        digest: plan.root.as_deref().and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| missing("cold root"))?,
+        through: plan.through.ok_or_else(|| missing("cold root position"))?,
+        frontier: plan.frontier.ok_or_else(|| missing("cold frontier"))?,
+    };
+    Ok((database, rtdb_value::id::TableRef::new(named(plan.schema, "cold schema")?, named(plan.table, "cold table")?), root))
+}
+
 /// Evidence checked once on construction and on every wire decode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdReplacement {
     pub database: [u8; 16],
     pub table: rtdb_value::id::TableRef,
-    pub root: [u8; 32],
-    pub through: u64,
-    pub frontier: u64,
+    pub root: PlannedRoot,
     pub manifest: crate::ColdManifest,
     pub summary: crate::ColdManifestSummary,
 }
@@ -607,15 +649,9 @@ impl ColdReplacement {
     }
 
     fn decode(cold: &publication::ColdReplacement, p: &Publication) -> Result<Self> {
-        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold database"))?;
-        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold root"))?;
-        let through = cold.through.ok_or_else(|| missing("cold root position"))?;
-        let frontier = cold.frontier.ok_or_else(|| missing("cold frontier"))?;
-        let table = rtdb_value::id::TableRef::new(
-            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold schema"))?,
-            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold table"))?,
-        );
-        let planned = cold.planned.as_ref().ok_or_else(|| missing("cold erase basis"))?;
+        let ReplacementFields { plan, planned } = fields::replacement(cold);
+        let (database, table, root) = planned_at(&plan)?;
+        let planned = planned.as_ref().ok_or_else(|| missing("cold erase basis"))?;
         let mut previous: Option<&[u8]> = None;
         let mut own = false;
         for ledger in &planned.ledgers {
@@ -627,10 +663,10 @@ impl ColdReplacement {
             previous = Some(issuer);
         }
         if !own { return Err(missing("database erase ledger")); }
-        let bytes = cold.manifest.as_deref().ok_or_else(|| missing("cold manifest"))?;
+        let bytes = plan.manifest.as_deref().ok_or_else(|| missing("cold manifest"))?;
         let manifest = crate::ColdManifest::decode(bytes)?;
         for run in &manifest.entries { Self::check_entry(run)?; }
-        let key = rtdb_blob::key::ObjectKey::new(cold.manifest_key.clone().ok_or_else(|| missing("cold manifest key"))?)?;
+        let key = rtdb_blob::key::ObjectKey::new(plan.manifest_key.clone().ok_or_else(|| missing("cold manifest key"))?)?;
         key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
             .map_err(|_| invalid_publication("Cold manifest must name a publication object"))?;
         let summary = manifest.summary(key)?;
@@ -646,7 +682,7 @@ impl ColdReplacement {
         {
             return Err(invalid_publication("Cold replacement is not an exact retirement of its manifest inputs"));
         }
-        Ok(Self { database, table, root, through, frontier, manifest, summary })
+        Ok(Self { database, table, root, manifest, summary })
     }
 }
 
@@ -657,7 +693,7 @@ enum ColdChange {
     Successor(ColdSuccessor),
 }
 
-/// The successor of one manifest of `table`'s cold archive, planned at the root `root` covering `through` and `frontier`:
+/// The successor of one manifest of `table`'s cold archive, planned at the root `root`:
 /// the same runs with exactly one [`ColdSuccession`]. `manifest` and `summary` are the predecessor the archive holds;
 /// `successor`, derived here from it and the change, is what the archive holds after, stored under
 /// `successor_summary.manifest_key`. Checked once on construction and on every wire decode; the ordering head checks that
@@ -666,9 +702,7 @@ enum ColdChange {
 pub struct ColdSuccessor {
     pub database: [u8; 16],
     pub table: rtdb_value::id::TableRef,
-    pub root: [u8; 32],
-    pub through: u64,
-    pub frontier: u64,
+    pub root: PlannedRoot,
     pub manifest: crate::ColdManifest,
     pub summary: crate::ColdManifestSummary,
     pub successor: crate::ColdManifest,
@@ -773,14 +807,8 @@ impl ColdSuccessor {
     }
 
     fn decode(cold: &publication::ColdSuccessor, wire: &proto::Publication, p: &Publication) -> Result<Self> {
-        let database: [u8; 16] = cold.database.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold successor database"))?;
-        let root = cold.root.as_deref().and_then(|v| v.try_into().ok()).ok_or_else(|| missing("cold successor root"))?;
-        let through = cold.through.ok_or_else(|| missing("cold successor root position"))?;
-        let frontier = cold.frontier.ok_or_else(|| missing("cold successor frontier"))?;
-        let table = rtdb_value::id::TableRef::new(
-            cold.schema.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold successor schema"))?,
-            cold.table.clone().filter(|s| !s.is_empty()).ok_or_else(|| missing("cold successor table"))?,
-        );
+        let SuccessorFields { plan, successor_key, runs, settled } = fields::successor(cold);
+        let (database, table, root) = planned_at(&plan)?;
         if !p.inputs.is_empty() || p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
             || p.drop_markers_below.is_some() || !wire.derivations.is_empty() || !wire.retirements.is_empty()
         {
@@ -792,12 +820,12 @@ impl ColdSuccessor {
                 .map_err(|_| invalid_publication("A cold manifest must name a publication object"))?;
             Ok(key)
         };
-        let manifest_key = publication_key(&cold.manifest_key, "cold successor manifest key")?;
-        let successor_key = publication_key(&cold.successor_key, "cold successor key")?;
-        let manifest = crate::ColdManifest::decode(cold.manifest.as_deref().ok_or_else(|| missing("cold successor manifest"))?)?;
+        let manifest_key = publication_key(plan.manifest_key, "cold successor manifest key")?;
+        let successor_key = publication_key(successor_key, "cold successor key")?;
+        let manifest = crate::ColdManifest::decode(plan.manifest.as_deref().ok_or_else(|| missing("cold successor manifest"))?)?;
         let summary = manifest.summary(manifest_key.clone())?;
-        let (successor, change) = match (cold.runs.is_empty(), &cold.settled) {
-            (false, None) => Self::decode_sections(cold, &manifest, &table)?,
+        let (successor, change) = match (runs.is_empty(), settled) {
+            (false, None) => Self::decode_sections(runs, &manifest, &table)?,
             (true, Some(settled)) => {
                 let settled = ColdEraseSettlement::decode(settled)?;
                 if settled.through <= summary.erase_settled_through
@@ -820,16 +848,16 @@ impl ColdSuccessor {
         {
             return Err(invalid_publication("A cold manifest's successor must be a fresh object"));
         }
-        Ok(Self { database, table, root, through, frontier, manifest, summary, successor, successor_summary, change })
+        Ok(Self { database, table, root, manifest, summary, successor, successor_summary, change })
     }
 
     fn decode_sections(
-        cold: &publication::ColdSuccessor, manifest: &crate::ColdManifest, table: &rtdb_value::id::TableRef,
+        sections: &[publication::ColdRunBackfill], manifest: &crate::ColdManifest, table: &rtdb_value::id::TableRef,
     ) -> Result<(crate::ColdManifest, ColdSuccession)> {
         let mut key = None;
-        let mut runs = Vec::with_capacity(cold.runs.len());
+        let mut runs = Vec::with_capacity(sections.len());
         let mut names = std::collections::BTreeSet::new();
-        for run in &cold.runs {
+        for run in sections {
             let trie_key: rtdb_format::table_keys::TrieKey =
                 run.trie_key.as_deref().ok_or_else(|| missing("cold sections run trie key"))?.parse()?;
             let backfill = run.backfill.clone().ok_or_else(|| missing("cold sections run backfill"))?;
@@ -889,46 +917,26 @@ impl PublishRecord {
         }
     }
 
-    /// The successor of `manifest` of `table`, the `oid`, stored under `successor_key`, recording each of `runs`' index
-    /// section outcome on the run its trie key names, derived through the metadata object its view names, planned at the
-    /// root `root` covering `through` and `frontier` of the catalog at `base`.
-    #[expect(clippy::too_many_arguments, reason = "the planning root's three coordinates and the manifest's, from one planner")]
+    /// The successor of the manifest of `plan`, whose table is the `oid`, stored under `successor_key`, recording each of
+    /// `runs`' index section outcome on the run its trie key names, derived through the metadata object its view names,
+    /// planned over the catalog at `base`.
     pub fn cold_sections_of(
-        table_oid: u32, base: Version, database: [u8; 16], table: &rtdb_value::id::TableRef, root: [u8; 32], through: u64,
-        frontier: u64, manifest_key: &rtdb_blob::key::ObjectKey, manifest: &crate::ColdManifest,
-        successor_key: &rtdb_blob::key::ObjectKey,
+        table_oid: u32, base: Version, plan: ColdPlan<'_>, successor_key: &rtdb_blob::key::ObjectKey,
         runs: Vec<(rtdb_format::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey)>,
     ) -> Result<Self> {
-        Self::cold_successor_of(table_oid, base, publication::ColdSuccessor {
-            database: Some(database.to_vec()),
-            schema: Some(table.schema.clone()), table: Some(table.table.clone()),
-            root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
-            manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
-            successor_key: Some(successor_key.to_string()),
-            runs: runs.into_iter().map(|(trie_key, backfill, view)| publication::ColdRunBackfill {
-                trie_key: Some(trie_key.to_string()), backfill: Some(backfill), view: Some(view.to_string()),
-            }).collect(),
-            settled: None,
-        })
+        let runs = runs.into_iter().map(|(trie_key, backfill, view)| publication::ColdRunBackfill {
+            trie_key: Some(trie_key.to_string()), backfill: Some(backfill), view: Some(view.to_string()),
+        }).collect();
+        Self::cold_successor_of(table_oid, base, fields::successor_message(plan.row()?, successor_key.to_string(), runs, None))
     }
 
-    /// The successor of `manifest` of `table`, the `oid`, stored under `successor_key`, settling every run's erasure
-    /// through `settled`'s erase, planned at the root `root` covering `through` and `frontier` of the catalog at `base`.
-    #[expect(clippy::too_many_arguments, reason = "the planning root's three coordinates and the manifest's, from one planner")]
+    /// The successor of the manifest of `plan`, whose table is the `oid`, stored under `successor_key`, settling every run's
+    /// erasure through `settled`'s erase, planned over the catalog at `base`.
     pub fn cold_erase_settlement_of(
-        table_oid: u32, base: Version, database: [u8; 16], table: &rtdb_value::id::TableRef, root: [u8; 32], through: u64,
-        frontier: u64, manifest_key: &rtdb_blob::key::ObjectKey, manifest: &crate::ColdManifest,
-        successor_key: &rtdb_blob::key::ObjectKey, settled: &ColdEraseSettlement,
+        table_oid: u32, base: Version, plan: ColdPlan<'_>, successor_key: &rtdb_blob::key::ObjectKey, settled: &ColdEraseSettlement,
     ) -> Result<Self> {
-        Self::cold_successor_of(table_oid, base, publication::ColdSuccessor {
-            database: Some(database.to_vec()),
-            schema: Some(table.schema.clone()), table: Some(table.table.clone()),
-            root: Some(root.to_vec()), through: Some(through), frontier: Some(frontier),
-            manifest_key: Some(manifest_key.to_string()), manifest: Some(manifest.encode()?),
-            successor_key: Some(successor_key.to_string()),
-            runs: Vec::new(),
-            settled: Some(settled.encode()),
-        })
+        let settled = Some(settled.encode());
+        Self::cold_successor_of(table_oid, base, fields::successor_message(plan.row()?, successor_key.to_string(), Vec::new(), settled))
     }
 
     fn cold_successor_of(table_oid: u32, base: Version, successor: publication::ColdSuccessor) -> Result<Self> {
@@ -940,16 +948,17 @@ impl PublishRecord {
         })
     }
 
-    /// The record of an offload: `inputs` leave the live files as they are, for the runs that `replacement` names. It writes
-    /// no file and reads no row, so it is the one record with inputs that needs no [`KeptRows`].
+    /// The record of an offload: `inputs` leave the live files as they are, for the runs of the manifest of `plan`,
+    /// which was made under the erase ledgers `planned`. It writes no file and reads no row, so it is the one record with inputs
+    /// that needs no [`KeptRows`].
     pub fn offload(
-        table_oid: u32, base: Lsn, inputs: &[ObjectName], replacement: publication::ColdReplacement,
+        table_oid: u32, base: Lsn, inputs: &[ObjectName], plan: ColdPlan<'_>, planned: publication::PlannedMark,
     ) -> Result<Self> {
         Self::try_from(proto::Publication {
             table_oid: Some(table_oid),
             base: Some(base.0),
             inputs: inputs.iter().map(|name| (*name).into()).collect(),
-            cold_replacement: Some(replacement),
+            cold_replacement: Some(fields::replacement_message(plan.row()?, planned)),
             ..Default::default()
         })
     }
@@ -958,18 +967,15 @@ impl PublishRecord {
     pub fn rewrite(kept: KeptRows<ObjectName>, rewrite: Rewrite, outputs: Vec<publication::File>) -> Result<Self> {
         let Rewrite { table_oid, base, absorbs_erase, horizon, retry_floor, dropped_below } = rewrite;
         let (inputs, rows) = kept.into_parts();
-        Self::try_from(proto::Publication {
+        Self::try_from(fields::planned_over(proto::Publication {
             table_oid: Some(table_oid),
-            base: Some(base.0),
             inputs: inputs.into_iter().map(Into::into).collect(),
             outputs,
-            absorbs_erase: absorbs_erase.map(|erase| erase.0),
-            horizon: horizon.map(|horizon| horizon.0),
-            retry_floor: retry_floor.map(|floor| floor.0),
-            dropped_below: dropped_below.map(|below| below.0),
             rows: rows.into_iter().map(Into::into).collect(),
             ..Default::default()
-        })
+        }, Bounds {
+            base: Some(base), absorbs_erase, horizon, retry_floor, dropped_below, drop_markers_below: None, pruning_horizon: None,
+        }))
     }
 
     /// The record of a flush: `output` holds every row of the versions `(lo, hi]` that `kept` names.
@@ -1009,24 +1015,17 @@ impl PublishRecord {
             let kept = std::mem::take(&mut held);
             Tally { read: kept, kept, ..Tally::default() }.into()
         }).collect();
-        let record = Self::try_from(proto::Publication {
+        let record = Self::try_from(fields::planned_over(proto::Publication {
             rows,
-            retry_floor: None,
-            dropped_below: None,
             table_oid: Some(*table_oid),
-            base: Some(base.0),
             inputs: inputs.iter().map(|name| (*name).into()).collect(),
             tail: tail.map(|(lower, upper)| publication::Tail { lower: Some(lower.0), upper: Some(upper.0) }),
             outputs,
-            drop_markers_below: drop_markers_below.map(|position| position.0),
-            absorbs_erase: absorbs_erase.map(|position| position.0),
-            horizon: horizon.map(|horizon| horizon.0),
-            pruning_horizon: None,
-            cold_replacement: None,
-            cold_successor: None,
-            derivations: Vec::new(),
-            retirements: Vec::new(),
-        })?;
+            ..Default::default()
+        }, Bounds {
+            base: Some(*base), drop_markers_below: *drop_markers_below, absorbs_erase: *absorbs_erase, horizon: *horizon,
+            dropped_below: None, pruning_horizon: None, retry_floor: None,
+        }))?;
         if record.publication != *publication {
             return Err(invalid_publication("Publication outputs are not its descriptors' data objects, in order"));
         }
@@ -1048,12 +1047,12 @@ impl PublishRecord {
     pub fn rewritten(&self) -> impl Iterator<Item = (ObjectName, &Tally)> { self.publication.inputs.iter().copied().zip(&self.rows) }
 
     /// The witnessed time at which this rewrite reclaimed expired receipts.
-    pub fn retry_floor(&self) -> Option<Timestamp> { self.wire.retry_floor.map(Timestamp) }
+    pub fn retry_floor(&self) -> Option<RetryFloor> { fields::bounds(&self.wire).retry_floor }
 
     /// The version below which this rewrite left out every row, because a drop of the table hides them all.
-    pub fn dropped_below(&self) -> Option<Version> { self.wire.dropped_below.map(Version) }
+    pub fn dropped_below(&self) -> Option<DroppedBelow> { fields::bounds(&self.wire).dropped_below }
 
-    pub fn pruning_horizon(&self) -> Option<Timestamp> { self.wire.pruning_horizon.map(Timestamp) }
+    pub fn pruning_horizon(&self) -> Option<Timestamp> { fields::bounds(&self.wire).pruning_horizon }
 
     /// Validated files in output order.
     pub fn files(&self) -> &[LiveFile] { &self.files }
@@ -1245,7 +1244,8 @@ impl TryFrom<&proto::Publication> for Publication {
     type Error = Anomaly;
 
     fn try_from(wire: &proto::Publication) -> Result<Self> {
-        if wire.pruning_horizon.is_some() && (wire.horizon.is_some() || wire.tail.is_some() || wire.inputs.is_empty()) {
+        let Bounds { base, drop_markers_below, absorbs_erase, horizon, pruning_horizon, dropped_below: _, retry_floor: _ } = fields::bounds(wire);
+        if pruning_horizon.is_some() && (horizon.is_some() || wire.tail.is_some() || wire.inputs.is_empty()) {
             return Err(invalid_publication("A pruning horizon requires a nonempty rewrite with no second horizon or flush tail"));
         }
         let table_oid = wire.table_oid.filter(|oid| *oid > 0).ok_or_else(|| missing("publication table oid"))?;
@@ -1259,13 +1259,13 @@ impl TryFrom<&proto::Publication> for Publication {
         }).transpose()?;
         Ok(Self {
             table_oid,
-            base: Lsn(wire.base.ok_or_else(|| missing("publication base"))?),
+            base: base.ok_or_else(|| missing("publication base"))?,
             inputs: wire.inputs.iter().cloned().map(ObjectName::try_from).collect::<Result<_>>()?,
             tail,
             outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
-            drop_markers_below: wire.drop_markers_below.map(Version),
-            absorbs_erase: wire.absorbs_erase.map(Version),
-            horizon: wire.horizon.or(wire.pruning_horizon).map(Timestamp),
+            drop_markers_below,
+            absorbs_erase,
+            horizon: horizon.or(pruning_horizon),
         })
     }
 }
@@ -1404,7 +1404,7 @@ mod tests {
             inputs: vec![name(1), name(2)],
             tail: Some((Version(4), Version(9))),
             outputs: outputs().iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),
-            drop_markers_below: Some(Version(2)),
+            drop_markers_below: Some(crate::MarkersBelow(Version(2))),
             absorbs_erase: None, horizon: None,
         }
     }

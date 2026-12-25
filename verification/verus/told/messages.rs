@@ -1,5 +1,6 @@
 //! The declarations of the messages that `carried.rs`, `native_fields.rs`, `kept_fields.rs`, `folded_fields.rs`,
-//! `said_limits.rs`, `hold_and_mask_fields.rs`, `root_fields.rs` and `restore_fields.rs` take apart.
+//! `said_limits.rs`, `hold_and_mask_fields.rs`, `root_fields.rs`, `restore_fields.rs`, `publication_fields.rs`,
+//! `cold_summary_fields.rs` and `row_times.rs` take apart.
 //!
 //! prost makes the shipped ones from the .proto files. Each reader names every field of its message and leaves none out
 //! with `..`, so it compiles against these declarations and against the generated ones only while both have the same field
@@ -101,6 +102,36 @@ pub mod data {
         pub struct FieldDelta {
             pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: i64, pub min_bound: Option<i64>,
             pub max_bound: Option<i64>,
+        }
+        /// Carried whole.
+        pub struct Table { pub schema: String, pub name: String }
+        pub struct ValidSelect { pub select: u8 }
+        pub struct Filter { pub filter: u8 }
+        pub struct ChangeColumns { pub names: Vec<String> }
+        pub struct Predicate {
+            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
+            pub filter: Option<Filter>,
+        }
+        pub struct Selection {
+            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub filter: Option<Filter>,
+            pub ids_only: bool, pub columns: Option<ChangeColumns>,
+        }
+        pub struct EdepEvidence { pub evidence: u8 }
+        pub struct ReadFootprint {
+            pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub text_statistics_partition_limit: bool,
+            pub count_contributor_digest: Option<Vec<u8>>, pub aggregate_contributor_digest: Option<Vec<u8>>,
+            pub edep_evidence: Option<EdepEvidence>, pub text_scores_may_be_sampled: bool,
+            pub dependency: Option<read_footprint::Dependency>,
+        }
+        pub mod read_footprint {
+            use super::Empty;
+            pub enum Dependency { Derived(Vec<u8>), PlaceWide(Empty), Unwitnessed(Empty) }
+        }
+        pub mod scoped_unique {
+            pub struct Holder {
+                pub id: Vec<u8>, pub database: Vec<u8>, pub position: u64, pub valid_from: i64, pub valid_to: Option<i64>,
+                pub custody: Vec<u8>,
+            }
         }
         pub struct ChangesRestored { pub cap: Option<u64>, pub at: Option<u64>, pub cap_time_micros: Option<i64> }
     }
@@ -268,6 +299,20 @@ pub mod kept {
         pub key: Option<Vec<u8>>, pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>,
         pub then: Option<Effects>, pub otherwise: Option<Effects>, pub requires: Vec<Guard>, pub adapter: Option<AdapterSubmission>,
     }
+    /// Carried whole.
+    pub struct TypedTable { pub schema: Option<String>, pub name: Option<String> }
+    pub struct ValidSelect { pub kind: u8 }
+    pub struct Filter { pub kind: u8 }
+    pub struct Predicate {
+        pub table: Option<TypedTable>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
+        pub filter: Option<Filter>,
+    }
+    pub mod scoped_unique {
+        pub struct Holder {
+            pub id: Option<Vec<u8>>, pub database: Option<Vec<u8>>, pub position: Option<u64>, pub valid_from: Option<i64>,
+            pub valid_to: Option<i64>, pub custody: Option<Vec<u8>>,
+        }
+    }
     pub struct HoldRetain {
         pub id: Option<Vec<u8>>, pub owner: Option<Vec<u8>>, pub basis: Option<Cut>, pub valid_at: Option<i64>,
         pub expires_at: Option<i64>, pub table: Option<TableRef>, pub row: Option<EntityId>, pub publication_written: Option<Cut>,
@@ -378,6 +423,38 @@ pub mod folded {
         pub schema: Option<String>, pub table: Option<String>, pub row: Option<Vec<u8>>, pub through_time: Option<i64>,
         pub through_ordinal: Option<u64>, pub exact: Vec<MaskedVersionMark>, pub through_version: Option<u64>, pub issuer_slot: Option<u32>,
     }
+    pub mod cold_archive_index {
+        /// Carried whole.
+        pub struct SectionKey { pub identity: Vec<u8>, pub generation: Option<u64> }
+        pub struct Summary {
+            pub manifest_key: String, pub min_system_from: Option<i64>, pub max_system_from: Option<i64>, pub min_recency: Option<i64>,
+            pub max_recency: Option<i64>, pub run_count: Option<u32>, pub byte_len: Option<u64>, pub erase_settled_through: Option<u64>,
+            pub compartment: Option<Vec<u8>>, pub max_through: Option<u64>, pub manifest_sha256: Vec<u8>, pub sections: Vec<SectionKey>,
+        }
+    }
+    /// `rtdb.fold.catalog`, as `publication_fields.rs` names it.
+    pub struct Publication {
+        pub table_oid: u8, pub base: Option<u64>, pub inputs: u8, pub tail: u8, pub outputs: u8, pub drop_markers_below: Option<u64>,
+        pub absorbs_erase: Option<u64>, pub derivations: u8, pub retirements: u8, pub horizon: Option<i64>, pub pruning_horizon: Option<i64>,
+        pub rows: u8, pub retry_floor: Option<i64>, pub dropped_below: Option<u64>, pub masked: u8, pub cold_replacement: u8,
+        pub cold_successor: u8,
+    }
+    pub mod publication {
+        /// Carried whole.
+        pub struct PlannedMark { pub ledgers: u8 }
+        pub struct ColdRunBackfill { pub trie_key: Option<String> }
+        pub struct ColdEraseSettlement { pub through: Option<u64> }
+        pub struct ColdReplacement {
+            pub database: Option<Vec<u8>>, pub schema: Option<String>, pub table: Option<String>, pub root: Option<Vec<u8>>,
+            pub through: Option<u64>, pub frontier: Option<u64>, pub manifest_key: Option<String>, pub manifest: Option<Vec<u8>>,
+            pub planned: Option<PlannedMark>,
+        }
+        pub struct ColdSuccessor {
+            pub database: Option<Vec<u8>>, pub schema: Option<String>, pub table: Option<String>, pub root: Option<Vec<u8>>,
+            pub through: Option<u64>, pub frontier: Option<u64>, pub manifest_key: Option<String>, pub manifest: Option<Vec<u8>>,
+            pub successor_key: Option<String>, pub runs: Vec<ColdRunBackfill>, pub settled: Option<ColdEraseSettlement>,
+        }
+    }
     pub struct RootPublish {
         pub through: Option<u64>, pub root: Option<Vec<u8>>, pub codec: Option<u64>, pub chain: Option<Vec<u8>>, pub fold: Option<Vec<u8>>,
         pub t_through: Option<i64>, pub reader_lease_floor: Option<i64>, pub writer_history_floor: Option<u64>, pub frontier: Option<u64>,
@@ -436,4 +513,12 @@ pub mod v1 {
         pub index: String, pub n: u64, pub lower: Option<CountBound>, pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
     }
     pub struct ChangesRestored { pub position: Option<Basis>, pub cap_micros: i64, pub at: Option<Basis> }
+}
+
+/// `rtdb.format.trie`.
+pub mod trie {
+    pub struct TemporalMetadata {
+        pub min_valid_from: Option<i64>, pub max_valid_from: Option<i64>, pub min_valid_to: Option<i64>, pub max_valid_to: Option<i64>,
+        pub min_system_from: Option<i64>, pub max_system_from: Option<i64>,
+    }
 }

@@ -10,6 +10,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use bytes::Bytes;
 use rtdb_typed::{fence::issued::IssuedForm, submit::Instant};
 use rtdb_wire::{
     admission::v1::{hold_decision::{BranchRetired, Decision, NoInstallation, NoneStands, Released}, HoldDecision},
@@ -23,7 +24,8 @@ use crate::{
     data::v1::{
         changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
         BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
-        RaiseFloorRequest, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
+        RaiseFloorRequest, ReadFootprint, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
+        read_footprint::Dependency, scoped_unique::Holder, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
     operator::v1::RegionRecoveryImportRequest,
 };
@@ -33,6 +35,59 @@ use crate::{
 pub struct Ends<T> {
     pub from: Option<Reach<T>>,
     pub to: Option<Reach<T>>,
+}
+
+/// The rows that a guard, a feed or a footprint names. A family names every place under it.
+#[derive(Clone, Copy)]
+pub struct SelectorForm<'a> {
+    pub places: &'a Vec<Bytes>,
+    pub families: &'a Vec<Bytes>,
+}
+
+/// The same as its writer has it.
+pub struct SelectorRow {
+    pub places: Vec<Bytes>,
+    pub families: Vec<Bytes>,
+}
+
+#[derive(Clone, Copy)]
+pub struct FootprintForm<'a> {
+    pub rows: SelectorForm<'a>,
+    /// The text ranking gave up the exact statistics.
+    pub statistics_limited: bool,
+    pub may_be_sampled: bool,
+    pub count_digest: &'a Option<Bytes>,
+    pub aggregate_digest: &'a Option<Bytes>,
+}
+
+/// The same as its writer has it.
+pub struct FootprintRow {
+    pub rows: SelectorRow,
+    pub statistics_limited: bool,
+    pub may_be_sampled: bool,
+    pub count_digest: Option<Bytes>,
+    pub aggregate_digest: Option<Bytes>,
+}
+
+/// A row that holds a unique name, as the sender of a scoped decision read it.
+#[derive(Clone, Copy)]
+pub struct HolderForm<'a> {
+    pub id: &'a Bytes,
+    pub database: &'a Bytes,
+    pub position: u64,
+    pub valid_from: i64,
+    pub valid_to: Option<i64>,
+    pub custody: &'a Bytes,
+}
+
+/// The same as its writer has it.
+pub struct HolderRow {
+    pub id: Bytes,
+    pub database: Bytes,
+    pub position: u64,
+    pub valid_from: i64,
+    pub valid_to: Option<i64>,
+    pub custody: Bytes,
 }
 
 #[derive(Clone, Copy)]
@@ -650,4 +705,88 @@ pub fn restored(wire: &ChangesRestored) -> Option<RestoredForm> {
 pub fn restored_message(mark: RestoredForm) -> ChangesRestored {
     let RestoredForm { cap, at, cap_time } = mark;
     ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros: cap_time }
+}
+
+/// The rows that a guard watches.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
+pub fn guarded(wire: &Predicate) -> SelectorForm<'_> {
+    let Predicate { table: _, places, families, valid: _, filter: _ } = wire;
+    SelectorForm { places, families }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == Some(table), out.places == rows.places, out.families == rows.families, out.valid == Some(valid), out.filter == filter,
+))]
+pub fn guarded_message(table: Table, rows: SelectorRow, valid: ValidSelect, filter: Option<Filter>) -> Predicate {
+    let SelectorRow { places, families } = rows;
+    Predicate { table: Some(table), places, families, valid: Some(valid), filter }
+}
+
+/// The rows that a feed delivers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
+pub fn selected(wire: &Selection) -> SelectorForm<'_> {
+    let Selection { table: _, places, families, filter: _, ids_only: _, columns: _ } = wire;
+    SelectorForm { places, families }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == Some(table), out.places == rows.places, out.families == rows.families, out.filter == filter,
+    out.ids_only == ids_only, out.columns == columns,
+))]
+pub fn selected_message(
+    table: Table, rows: SelectorRow, filter: Option<Filter>, ids_only: bool, columns: Option<ChangeColumns>,
+) -> Selection {
+    let SelectorRow { places, families } = rows;
+    Selection { table: Some(table), places, families, filter, ids_only, columns }
+}
+
+/// What an answer read, for the guard that a client makes of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    *out.rows.places == wire.places, *out.rows.families == wire.families,
+    out.statistics_limited == wire.text_statistics_partition_limit, out.may_be_sampled == wire.text_scores_may_be_sampled,
+    *out.count_digest == wire.count_contributor_digest, *out.aggregate_digest == wire.aggregate_contributor_digest,
+))]
+pub fn footprint(wire: &ReadFootprint) -> FootprintForm<'_> {
+    let ReadFootprint {
+        table: _, places, families, text_statistics_partition_limit, count_contributor_digest, aggregate_contributor_digest,
+        edep_evidence: _, text_scores_may_be_sampled, dependency: _,
+    } = wire;
+    FootprintForm {
+        rows: SelectorForm { places, families }, statistics_limited: *text_statistics_partition_limit,
+        may_be_sampled: *text_scores_may_be_sampled, count_digest: count_contributor_digest, aggregate_digest: aggregate_contributor_digest,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == Some(table), out.places == row.rows.places, out.families == row.rows.families,
+    out.text_statistics_partition_limit == row.statistics_limited, out.text_scores_may_be_sampled == row.may_be_sampled,
+    out.count_contributor_digest == row.count_digest, out.aggregate_contributor_digest == row.aggregate_digest,
+    out.dependency == Some(dependency),
+))]
+pub fn footprint_message(table: Table, row: FootprintRow, dependency: Dependency) -> ReadFootprint {
+    let FootprintRow { rows: SelectorRow { places, families }, statistics_limited, may_be_sampled, count_digest, aggregate_digest } = row;
+    ReadFootprint {
+        table: Some(table), places, families, text_statistics_partition_limit: statistics_limited,
+        count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest, edep_evidence: None,
+        text_scores_may_be_sampled: may_be_sampled, dependency: Some(dependency),
+    }
+}
+
+/// The judge compares each part with the row that holds the name now. A lost position or time matches no holder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    *out.id == wire.id, *out.database == wire.database, out.position == wire.position, out.valid_from == wire.valid_from,
+    out.valid_to == wire.valid_to, *out.custody == wire.custody,
+))]
+pub fn holder(wire: &Holder) -> HolderForm<'_> {
+    let Holder { id, database, position, valid_from, valid_to, custody } = wire;
+    HolderForm { id, database, position: *position, valid_from: *valid_from, valid_to: *valid_to, custody }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.id == row.id, out.database == row.database, out.position == row.position, out.valid_from == row.valid_from,
+    out.valid_to == row.valid_to, out.custody == row.custody,
+))]
+pub fn holder_message(row: HolderRow) -> Holder {
+    let HolderRow { id, database, position, valid_from, valid_to, custody } = row;
+    Holder { id, database, position, valid_from, valid_to, custody }
 }

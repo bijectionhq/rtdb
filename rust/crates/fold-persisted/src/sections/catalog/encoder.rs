@@ -45,7 +45,8 @@ use vstd::prelude::*;
 /// Encoder 16 wrote a publication without the erases that its files were masked under.
 /// Encoder 17 filed stored shapes by recipe v3 with boxes of cells that could end below the highest point of a short side. A
 /// shape that touched only that sliver was left out of the cell.
-pub const FOLD_ENCODER: u64 = 18;
+/// Encoder 18 left out of the summary of a cold manifest each bound that was zero.
+pub const FOLD_ENCODER: u64 = 19;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

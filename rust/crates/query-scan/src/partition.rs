@@ -1390,7 +1390,7 @@ pub fn cold_archive_overlaps_scan(
     !rtdb_fold_persisted::persisted::select_cold_manifests(
         archive,
         window,
-        |summary| snapshot.inherited_cold_cap(table, summary.max_through),
+        |summary| snapshot.inherited_cold_cap(table, summary.max_through.0),
         None,
     )
     .is_empty()

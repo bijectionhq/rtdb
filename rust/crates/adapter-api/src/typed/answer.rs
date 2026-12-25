@@ -14,7 +14,7 @@ use rtdb_typed::{
 };
 use tonic::Status;
 
-use crate::typed as typed_wire;
+use crate::{carried, typed as typed_wire};
 use super::{FootprintWitness, SealedSectionCursor, invalid, proto, rows as typed_rows};
 
 /// One answer with its sealed continuations, witness and recorded answer.
@@ -834,13 +834,14 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
         Some(Dependency::Derived(sealed)) if !sealed.is_empty() => Some(sealed.clone()),
         _ => return Err(invalid("a read footprint requires a dependency")),
     };
-    let count_contributor_digest = footprint.count_contributor_digest.as_deref().map(|digest| {
+    let told = carried::footprint(footprint);
+    let count_contributor_digest = told.count_digest.as_deref().map(|digest| {
         if derived.is_none() {
             return Err(invalid("a count contributor digest requires an authenticated dependency"));
         }
         digest.try_into().map_err(|_| invalid("a count contributor digest must have 32 bytes"))
     }).transpose()?;
-    let aggregate_contributor_digest = footprint.aggregate_contributor_digest.as_deref().map(|digest| {
+    let aggregate_contributor_digest = told.aggregate_digest.as_deref().map(|digest| {
         if derived.is_none() {
             return Err(invalid("an aggregate contributor digest requires an authenticated dependency"));
         }
@@ -848,19 +849,11 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
     }).transpose()?;
     Ok(ReadFootprint {
         table: typed_wire::table(footprint.table.as_ref())?,
-        places: footprint
-            .places
-            .iter()
-            .map(|place| place.to_vec())
-            .collect(),
-        families: footprint
-            .families
-            .iter()
-            .map(|family| family.to_vec())
-            .collect(),
+        places: told.rows.places.iter().map(|place| place.to_vec()).collect(),
+        families: told.rows.families.iter().map(|family| family.to_vec()).collect(),
         derived,
-        text_statistics_partition_limit: footprint.text_statistics_partition_limit,
-        text_scores_may_be_sampled: footprint.text_scores_may_be_sampled,
+        text_statistics_partition_limit: told.statistics_limited,
+        text_scores_may_be_sampled: told.may_be_sampled,
         count_contributor_digest,
         aggregate_contributor_digest,
     })

@@ -6,22 +6,22 @@ package rtdb.fold;
 message ColdArchiveIndex {
   message Summary {
     string manifest_key = 1;
-    sint64 min_system_from = 2;
-    sint64 max_system_from = 3;
-    sint64 min_recency = 4;
-    sint64 max_recency = 5;
-    uint32 run_count = 6;
-    uint64 byte_len = 7;
-    uint64 erase_settled_through = 8;
+    optional sint64 min_system_from = 2;
+    optional sint64 max_system_from = 3;
+    optional sint64 min_recency = 4;
+    optional sint64 max_recency = 5;
+    optional uint32 run_count = 6;
+    optional uint64 byte_len = 7;
+    optional uint64 erase_settled_through = 8;
     optional bytes compartment = 9;
-    uint64 max_through = 10;
+    optional uint64 max_through = 10;
     bytes manifest_sha256 = 11;
     // The index section keys every run of the manifest advertises or predates, ascending by (identity, generation).
     repeated SectionKey sections = 12;
   }
   message SectionKey {
     bytes identity = 1;
-    uint64 generation = 2;
+    optional uint64 generation = 2;
   }
   message TableArchive {
     string schema = 1;

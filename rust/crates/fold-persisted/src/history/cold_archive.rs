@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
 use rtdb_blob::key::ObjectKey;
-use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary};
+use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, RunsThrough};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
@@ -18,7 +18,8 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use super::snapshots::{invalid, malformed};
+use super::cold_summary_fields::{summary as summary_fields, summary_message, SummaryFields, SummaryRow};
+use super::snapshots::{invalid, malformed, SNAPSHOT};
 use crate::{
     proto::{self, cold_archive_index as wire},
     schemas::{COLD_ARCHIVE_INDEX_ID, COLD_ARCHIVE_INDEX_NAME},
@@ -62,13 +63,13 @@ impl ColdArchiveIndex {
     /// and their rows with it. [`super::IndexHead::restore_in_place`] and the birth of a fork refuse such a cap (Verus area
     /// `cold_skip`).
     pub(super) fn lies_under(&self, marker: Version) -> bool {
-        self.0.values().flat_map(|archive| &archive.manifests).all(|manifest| manifest.max_through <= marker)
+        self.0.values().flat_map(|archive| &archive.manifests).all(|manifest| manifest.max_through <= RunsThrough(marker))
     }
 
     /// The refusal of a cap at `marker` that would hold only a part of the archive. The archive holds committed rows only and
     /// `marker` is at or past the whole head, so the head is damaged and no other target helps. An older root can still be forked.
     pub(super) fn past_marker(&self, marker: Version) -> Anomaly {
-        let newest = self.0.values().flat_map(|archive| &archive.manifests).map(|manifest| manifest.max_through.0).max();
+        let newest = self.0.values().flat_map(|archive| &archive.manifests).map(|manifest| manifest.max_through.0.0).max();
         super::invalid(format!(
             "The cold archive holds rows up to version {}, past the head's own version {}. The head is damaged: another \
              target time meets the same refusal. Fork this database from an older root",
@@ -129,22 +130,22 @@ impl Schema for ColdArchiveIndex {
             let manifests = archive
                 .manifests
                 .iter()
-                .map(|summary| wire::Summary {
+                .map(|summary| summary_message(SummaryRow {
                     manifest_sha256: summary.manifest_sha256.to_vec(),
                     manifest_key: summary.manifest_key.as_str().to_owned(),
-                    min_system_from: summary.min_system_from.0,
-                    max_system_from: summary.max_system_from.0,
-                    min_recency: summary.min_recency.0,
-                    max_recency: summary.max_recency.0,
+                    min_system_from: summary.min_system_from,
+                    max_system_from: summary.max_system_from,
+                    min_recency: summary.min_recency,
+                    max_recency: summary.max_recency,
                     run_count: summary.run_count,
                     byte_len: summary.byte_len,
-                    erase_settled_through: summary.erase_settled_through.0,
+                    erase_settled_through: summary.erase_settled_through,
                     compartment: summary.compartment.map(|unit| unit.0.to_vec()),
-                    max_through: summary.max_through.0,
+                    max_through: summary.max_through,
                     sections: summary.sections.iter().map(|(identity, generation)| wire::SectionKey {
-                        identity: identity.to_vec(), generation: *generation,
+                        identity: identity.to_vec(), generation: Some(*generation),
                     }).collect(),
-                })
+                }))
                 .collect();
             tables.push(wire::TableArchive {
                 schema: table.schema.clone(),
@@ -171,10 +172,13 @@ impl Schema for ColdArchiveIndex {
             let table = TableRef::new(entry.schema, entry.table);
             let mut root = ColdArchiveRoot::default();
             for summary in entry.manifests {
-                let manifest_key = ObjectKey::new(summary.manifest_key)
+                let SummaryFields {
+                    manifest_sha256, manifest_key, min_system_from, max_system_from, min_recency, max_recency, run_count, byte_len,
+                    erase_settled_through, compartment, max_through, sections,
+                } = summary_fields(summary);
+                let manifest_key = ObjectKey::new(manifest_key)
                     .map_err(|error| invalid(format!("Invalid cold manifest key: {error}")))?;
-                let compartment = summary
-                    .compartment
+                let compartment = compartment
                     .map(|bytes| {
                         <[u8; 32]>::try_from(bytes.as_slice())
                             .map(UnitDigest)
@@ -182,22 +186,22 @@ impl Schema for ColdArchiveIndex {
                     })
                     .transpose()?;
                 root.push_summary(ColdManifestSummary {
-                    manifest_sha256: summary.manifest_sha256.try_into()
+                    manifest_sha256: manifest_sha256.try_into()
                         .map_err(|_| invalid("A cold manifest digest must be 32 bytes"))?,
                     manifest_key,
-                    min_system_from: Timestamp(summary.min_system_from),
-                    max_system_from: Timestamp(summary.max_system_from),
-                    min_recency: Timestamp(summary.min_recency),
-                    max_recency: Timestamp(summary.max_recency),
-                    run_count: summary.run_count,
-                    byte_len: summary.byte_len,
-                    erase_settled_through: Version(summary.erase_settled_through),
+                    min_system_from: SNAPSHOT.required(min_system_from, "the first system time of a cold manifest")?,
+                    max_system_from: SNAPSHOT.required(max_system_from, "the last system time of a cold manifest")?,
+                    min_recency: SNAPSHOT.required(min_recency, "the first recency of a cold manifest")?,
+                    max_recency: SNAPSHOT.required(max_recency, "the last recency of a cold manifest")?,
+                    run_count: SNAPSHOT.required(run_count, "the run count of a cold manifest")?,
+                    byte_len: SNAPSHOT.required(byte_len, "the length of a cold manifest")?,
+                    erase_settled_through: SNAPSHOT.required(erase_settled_through, "the settled erase of a cold manifest")?,
                     compartment,
-                    max_through: Version(summary.max_through),
-                    sections: summary.sections.into_iter().map(|key| Ok((
+                    max_through: SNAPSHOT.required(max_through, "the newest run of a cold manifest")?,
+                    sections: sections.into_iter().map(|key| Ok((
                         <[u8; 32]>::try_from(key.identity.as_slice())
                             .map_err(|_| invalid("A cold manifest section identity must be 32 bytes"))?,
-                        key.generation,
+                        SNAPSHOT.required(key.generation, "the generation of a cold manifest's section")?,
                     ))).collect::<Result<_>>()?,
                 })?;
             }
@@ -230,7 +234,7 @@ mod tests {
             byte_len: 1_048_576,
             erase_settled_through: Version(42),
             compartment: Some(tenant),
-            max_through: Version(100),
+            max_through: RunsThrough(Version(100)),
             sections: vec![([3; 32], 7), ([3; 32], 9), ([4; 32], 1)],
         };
         let mut root = ColdArchiveRoot::default();
@@ -246,7 +250,7 @@ mod tests {
     #[test]
     fn an_archive_lies_under_a_marker_only_whole() -> Result<()> {
         let mut newer = wire_summary("tables/1/cold/b.rcm", 4, 300, 950);
-        newer.max_through = 12;
+        newer.max_through = Some(12);
         let index = decode(vec![wire_summary("tables/1/cold/a.rcm", 3, 200, 900), newer])?;
         assert!(index.lies_under(Version(12)) && !index.lies_under(Version(11)));
         assert!(ColdArchiveIndex::default().lies_under(Version(0)));
@@ -257,8 +261,9 @@ mod tests {
 
     fn wire_summary(key: &str, run_count: u32, min_recency: i64, max_recency: i64) -> wire::Summary {
         wire::Summary {
-            manifest_sha256: vec![7; 32], manifest_key: key.to_owned(), min_system_from: 100, max_system_from: 500,
-            min_recency, max_recency, run_count, byte_len: 1024, erase_settled_through: 0, compartment: None, max_through: 9,
+            manifest_sha256: vec![7; 32], manifest_key: key.to_owned(), min_system_from: Some(100),
+            max_system_from: Some(500), min_recency: Some(min_recency), max_recency: Some(max_recency), run_count: Some(run_count),
+            byte_len: Some(1024), erase_settled_through: Some(0), compartment: None, max_through: Some(9),
             sections: Vec::new(),
         }
     }
@@ -278,6 +283,15 @@ mod tests {
             wire_summary("tables/1/cold/a.rcm", 3, 200, 900),
             wire_summary("tables/1/cold/a.rcm", 4, 300, 950),
         ]).is_err(), "repeated manifest key");
+    }
+
+    #[test]
+    fn a_summary_that_lost_a_bound_is_refused_and_not_read_as_zero() {
+        let whole = wire_summary("tables/1/cold/a.rcm", 3, 200, 900);
+        assert!(decode(vec![whole.clone()]).is_ok());
+        assert!(decode(vec![wire::Summary { max_through: None, ..whole.clone() }]).is_err(), "a read would pass over all its runs");
+        assert!(decode(vec![wire::Summary { min_system_from: None, ..whole.clone() }]).is_err());
+        assert!(decode(vec![wire::Summary { erase_settled_through: None, ..whole }]).is_err());
     }
 
     #[test]

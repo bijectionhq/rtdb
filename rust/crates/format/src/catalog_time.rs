@@ -9,24 +9,22 @@ mod grain;
 
 pub use grain::{ceil, floor, is_coarse};
 
+use crate::row_times::{row_times, row_times_message, Extremes, RowTimes};
 use crate::trie::proto::TemporalMetadata;
 
-/// `temporal` with its valid-time bounds widened to `grain`. System times are the log's, which no writer supplies,
+/// `times` with its valid-time bounds widened to `grain`. System times are the log's, which no writer supplies,
 /// and stay exact.
-pub fn coarsened(temporal: TemporalMetadata, grain: i64) -> TemporalMetadata {
-    TemporalMetadata {
-        min_valid_from: temporal.min_valid_from.map(|micros| floor(micros, grain)),
-        max_valid_from: temporal.max_valid_from.map(|micros| ceil(micros, grain)),
-        min_valid_to: temporal.min_valid_to.map(|micros| floor(micros, grain)),
-        max_valid_to: temporal.max_valid_to.map(|micros| ceil(micros, grain)),
-        ..temporal
-    }
+pub fn coarsened(times: RowTimes, grain: i64) -> TemporalMetadata {
+    let widened = |times: Extremes| Extremes {
+        least: times.least.map(|micros| floor(micros, grain)), most: times.most.map(|micros| ceil(micros, grain)),
+    };
+    row_times_message(RowTimes { valid_from: widened(times.valid_from), valid_to: widened(times.valid_to), system_from: times.system_from })
 }
 
 /// Whether `temporal` holds its valid-time bounds no finer than `grain`.
 pub fn is_coarsened(temporal: &TemporalMetadata, grain: i64) -> bool {
-    [temporal.min_valid_from, temporal.max_valid_from, temporal.min_valid_to, temporal.max_valid_to]
-        .into_iter().flatten().all(|micros| is_coarse(micros, grain))
+    let RowTimes { valid_from, valid_to, system_from: _ } = row_times(temporal);
+    [valid_from.least, valid_from.most, valid_to.least, valid_to.most].into_iter().flatten().all(|micros| is_coarse(micros, grain))
 }
 
 #[cfg(test)]
@@ -58,9 +56,10 @@ mod tests {
     #[test]
     fn two_versions_within_one_grain_record_the_same_catalog_bounds() {
         let day = 86_400_000_000;
-        let temporal = |valid_from: i64| coarsened(TemporalMetadata {
-            min_valid_from: Some(valid_from), max_valid_from: Some(valid_from), min_valid_to: Some(i64::MAX), max_valid_to: Some(i64::MAX),
-            min_system_from: Some(5), max_system_from: Some(5),
+        let temporal = |valid_from: i64| coarsened(RowTimes {
+            valid_from: Extremes { least: Some(valid_from), most: Some(valid_from) },
+            valid_to: Extremes { least: Some(i64::MAX), most: Some(i64::MAX) },
+            system_from: Extremes { least: Some(5), most: Some(5) },
         }, TEST_GRAIN_MICROS);
         assert_eq!(temporal(36 * day + 3), temporal(40 * day), "the catalog confirms no guess at an erased valid time");
         assert!(is_coarsened(&temporal(36 * day + 3), TEST_GRAIN_MICROS));

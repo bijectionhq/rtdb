@@ -130,7 +130,7 @@ impl HeadState {
     /// may skip a manifest by the caps of its newest run only because of both (Verus area `cold_skip`).
     pub fn check_cold_archive(&self, cold: &rtdb_catalog::ColdReplacement) -> Result<()> {
         if self.meta.cold_manifest_keys().contains(&cold.summary.manifest_key)
-            || self.meta.restored_after(cold.frontier)
+            || self.meta.restored_after(cold.root.frontier.0)
         {
             return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold replacement predates restore or reuses a manifest"));
         }
@@ -155,7 +155,7 @@ impl HeadState {
         if !self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.summary)) {
             return refused("A cold manifest's successor names a manifest this head's archive does not hold");
         }
-        if self.meta.restored_after(cold.frontier) {
+        if self.meta.restored_after(cold.root.frontier.0) {
             return refused("A cold manifest's successor predates a restore");
         }
         Ok(())

@@ -1,10 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as bytes;
+extern crate self as rtdb_catalog;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 extern crate self as rtdb_value;
 extern crate self as rtdb_wire;
 
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+pub mod coord;
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
 
@@ -31,6 +37,9 @@ pub mod fence { pub use crate::issued; }
 /// `rtdb.tx` as `kept_fields.rs` names it, and `rtdb.fold` as `folded_fields.rs` does.
 pub mod family { pub use crate::messages::kept as proto; }
 pub use messages::folded as proto;
+/// `bytes::Bytes`.
+pub type Bytes = Vec<u8>;
+pub mod trie { pub use crate::messages::trie as proto; }
 
 #[path = "../../../rust/crates/adapter-api/src/carried.rs"]
 pub mod carried;
@@ -48,6 +57,15 @@ mod hold_and_mask_fields;
 mod root_fields;
 #[path = "../../../rust/crates/history/src/lineage/restore_fields.rs"]
 mod restore_fields;
+#[path = "../../../rust/crates/catalog/src/named.rs"]
+mod named;
+pub use named::RunsThrough;
+#[path = "../../../rust/crates/catalog/src/publication_fields.rs"]
+mod publication_fields;
+#[path = "../../../rust/crates/fold-persisted/src/history/cold_summary_fields.rs"]
+mod cold_summary_fields;
+#[path = "../../../rust/crates/format/src/row_times.rs"]
+mod row_times;
 
 mod laws;
 
