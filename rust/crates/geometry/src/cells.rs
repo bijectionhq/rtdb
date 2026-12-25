@@ -35,32 +35,17 @@ pub const RECIPE: &str =
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cover;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod curve;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id;
 use cover::{Frontier, Relates, refine};
 pub use cover::CellRelation;
 use id::POS_BITS;
 pub use id::{CellId, ID_BITS, MAX_LEVEL};
-
-const SWAP: usize = 1;
-const INVERT: usize = 2;
-/// S2's Hilbert tables: the position of a child (i, j) quadrant under each
-/// orientation, the quadrant of each position, and how a position turns the
-/// orientation of its children.
-const IJ_TO_POS: [[u64; 4]; 4] = [[0, 1, 3, 2], [0, 3, 1, 2], [2, 3, 1, 0], [2, 1, 3, 0]];
-const POS_TO_IJ: [[u64; 4]; 4] = [[0, 1, 3, 2], [0, 2, 3, 1], [3, 2, 0, 1], [3, 1, 0, 2]];
-const POS_TO_ORIENTATION: [usize; 4] = [SWAP, 0, 0, SWAP | INVERT];
-/// The two tables are inverse in each orientation, so each step of `face_ij`
-/// undoes the step of `from_face_ij` at that level and both go on in the same
-/// orientation.
-const _: () = {
-    let mut at = 0;
-    while at < 16 {
-        let (orientation, step) = (at / 4, at % 4);
-        assert!(POS_TO_IJ[orientation][IJ_TO_POS[orientation][step] as usize] == step as u64);
-        assert!(IJ_TO_POS[orientation][POS_TO_IJ[orientation][step] as usize] == step as u64);
-        assert!(orientation ^ POS_TO_ORIENTATION[step] < 4);
-        at += 1;
-    }
+#[cfg(verus_keep_ghost)]
+pub use {
+    cover::{all_cells, covered, is_leaf},
+    id::{agrees, cell, held_through, low, lowest, nested, next_level, one_of_a_level, over},
 };
 
 /// Padding of every cell test in face coordinates s and t: 2^-40, against a
@@ -72,66 +57,6 @@ const CELL_SPARE_DEGREES: f64 = 1e-9;
 /// Within this many radians of a padded cell's edge a direction counts as in
 /// the cell for distance bounds: the padding is narrower than this.
 const NEAR: f64 = 1e-9;
-
-impl CellId {
-    /// A cell id read back from storage, or None when it names no cell.
-    pub fn from_raw(raw: u64) -> Option<Self> {
-        let sentinel = raw.trailing_zeros();
-        (raw != 0
-            && raw >> POS_BITS < 6
-            && raw >> ID_BITS == 0
-            && sentinel % 2 == 0
-            && sentinel <= 2 * MAX_LEVEL)
-            .then_some(Self(raw))
-    }
-
-    pub fn face(self) -> u8 {
-        (self.0 >> POS_BITS) as u8
-    }
-
-    fn lsb_for(level: u32) -> u64 {
-        1 << (2 * (MAX_LEVEL - level))
-    }
-
-    pub fn level(self) -> u32 {
-        MAX_LEVEL - self.lsb().trailing_zeros() / 2
-    }
-
-    /// The ancestor at `level`, which must not be finer than the cell.
-    pub fn parent(self, level: u32) -> Self {
-        let lsb = Self::lsb_for(level);
-        Self((self.0 & lsb.wrapping_neg()) | lsb)
-    }
-
-    /// The leaf at (i, j) on a face, by the Hilbert curve.
-    pub fn from_face_ij(face: u8, i: u32, j: u32) -> Self {
-        let mut orientation = usize::from(face) & SWAP;
-        let mut position = 0u64;
-        for k in (0..MAX_LEVEL).rev() {
-            let quadrant = (((i >> k) & 1) << 1 | ((j >> k) & 1)) as usize;
-            let p = IJ_TO_POS[orientation][quadrant];
-            position = (position << 2) | p;
-            orientation ^= POS_TO_ORIENTATION[p as usize];
-        }
-        Self((u64::from(face) << POS_BITS) | (position << 1) | 1)
-    }
-
-    /// The face, level and (i, j) of the cell at its own level.
-    pub fn face_ij(self) -> (u8, u32, u32, u32) {
-        let (face, level) = (self.face(), self.level());
-        let position = (self.0 >> (POS_BITS - 2 * level)) & ((1u64 << (2 * level)) - 1);
-        let mut orientation = usize::from(face) & SWAP;
-        let (mut i, mut j) = (0u32, 0u32);
-        for k in (0..level).rev() {
-            let p = ((position >> (2 * k)) & 3) as usize;
-            let quadrant = POS_TO_IJ[orientation][p];
-            i = (i << 1) | (quadrant >> 1) as u32;
-            j = (j << 1) | (quadrant & 1) as u32;
-            orientation ^= POS_TO_ORIENTATION[p];
-        }
-        (face, level, i, j)
-    }
-}
 
 /// The face of a direction: its largest component's axis, 3 more when
 /// negative (S2's numbering).

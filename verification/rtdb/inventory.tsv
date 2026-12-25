@@ -13064,3 +13064,14 @@ verification/verus/frame_fill/laws.rs	-	verus	keep	r-w4-query	FRAME-FILL-1: a ha
 verification/verus/frame_fill/laws.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 verification/verus/frame_fill/proof.rs	-	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 verification/verus/frame_fill/proof.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
+rust/crates/geometry/src/cells/curve.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/cells/id.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/cells.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+rust/crates/geometry/src/spatial_index.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+rust/crates/geometry/src/spatial_key.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+verification/verus/cell_curve/area.json	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/area.json	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/laws.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/laws.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/proof.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/proof.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active

@@ -58,7 +58,7 @@ pub proof fn lowest(raw: u64)
 }
 
 /// A cell holds the ids that agree with it above its lowest bit and have a bit at or below it.
-proof fn agrees(raw: u64, other: u64)
+pub proof fn agrees(raw: u64, other: u64)
     requires cell(raw), other < 0x0400_0000_0000_0000,
     ensures over(raw, other) == ((raw ^ other) < add(low(raw), low(raw)) && other & sub(add(low(raw), low(raw)), 1) != 0),
 {
@@ -227,6 +227,10 @@ impl CellId {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.id()))]
     pub fn raw(self) -> u64 { self.0 }
+
+    /// The cell of an id that is known to name one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.id() == raw))]
+    pub(super) fn of(raw: u64) -> Self { Self(raw) }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires cell(self.id()), ensures out == low(self.id())))]
     pub(super) fn lsb(self) -> u64 { self.0 & !(self.0 - 1) }
