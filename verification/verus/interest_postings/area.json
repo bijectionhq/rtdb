@@ -1,0 +1,455 @@
+{
+  "summary": "Where the interest index lists interests and witnesses. A listed one stays listed until it is withdrawn, and every row or touch that concerns it finds it.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/interests/place.rs",
+    "rust/crates/adapter-server/src/protocol/interests/witnesses.rs",
+    "rust/crates/adapter-server/src/protocol/interests.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::posting_step::file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::strike": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::file_each": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::strike_each": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::taken": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::no_postings": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::post": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::withdraw": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::tell": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::tell_named": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::probe_values": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::probe_ranges": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::select": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::post_each": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::withdraw_each": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::no_table": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::enlist": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::delist": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::hear": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::concerned": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::numbers_are_plain": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::pushed": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::swapped_out": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::witness_step::no_watchers": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+    "proof::witness_step::watch": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+    "proof::witness_step::unwatch": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+    "proof::witness_step::disturbed": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+    "proof::laws::a_listed_interest_is_found": "verification/verus/interest_postings/laws.rs",
+    "proof::laws::an_unknown_row_finds_every_interest": "verification/verus/interest_postings/laws.rs",
+    "proof::laws::a_disturbed_witness_is_found": "verification/verus/interest_postings/laws.rs"
+  },
+  "controls": {
+    "a_second_id_is_not_filed": {
+      "defect": "A key that has an id takes no second one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "Some(ids) => { ids.insert(id); }",
+          "replace": "Some(_) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_goes_with_one_id": {
+      "defect": "Withdrawing one id drops its key with every other id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "if emptied { shelf.remove(key); }",
+          "replace": "{ let _ = emptied; shelf.remove(key); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "strike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_id_is_skipped": {
+      "defect": "An interest in several row ids is listed under none.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "        file(shelf, keys[at].copy(), id);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "file_each",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_keys_of_an_interest_are_dropped": {
+      "defect": "Withdrawing an interest drops the keys that it shares with others.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "        strike(shelf, &keys[at], id);\n",
+          "replace": "        shelf.remove(&keys[at]);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "strike_each",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "what_was_taken_out_is_lost": {
+      "defect": "The postings of a list of columns are taken out and not given back.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "            return Some(out);\n",
+          "replace": "            let _ = out;\n            return None;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_postings_name_an_interest": {
+      "defect": "New postings already name an interest.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "Postings { all: BTreeSet::new(),",
+          "replace": "Postings { all: { let mut all = BTreeSet::new(); all.insert(7); all },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "no_postings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interest_without_a_key_is_not_listed": {
+      "defect": "An interest whose filter gives no key is not listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "Shape::Residual => { p.residual.insert(id); }",
+          "replace": "Shape::Residual => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "post",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_withdrawal_empties_the_rest": {
+      "defect": "Withdrawing an interest without a key withdraws all of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "Shape::Residual => { p.residual.remove(&id); }",
+          "replace": "Shape::Residual => { p.residual = BTreeSet::new(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "withdraw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_found_set_is_not_told": {
+      "defect": "A set that was found is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "    found.sets.push(ids);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "tell",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_that_is_there_is_not_told": {
+      "defect": "The ids under a key are read and not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "if let Some(ids) = shelf.get(key) { tell(found, ids); }",
+          "replace": "if let Some(ids) = shelf.get(key) { let _ = ids; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "tell_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_values_of_a_row_are_not_asked_for": {
+      "defect": "An interest in the values of a row is never found.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "        tell_named(&shelves[at].1, &values, found);\n",
+          "replace": "        let _ = values;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "probe_values",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_position_of_a_row_is_not_asked_for": {
+      "defect": "An interest in a range is never found.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "        interval_tree::probe(&ranges[at].0, &ranges[at].1, &position, &mut found.ids);\n",
+          "replace": "        let _ = position;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "probe_ranges",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "interests_without_a_key_are_not_found": {
+      "defect": "An interest whose filter gives no key is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "    tell(found, &p.residual);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "select",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_second_interest_ends_the_first": {
+      "defect": "A second interest in a place ends the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "let mut postings = match held { Some(held) => held, None => no_postings() };",
+          "replace": "let mut postings = match held { Some(_) => no_postings(), None => no_postings() };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "post_each",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_place_goes_with_one_interest": {
+      "defect": "Withdrawing one interest drops its place with every other interest.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "if !postings.all.is_empty() { map.insert",
+          "replace": "if postings.all.is_empty() { map.insert"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "withdraw_each",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_table_names_an_interest": {
+      "defect": "A new table already names an interest.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "Table { every: no_postings(),",
+          "replace": "Table { every: { let mut every = no_postings(); every.all.insert(7); every },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "no_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_is_not_listed": {
+      "defect": "An interest in a family of places is not listed there.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "    post_each(&mut table.families, &to.families, shape, id);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "enlist",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withdrawal_drops_every_place": {
+      "defect": "Withdrawing an interest drops all places of the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "    withdraw_each(&mut table.places, &to.places, shape, id);\n",
+          "replace": "    table.places = BTreeMap::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "delist",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unknown_row_finds_a_part": {
+      "defect": "A row without an image finds only the interests without a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "None => tell(found, &p.all),",
+          "replace": "None => tell(found, &p.residual),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "hear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_is_not_asked": {
+      "defect": "A touched row does not ask the family of its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "    if let Some(p) = table.families.get(family) { hear(p, touched, found); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "concerned",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "new_watchers_name_a_witness": {
+      "defect": "New watchers already name a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "find": "Watchers { all: BTreeSet::new(),",
+          "replace": "Watchers { all: { let mut all = BTreeSet::new(); all.insert(7); all },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "function": "no_watchers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_router_is_not_watched": {
+      "defect": "A witness of a whole table that depends on its router is not listed for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "find": "        if on.router { w.routed.insert(id); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "function": "watch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withdrawn_witness_stays_for_the_table": {
+      "defect": "A withdrawn witness stays among those of the whole table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "find": "    w.whole.remove(&id);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "function": "unwatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_router_stands_for_the_table": {
+      "defect": "After a touch of a router the witnesses of the whole table count as told.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "find": "                told.routed = true;\n",
+          "replace": "                told.whole = true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
+          "function": "disturbed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

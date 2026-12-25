@@ -9,12 +9,14 @@
 pub(crate) mod admission_step;
 mod interval_step;
 mod interval_tree;
-mod intervals;
 mod place;
+mod posting_step;
+mod witness_step;
 mod witnesses;
 
 use rtdb_database::read_progress::{FeedWatch, WatchChange};
-use place::{PlaceInterests, Shape};
+use place::{Shape, TablePostings, destinations, pinned};
+use posting_step::{Found, concerned, delist, enlist, no_table};
 use witnesses::Witnesses;
 pub use witnesses::{Recheck, WatchedWitness};
 
@@ -22,7 +24,7 @@ use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_database::feeds::PlaceRows;
 use rtdb_typed::filter::{Filter, NamedPlaces, ValidSelect, WitnessSelection};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
@@ -142,16 +144,17 @@ impl Target {
 
 /// The interests of one table, by what each reads, and the distinct label scopes they read under, each with its
 /// registered interests.
-#[derive(Default)]
 struct TableInterests {
-    every_place: PlaceInterests,
-    places: HashMap<Vec<u8>, PlaceInterests>,
-    families: HashMap<Vec<u8>, PlaceInterests>,
+    rows: TablePostings,
     scopes: Vec<(ReaderScope, BTreeSet<InterestId>)>,
 }
 
+impl Default for TableInterests {
+    fn default() -> Self { Self { rows: no_table(), scopes: Vec::new() } }
+}
+
 impl TableInterests {
-    fn is_empty(&self) -> bool { self.every_place.is_empty() && self.places.is_empty() && self.families.is_empty() }
+    fn is_empty(&self) -> bool { self.rows.every.all.is_empty() && self.rows.places.is_empty() && self.rows.families.is_empty() }
 
     fn add_scope(&mut self, scope: &ReaderScope, id: InterestId) {
         match self.scopes.iter_mut().find(|(held, _)| held == scope) {
@@ -321,15 +324,7 @@ impl<A> InterestIndex<A> {
         let shape = target.selection().map(|selection| {
             let shape = Shape::of(selection.filter.as_ref(), selection.places.len() + selection.families.len());
             let table = self.tables.entry(selection.table.clone()).or_default();
-            if selection.every_place() {
-                table.every_place.insert(id, &shape);
-            }
-            for place in &selection.places {
-                table.places.entry(place.clone()).or_default().insert(id, &shape);
-            }
-            for family in &selection.families {
-                table.families.entry(family.clone()).or_default().insert(id, &shape);
-            }
+            enlist(&mut table.rows, &destinations(selection), &shape, id);
             if !selection.places.is_empty() { self.ranged.insert(id); }
             table.add_scope(&entry.admission.scope, id);
             shape
@@ -358,16 +353,7 @@ impl<A> InterestIndex<A> {
         if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness, &mut self.applied_watch); }
         let (Some(selection), Some(shape)) = (target.selection(), shape) else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
-        if selection.every_place() { table.every_place.remove(id, &shape); }
-        let drop_from = |entries: &mut HashMap<Vec<u8>, PlaceInterests>, keys: &BTreeSet<Vec<u8>>| {
-            for key in keys {
-                let Some(placed) = entries.get_mut(key) else { continue };
-                placed.remove(id, &shape);
-                if placed.is_empty() { entries.remove(key); }
-            }
-        };
-        drop_from(&mut table.places, &selection.places);
-        drop_from(&mut table.families, &selection.families);
+        delist(&mut table.rows, &destinations(selection), &shape, id);
         if let Some(entry) = self.authorities.get(&handle) { table.drop_scope(&entry.admission.scope, id); }
         if table.is_empty() {
             self.tables.remove(&selection.table);
@@ -595,7 +581,7 @@ impl<A> InterestIndex<A> {
     pub fn reading_markers<'a>(&'a self, table: &TableName)
         -> impl Iterator<Item = (InterestId, &'a ReaderScope)> + 'a
     {
-        self.tables.get(table).into_iter().flat_map(|interests| interests.every_place.all.iter().copied())
+        self.tables.get(table).into_iter().flat_map(|interests| interests.rows.every.all.iter().copied())
             .filter_map(|id| {
                 let registered = self.interests.get(&id)?;
                 let selection = registered.target.selection()?;
@@ -607,10 +593,10 @@ impl<A> InterestIndex<A> {
     /// every place or a family. A table no interest reads is read whole by no page ([`Self::tables`] omits it).
     pub fn table_read(&self, table: &TableName) -> TableRead {
         let Some(interests) = self.tables.get(table) else { return TableRead::Whole };
-        if !interests.every_place.is_empty() || !interests.families.is_empty() {
+        if !interests.rows.every.all.is_empty() || !interests.rows.families.is_empty() {
             return TableRead::Whole;
         }
-        let mut ranges = interests.places.keys().map(Vec::as_slice).filter_map(place_keys).collect::<Vec<_>>();
+        let mut ranges = interests.rows.places.keys().map(Vec::as_slice).filter_map(place_keys).collect::<Vec<_>>();
         ranges.sort();
         TableRead::Places(ranges)
     }
@@ -618,9 +604,9 @@ impl<A> InterestIndex<A> {
     /// The rows that a page needs of each explicit place whose every interest reads row ids: a write of another row
     /// reaches none of them.
     pub fn pinned_rows(&self, table: &TableName) -> BTreeMap<Vec<u8>, PlaceRows> {
-        self.tables.get(table).into_iter().flat_map(|interests| &interests.places)
+        self.tables.get(table).into_iter().flat_map(|interests| &interests.rows.places)
             .filter_map(|(place, interests)| {
-                let rows = match interests.pinned() {
+                let rows = match pinned(interests) {
                     Some(ids) => PlaceRows::Named(ids.map(<[u8]>::to_vec).collect()),
                     None => PlaceRows::Selected(self.id_filters(&interests.all)?),
                 };
@@ -643,17 +629,16 @@ impl<A> InterestIndex<A> {
     ) -> impl Iterator<Item = (InterestId, &'a Selection, &'a ReaderScope)> + use<'a, A> {
         let mut ids = BTreeSet::new();
         if let Some(interests) = self.tables.get(table) {
-            let buckets = std::iter::once(&interests.every_place)
-                .chain(interests.places.get(place))
-                .chain(interests.families.get(rtdb_value::place::family_of(place)));
-            for bucket in buckets {
-                if let Some((id, before, after)) = put {
-                    let images = before.iter().chain([after]).map(Arc::as_ref);
-                    bucket.probe(id, images, &mut ids);
-                } else {
-                    ids.extend(&bucket.all);
-                }
-            }
+            let touched = put.map(|(id, before, after)| {
+                (Arc::<[u8]>::from(id), before.iter().chain([after]).map(Arc::as_ref).collect::<Vec<&rtdb_typed::model::Row>>())
+            });
+            let mut found = Found { ids: Vec::new(), sets: Vec::new() };
+            concerned(
+                &interests.rows, &place.to_vec(), &rtdb_value::place::family_of(place).to_vec(),
+                touched.as_ref().map(|(id, images)| (id, images)), &mut found,
+            );
+            ids.extend(found.ids);
+            for set in found.sets { ids.extend(set); }
         }
         ids.into_iter().filter_map(move |id| {
             let registered = self.interests.get(&id)?;

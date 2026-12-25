@@ -12013,7 +12013,7 @@ verification/verus/held_windows/proof.rs	-	verus	keep	r-w4-query	HELD-WINDOWS-1:
 verification/verus/held_windows/proof.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
 rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
-rust/crates/adapter-server/src/protocol/interests/witnesses.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/witness_step.rs	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_reach/area.json	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_reach/area.json	interest_reach	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_reach/laws.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
@@ -12457,7 +12457,7 @@ verification/verus/angular_sectors/proof.rs	-	verus	keep	r-w4-query	Every way th
 verification/verus/angular_sectors/proof.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	design	active
 rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
-rust/crates/adapter-server/src/protocol/interests/intervals.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/place.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interval_tree/area.json	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interval_tree/area.json	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interval_tree/laws.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
@@ -12576,3 +12576,17 @@ rust/crates/catalog/src/publish_record.rs	told	verus	keep	r-w1-core	What was wri
 rust/crates/fold-persisted/src/history/cold_archive.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/format/src/catalog_time.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/format/src/metadata.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/witness_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/place.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/witnesses.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interest_postings/area.json	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interest_postings/area.json	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interest_postings/laws.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interest_postings/laws.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interest_postings/proof.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+verification/verus/interest_postings/proof.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active

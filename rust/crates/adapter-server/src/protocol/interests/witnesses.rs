@@ -9,7 +9,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::{InterestId, interval_step::{Selects, Told, Touch, selects}};
+use super::{InterestId, interval_step::{Told, Touch}, posting_step::Found, witness_step::{Depends, Watchers, disturbed, no_watchers, unwatch, watch as watch_table}};
 
 mod premise;
 
@@ -27,6 +27,8 @@ struct Places {
 }
 
 impl Places {
+    fn depends(&self) -> Depends<Iid> { Depends { router: self.router, whole: self.whole, places: self.exact.iter().copied().collect() } }
+
     fn include(&mut self, keys: &LineageKeys, table: &TableRef, place: Option<&[u8]>) {
         match place {
             Some(place) if !self.whole => { self.exact.insert(keys.change_place(table, place)); }
@@ -79,21 +81,14 @@ impl WatchedWitness {
     }
 }
 
-/// A table definition change selects every witness registered under the table; a row touch
-/// selects its place and the table-wide witnesses. An unlocated address selects the whole table.
-#[derive(Default)]
-struct TableWitnesses {
-    // Definition posting, with each owner's router dependency on this table.
-    all: BTreeMap<InterestId, bool>,
-    whole: BTreeSet<InterestId>,
-    places: HashMap<Iid, BTreeSet<InterestId>>,
-}
+/// The place that a touch of a table's definition names. Nothing reads it.
+const NO_PLACE: Iid = Iid([0; 16]);
 
 #[derive(Default)]
 pub(super) struct Witnesses {
     live: BTreeSet<InterestId>,
     fresh: BTreeSet<InterestId>,
-    tables: BTreeMap<TableRef, TableWitnesses>,
+    tables: BTreeMap<TableRef, Watchers<Iid>>,
     rechecks: Rechecks,
 }
 
@@ -103,12 +98,7 @@ impl Witnesses {
         witness.amend_watch(watch, WatchChange::Register);
         self.fresh.insert(id);
         for (table, places) in &witness.dependencies {
-            let watchers = self.tables.entry(table.clone()).or_default();
-            watchers.all.insert(id, places.router);
-            if places.whole { watchers.whole.insert(id); }
-            for &place in &places.exact {
-                watchers.places.entry(place).or_default().insert(id);
-            }
+            watch_table(self.tables.entry(table.clone()).or_insert_with(no_watchers), &places.depends(), id);
         }
     }
 
@@ -121,13 +111,7 @@ impl Witnesses {
         for (table, places) in &witness.dependencies {
             // A posting that is already absent is what the removal asks for.
             let Some(watchers) = self.tables.get_mut(table) else { continue };
-            watchers.all.remove(&id);
-            watchers.whole.remove(&id);
-            for place in &places.exact {
-                let Some(ids) = watchers.places.get_mut(place) else { continue };
-                ids.remove(&id);
-                if ids.is_empty() { watchers.places.remove(place); }
-            }
+            unwatch(watchers, &places.depends(), id);
             if watchers.all.is_empty() { self.tables.remove(table); }
         }
         true
@@ -144,43 +128,18 @@ impl Witnesses {
         if activity.is_uncertain() { return self.live.clone(); }
         let mut ids = self.fresh.clone();
         self.rechecks.due(ordered, judged, woken, &mut ids);
-        // A definition touch already selects every place in that table.
-        // Each other table pays for its whole-table posting only once.
-        let mut all = BTreeSet::new();
-        let mut whole = BTreeSet::new();
-        let mut routed = BTreeSet::new();
+        let mut told = BTreeMap::<&TableRef, Told>::new();
+        let mut found = Found { ids: Vec::new(), sets: Vec::new() };
         for touch in activity.touches() {
-            let (FeedTouch::Table(table) | FeedTouch::Router(table, _) | FeedTouch::Place(table, _)) = touch;
-            let Some(watchers) = self.tables.get(table) else { continue; };
-            let told = Told { all: all.contains(table), whole: whole.contains(table), routed: routed.contains(table) };
-            match touch {
-                FeedTouch::Table(_) => {
-                    if selects(Touch::Definition, told).all {
-                        all.insert(table);
-                        ids.extend(watchers.all.keys().copied());
-                    }
-                }
-                FeedTouch::Router(_, place) => {
-                    let selected: Selects = selects(Touch::Router, told);
-                    let depends = |id: &&InterestId| watchers.all.get(*id) == Some(&true);
-                    if selected.whole {
-                        routed.insert(table);
-                        ids.extend(watchers.whole.iter().filter(depends).copied());
-                    }
-                    if selected.place && let Some(matches) = watchers.places.get(place) {
-                        ids.extend(matches.iter().filter(depends).copied());
-                    }
-                }
-                FeedTouch::Place(_, place) => {
-                    let selected = selects(Touch::Place, told);
-                    if selected.whole {
-                        whole.insert(table);
-                        ids.extend(&watchers.whole);
-                    }
-                    if selected.place && let Some(matches) = watchers.places.get(place) { ids.extend(matches); }
-                }
-            }
+            let (touch, table, place) = match touch {
+                FeedTouch::Table(table) => (Touch::Definition, table, &NO_PLACE),
+                FeedTouch::Router(table, place) => (Touch::Router, table, place),
+                FeedTouch::Place(table, place) => (Touch::Place, table, place),
+            };
+            let Some(watchers) = self.tables.get(table) else { continue };
+            disturbed(watchers, touch, place, told.entry(table).or_default(), &mut found);
         }
+        for set in found.sets { ids.extend(set); }
         ids
     }
 

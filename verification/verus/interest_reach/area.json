@@ -2,7 +2,7 @@
   "summary": "What a probe of the interval index may leave out, and which postings a touched page selects.",
   "caller_sources": [
     "rust/crates/adapter-server/src/protocol/interests/interval_tree.rs",
-    "rust/crates/adapter-server/src/protocol/interests/witnesses.rs"
+    "rust/crates/adapter-server/src/protocol/interests/witness_step.rs"
   ],
   "flags": [
     "--no-external-by-default",

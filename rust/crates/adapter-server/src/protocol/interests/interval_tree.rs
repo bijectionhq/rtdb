@@ -304,7 +304,7 @@ pub(super) trait Order<T>: Ranked<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *end))]
-fn copied<T>(end: &End<T>) -> End<T> {
+pub(super) fn copied<T>(end: &End<T>) -> End<T> {
     match end { None => None, Some(at) => Some(Arc::clone(at)) }
 }
 

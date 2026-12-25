@@ -73,6 +73,7 @@ pub(super) enum Touch {
 
 /// Which postings of the table earlier touches of the page selected.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Default))]
 pub(super) struct Told {
     pub(super) all: bool,
     pub(super) whole: bool,
@@ -89,18 +90,18 @@ pub(super) struct Selects {
     pub(super) place: bool,
 }
 
-/// A posting is left out only if it was selected before.
+/// The postings of the whole table are left out only if they were selected before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.all == (touch is Definition),
-    out.place == (!(touch is Definition) && !told.all),
+    out.place == !(touch is Definition),
     touch is Place ==> out.whole == (!told.all && !told.whole),
     touch is Router ==> out.whole == (!told.all && !told.whole && !told.routed),
 ))]
 pub(super) fn selects(touch: Touch, told: Told) -> Selects {
     match touch {
         Touch::Definition => Selects { all: true, whole: false, place: false },
-        Touch::Router => Selects { all: false, whole: !told.all && !told.whole && !told.routed, place: !told.all },
-        Touch::Place => Selects { all: false, whole: !told.all && !told.whole, place: !told.all },
+        Touch::Router => Selects { all: false, whole: !told.all && !told.whole && !told.routed, place: true },
+        Touch::Place => Selects { all: false, whole: !told.all && !told.whole, place: true },
     }
 }
 
@@ -128,6 +129,6 @@ mod tests {
         let told = Told { all: false, whole: false, routed: true };
         assert!(selects(Touch::Place, told).whole);
         assert!(!selects(Touch::Router, told).whole);
-        assert!(!selects(Touch::Place, Told { all: true, ..told }).place);
+        assert_eq!(selects(Touch::Place, Told { all: true, ..told }), Selects { all: false, whole: false, place: true });
     }
 }

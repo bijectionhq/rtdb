@@ -1,7 +1,8 @@
 {
   "summary": "The balanced tree of intervals behind the interest index. Adding, removing and turning keep the order, the furthest ends and every other interval, and a probe names exactly the intervals that hold a key.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/interests/intervals.rs"
+    "rust/crates/adapter-server/src/protocol/interests/place.rs",
+    "rust/crates/adapter-server/src/protocol/interests/posting_step.rs"
   ],
   "flags": [
     "--no-external-by-default",
