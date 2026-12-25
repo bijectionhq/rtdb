@@ -9542,7 +9542,7 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
   `rows_only.rs` ask how many bytes a cell or a buffer has. Where the size is an
   estimate, `memory::cover_built` compares it with what was built.
 Owed: `verus` for the areas `scalar_table` with 26 controls, `column_page` with
-27 and `flat_key` with 6, the Lean build of `RTDB.Query.Relational` (a comment), and
+27 and `flat_key` with 7, the Lean build of `RTDB.Query.Relational` (a comment), and
 the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
 `Raw::as_double` and `parts::held` take Arrow's own types and have no contract.
 - **An erase accepted during or after a restore still removes its bytes (2026-12-25, by reading).** The new Verus area `restored_erase` binds the restored root to `frame_bound.rs`, by which the erase review judges it, and to `mask_step.rs`, by which a read hides the value.

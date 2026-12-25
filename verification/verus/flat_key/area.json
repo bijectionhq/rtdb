@@ -114,6 +114,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_two_keys_are_told_apart": {
+      "defect": "The short way answers that two keys are not equal, whatever they are.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "find": "    }\n    out\n}\n",
+          "replace": "    }\n    Some(false)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "function": "the_short_way_is_the_long_way",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
