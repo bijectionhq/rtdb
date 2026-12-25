@@ -1187,7 +1187,9 @@
         "rtdb_value::zone::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::overflow": "rust/crates/value/src/zone.rs",
+        "rtdb_value::zone::yearly::a_new_year_turns_nothing": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::falls_in": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs"
       },
       "controls": {
