@@ -1,5 +1,5 @@
 // What holds for the time of a due item although no clock is trusted.
-use crate::wait_step::{brought_back, meant_wait, nap, stands_ahead};
+use crate::wait_step::{brought_back, meant_wait, nap, owed_from, stands_ahead};
 use vstd::prelude::*;
 
 verus! {
@@ -63,6 +63,14 @@ fn a_sleep_notices_a_jump_of_the_clock(at: i64, now: i64)
     assert(0 < slept <= 30_000);
     let woke = nap(at, at, 30_000);
     assert(woke == 0);
+}
+
+/// A clock that is ahead and then one that is behind bring an item back. An act that judges the time it is owed from still judges
+/// the time that it was armed for.
+fn two_wrong_clocks_do_not_change_when_a_due_is_owed(deadline: i64, first: i64, second: i64) {
+    let once = owed_from(deadline, first, false);
+    let twice = owed_from(once, second, false);
+    assert(twice == deadline);
 }
 
 }

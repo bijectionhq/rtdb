@@ -59,6 +59,18 @@ pub(crate) fn brought_back(at: i64, now: i64, waits: i64, deadline: i64) -> i64 
     }
 }
 
+/// The time that an item is owed from, once it is brought back to `at`. An act may judge that time, as the expiry of a fork is
+/// judged, so a reader with a wrong clock must not change it. Only a `recurring` item stands for a time that a node named by
+/// its clock when it last succeeded, and that one goes back with it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !recurring ==> out == deadline,
+        recurring ==> out <= at && out <= deadline && (out == at || out == deadline),
+))]
+pub(crate) fn owed_from(deadline: i64, at: i64, recurring: bool) -> i64 {
+    if recurring && at < deadline { at } else { deadline }
+}
+
 /// How long to sleep before the wall clock is read again, for something that is due at `at`. A clock can jump and a host can
 /// stand still, and a sleep notices neither, so none is longer than `longest`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -81,5 +93,6 @@ fn an_item_further_ahead_than_its_wait_is_brought_back() {
     assert_eq!(brought_back(9_061_000, 1_000, 60_000, 500), 61_000);
     assert_eq!(brought_back(9_061_000, 1_000, 60_000, 700_000), 700_000, "it was not due yet");
     assert_eq!(brought_back(9_061_000, 1_000, 60_000, 9_061_000), 61_000, "its own time is as wrong as the one it stands at");
+    assert_eq!([owed_from(9, 5, false), owed_from(9, 5, true), owed_from(5, 9, true)], [9, 5, 5]);
     assert_eq!([nap(10, 10, 5), nap(9, 10, 5), nap(12, 10, 5), nap(99, 10, 5)], [0, 0, 2, 5]);
 }

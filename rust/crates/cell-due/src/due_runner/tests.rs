@@ -1124,6 +1124,25 @@ async fn a_due_that_a_clock_far_ahead_postponed_waits_no_longer_than_it_was_mean
 }
 
 #[tokio::test]
+async fn a_clock_that_is_ahead_and_one_that_is_behind_do_not_change_when_a_fork_expires() {
+    let registers = DueStore::in_memory();
+    let timers = registers.timers();
+    let (now, expires, year) = (10_000_000, 10_070_000, 365 * 86_400_000);
+    for (kind, id, owed) in [(DueKind::Fork, 95, expires), (DueKind::Collect, 96, expires - 600_000)] {
+        let marker = DueMarker::of_db(Pool::new("p"), expires, kind, Db(Uuid::from_u128(id)));
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
+        let work = timers.due(&marker.pool, &marker.prefix(), i64::MAX, 1).await.unwrap().pop().unwrap();
+        // A node far ahead fires it early, a right one brings it back to its expiry, and one ten minutes behind reads it.
+        let ahead = timers.retime(&work, now + year, now + year + 60_000, Attempt::Wait).await.unwrap().unwrap().work;
+        let right = timers.bring_back(&ahead, now).await.unwrap().unwrap();
+        assert_eq!(right.marker.at, expires);
+        let behind = timers.bring_back(&right, now - 600_000).await.unwrap().unwrap();
+        assert_eq!(behind.marker.at, expires - 600_000);
+        assert_eq!(timers.marker_deadline(&behind.marker).await.unwrap(), owed, "{}", kind.as_str());
+    }
+}
+
+#[tokio::test]
 async fn a_due_that_cannot_be_claimed_is_counted_and_forgotten_once_it_fires() {
     let (_registers, runner) = runner(Arc::new(MockExecutor::default()));
     let due = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, Db(Uuid::from_u128(97)));

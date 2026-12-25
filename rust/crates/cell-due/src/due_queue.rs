@@ -12,7 +12,7 @@ use crate::meet_step::{Meeting, answers, meeting};
 use crate::page_step::{earliest, lists_again, writes_minimum};
 use crate::pass_step::{Listed, Place, place_after};
 use crate::route_step::{closes_route, takes_by_route};
-use crate::wait_step::{brought_back, meant_wait};
+use crate::wait_step::{brought_back, meant_wait, owed_from};
 use crate::database_dues::DatabaseDue;
 pub use crate::due_kind::DueKind;
 use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
@@ -1610,8 +1610,7 @@ impl DueRegisters<'_> {
             let mut body = entry.body.clone();
             let at = brought_back(work.marker.at, now, body.waits.unwrap_or(0), body.deadline);
             body.waits = Some(meant_wait(now, at));
-            // A recurring item stands for the time that its last success named, and the wrong clock named it.
-            body.deadline = body.deadline.min(at);
+            body.deadline = owed_from(body.deadline, at, work.marker.kind.pays_all_owed());
             if let Some(back) = self.replace_occurrence(&key, index, work, at, body).await? { return Ok(Some(back)); }
         }
     }

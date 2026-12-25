@@ -18,7 +18,9 @@
     "proof::laws::a_reader_with_a_slow_clock_waits_the_whole_wait": "verification/verus/due_wait/laws.rs",
     "proof::laws::an_item_is_brought_back_once": "verification/verus/due_wait/laws.rs",
     "proof::laws::an_armed_time_is_judged_by_no_clock": "verification/verus/due_wait/laws.rs",
-    "proof::laws::a_sleep_notices_a_jump_of_the_clock": "verification/verus/due_wait/laws.rs"
+    "proof::laws::a_sleep_notices_a_jump_of_the_clock": "verification/verus/due_wait/laws.rs",
+    "proof::wait_step::owed_from": "rust/crates/cell-due/src/wait_step.rs",
+    "proof::laws::two_wrong_clocks_do_not_change_when_a_due_is_owed": "verification/verus/due_wait/laws.rs"
   },
   "controls": {
     "the_wait_is_lost": {
@@ -119,6 +121,40 @@
         {
           "file": "rust/crates/cell-due/src/wait_step.rs",
           "function": "nap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clock_behind_ends_a_fork_early": {
+      "defect": "A clock far ahead fires a fork early, a right one brings it back to its expiry, and one that is behind lowers the expiry with it. The fork ends before it expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "if recurring && at < deadline { at } else { deadline }",
+          "replace": "if at < deadline { at } else { deadline }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "owed_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recurring_item_keeps_a_wrong_time": {
+      "defect": "A recurring item goes on standing for a time far ahead that a wrong clock named.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "if recurring && at < deadline { at } else { deadline }",
+          "replace": "deadline"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "owed_from",
           "category": "postcondition not satisfied"
         }
       ]
