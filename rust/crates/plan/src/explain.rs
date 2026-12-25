@@ -530,8 +530,8 @@ fn describe_operator<'work>(
         }
         Op::Rename { prefix, expressions, .. } => Ok((op, describe_rename(prefix, expressions, input_columns, work)?)),
         Op::Scan { scan, source, path } => Ok((op, describe_scan(scan, source, path, work)?)),
-        Op::Filter { predicate, row_number_limit } => Ok((op, describe_filter(predicate, row_number_limit, input_columns, work)?)),
-        Op::SortLimit { order_by, offset, fetch, .. } => Ok((op, describe_sort_limit(order_by, offset, fetch, input_columns, work)?)),
+        Op::Filter { predicate, row_number_limit } => Ok((op, describe_filter(predicate, row_number_limit.copied(), input_columns, work)?)),
+        Op::SortLimit { order_by, offset, fetch, .. } => Ok((op, describe_sort_limit(order_by, offset.as_ref(), fetch.as_ref(), input_columns, work)?)),
         Op::PatchGaps { from, to, .. } => Ok((op, map(work, [
             ("valid-from", work.text(work_patch_endpoint(from, input_columns, work)?)?),
             ("valid-to", work.text(work_patch_endpoint(to, input_columns, work)?)?),
@@ -547,7 +547,7 @@ fn describe_operator_rest<'work>(
     match operator {
         Op::Effect { args, output, .. } => Ok((op, describe_effect(args, output, input_columns, work)?)),
         Op::Join { kind: JoinKind::Cross, .. } => Ok((op, work.null())),
-        Op::Join { condition, evidence, .. } => Ok((op, describe_join(physical, condition, evidence, input_columns, work)?)),
+        Op::Join { condition, evidence, .. } => Ok((op, describe_join(physical, condition.as_ref(), evidence.as_ref(), input_columns, work)?)),
         Op::Aggregate { groups, aggregates, .. } => Ok((op, describe_aggregate(groups, aggregates, input_columns, work)?)),
         Op::Window { partition_by, order_by, expressions, input_order } => {
             Ok((op, describe_window(physical, partition_by, order_by, expressions, input_order, input_columns, work)?))
@@ -563,9 +563,9 @@ fn describe_operator_tail<'work>(
     match operator {
         Op::List { expr, element, .. } => Ok((op, describe_list(expr, element, input_columns, work)?)),
         Op::Ordinality { field, scope, .. } => Ok((op, describe_ordinality(field, scope, work)?)),
-        Op::Unnest { expr, element, ordinality, .. } => Ok((op, describe_unnest(expr, element, ordinality, input_columns, work)?)),
+        Op::Unnest { expr, element, ordinality, .. } => Ok((op, describe_unnest(expr, element, ordinality.as_ref(), input_columns, work)?)),
         Op::Mark { arguments: values, condition, comparison, output, .. } => {
-            Ok((op, describe_mark(physical, values, condition, comparison, output, input_columns, work)?))
+            Ok((op, describe_mark(physical, values, condition.as_ref(), comparison, output, input_columns, work)?))
         }
         Op::Apply { arguments: values, .. } => Ok((op, map(work, [("columns", work.text(arguments(values, input_columns, work)?)?)])?)),
         Op::Set { operator, .. } => Ok((set_op_name(operator), work.null())),
