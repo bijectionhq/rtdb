@@ -1,5 +1,4 @@
-//! The fields of a date and of a clock that a calendar only counts: its century, decade and quarter, and the hours, minutes and
-//! seconds of a day or of a zone's offset.
+//! The fields that EXTRACT gives of a date, a clock and a zone's offset, and the first year of a century and a decade.
 //!
 //! The rules are those of the documentation of PostgreSQL. The first century is the years 1 to 100, the century before it
 //! has the number -1, and there is no century 0. The year 0 is 1 BC. The Verus area is `calendar_fields`.
@@ -15,6 +14,51 @@ use vstd::prelude::*;
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Clock { pub hour: u32, pub minute: u32, pub second: u32 }
 
+/// A field that EXTRACT gives and a unit that DATE_TRUNC cuts to.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum TemporalField {
+    Millennium,
+    Century,
+    Decade,
+    Year,
+    Quarter,
+    Month,
+    Week,
+    Day,
+    Hour,
+    Minute,
+    Second,
+    Millisecond,
+    Microsecond,
+    Nanosecond,
+    Dow,
+    Isodow,
+    Doy,
+    Epoch,
+    Timezone,
+    TimezoneHour,
+    TimezoneMinute,
+}
+
+/// What a calendar and a clock show at one moment.
+#[derive(Clone, Copy)]
+pub struct Moment {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    /// Monday is 1 and Sunday is 7.
+    pub weekday: u32,
+    pub day_of_year: u32,
+    pub week: u32,
+    pub second_of_day: u32,
+    pub nano: u32,
+    /// The seconds since 1970 in UTC.
+    pub epoch: i64,
+    /// The seconds that the clock is ahead of UTC.
+    pub offset: i32,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -29,6 +73,42 @@ pub open spec fn in_age(year: int, length: int, number: int) -> bool {
 
 /// A count without the sign that stands before it.
 pub open spec fn without_sign(negative: bool, value: int) -> int { if negative { -value } else { value } }
+
+/// An offset has so many whole hours and so many whole minutes beside them, each under its sign.
+pub open spec fn offset_hours(offset: int) -> int { without_sign(offset < 0, without_sign(offset < 0, offset) / 3_600) }
+
+pub open spec fn offset_minutes(offset: int) -> int { without_sign(offset < 0, without_sign(offset < 0, offset) / 60 % 60) }
+
+/// The nanoseconds since the minute began.
+pub open spec fn in_minute(moment: Moment) -> int { moment.second_of_day % 60 * 1_000_000_000 + moment.nano }
+
+/// `value` is the field `field` of a moment.
+pub open spec fn shows(moment: Moment, field: TemporalField, value: int) -> bool {
+    match field {
+        TemporalField::Millennium => in_age(moment.year as int, 1_000, value),
+        TemporalField::Century => in_age(moment.year as int, 100, value),
+        TemporalField::Decade => 10 * value <= moment.year < 10 * value + 10,
+        TemporalField::Year => value == moment.year,
+        TemporalField::Quarter => 3 * (value - 1) < moment.month <= 3 * value,
+        TemporalField::Month => value == moment.month,
+        TemporalField::Week => value == moment.week,
+        TemporalField::Day => value == moment.day,
+        TemporalField::Hour => 3_600 * value <= moment.second_of_day < 3_600 * value + 3_600,
+        TemporalField::Minute => value == moment.second_of_day / 60 % 60,
+        TemporalField::Second => 1_000_000_000 * value <= in_minute(moment) < 1_000_000_000 * (value + 1),
+        TemporalField::Millisecond => 1_000_000 * value <= in_minute(moment) < 1_000_000 * (value + 1),
+        TemporalField::Microsecond => 1_000 * value <= in_minute(moment) < 1_000 * (value + 1),
+        TemporalField::Nanosecond => value == in_minute(moment),
+        // Sunday is 0 for DOW and 7 for ISODOW.
+        TemporalField::Dow => value == if moment.weekday == 7 { 0 } else { moment.weekday as int },
+        TemporalField::Isodow => value == moment.weekday,
+        TemporalField::Doy => value == moment.day_of_year,
+        TemporalField::Epoch => value == moment.epoch,
+        TemporalField::Timezone => value == moment.offset,
+        TemporalField::TimezoneHour => value == offset_hours(moment.offset as int),
+        TemporalField::TimezoneMinute => value == offset_minutes(moment.offset as int),
+    }
+}
 
 }
 
@@ -50,6 +130,34 @@ pub fn age_of(year: i32, length: u32) -> i64 {
     }
     let number = whole as i64 + 1;
     if year > 0 { number } else { -number }
+}
+
+/// The first year of the century of a year for a `length` of 100, and of its millennium for 1000. The century of 2026 begins in
+/// 2001, and the first one before our era in the year -99, which is 100 BC.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires length >= 1,
+    ensures
+        out <= year,
+        exists|number: int| #[trigger] in_age(year as int, length as int, number) && in_age(out as int, length as int, number)
+            && !in_age(out - 1, length as int, number),
+))]
+pub fn age_start(year: i32, length: u32) -> i64 {
+    let number = age_of(year, length);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let (n, step) = (number as int, length as int);
+        assert((n - 1) * step == n * step - step) by (nonlinear_arith);
+        assert((-n - 1) * step == -(n * step) - step) by (nonlinear_arith);
+        assert(-n * step == -(n * step)) by (nonlinear_arith);
+        if n > 0 {
+            assert((n - 1) * step >= 0) by (nonlinear_arith) requires n >= 1, step >= 1;
+        } else {
+            assert(n * step <= -step) by (nonlinear_arith) requires n <= -1, step >= 1;
+        }
+        let first = if n > 0 { (n - 1) * step + 1 } else { n * step + 1 };
+        assert(in_age(year as int, step, n) && in_age(first, step, n) && !in_age(first - 1, step, n));
+    }
+    if number > 0 { (number - 1) * length as i64 + 1 } else { number * length as i64 + 1 }
 }
 
 /// The year divided by ten, rounded down.
@@ -99,9 +207,109 @@ pub fn offset_parts(offset: i32) -> (i64, i64) {
     if negative { (-hours, -minutes) } else { (hours, minutes) }
 }
 
+/// The field of a moment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 1 <= moment.month <= 12, 1 <= moment.weekday <= 7, moment.second_of_day < 86_400, moment.nano < 1_000_000_000,
+    ensures shows(moment, field, out as int),
+))]
+pub fn field_of(moment: Moment, field: TemporalField) -> i64 {
+    let Clock { hour, minute, second } = clock_of(moment.second_of_day);
+    let (offset_hour, offset_minute) = offset_parts(moment.offset);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(moment.second_of_day / 60 == 60 * hour + minute);
+        assert(minute == moment.second_of_day / 60 % 60 && second == moment.second_of_day % 60);
+        let size = without_sign(moment.offset < 0, moment.offset as int);
+        let (hours, minutes) = (without_sign(moment.offset < 0, offset_hour as int), without_sign(moment.offset < 0, offset_minute as int));
+        assert(size / 60 == 60 * hours + minutes);
+        assert(size / 3_600 == hours && size / 60 % 60 == minutes);
+    }
+    match field {
+        TemporalField::Millennium => age_of(moment.year, 1_000),
+        TemporalField::Century => age_of(moment.year, 100),
+        TemporalField::Decade => decade_of(moment.year),
+        TemporalField::Year => moment.year as i64,
+        TemporalField::Quarter => quarter_of(moment.month) as i64,
+        TemporalField::Month => moment.month as i64,
+        TemporalField::Week => moment.week as i64,
+        TemporalField::Day => moment.day as i64,
+        TemporalField::Hour => hour as i64,
+        TemporalField::Minute => minute as i64,
+        TemporalField::Second => second as i64,
+        TemporalField::Millisecond => second as i64 * 1_000 + (moment.nano / 1_000_000) as i64,
+        TemporalField::Microsecond => second as i64 * 1_000_000 + (moment.nano / 1_000) as i64,
+        TemporalField::Nanosecond => second as i64 * 1_000_000_000 + moment.nano as i64,
+        TemporalField::Dow => (moment.weekday % 7) as i64,
+        TemporalField::Isodow => moment.weekday as i64,
+        TemporalField::Doy => moment.day_of_year as i64,
+        TemporalField::Epoch => moment.epoch,
+        TemporalField::Timezone => moment.offset as i64,
+        TemporalField::TimezoneHour => offset_hour,
+        TemporalField::TimezoneMinute => offset_minute,
+    }
+}
+
+/// The field that a name in lower case has.
+#[cfg(not(verus_keep_ghost))]
+pub fn field_named(name: &str) -> Option<TemporalField> {
+    use TemporalField as F;
+    Some(match name {
+        "millennium" => F::Millennium,
+        "century" => F::Century,
+        "decade" => F::Decade,
+        "year" => F::Year,
+        "quarter" => F::Quarter,
+        "month" => F::Month,
+        "week" => F::Week,
+        "day" => F::Day,
+        "hour" => F::Hour,
+        "minute" => F::Minute,
+        "second" => F::Second,
+        "millisecond" | "milliseconds" => F::Millisecond,
+        "microsecond" | "microseconds" => F::Microsecond,
+        "nanosecond" | "nanoseconds" => F::Nanosecond,
+        "dow" => F::Dow,
+        "isodow" => F::Isodow,
+        "doy" => F::Doy,
+        "epoch" => F::Epoch,
+        "timezone" => F::Timezone,
+        "timezone_hour" => F::TimezoneHour,
+        "timezone_minute" => F::TimezoneMinute,
+        _ => return None,
+    })
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    /// (Unrun.)
+    #[test]
+    fn a_century_starts_in_the_year_after_a_hundred() {
+        for (year, century, millennium) in [
+            (1, 1, 1), (100, 1, 1), (101, 101, 1), (1900, 1801, 1001), (2000, 1901, 1001), (2001, 2001, 2001), (2026, 2001, 2001),
+            (0, -99, -999), (-99, -99, -999), (-100, -199, -999), (-999, -999, -999), (-1000, -1099, -1999),
+        ] {
+            assert_eq!((age_start(year, 100), age_start(year, 1000)), (century, millennium), "{year}");
+        }
+    }
+
+    /// Sunday, 1 November 2026, 13:14:15.123456789 at three and a half hours behind UTC. (Unrun.)
+    #[test]
+    fn each_name_gives_its_own_field() {
+        let moment = Moment {
+            year: 2026, month: 11, day: 1, weekday: 7, day_of_year: 305, week: 44, second_of_day: 47_655, nano: 123_456_789,
+            epoch: 1_793_551_455, offset: -12_600,
+        };
+        for (name, value) in [
+            ("millennium", 3), ("century", 21), ("decade", 202), ("year", 2026), ("quarter", 4), ("month", 11), ("week", 44), ("day", 1),
+            ("hour", 13), ("minute", 14), ("second", 15), ("milliseconds", 15_123), ("microseconds", 15_123_456), ("nanoseconds", 15_123_456_789),
+            ("dow", 0), ("isodow", 7), ("doy", 305), ("epoch", 1_793_551_455), ("timezone", -12_600), ("timezone_hour", -3), ("timezone_minute", -30),
+        ] {
+            assert_eq!(field_of(moment, field_named(name).unwrap()), value, "{name}");
+        }
+        assert_eq!(field_named("fortnight"), None);
+    }
 
     /// (Unrun.)
     #[test]

@@ -64,13 +64,25 @@ pub open spec fn day_number(year: int, month: int, day: int) -> int {
 
 pub open spec fn in_calendar(day: int) -> bool { MIN_EPOCH_DAY <= day <= MAX_EPOCH_DAY }
 
+pub open spec fn year_days(year: int) -> int { if leap(year) { 366 } else { 365 } }
+
+/// The Thursday between the Monday and the Sunday that a day lies between.
+pub open spec fn thursday_of(day: int) -> int { day - (day + 3) % 7 + 3 }
+
+/// The day lies in the ISO 8601 week `week` of the year `year`. A week belongs to the year that has its Thursday, and is
+/// counted by it: week 1 has the first Thursday of the year.
+pub open spec fn in_week(day: int, year: int, week: int) -> bool {
+    let from = thursday_of(day) - day_number(year, 1, 1);
+    0 <= from < year_days(year) && 7 * (week - 1) <= from < 7 * week
+}
+
 impl CivilDate {
     pub closed spec fn day_spec(self) -> int { self.epoch_day as int }
 }
 
-pub proof fn year_starts_rise(a: int, b: int)
-    requires a < b,
-    ensures year_start(a) + 365 + (if leap(a + 1) { 1int } else { 0 }) <= year_start(b),
+/// A year starts where the days of the one before it end.
+pub proof fn next_year_start(a: int)
+    ensures year_start(a + 1) == year_start(a) + year_days(a + 1), day_number(a + 2, 1, 1) == day_number(a + 1, 1, 1) + year_days(a + 1),
 {
     let next = a + 1;
     assert(next / 4 == a / 4 + if next % 4 == 0 { 1int } else { 0 });
@@ -78,7 +90,25 @@ pub proof fn year_starts_rise(a: int, b: int)
     assert(next / 400 == a / 400 + if next % 400 == 0 { 1int } else { 0 });
     assert(next % 100 == 0 ==> next % 4 == 0);
     assert(next % 400 == 0 ==> next % 100 == 0);
-    assert(year_start(next) == year_start(a) + 365 + if leap(next) { 1int } else { 0 });
+}
+
+/// A real date is one of the days of its year.
+pub proof fn a_date_is_a_day_of_its_year(year: int, month: int, day: int)
+    requires real(year, month, day),
+    ensures 0 <= day_number(year, month, day) - day_number(year, 1, 1) < year_days(year),
+{
+    month_starts();
+    next_year_start(year - 1);
+    assert(month == 1 || month == 2 || month == 3 || month == 4 || month == 5 || month == 6 || month == 7
+        || month == 8 || month == 9 || month == 10 || month == 11 || month == 12);
+}
+
+pub proof fn year_starts_rise(a: int, b: int)
+    requires a < b,
+    ensures year_start(a) + 365 + (if leap(a + 1) { 1int } else { 0 }) <= year_start(b),
+{
+    let next = a + 1;
+    next_year_start(a);
     let more = b - next;
     assert(b / 4 >= next / 4);
     assert(b / 400 >= next / 400);
@@ -243,6 +273,10 @@ fn leap_year(year: i32) -> bool {
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
+/// The days of a year.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == year_days(year as int)))]
+fn year_length(year: i32) -> u32 { if leap_year(year) { 366 } else { 365 } }
+
 /// The days from 1 January 1970 to a date.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
@@ -378,5 +412,60 @@ impl CivilDate {
     pub fn iso_day_of_week(self) -> u32 {
         // 1 January 1970 is a Thursday, and the days added are whole weeks and three days.
         ((self.epoch_day + 365_243_219_169) as u64 % 7) as u32 + 1
+    }
+
+    /// The number of the day in its year, where 1 January is 1.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.day_spec()),
+        ensures
+            1 <= out <= 366,
+            forall|year: int, month: int, day: int|
+                real(year, month, day) && #[trigger] day_number(year, month, day) == self.day_spec() ==>
+                    out == self.day_spec() - day_number(year, 1, 1) + 1 && out <= year_days(year),
+    ))]
+    pub fn day_of_year(self) -> u32 {
+        let date = self.ymd();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (y, m, d) = (date.0 as int, date.1 as int, date.2 as int);
+            if !(MIN_CALENDAR_YEAR <= y <= MAX_CALENDAR_YEAR) { outside_the_calendar(y, m, d); }
+            a_date_is_a_day_of_its_year(y, m, d);
+            assert forall|year: int, month: int, day: int|
+                real(year, month, day) && #[trigger] day_number(year, month, day) == self.day_spec()
+                implies year == y by { one_date_a_day(year, month, day, y, m, d); }
+        }
+        (self.epoch_day - day_of(date.0, 1, 1)) as u32 + 1
+    }
+
+    /// The number of the ISO 8601 week, which runs from Monday to Sunday. The first days of January can lie in the last week
+    /// of the year before, and the last days of December in week 1 of the next year.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.day_spec()),
+        ensures 1 <= out <= 53, exists|year: int| in_week(self.day_spec(), year, out as int),
+    ))]
+    pub fn iso_week(self) -> u32 {
+        let date = self.ymd();
+        let year = date.0;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if !(MIN_CALENDAR_YEAR <= year <= MAX_CALENDAR_YEAR) { outside_the_calendar(date.0 as int, date.1 as int, date.2 as int); }
+        }
+        let before = year_length(year - 1) as i32;
+        let length = year_length(year) as i32;
+        // The day of `year` that is the Thursday of this week, counted on past both ends of the year.
+        let thursday = self.day_of_year() as i32 + 4 - self.iso_day_of_week() as i32;
+        let place = if thursday < 1 { thursday + before } else if thursday > length { thursday - length } else { thursday };
+        let week = (place - 1) as u32 / 7 + 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (y, day) = (year as int, self.day_spec());
+            assert(day_number(date.0 as int, date.1 as int, date.2 as int) == day);
+            assert(thursday_of(day) == day_number(y, 1, 1) + thursday - 1);
+            next_year_start(y - 2);
+            next_year_start(y - 1);
+            let of = if thursday < 1 { y - 1 } else if thursday > year_days(y) { y + 1 } else { y };
+            assert(in_week(day, of, week as int));
+        }
+        week
     }
 }

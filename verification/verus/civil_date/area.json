@@ -1,5 +1,5 @@
 {
-  "summary": "The dates of rtdb_value::calendar: the day number of a year, month and day (day_of) and the year, month and day of a day number (date_of) undo each other over the whole calendar, a date outside it is refused (on_day, on_date), and leap years, month lengths and weekdays are the Gregorian ones.",
+  "summary": "The dates of rtdb_value::calendar: the day number of a year, month and day (day_of) and the year, month and day of a day number (date_of) undo each other over the whole calendar, a date outside it is refused (on_day, on_date), and leap years, month lengths and weekdays are the Gregorian ones. A day has the number that its year gives it (day_of_year), and lies in one ISO week, which belongs to the year of its Thursday (iso_week).",
   "caller_sources": [
     "rust/crates/value/src/calendar.rs"
   ],
@@ -16,7 +16,13 @@
     "proof::civil_date::CivilDate::epoch_day": "rust/crates/value/src/calendar/civil_date.rs",
     "proof::civil_date::CivilDate::ymd": "rust/crates/value/src/calendar/civil_date.rs",
     "proof::civil_date::CivilDate::iso_day_of_week": "rust/crates/value/src/calendar/civil_date.rs",
-    "proof::laws::a_day_has_one_date": "verification/verus/civil_date/laws.rs"
+    "proof::laws::a_day_has_one_date": "verification/verus/civil_date/laws.rs",
+    "proof::civil_date::year_length": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::day_of_year": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::civil_date::CivilDate::iso_week": "rust/crates/value/src/calendar/civil_date.rs",
+    "proof::laws::the_first_week_has_the_first_thursday": "verification/verus/civil_date/laws.rs",
+    "proof::laws::the_fourth_of_january_lies_in_the_first_week": "verification/verus/civil_date/laws.rs",
+    "proof::laws::a_day_lies_in_one_week": "verification/verus/civil_date/laws.rs"
   },
   "controls": {
     "the_one_date_swaps_month_and_day": {
@@ -190,6 +196,118 @@
         {
           "file": "rust/crates/value/src/calendar/civil_date.rs",
           "function": "on_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_days_of_january_stay_in_their_year": {
+      "defect": "1 to 3 January count into a week of the new year whose Thursday lies in the old one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "if thursday < 1 { thursday + before }",
+          "replace": "if thursday < -2 { thursday + before }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "iso_week",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_days_of_december_stay_in_their_year": {
+      "defect": "29 to 31 December count into a week 53 whose Thursday lies in the next year.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "else if thursday > length { thursday - length }",
+          "replace": "else if thursday > length + 3 { thursday - length }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "iso_week",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_of_january_is_day_zero": {
+      "defect": "The days of a year are counted from zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "day_of(date.0, 1, 1)) as u32 + 1",
+          "replace": "day_of(date.0, 1, 1)) as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "day_of_year",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leap_year_has_365_days": {
+      "defect": "A leap year has the days of any other.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "if leap_year(year) { 366 } else { 365 } }\n\n/// The days",
+          "replace": "if leap_year(year) { 365 } else { 365 } }\n\n/// The days"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "year_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_week_is_counted_by_its_friday": {
+      "defect": "A week belongs to the year that has its Friday.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "{ day - (day + 3) % 7 + 3 }",
+          "replace": "{ day - (day + 3) % 7 + 4 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "iso_week",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/civil_date/laws.rs",
+          "function": "the_first_week_has_the_first_thursday",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/civil_date/laws.rs",
+          "function": "the_fourth_of_january_lies_in_the_first_week",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_years_share_a_week": {
+      "defect": "The first week after a year still belongs to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "0 <= from < year_days(year) && 7",
+          "replace": "0 <= from < year_days(year) + 7 && 7"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/civil_date/laws.rs",
+          "function": "a_day_lies_in_one_week",
           "category": "postcondition not satisfied"
         }
       ]

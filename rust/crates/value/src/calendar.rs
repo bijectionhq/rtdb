@@ -131,11 +131,6 @@ impl CivilDate {
     pub fn year(self) -> i32 { self.ymd().0 }
     pub fn month(self) -> u32 { self.ymd().1 }
     pub fn day(self) -> u32 { self.ymd().2 }
-
-    pub fn day_of_year(self) -> u32 {
-        let (year, month, day) = self.ymd();
-        (1..month).map(|month| Self::month_length(year, month)).sum::<u32>() + day
-    }
 }
 
 impl fmt::Display for CivilDate {

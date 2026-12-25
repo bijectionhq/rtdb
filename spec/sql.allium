@@ -151,6 +151,7 @@
 -- STRING_TO_ARRAY gives null for each field equal to its third argument, whatever the delimiter is, and refuses a third argument that is not text.
 -- A call with more arguments than its function reads is refused when the statement is bound, so no argument is dropped.
 -- EXTRACT of a decade is the year divided by ten, rounded down before year 0 too.
+-- DATE_TRUNC of a date or a timestamp to MILLENNIUM, CENTURY or DECADE gives the first day of the one that EXTRACT counts, so the century of 2026 starts in 2001. XTDB gives 2000.
 -- EPOCH_NANOS_BE reports overflow for an instant whose nanoseconds since 1970 do not fit a signed 64-bit integer.
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
@@ -227,7 +228,7 @@
 -- Grouping by parallel workers changes nothing before the merge has its memory, and a batch that the workers have no memory for goes to the serial pass, which can spill.
 -- A filter, a join or a membership test on such a column still compares instants in the session zone.
 -- A sort places a local and a zoned value by instant as well, so a mixed pair at one instant are peers, and later keys or the input order decide between them.
--- MIN and MAX refuse a column that mixes the kinds when the statement is bound.
+-- MIN and MAX refuse a column that mixes the kinds when the statement is bound. They refuse dates beside local timestamps too, because the answer would show a day as its midnight.
 -- One exception: an ORDER BY of a query and of a window give an interval with months a place after every interval of the same type without months, and among themselves they go by months, then days, then nanoseconds.
 -- A sort only has to put its rows in one fixed sequence, so that place does not say that a month is longer than 40 days.
 -- `<`, `<=`, `>`, `>=`, BETWEEN, MIN, MAX, GREATEST, LEAST and a percentile would say it, so they refuse two intervals of which one has months, as they refuse two day-time intervals and two of different types. No plan answers one of them from a sort.

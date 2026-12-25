@@ -50,6 +50,23 @@ fn every_day_of_400_years_follows_the_day_before() {
     }
 }
 
+/// The ends of ISO weeks lie in another year on some of 29 December to 3 January. (Unrun.)
+#[test]
+fn a_week_belongs_to_the_year_of_its_thursday() {
+    for (year, month, day, week, day_of_year) in [
+        (2018, 12, 29, 52, 363), (2018, 12, 31, 1, 365), (2016, 1, 3, 53, 3), (2020, 12, 31, 53, 366), (2021, 1, 1, 53, 1), (2021, 1, 3, 53, 3),
+        (2021, 1, 4, 1, 4), (2022, 1, 1, 52, 1), (2022, 1, 2, 52, 2), (2022, 1, 3, 1, 3), (2024, 12, 29, 52, 364), (2024, 12, 30, 1, 365),
+        (2024, 12, 31, 1, 366), (2025, 1, 1, 1, 1), (2026, 12, 31, 53, 365), (2027, 1, 1, 53, 1),
+    ] {
+        let date = Date::from_ymd(year, month, day).unwrap();
+        assert_eq!((date.iso_week(), date.day_of_year()), (week, day_of_year), "{date}");
+    }
+    // The calendar ends on a Friday. Its last week belongs to its last year.
+    for epoch_day in [MIN_EPOCH_DAY, MAX_EPOCH_DAY] {
+        assert!((1..=53).contains(&Date::from_epoch_day(epoch_day).unwrap().iso_week()));
+    }
+}
+
 #[test]
 fn strict_extended_year_spelling_and_subsecond_epoch_flooring() {
     for text in ["0000-01-01", "-0001-01-01", "+300000-02-29", "-999999999-01-01", "+999999999-12-31"] {

@@ -9,6 +9,7 @@ use rtdb_value::{
 };
 
 use crate::aggregate_absence::{Leaves, may_be_null};
+use crate::aggregate_inputs;
 use crate::catalog::{AggregateId, Nameable};
 use crate::types::{is_numeric_scalar, least_upper_bound};
 
@@ -48,8 +49,7 @@ fn common_leg(input: &LogicalType) -> Option<LogicalType> {
     })
 }
 
-/// Whether the legs of an input are days beside instants or local times beside zoned ones. They have a common type, but MIN
-/// and MAX refuse them, because their order depends on the zone of the session.
+/// Whether the legs of an input hold more than one of days, local times and instants.
 fn mixes_clocks(input: &LogicalType) -> bool {
     let (mut day, mut local, mut zoned) = (false, false, false);
     for leg in input.legs() {
@@ -60,7 +60,7 @@ fn mixes_clocks(input: &LogicalType) -> bool {
             _ => {}
         }
     }
-    day && (local || zoned) || local && zoned
+    aggregate_inputs::mixes_clocks(day, local, zoned)
 }
 
 fn sum_output(input: &LogicalType) -> Result<LogicalType> {

@@ -1,0 +1,100 @@
+{
+  "summary": "A decimal SUM has the most digits whose every coefficient its width holds, and never fewer than its input. MIN and MAX refuse exactly an input with two or three of days, local times and instants. Read, not proved: that aggregate.rs finds the kinds of the legs of an input rightly, and that the reduction gives the total the digits of its type.",
+  "caller_sources": [
+    "rust/crates/sql/src/expression.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::aggregate_inputs::sum_digits": "rust/crates/lang/src/aggregate_inputs.rs",
+    "proof::aggregate_inputs::mixes_clocks": "rust/crates/lang/src/aggregate_inputs.rs"
+  },
+  "controls": {
+    "a_sum_of_128_bits_has_39_digits": {
+      "defect": "A sum of 128 bits is given a digit that its width does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": "128 => 38,",
+          "replace": "128 => 39,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "function": "sum_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_of_64_bits_leaves_a_digit_out": {
+      "defect": "A sum of 64 bits has 17 digits and is refused though its width holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": "64 => 18,",
+          "replace": "64 => 17,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "function": "sum_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_has_fewer_digits_than_its_input": {
+      "defect": "A total is given the digits of its width where its input declares more.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": "{ most } else { precision }",
+          "replace": "{ most } else { most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "function": "sum_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_day_is_compared_with_a_local_time": {
+      "defect": "MIN over dates and local timestamps answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": "day && (local || zoned)",
+          "replace": "day && zoned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "function": "mixes_clocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_local_time_is_compared_with_an_instant": {
+      "defect": "MAX over local and zoned timestamps answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": " || local && zoned",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "function": "mixes_clocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

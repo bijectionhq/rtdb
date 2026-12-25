@@ -31,7 +31,7 @@ pub use catalog::*;
 pub use expr::*;
 pub use rtdb_lang::{
     CastPlan, CastTarget, CastTimezone, ComputeDispatch, EffectDispatch, IntervalField,
-    IntervalQualifier, ScalarId, TemporalField, Volatility, analyzer_index, default_decimal_type,
+    IntervalQualifier, ScalarId, Volatility, analyzer_index, default_decimal_type,
     fractional_precision, range_bin_element_type, truncation_zone, validate_comparison_types, validate_predicate_comparison_types,
     validate_equality_types,
 };

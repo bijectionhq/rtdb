@@ -1114,8 +1114,7 @@ fn sum_type(output: LogicalType) -> LogicalType {
     match output {
         LogicalType::Maybe(total) => sum_type(*total).maybe(),
         LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
-            let digits = match bit_width { 32 => 9, 64 => 18, 128 => 38, 256 => 76, _ => precision };
-            LogicalType::Scalar(S::Decimal { precision: precision.max(digits), scale, bit_width })
+            LogicalType::Scalar(S::Decimal { precision: rtdb_lang::aggregate_inputs::sum_digits(precision, bit_width), scale, bit_width })
         }
         output => output,
     }

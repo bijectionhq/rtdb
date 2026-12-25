@@ -613,6 +613,9 @@ The refusal of a retry says nothing about its first try: an earlier build may ha
 * `STRING_TO_ARRAY` read its third argument, the text that stands for null, only beside a delimiter that is not empty.
 `STRING_TO_ARRAY('ab', NULL, 'b')` is `a` and null, and was `a` and `b`.
 * `EXTRACT(DECADE FROM ...)` was one too high before year 0 unless the year ends a decade: year -5 is in decade -1, and was in decade 0.
+* `DATE_TRUNC` takes `MILLENNIUM`, `CENTURY` and `DECADE` for a date and a timestamp, and refused them.
+It counts them as `EXTRACT` and PostgreSQL do, so `DATE_TRUNC(CENTURY, DATE '2026-12-25')` is `2001-01-01`.
+XTDB cuts the number of the year and gives `2000-01-01`.
 * `PERIOD` and `CONTAINS` read a local timestamp as UTC, and now place it in the session zone, as they place a date.
 With the zone `Asia/Tokyo`, `PERIOD(DATE '2020-01-01', DATE '2020-01-02') CONTAINS TIMESTAMP '2020-01-01 23:00:00'` is true, and was false.
 * A timestamp taken to a coarser unit was rounded up before 1970 in a cast between units, a period and `CONTAINS`.

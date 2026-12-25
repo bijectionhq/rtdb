@@ -13173,6 +13173,12 @@ verification/verus/calendar_fields/area.json	-	verus	keep	r-w4-query	A field tha
 verification/verus/calendar_fields/area.json	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
 verification/verus/calendar_fields/proof.rs	-	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
 verification/verus/calendar_fields/proof.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
+rust/crates/lang/src/aggregate_inputs.rs	aggregate_inputs	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
+rust/crates/sql/src/expression.rs	aggregate_inputs	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
+verification/verus/aggregate_inputs/area.json	-	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
+verification/verus/aggregate_inputs/area.json	aggregate_inputs	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
+verification/verus/aggregate_inputs/proof.rs	-	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
+verification/verus/aggregate_inputs/proof.rs	aggregate_inputs	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
 rust/crates/query-operators/src/frame_fill.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 rust/crates/query-operators/src/hash_spill.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 verification/verus/frame_fill/area.json	-	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active

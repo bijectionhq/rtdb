@@ -1,5 +1,5 @@
 {
-  "summary": "Every year lies in one century, one millennium and one decade, numbered as PostgreSQL's documentation numbers them, with no century 0. A quarter has three months. The hours, minutes and seconds of a day add up to it, and the hours and minutes of an offset have its sign. Read, not proved: which function a field name calls, the ISO week, and the number of a weekday and of a day in its year.",
+  "summary": "Every year lies in one century, one millennium and one decade, numbered as PostgreSQL's documentation numbers them, with no century 0, and DATE_TRUNC goes to the first year of it. A quarter has three months. The hours, minutes and seconds of a day add up to it, and the hours and minutes of an offset have its sign. Each field that EXTRACT gives is that field of the moment. The ISO week, the weekday and the day of the year are proved in the area civil_date. Read, not proved: which field a name calls (field_named), and that temporal.rs fills the moment from the date and the clock of its argument.",
   "caller_sources": [
     "rust/crates/lang/src/functions/temporal.rs"
   ],
@@ -12,7 +12,9 @@
     "proof::calendar_fields::quarter_of": "rust/crates/lang/src/calendar_fields.rs",
     "proof::calendar_fields::quarter_start": "rust/crates/lang/src/calendar_fields.rs",
     "proof::calendar_fields::clock_of": "rust/crates/lang/src/calendar_fields.rs",
-    "proof::calendar_fields::offset_parts": "rust/crates/lang/src/calendar_fields.rs"
+    "proof::calendar_fields::offset_parts": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::age_start": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::field_of": "rust/crates/lang/src/calendar_fields.rs"
   },
   "controls": {
     "the_year_2000_opens_a_century": {
@@ -130,6 +132,91 @@
         {
           "file": "rust/crates/lang/src/calendar_fields.rs",
           "function": "offset_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_century_starts_in_a_full_hundred": {
+      "defect": "The century of 2026 starts in 2000, as the number of the year is cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "{ (number - 1) * length as i64 + 1 }",
+          "replace": "{ (number - 1) * length as i64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "age_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_century_before_our_era_starts_at_its_end": {
+      "defect": "The first century before our era starts in the year 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "{ number * length as i64 + 1 }",
+          "replace": "{ (number + 1) * length as i64 + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "age_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sunday_is_the_seventh_day_of_dow": {
+      "defect": "DOW counts Sunday as ISODOW does.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "(moment.weekday % 7) as i64",
+          "replace": "moment.weekday as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "field_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_minutes_of_an_offset_are_those_of_the_clock": {
+      "defect": "TIMEZONE_MINUTE gives the minute of the clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "TemporalField::TimezoneMinute => offset_minute",
+          "replace": "TemporalField::TimezoneMinute => minute as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "field_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "milliseconds_leave_out_the_seconds": {
+      "defect": "MILLISECONDS gives only the fraction of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "second as i64 * 1_000 + ",
+          "replace": "0 * 1_000 + "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "field_of",
           "category": "postcondition not satisfied"
         }
       ]

@@ -30,6 +30,9 @@ async fn query(source: &str,zone: &str) -> Result<Vec<Vec<V>>> {
 #[tokio::test]
 async fn sql_extract_and_trunc_normalize_fields_and_execute_real_projection() {
     assert_eq!(query("SELECT EXTRACT(WEEK FROM DATE '2021-01-01'),EXTRACT(DOW FROM DATE '2021-01-01') AS test_output_2,DATE_TRUNC(month,DATE '2024-03-19'),DATE_TRUNC('year',DATE '2024-03-19') AS test_output_4","UTC").await.unwrap(),[vec![V::I32(53),V::I32(5),V::DateDay(19783),V::DateDay(19723)]]);
+    // The century that EXTRACT gives of 2026 is the 21st, which starts in 2001. (Unrun.)
+    assert_eq!(query("SELECT DATE_TRUNC(MILLENNIUM,DATE '2000-06-01'),DATE_TRUNC(CENTURY,DATE '2026-12-25') AS b","UTC").await.unwrap(),[vec![V::DateDay(-353_920),V::DateDay(11_323)]]);
+    assert_eq!(query("SELECT DATE_TRUNC(DECADE,DATE '2026-12-25')","UTC").await.unwrap(),[vec![V::DateDay(18_262)]]);
     assert_eq!(query("SELECT AGE(DATE '2024-01-01',DATE '2023-01-01')","UTC").await.unwrap(),[vec![V::IntervalMonthDayMicro { months: 12,days: 0,nanoseconds: 0 }]]);
     for (end, start, months, days, hours) in [
         ("2020-09-08 06:00:00", "2019-09-08 12:00:00", 11, 30, 18),

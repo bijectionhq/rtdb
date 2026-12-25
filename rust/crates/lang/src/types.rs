@@ -34,32 +34,6 @@ pub fn coalesce_type(types: impl IntoIterator<Item = LogicalType>) -> LogicalTyp
     result
 }
 
-/// Temporal field selector shared by `EXTRACT`, `DATE_TRUNC`, and `rtdb-plan`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum TemporalField {
-    Millennium,
-    Century,
-    Decade,
-    Year,
-    Quarter,
-    Month,
-    Week,
-    Day,
-    Hour,
-    Minute,
-    Second,
-    Millisecond,
-    Microsecond,
-    Nanosecond,
-    Dow,
-    Isodow,
-    Doy,
-    Epoch,
-    Timezone,
-    TimezoneHour,
-    TimezoneMinute,
-}
-
 /// Zone metadata for a cast target.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CastTimezone {
