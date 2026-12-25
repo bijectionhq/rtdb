@@ -381,6 +381,13 @@ While one control process runs and reaches the store, that makes a minute and 30
 Without them there is no limit: an incident tells of it once the carry failed for three minutes, and again every three minutes.
 A reaction that was decided before is not undone, and the host that runs it may finish its work.
 
+Other rules bound a writer that cannot read the rows.
+If it cannot read the grant roots either, as when the whole store of Control's registers is away, it decides no write that carries a permit once its last read of them is 30 seconds old.
+If only the rows cannot be read, as with one damaged row, the principal can go on.
+Its leaf ends within five minutes (`MAX_LEAF_MICROS`), but whoever holds the delegation above makes another, so the leaf alone is no bound.
+`RemoveGrantRoot` or a rotation of the root ends it within 30 seconds, and the withdrawal of an account ends the calls that present it.
+An operator who needs a certain end uses one of these.
+
 What works at once against the holder of a chain is `RemoveGrantRoot`, or a rotation of the root.
 Every node follows within 30 seconds, and an answer that was already released has 30 seconds more.
 It ends every chain of that root, whoever holds it.
