@@ -38,8 +38,8 @@ verification/verus/erase_only/proof.rs	Mutation	model	crate	The real type has mo
 verification/verus/exact_sum/wide.rs	wide::Wide	model	law	`BigUint` is a number without a bound
 verification/verus/exact_sum/wide.rs	wide::at_least	model	law	`>=` of `BigUint` compares the numbers
 verification/verus/exact_sum/wide.rs	wide::bits	model	law	`BigUint::bits` is the bit length
-verification/verus/exact_sum/wide.rs	wide::of_halves	model	law	`BigUint::from_slice` reads digits of 32 bits with the lowest first
 verification/verus/exact_sum/wide.rs	wide::of	model	law	`BigUint::from(u128)` is exact
+verification/verus/exact_sum/wide.rs	wide::of_halves	model	law	`BigUint::from_slice` reads digits of 32 bits with the lowest first
 verification/verus/exact_sum/wide.rs	wide::quotient	model	law	`/` of `BigUint` rounds the quotient down
 verification/verus/exact_sum/wide.rs	wide::remainder	model	law	`%` of `BigUint` is the rest of that division
 verification/verus/exact_sum/wide.rs	wide::shifted	model	law	`<<` of `BigUint` multiplies by the power of two
@@ -72,6 +72,13 @@ verification/verus/filter_meaning/proof.rs	filter::Column	model	crate	A field is
 verification/verus/filter_needs/proof.rs	filter::Column	model	crate	A field is named by a text and here by a number. Two names are equal exactly when the numbers are
 verification/verus/filter_shape/proof.rs	filter::Column	model	crate	A field is named by a text and here by a number. Two names are equal exactly when the numbers are
 verification/verus/guarded_write/proof.rs	Payload	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/interest_keys/proof.rs	filter::Column	model	crate	The real type has the same columns
+verification/verus/interest_keys/proof.rs	filter::OrderKey	model	crate	The real type has the same two fields
+verification/verus/interest_keys/proof.rs	model::F64	model	crate	The real `F64` holds the `f64` and this one its bits. `get` answers that float, and `order_key` the word of its bits, as `rtdb_value::float_order` computes it
+verification/verus/interest_keys/proof.rs	model::Row	model	crate	The real row has more fields. The mounted code reads only these four
+verification/verus/interest_keys/proof.rs	model::ValidTime	model	crate	The real type has the same two fields
+verification/verus/interest_keys/proof.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
+verification/verus/interest_keys/proof.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
 verification/verus/join_key/proof.rs	model::F64	model	crate	The real `F64` holds the `f64` and this one its bits. `get` answers that float, and `order_key` the word of its bits, as `rtdb_value::float_order` computes it
 verification/verus/join_key/proof.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
 verification/verus/join_key/proof.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
@@ -109,7 +116,7 @@ verification/verus/settled_values/proof.rs	time::EventHeader	model	crate	The rea
 verification/verus/shared_plans/proof.rs	SharedPlanKey	model	crate	The real key has more fields. The mounted code only compares two keys, and equal keys are one plan
 verification/verus/statement_choices/proof.rs	carried::RowUse	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/statement_choices/proof.rs	carried::Schema	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
-verification/verus/typed_value_order/outside.rs	unkeyed	model	law	The order that `Value` derives is a function of the two values. That it is one total order is used nowhere and shown nowhere
 verification/verus/typed_value_order/model.rs	model::F64	model	crate	The real `F64` holds the `f64` and this one its bits. `get` answers that float, and `order_key` the word of its bits, as `rtdb_value::float_order` computes it
 verification/verus/typed_value_order/model.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
 verification/verus/typed_value_order/model.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
+verification/verus/typed_value_order/outside.rs	unkeyed	model	law	The order that `Value` derives is a function of the two values. That it is one total order is used nowhere and shown nowhere

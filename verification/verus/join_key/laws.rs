@@ -71,7 +71,7 @@ proof fn kinds_come_first(a: Value, b: Value)
 {
 }
 
-proof fn two_values(a: Value, b: Value)
+pub(crate) proof fn two_values(a: Value, b: Value)
     ensures value_order(a, b) == reversed(value_order(b, a)),
 {
     kinds_come_first(a, b);
@@ -79,7 +79,7 @@ proof fn two_values(a: Value, b: Value)
     if placed(a) && placed(b) { value_laws::the_order_of_values_is_mirrored(a, b); }
 }
 
-proof fn three_values(a: Value, b: Value, c: Value)
+pub(crate) proof fn three_values(a: Value, b: Value, c: Value)
     requires value_order(a, b) != Ordering::Greater, value_order(b, c) != Ordering::Greater,
     ensures
         value_order(a, c) != Ordering::Greater,
@@ -92,7 +92,7 @@ proof fn three_values(a: Value, b: Value, c: Value)
     if placed(a) && placed(b) && placed(c) { value_laws::the_order_of_values_is_transitive(a, b, c); }
 }
 
-proof fn values_are_ordered()
+pub(crate) proof fn values_are_ordered()
     ensures lawful(in_order().ord),
 {
     let ord = in_order().ord;

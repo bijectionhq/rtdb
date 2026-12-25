@@ -187,8 +187,8 @@ def unmet(root: Path, table: Path, areas: list[str], in_place: str | None, files
     for law in {law.strip() for row in rows for law in row[2].split(",")}:
         area, _, name = law.partition("::")
         found[law] = None
-        if in_place and "/" in area:
-            run = json.loads((root / in_place).read_text()).get("crates", {}).get(area, {}).get("required", {})
+        run = json.loads((root / in_place).read_text()).get("crates", {}).get(area, {}).get("required", {}) if in_place else {}
+        if run:
             sources = {source for function, source in run.items() if function.rpartition("::")[2] == name} if isinstance(run, dict) else ()
             found[law] = (*sources, name) if len(sources) == 1 else None
         for base in areas:

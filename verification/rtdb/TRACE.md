@@ -1260,7 +1260,8 @@ The table says what is registered. A run record says what passed.
 | [`ingress_route`](../verus/ingress_route/area.json) | 13 | 10 | `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`integer_result`](../verus/integer_result/area.json) | 3 | 6 | `rust/crates/lang/src/integer_result.rs` |
-| [`interest_postings`](../verus/interest_postings/area.json) | 36 | 31 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/read_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
+| [`interest_keys`](../verus/interest_keys/area.json) | 12 | 6 | `rust/crates/adapter-server/src/protocol/interests/held_keys.rs` |
+| [`interest_postings`](../verus/interest_postings/area.json) | 40 | 32 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/read_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
 | [`interest_reach`](../verus/interest_reach/area.json) | 8 | 6 | `rust/crates/adapter-server/src/protocol/interests/interval_step.rs` |
 | [`interval_cut`](../verus/interval_cut/area.json) | 7 | 5 | `rust/crates/value/src/cut_tick.rs`, `rust/crates/value/src/day_carry.rs` |
 | [`interval_fields`](../verus/interval_fields/area.json) | 1 | 6 | `rust/crates/lang/src/interval_fields.rs` |
@@ -1271,7 +1272,7 @@ The table says what is registered. A run record says what passed.
 | [`job_choice`](../verus/job_choice/area.json) | 8 | 8 | `rust/crates/maintenance/src/job_step.rs` |
 | [`join_change`](../verus/join_change/area.json) | 13 | 12 | `rust/crates/typed/src/maintained/join_change.rs`, `rust/crates/typed/src/query/join_mode.rs` |
 | [`join_frontier`](../verus/join_frontier/area.json) | 12 | 8 | `rust/crates/typed/src/query/join_frontier.rs` |
-| [`join_key`](../verus/join_key/area.json) | 19 | 13 | `rust/crates/typed/src/query/equijoin/join_key.rs` |
+| [`join_key`](../verus/join_key/area.json) | 23 | 16 | `rust/crates/typed/src/query/equijoin/join_key.rs` |
 | [`join_order`](../verus/join_order/area.json) | 4 | 4 | `rust/crates/plan/src/join_order.rs` |
 | [`join_push`](../verus/join_push/area.json) | 11 | 12 | `rust/crates/plan/src/join_push.rs` |
 | [`join_runs`](../verus/join_runs/area.json) | 15 | 16 | `rust/crates/typed/src/planning/join_runs.rs` |

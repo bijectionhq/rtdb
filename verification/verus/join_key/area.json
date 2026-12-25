@@ -37,7 +37,11 @@
     "proof::laws::three_keys": "verification/verus/join_key/laws.rs",
     "proof::laws::keys_are_ordered": "verification/verus/join_key/laws.rs",
     "proof::laws::every_way_joins_by_keys": "verification/verus/join_key/laws.rs",
-    "proof::laws::a_live_join_holds_its_rows_soundly": "verification/verus/join_key/laws.rs"
+    "proof::laws::a_live_join_holds_its_rows_soundly": "verification/verus/join_key/laws.rs",
+    "proof::join_key::JoinKey::ordered": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::JoinKey::component": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::JoinKey::compare_under": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::key_order_under_is": "rust/crates/typed/src/query/equijoin/join_key.rs"
   },
   "controls": {
     "a_failure_before_null_wins": {
@@ -258,6 +262,57 @@
           "file": "verification/verus/join_key/laws.rs",
           "function": "a_live_join_holds_its_rows_soundly",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bound_holds_a_list": {
+      "defect": "A key is made of a value that has no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "            if !has_order(&values[at]) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "ordered",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_bound_forgets_its_directions": {
+      "defect": "Two positions compare as if every component ascended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "(compare_values(&left[i], &right[i]), descends(i)) }",
+          "replace": "{ let _ = descends(i); (compare_values(&left[i], &right[i]), false) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "compare_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_is_read_as_null": {
+      "defect": "The text of a row is read as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "Value::Utf8(text) => Some(Value::Utf8(text.clone())),",
+          "replace": "Value::Utf8(_) => Some(Value::Null),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "component",
+          "category": "postcondition not satisfied"
         }
       ]
     }

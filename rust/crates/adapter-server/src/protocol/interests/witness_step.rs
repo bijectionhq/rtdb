@@ -14,7 +14,9 @@ use vstd::{prelude::*, std_specs::btree::*};
 
 use super::{interval_step::{Told, Touch, selects}, posting_step::{Found, Ids, Key, Shelf, file_each, strike_each, tell, tell_named}};
 #[cfg(verus_keep_ghost)]
-use super::posting_step::{grown, kept, named, numbers_are_plain, plain, told as found_id};
+use super::posting_step::{among, grown, kept, named, named_alike, numbers_are_plain, plain, told as found_id};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::comparison::{comparison, same};
 
 /// What a witness depends on in one table.
 pub(super) struct Depends<K> {
@@ -47,7 +49,7 @@ pub(crate) open spec fn watching<K: Ord>(w: Watchers<K>) -> bool {
     &&& forall|id: u64| #[trigger] w.routed@.contains(id) ==> w.whole@.contains(id)
 }
 
-pub(crate) open spec fn watched<K>(w: Watchers<K>, on: Depends<K>, id: u64) -> bool {
+pub(crate) open spec fn watched<K: Ord>(w: Watchers<K>, on: Depends<K>, id: u64) -> bool {
     &&& w.all@.contains(id)
     &&& on.whole ==> w.whole@.contains(id)
     &&& on.whole && on.router ==> w.routed@.contains(id)
@@ -56,16 +58,16 @@ pub(crate) open spec fn watched<K>(w: Watchers<K>, on: Depends<K>, id: u64) -> b
 }
 
 /// The touch may change what the witness saw.
-pub(crate) open spec fn disturbs<K>(on: Depends<K>, touch: Touch, place: K) -> bool {
+pub(crate) open spec fn disturbs<K: Ord>(on: Depends<K>, touch: Touch, place: K) -> bool {
     match touch {
         Touch::Definition => true,
-        Touch::Router => on.router && (on.whole || on.places@.contains(place)),
-        Touch::Place => on.whole || on.places@.contains(place),
+        Touch::Router => on.router && (on.whole || among(on.places@, place)),
+        Touch::Place => on.whole || among(on.places@, place),
     }
 }
 
 /// `told` claims no set that was not found.
-pub(crate) open spec fn honest<K>(w: Watchers<K>, told: Told, found: Found<'_>) -> bool {
+pub(crate) open spec fn honest<K: Ord>(w: Watchers<K>, told: Told, found: Found<'_>) -> bool {
     &&& told.all ==> forall|id: u64| #[trigger] w.all@.contains(id) ==> found_id(found, id)
     &&& told.whole ==> forall|id: u64| #[trigger] w.whole@.contains(id) ==> found_id(found, id)
     &&& told.routed ==> forall|id: u64| #[trigger] w.routed@.contains(id) ==> found_id(found, id)
@@ -88,7 +90,7 @@ pub(super) fn no_watchers<K: Ord>() -> Watchers<K> {
         watching(*final(w)), watched(*final(w), *on, id),
         forall|d: Depends<K>, other: u64| #[trigger] watched(*old(w), d, other) ==> watched(*final(w), d, other),
 ))]
-pub(super) fn watch<K: Ord + Key>(w: &mut Watchers<K>, on: &Depends<K>, id: u64) {
+pub(super) fn watch<K: Key>(w: &mut Watchers<K>, on: &Depends<K>, id: u64) {
     #[cfg(verus_keep_ghost)]
     proof! { numbers_are_plain(); }
     w.all.insert(id);
@@ -179,9 +181,14 @@ pub(super) fn disturbed<'a, K: Ord>(w: &'a Watchers<K>, touch: Touch, place: &K,
     proof! {
         assert forall|d: Depends<K>, id: u64| #[trigger] watched(*w, d, id) && disturbs(d, touch, *place) implies found_id(*found, id) by {
             if !(touch is Definition) && !d.whole {
-                let i = choose|i: int| 0 <= i < d.places@.len() && d.places@[i] == *place;
+                comparison::<K>();
+                let i = choose|i: int| 0 <= i < d.places@.len() && same(*place, #[trigger] d.places@[i]);
                 assert(named(w.places, d.places@[i], id));
-                if d.router { assert(named(w.routed_places, d.places@[i], id)); }
+                named_alike(w.places, d.places@[i], *place, id);
+                if d.router {
+                    assert(named(w.routed_places, d.places@[i], id));
+                    named_alike(w.routed_places, d.places@[i], *place, id);
+                }
             }
         }
     }

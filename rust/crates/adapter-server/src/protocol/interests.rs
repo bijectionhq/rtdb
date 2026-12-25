@@ -7,6 +7,7 @@
 //! for its request alone, every interest under the request's authority.
 
 pub(crate) mod admission_step;
+mod held_keys;
 mod interval_step;
 mod interval_tree;
 mod place;

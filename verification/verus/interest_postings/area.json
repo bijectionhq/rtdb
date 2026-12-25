@@ -46,7 +46,11 @@
     "proof::posting_step::unlisted": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
     "proof::laws::a_selection_reads_the_places_that_it_takes": "verification/verus/interest_postings/laws.rs",
     "proof::read_step::takes_every_row": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
-    "proof::read_step::each_tested": "rust/crates/adapter-server/src/protocol/interests/read_step.rs"
+    "proof::read_step::each_tested": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+    "proof::posting_step::one_place": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::named_alike": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::placed_alike": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::a_key_is_gone": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs"
   },
   "controls": {
     "a_second_id_is_not_filed": {
@@ -62,7 +66,7 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
           "function": "file",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -79,7 +83,7 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
           "function": "strike",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -224,8 +228,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
-          "find": "        tell_named(&shelves[at].1, &values, found);\n",
-          "replace": "        let _ = values;\n"
+          "find": "                tell_named(&shelves[at].1, &values, found);\n",
+          "replace": "                let _ = values;\n"
         }
       ],
       "expect": [
@@ -241,8 +245,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
-          "find": "        interval_tree::probe(&ranges[at].0, &ranges[at].1, &position, &mut found.ids);\n",
-          "replace": "        let _ = position;\n"
+          "find": "                interval_tree::probe(&ranges[at].0, &ranges[at].1, &position, &mut found.ids);\n",
+          "replace": "                let _ = position;\n"
         }
       ],
       "expect": [
@@ -513,8 +517,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
-          "find": "    to.every || to.places@.contains(place) || to.families@.contains(family)\n",
-          "replace": "    to.every || to.places@.contains(place)\n"
+          "find": "    to.every || among(to.places@, place) || among(to.families@, family)\n",
+          "replace": "    to.every || among(to.places@, place)\n"
         }
       ],
       "expect": [
@@ -572,6 +576,23 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
           "function": "each_tested",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_without_an_order_is_passed_over": {
+      "defect": "An image that has a cell without an order finds no interest by its values.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "            None => tell(found, all),\n        }\n        at += 1;\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert forall|x: (C, Shelf<W>), values",
+          "replace": "            None => {}\n        }\n        at += 1;\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert forall|x: (C, Shelf<W>), values"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "probe_values",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

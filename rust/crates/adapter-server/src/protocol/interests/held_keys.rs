@@ -1,0 +1,363 @@
+//! The keys under which the interest index of the service files its interests and witnesses, and how a row is read for them.
+//!
+//! Each key type has an order of its own that is proved lawful, and every key that a row gives stands for the row's own cells.
+//! `posting_step` asks for both, and the Verus area `interest_keys` proves them of these types by name. A value has an order
+//! where an equality join has one ([`JoinKey`]). A row with a cell of another kind gives no key, and then the index finds
+//! every interest of the row's places.
+
+#![allow(unexpected_cfgs)]
+
+use std::{cmp::Ordering, sync::Arc};
+
+use rtdb_typed::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, query::equijoin::JoinKey};
+use rtdb_value::{id::Iid, text_lookup::under};
+#[cfg(verus_keep_ghost)]
+use rtdb_typed::query::equijoin::join_key::{copies, key_order_under, placed};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::{comparison::same, text_order::texts_are_ordered};
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, std_specs::btree::*};
+
+use super::{interval_tree::Order, posting_step::{Heading, Image, Key}};
+#[cfg(verus_keep_ghost)]
+use super::{interval_tree::Ranked, posting_step::{Alike, Row}};
+
+pub(super) type RowId = Arc<[u8]>;
+pub(super) type Columns = Arc<Vec<String>>;
+pub(super) type Values = Arc<JoinKey>;
+pub(super) type By = Arc<Vec<OrderKey>>;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn same_column(a: Column, b: Column) -> bool {
+    match (a, b) {
+        (Column::Field(a), Column::Field(b)) => a@ == b@,
+        _ => a == b,
+    }
+}
+
+impl Alike for Columns {
+    open spec fn alike(&self, other: &Self) -> bool {
+        self@.len() == other@.len() && forall|i: int| 0 <= i < self@.len() ==> (#[trigger] self@[i])@ == other@[i]@
+    }
+}
+
+impl Alike for By {
+    open spec fn alike(&self, other: &Self) -> bool {
+        self@.len() == other@.len() && forall|i: int| 0 <= i < self@.len() ==>
+            same_column((#[trigger] self@[i]).column, other@[i].column) && self@[i].descending == other@[i].descending
+    }
+}
+
+/// The components that descend. The id after the keys of the order ascends.
+pub(crate) open spec fn descending(order: Seq<OrderKey>) -> spec_fn(int) -> bool {
+    |i: int| 0 <= i < order.len() && order[i].descending
+}
+
+impl Ranked<JoinKey> for By {
+    open spec fn rank(&self, a: JoinKey, b: JoinKey) -> Ordering { key_order_under(descending(self@), a, b) }
+}
+
+/// The value of a declared column. An absent one is null.
+pub(crate) open spec fn field(row: Stored, name: Seq<char>) -> Value {
+    if exists|held: String| #[trigger] row.columns@.contains_key(held) && held@ == name {
+        row.columns@[choose|held: String| #[trigger] row.columns@.contains_key(held) && held@ == name]
+    } else {
+        Value::Null
+    }
+}
+
+/// The value of a column, or nothing for the units, which are a list.
+pub(crate) open spec fn cell(row: Stored, column: Column) -> Option<Value> {
+    match column {
+        Column::Id => Some(Value::Id(row.id)),
+        Column::Units => None,
+        Column::ValidFrom => Some(Value::Timestamp(row.valid.from)),
+        Column::ValidTo => Some(match row.valid.to { Some(to) => Value::Timestamp(to), None => Value::Null }),
+        Column::Expires => Some(match row.expires { Some(at) => Value::Timestamp(at), None => Value::Null }),
+        Column::Field(name) => Some(field(row, name@)),
+    }
+}
+
+pub(crate) open spec fn has_order(cell: Option<Value>) -> bool { cell is Some && placed(cell->Some_0) }
+
+/// `read` is a key of these cells, or one of them has no order.
+pub(crate) open spec fn told_by(cells: Seq<Option<Value>>, read: Option<JoinKey>) -> bool {
+    match read {
+        Some(key) => key.parts().len() == cells.len() && forall|i: int| 0 <= i < cells.len() ==>
+            has_order(#[trigger] cells[i]) && copies(cells[i]->Some_0, key.parts()[i]),
+        None => exists|i: int| 0 <= i < cells.len() && !has_order(#[trigger] cells[i]),
+    }
+}
+
+pub(crate) open spec fn fields(row: Stored, columns: Seq<String>) -> Seq<Option<Value>> {
+    Seq::new(columns.len(), |i: int| Some(field(row, columns[i]@)))
+}
+
+/// The cells of the order, and then the id.
+pub(crate) open spec fn stand(row: Stored, order: Seq<OrderKey>) -> Seq<Option<Value>> {
+    Seq::new(order.len() + 1, |i: int| if i < order.len() { cell(row, order[i].column) } else { Some(Value::Id(row.id)) })
+}
+
+/// What is read from a row whose map was built by the library.
+impl Row<Columns, Values, By, JoinKey> for &Stored {
+    open spec fn tells(&self, columns: Columns, read: Option<Values>) -> bool {
+        btree_map_inv(&self.columns) ==>
+            told_by(fields(**self, columns@), match read { Some(key) => Some(*key), None => None })
+    }
+
+    open spec fn stands_at(&self, order: By, read: Option<JoinKey>) -> bool {
+        btree_map_inv(&self.columns) ==> told_by(stand(**self, order@), read)
+    }
+}
+
+/// What was read so far, or one of the cells has no order.
+pub(crate) open spec fn read_through(cells: Seq<Option<Value>>, values: Seq<Value>) -> bool {
+    &&& values.len() <= cells.len()
+    &&& forall|i: int| 0 <= i < values.len() ==> has_order(#[trigger] cells[i]) && copies(cells[i]->Some_0, values[i])
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Key for Vec<u8> {
+    fn copy(&self) -> Self {
+        let out = self.clone();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(out@ =~= self@);
+            rtdb_value::byte_order_keys::byte_strings_are_ordered();
+        }
+        out
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Key for Iid {
+    fn copy(&self) -> Self { *self }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Key for RowId {
+    fn copy(&self) -> Self { Arc::clone(self) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Key for Values {
+    fn copy(&self) -> Self { Arc::clone(self) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Heading for Columns {
+    fn repeat(&self) -> Self { Arc::clone(self) }
+
+    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+    fn agrees(&self, other: &Self) -> bool {
+        let (one, two) = (&**self, &**other);
+        if one.len() != two.len() { return false; }
+        let mut at: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= one@.len(), one@.len() == two@.len(), one@ == self@, two@ == other@,
+                forall|i: int| 0 <= i < at ==> (#[trigger] one@[i])@ == two@[i]@,
+            decreases one@.len() - at,
+        ))]
+        while at < one.len() {
+            if one[at] == two[at] {
+                at += 1;
+            } else {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(self@[at as int]@ != other@[at as int]@); }
+                return false;
+            }
+        }
+        true
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == same_column(*one, *two)))]
+fn is_same_column(one: &Column, two: &Column) -> bool {
+    match (one, two) {
+        (Column::Id, Column::Id) | (Column::Units, Column::Units) | (Column::ValidFrom, Column::ValidFrom)
+        | (Column::ValidTo, Column::ValidTo) | (Column::Expires, Column::Expires) => true,
+        (Column::Field(one), Column::Field(two)) => *one == *two,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Heading for By {
+    fn repeat(&self) -> Self { Arc::clone(self) }
+
+    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+    fn agrees(&self, other: &Self) -> bool {
+        let (one, two) = (&**self, &**other);
+        if one.len() != two.len() { return false; }
+        let mut at: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= one@.len(), one@.len() == two@.len(), one@ == self@, two@ == other@,
+                forall|i: int| 0 <= i < at ==> same_column((#[trigger] one@[i]).column, two@[i].column) && one@[i].descending == two@[i].descending,
+            decreases one@.len() - at,
+        ))]
+        while at < one.len() {
+            if one[at].descending != two[at].descending || !is_same_column(&one[at].column, &two[at].column) {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(!(same_column(self@[at as int].column, other@[at as int].column) && self@[at as int].descending == other@[at as int].descending)); }
+                return false;
+            }
+            at += 1;
+        }
+        true
+    }
+}
+
+/// Two positions compare as a sort under the order lists them.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Order<JoinKey> for By {
+    #[allow(clippy::indexing_slicing, reason = "The length is asked first.")]
+    fn compare(&self, a: &JoinKey, b: &JoinKey) -> Ordering {
+        let order = &**self;
+        let descends = {
+            #[cfg_attr(verus_keep_ghost, verus_spec(said => ensures said == (descending(order@))(i as int)))]
+            |i: usize| -> bool { i < order.len() && order[i].descending }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(descending(order@)) }
+        a.compare_under(b, descends)
+    }
+}
+
+/// A copy of a declared column of the row, or nothing where its value has no order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    btree_map_inv(&row.columns) ==> match out {
+        Some(value) => placed(field(*row, name@)) && copies(field(*row, name@), value),
+        None => !placed(field(*row, name@)),
+    },
+))]
+fn read_field(row: &Stored, name: &String) -> Option<Value> {
+    let found = under(&row.columns, name.as_str());
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        texts_are_ordered();
+        if btree_map_inv(&row.columns) {
+            assert forall|a: String, b: String| #[trigger] row.columns@.contains_key(a) && #[trigger] row.columns@.contains_key(b)
+                && a@ == name@ && b@ == name@ implies a == b by { assert(same(a, b)); }
+        }
+    }
+    match found {
+        Some(value) => JoinKey::component(value),
+        None => Some(Value::Null),
+    }
+}
+
+/// A copy of a cell of the row, or nothing where it has no order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    btree_map_inv(&row.columns) ==> match out {
+        Some(value) => has_order(cell(*row, *column)) && copies(cell(*row, *column)->Some_0, value),
+        None => !has_order(cell(*row, *column)),
+    },
+))]
+fn read_cell(row: &Stored, column: &Column) -> Option<Value> {
+    match column {
+        Column::Id => Some(read_id(row)),
+        Column::Units => None,
+        Column::ValidFrom => Some(Value::Timestamp(row.valid.from)),
+        Column::ValidTo => Some(match row.valid.to { Some(to) => Value::Timestamp(to), None => Value::Null }),
+        Column::Expires => Some(match row.expires { Some(at) => Value::Timestamp(at), None => Value::Null }),
+        Column::Field(name) => read_field(row, name),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures copies(Value::Id(row.id), out), out is Id))]
+fn read_id(row: &Stored) -> Value {
+    let id = row.id.clone();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(id@ =~= row.id@); }
+    Value::Id(id)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Image<Columns, Values, By, JoinKey> for &Stored {
+    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+    fn values(&self, columns: &Columns) -> Option<Values> {
+        let row = *self;
+        let columns = &**columns;
+        let mut values: Vec<Value> = Vec::with_capacity(columns.len());
+        let mut at: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= columns@.len(), values@.len() == at,
+                btree_map_inv(&row.columns) ==> read_through(fields(*row, columns@), values@),
+            decreases columns@.len() - at,
+        ))]
+        while at < columns.len() {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(fields(*row, columns@)[at as int] == Some(field(*row, columns@[at as int]@))); }
+            values.push(read_field(row, &columns[at])?);
+            at += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if btree_map_inv(&row.columns) {
+                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(fields(*row, columns@)[i])); }
+            }
+        }
+        Some(Arc::new(JoinKey::ordered(values)?))
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+    fn position(&self, order: &By) -> Option<JoinKey> {
+        let row = *self;
+        let order = &**order;
+        let mut values: Vec<Value> = Vec::new();
+        let mut at: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= order@.len(), values@.len() == at,
+                btree_map_inv(&row.columns) ==> read_through(stand(*row, order@), values@),
+            decreases order@.len() - at,
+        ))]
+        while at < order.len() {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(stand(*row, order@)[at as int] == cell(*row, order@[at as int].column)); }
+            values.push(read_cell(row, &order[at].column)?);
+            at += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(stand(*row, order@)[at as int] == Some(Value::Id(row.id))); }
+        values.push(read_id(row));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if btree_map_inv(&row.columns) {
+                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(stand(*row, order@)[i])); }
+            }
+        }
+        JoinKey::ordered(values)
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Row ids compare by their bytes.
+pub(crate) proof fn row_ids_are_ordered()
+    ensures
+        vstd::laws_cmp::obeys_cmp::<RowId>(),
+        forall|a: RowId, b: RowId| #[trigger] same(a, b) <==> (*a)@ == (*b)@,
+{
+    rtdb_value::byte_order_keys::byte_strings_compare_lexicographically::<0>();
+    let shown = |id: RowId| (*id)@;
+    assert forall|a: RowId, b: RowId| #[trigger] vstd::std_specs::cmp::PartialEqSpec::eq_spec(&a, &b) == (shown(a) == shown(b)) by {
+        if vstd::std_specs::cmp::PartialEqSpec::eq_spec(&a, &b) {
+            assert forall|i: int| 0 <= i < (*a)@.len() implies (*a)@[i] == (*b)@[i] by {
+                assert(<u8 as vstd::std_specs::cmp::PartialEqSpec<u8>>::eq_spec(&(*a)@[i], &(*b)@[i]));
+            }
+            assert((*a)@ =~= (*b)@);
+        }
+    }
+    rtdb_value::byte_order_keys::lawful_by::<RowId>(shown);
+}
+
+}

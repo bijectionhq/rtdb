@@ -12786,6 +12786,62 @@ verification/verus/interest_postings/laws.rs	-	verus	keep	r-w1-core	A touched pa
 verification/verus/interest_postings/laws.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_postings/proof.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_postings/proof.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/adapter-server/src/protocol/interests/held_keys.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/adapter-server/src/protocol/interests/place.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/adapter-server/src/protocol/interests/witnesses.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/maintained/bags.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/maintained/counts.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/maintained/keyed_bags.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/maintained/shown.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/model/index_value.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/ordered_merge/keyset.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/ordered_merge/page.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/ordered_merge/position.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/ordered_merge/selection.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/planning/join_runs.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/query/equijoin/join_key.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/query/tuple_expr/alike.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/query/tuple_expr/value_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/typed/src/seek/term.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/algebra/cut.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/algebra/heap.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/big_endian.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/byte_order_keys.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/comparison.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/decimal_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/float_bits.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/id/iid.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/id/placed.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/iid_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/index_key/bound.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/index_key/field.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/index_key/order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/index_key/ordered.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/index_key/value.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/lex.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/lex_native.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/lookup.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/rows.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/scalar_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/text_lookup.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/text_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/truth.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/decimal_order/laws.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/interest_keys/area.json	-	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/interest_keys/area.json	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/interest_keys/laws.rs	-	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/interest_keys/laws.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/interest_keys/proof.rs	-	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/interest_keys/proof.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/join_key/laws.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/join_runs/laws.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/typed_value_order/laws.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+verification/verus/typed_value_order/outside.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/comparison.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/value/src/lex.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/value/src/byte_order_keys.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
@@ -13015,6 +13071,7 @@ verification/verus/witness_recheck/laws.rs	-	verus	keep	r-w1-core	A witness is j
 verification/verus/witness_recheck/laws.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
 verification/verus/witness_recheck/proof.rs	-	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
 verification/verus/witness_recheck/proof.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+rust/crates/value/src/comparison.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
 rust/crates/value/src/cosine_range.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
 rust/crates/lang/src/functions/search.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
 rust/crates/index/src/router.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active

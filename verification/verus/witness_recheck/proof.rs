@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/comparison.rs"]
+pub mod comparison;
+
 mod laws;
 #[path = "../../../rust/crates/adapter-server/src/protocol/interests/interval_step.rs"]
 mod interval_step;

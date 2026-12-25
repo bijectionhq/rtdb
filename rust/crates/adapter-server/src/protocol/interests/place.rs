@@ -2,43 +2,24 @@
 //!
 //! `posting_step` lists and finds; this file reads a filter into one shape, which every row that passes the filter meets.
 
-use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_typed::{
-    filter::{Asked, Column, Filter, Keyset, OrderKey, index_shape},
+    filter::{Asked, Column, Filter, Keyset, index_shape},
     interest::Selection,
-    model::{Row, Value},
-    query::tuple_expr::number_form,
+    query::equijoin::JoinKey,
 };
 
-use super::{interval_tree::Order, posting_step::{self, Destinations, Image, Key, Postings, only_ids}};
+use super::{held_keys::{By, Columns, RowId, Values}, posting_step::{self, Destinations, Postings, only_ids}};
 
-type RowId = Arc<[u8]>;
-type Columns = Arc<[String]>;
-/// Each value is the one form of its number, in a filter as in a row.
-type Values = Arc<[Value]>;
-type By = Arc<[OrderKey]>;
+pub(super) type Shape = posting_step::Shape<RowId, Columns, Values, By, JoinKey>;
+pub(super) type TablePostings = posting_step::Table<Vec<u8>, RowId, Columns, Values, By, JoinKey>;
 
-pub(super) type Shape = posting_step::Shape<RowId, Columns, Values, By, Keyset>;
-pub(super) type TablePostings = posting_step::Table<Vec<u8>, RowId, Columns, Values, By, Keyset>;
+/// A value of a filter has a kind without an order, so that no key can hold it.
+struct Unordered;
 
-impl<T: Clone + Eq> Key for T {
-    fn copy(&self) -> Self { self.clone() }
-
-    fn same(&self, other: &Self) -> bool { self == other }
-}
-
-/// The law `positions_serve_as_bounds` of `verification/verus/interval_tree` gives the premise of the tree for positions.
-impl Order<Keyset> for By {
-    fn compare(&self, a: &Keyset, b: &Keyset) -> Ordering { Keyset::compare(self, a, b) }
-}
-
-impl Image<Columns, Values, By, Keyset> for &Row {
-    fn values(&self, columns: &Columns) -> Values {
-        columns.iter().map(|column| self.columns.get(column).cloned().map_or(Value::Null, number_form)).collect()
-    }
-
-    fn position(&self, order: &By) -> Keyset { Keyset::of(order, self) }
+fn bound(end: Option<&Keyset>) -> Result<Option<Arc<JoinKey>>, Unordered> {
+    end.map(|end| JoinKey::ordered(end.0.clone()).map(Arc::new).ok_or(Unordered)).transpose()
 }
 
 /// Where a selection is listed.
@@ -52,7 +33,7 @@ pub(super) fn destinations(selection: &Selection) -> Destinations<Vec<u8>> {
 
 /// The row ids that the interests of a place pin, or `None` when one of them can select another row of the place.
 pub(super) fn pinned(
-    postings: &Postings<RowId, Columns, Values, By, Keyset>,
+    postings: &Postings<RowId, Columns, Values, By, JoinKey>,
 ) -> Option<impl Iterator<Item = &[u8]>> {
     only_ids(postings)
         .then(|| postings.by_id.keys().map(Arc::as_ref))
@@ -68,12 +49,15 @@ impl Shape {
             Asked::Equal(terms) => {
                 let fields: BTreeMap<_, _> = terms.into_iter()
                     .filter_map(|(column, value)| if let Column::Field(name) = column { Some((name, value)) } else { None }).collect();
-                let (columns, values): (Vec<_>, Vec<_>) = fields.into_iter()
-                    .map(|(name, value)| (name.clone(), number_form(value.clone()))).unzip();
-                Self::Values { columns: columns.into(), values: values.into() }
+                let (columns, values): (Vec<_>, Vec<_>) = fields.into_iter().map(|(name, value)| (name.clone(), value.clone())).unzip();
+                JoinKey::ordered(values).map_or(Self::Residual, |values| {
+                    Self::Values { columns: Arc::new(columns), values: Arc::new(values) }
+                })
             }
-            Asked::Between { order, after, through } =>
-                Self::Range { order: order.as_slice().into(), after: after.cloned().map(Arc::new), through: through.cloned().map(Arc::new) },
+            Asked::Between { order, after, through } => match (bound(after), bound(through)) {
+                (Ok(after), Ok(through)) => Self::Range { order: Arc::new(order.clone()), after, through },
+                _ => Self::Residual,
+            },
             Asked::Anything => Self::Residual,
         }
     }

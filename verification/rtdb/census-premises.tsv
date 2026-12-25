@@ -1,6 +1,8 @@
 # A generic contract with a premise on a type, the law that gives the premise, and the types that ship (premises.py).
 # A generic caller answers for its own types, in a row of its own.
 path	function	law	types
+rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	*	interest_keys::the_index_files_by_lawful_keys	JoinKey; By
+rust/crates/adapter-server/src/protocol/interests/posting_step.rs	*	interest_keys::the_index_files_by_lawful_keys	Vec<u8>; RowId; Columns; Values; By; JoinKey; Iid
 rust/crates/adapter-server/src/protocol/interests/witness_step.rs	*	write_touch::iids_are_ordered	Iid
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	*	object_key_order::object_keys_are_ordered	ObjectKey
 rust/crates/typed/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey
