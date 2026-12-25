@@ -2,8 +2,8 @@
   {
     "name": "a_floor_that_stays_compacts",
     "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-    "find": "-> bool { held.0 < next.0 }\n\n#[cfg(test)]",
-    "replace": "-> bool { held.0 <= next.0 }\n\n#[cfg(test)]",
+    "find": "pub open spec fn passing(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }",
+    "replace": "pub open spec fn passing(held: Timestamp, next: Timestamp) -> bool { held.0 <= next.0 }",
     "theorem": "link_passing"
   }
 ]

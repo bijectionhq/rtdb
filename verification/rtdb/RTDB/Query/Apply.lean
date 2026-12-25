@@ -395,9 +395,6 @@ theorem an_unmarked_column_fills_the_row :
 #print axioms an_empty_dependent_keeps_the_input
 #print axioms exists_is_mark
 #print axioms in_is_mark
-#print axioms counted_mark_is_mark
-#print axioms selected_quantified_is_semi
-#print axioms selected_not_quantified_is_anti
 #print axioms selected_in_is_semi
 #print axioms selected_not_in_is_anti
 #print axioms a_selection_leaves_an_inner_apply

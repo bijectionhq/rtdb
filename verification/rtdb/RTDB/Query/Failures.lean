@@ -666,7 +666,7 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
       | some count => exact List.mem_of_mem_drop (List.mem_of_mem_take m)
   | fuseSlices outer inner fetch count allowed q =>
     exact ⟨rule_refines (.fuseSlices outer inner fetch count allowed q.settled), fun h => h⟩
-  | sliceNothing q => exact ⟨rule_refines (.sliceNothing q.settled), fun h => h⟩
+  | sliceNothing => exact ⟨rule_refines (.sliceNothing old.settled), fun h => h⟩
   | joinComm on make l r =>
     refine ⟨rule_refines (.joinComm (fun a b => value (on a b)) make l.settled r.settled), ?_⟩
     rintro ((h | h) | ⟨y, x, b, a, hy, hx, mb, ma, e⟩)
@@ -764,7 +764,8 @@ theorem split_fails_alike (p p' : Test Row) (never : Never p') (q : Fallible Row
   refine ⟨?_, (step_faithful (.splitSelection p p' never q)).failures⟩
   rintro (h | ⟨x, r, hx, m, e⟩)
   · exact Or.inl (Or.inl h)
-  · rcases every_fails e with upper | lower
+  · dsimp only at e
+    rcases every_fails e with upper | lower
     · have passes : admits (value (p' r)) = true := by
         rcases known : p' r with _ | (_ | (_ | _))
         · exact absurd known (never r)

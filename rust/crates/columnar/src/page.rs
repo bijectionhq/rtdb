@@ -27,7 +27,8 @@ use crate::builders::bit_run::bit;
 use vstd::prelude::*;
 
 /// Why the parts of an array are no page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Flaw {
     /// The buffer of bits ends before its last bit.
@@ -103,6 +104,8 @@ pub open spec fn flags_of(valid: Option<Bits>) -> Option<Seq<bool>> {
 }
 
 /// Each cell is a row, and is null where its flag is false. Without flags no row is null.
+pub type Meaning<T, U> = spec_fn(T) -> U;
+
 pub open spec fn rows_of<T>(cells: Seq<T>, valid: Option<Seq<bool>>) -> Seq<Option<T>> {
     Seq::new(cells.len(), |at: int| if valid is None || valid->0[at] { Some(cells[at]) } else { None })
 }
@@ -235,7 +238,7 @@ impl<'a, T: Copy> Page<'a, T> {
     /// Writes the rows into the slots of a new array from the slot `at` on: `each` of a value, and its bit in `valid`. A
     /// null leaves its slot and its bit as they were, and `each` never sees it. Gives the count of the nulls.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(meaning): Ghost<spec_fn(T) -> U>
+        with Ghost(meaning): Ghost<Meaning<T, U>>
         requires
             self.well(),
             at + self.rows().len() <= old(cells)@.len(),
@@ -253,12 +256,14 @@ impl<'a, T: Copy> Page<'a, T> {
                 == (filled(self.rows(), self.rows().len() as int, at as int, slot) || bit(old(valid)@, slot)),
     ))]
     pub fn put<U, F: Fn(T) -> U>(self, cells: &mut [U], valid: &mut [u8], at: usize, each: F) -> usize {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(old(cells)@.len() == vstd::slice::spec_slice_len(old(cells))); }
         let mut done = 0;
         if self.valid.is_none() {
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
                     self.well(), self.valid is None, done <= self.cells@.len(), self.rows().len() == self.cells@.len(),
-                    cells@.len() == old(cells)@.len(), at + self.cells@.len() <= cells@.len(),
+                    cells@.len() == old(cells)@.len(), cells@.len() <= usize::MAX, at + self.cells@.len() <= cells@.len(),
                     forall|value: T| #[trigger] call_requires(each, (value,)),
                     forall|value: T, made: U| #[trigger] call_ensures(each, (value,), made) ==> made == meaning(value),
                     forall|slot: int| 0 <= slot < cells@.len() ==> #[trigger] cells@[slot]
@@ -282,7 +287,7 @@ impl<'a, T: Copy> Page<'a, T> {
             invariant
                 self.well(), done <= self.cells@.len(), self.rows().len() == self.cells@.len(),
                 nulls <= done, nulls == missing(self.rows().take(done as int)),
-                cells@.len() == old(cells)@.len(), at + self.cells@.len() <= cells@.len(),
+                cells@.len() == old(cells)@.len(), cells@.len() <= usize::MAX, at + self.cells@.len() <= cells@.len(),
                 valid@.len() == old(valid)@.len(), at + self.cells@.len() <= 8 * valid@.len(),
                 forall|value: T| #[trigger] call_requires(each, (value,)),
                 forall|value: T, made: U| #[trigger] call_ensures(each, (value,), made) ==> made == meaning(value),
@@ -438,7 +443,16 @@ pub fn leg_row<F: Fn(i8) -> Option<usize>>(ids: &[i8], offsets: Option<&[i32]>, 
         None => row,
     };
     match held(id) {
-        Some(rows) => if at < rows { Some((id, at)) } else { None },
+        Some(rows) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if rows > at {
+                    let cell = (id, at);
+                    assert(cell.1 < rows && call_ensures(held, (cell.0,), Some(rows)));
+                }
+            }
+            if at < rows { Some((id, at)) } else { None }
+        }
         None => None,
     }
 }

@@ -114,8 +114,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/page.rs",
-          "find": "            _ => Some(None),\n        }\n    }\n\n    /// Writes the rows into",
-          "replace": "            _ => Some(Some(self.cells[at])),\n        }\n    }\n\n    /// Writes the rows into"
+          "find": "            _ => Some(None),\n        }\n    }\n\n    /// The rows from",
+          "replace": "            _ => Some(Some(self.cells[at])),\n        }\n    }\n\n    /// The rows from"
         }
       ],
       "expect": [
@@ -241,7 +241,7 @@
         {
           "file": "rust/crates/columnar/src/page.rs",
           "function": "row_span",
-          "category": "precondition not satisfied"
+          "category": "precondition not met: index in bounds for this access"
         }
       ]
     },

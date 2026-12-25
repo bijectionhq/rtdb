@@ -78,6 +78,7 @@ fn a_text_ends_where_the_next_begins(offsets: &[i32], bytes: &[u8], at: usize) -
         && one@ + next@ == bytes@.subrange(offsets@[at as int] as int, offsets@[at + 2] as int),
 {
     let page = match Texts::check(offsets, bytes, None) { Ok(page) => page, Err(_) => return None };
+    proof { assert(offsets@.len() == vstd::slice::spec_slice_len(offsets)); }
     let (one, next) = match (page.get(at), page.get(at + 1)) {
         (Some(Some(one)), Some(Some(next))) => (one, next),
         _ => return None,

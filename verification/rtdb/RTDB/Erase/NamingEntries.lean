@@ -155,7 +155,7 @@ theorem a_posting_bounded_by_the_cut_loses_what_a_restore_undid :
 
 theorem without_erased_postings_nothing_is_lost {carries named : Nat → Prop} {v : Nat} (carried : carries v)
     (left : ¬ Named carries named [] v) : named v :=
-  a_resolution_leaves_out_only_what_an_entry_names (fun _ listed => nomatch listed) carried left
+  a_resolution_leaves_out_only_what_an_entry_names (fun _ listed => (List.not_mem_nil listed).elim) carried left
 
 /-! ## Every unit is posted -/
 

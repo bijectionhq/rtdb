@@ -448,8 +448,8 @@ order that names the serving writer is refused. -/
 theorem an_order_that_names_no_writer_arrives_after_a_hold :
     let live := [Between.hold 7].foldl between ⟨1, 0, .serving, []⟩
     7 ∈ live.standing ∧ arrives 1 live = false ∧
-      laterHolds ⟨1, some 1, none, none, none, none, none⟩ = .possible ∧
-      laterHolds ⟨1, some 1, none, none, some 1, none, none⟩ = .closedBeforeOrder := by
+      laterHolds ⟨1, some 1, none, none, none, none, none, true⟩ = .possible ∧
+      laterHolds ⟨1, some 1, none, none, some 1, none, none, true⟩ = .closedBeforeOrder := by
   decide
 
 /-- **Control.** The holds are read before the writer is frozen, and hold 7 commits in between. The drop names the frozen epoch
