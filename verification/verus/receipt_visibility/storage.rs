@@ -5,6 +5,7 @@ use super::*;
 use body::Fields;
 use answer::{Adapter, Decision};
 use answer_writer::{Nested, Writer};
+use rtdb_value::error::{Code, one_code};
 
 verus! {
 
@@ -146,12 +147,10 @@ fn logged<A: Nested, R: Nested, C: Nested>(
 /// The typed declaration survives a stored receipt round trip. A named
 /// tag determines its full code. A default tag needs the interpretation
 /// of the recovered details to reconstruct that code.
-fn recorded_refusal<C: PartialEq>(
-    origin: recorded::Origin<'_>, fields: Fields, table: &[(i32, C)],
-    code: &C, fallback: Option<i32>, consistent: bool, unknown: bool, details: Vec<u8>,
-) requires refusal_label::exact::<C>(),
-{
-    proof { assert(refusal_label::exact::<i32>()); }
+fn recorded_refusal(
+    origin: recorded::Origin<'_>, fields: Fields, table: &[(i32, Code)],
+    code: &Code, fallback: Option<i32>, consistent: bool, unknown: bool, details: Vec<u8>,
+) {
     let Some(tag) = refusal_label::select(table, code, fallback, consistent, unknown, None) else {
         assert(!consistent || unknown ||
             forall|t: i32| !#[trigger] refusal_label::declares(table@, *code, fallback, t));
@@ -174,13 +173,16 @@ fn recorded_refusal<C: PartialEq>(
     assert(stamp.stamp() == origin.stamp() && read == tag && body@ == details@);
     match refusal_label::lookup(table, read) {
         Some(declared) => {
-            assert(*declared == *code);
+            proof {
+                assert(one_code(*declared, *code));
+                refusal_label::one_label(table@, *code, *declared, fallback, tag);
+            }
             let checked = refusal_label::select(table, declared, fallback, consistent, unknown, Some(read));
             assert(checked == Some(tag));
         }
         None => {
             assert(fallback == Some(tag));
-            assert(forall|i: int| 0 <= i < table.len() ==> #[trigger] table@[i].1 != *code);
+            assert(forall|i: int| 0 <= i < table.len() ==> !one_code(#[trigger] table@[i].1, *code));
         }
     }
 }

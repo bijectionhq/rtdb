@@ -2656,7 +2656,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "find": "if *lookup(table, tag)? != *code { return None; }",
+          "find": "if !lookup(table, tag)?.is(code) { return None; }",
           "replace": "let _ = lookup(table, tag)?;"
         }
       ],
@@ -2690,8 +2690,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "find": "if table[i].1 == *code {",
-          "replace": "if table[i].1 != *code {"
+          "find": "if table[i].1.is(code) {",
+          "replace": "if !table[i].1.is(code) {"
         }
       ],
       "expect": [

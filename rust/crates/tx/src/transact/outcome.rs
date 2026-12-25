@@ -334,58 +334,58 @@ pub(super) fn receipt_of(bytes: &[u8]) -> Result<Receipt> {
     Ok(decoded)
 }
 
-const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = &[
-    (proto::RecordedRefusalCode::WindowExpired, crate::errors::WINDOW_EXPIRED),
-    (proto::RecordedRefusalCode::KeyExpired, crate::errors::KEY_EXPIRED),
-    (proto::RecordedRefusalCode::KeyWindowTooLong, crate::errors::KEY_WINDOW_TOO_LONG),
-    (proto::RecordedRefusalCode::InvalidWindow, crate::errors::INVALID_WINDOW),
-    (proto::RecordedRefusalCode::InvalidRequirement, crate::errors::INVALID_REQUIREMENT),
-    (proto::RecordedRefusalCode::RequirementFailed, crate::errors::REQUIREMENT_FAILED),
-    (proto::RecordedRefusalCode::WrittenBasis, crate::errors::WRITTEN_BASIS),
-    (proto::RecordedRefusalCode::FeatureRequired, crate::errors::FEATURE_REQUIRED),
-    (proto::RecordedRefusalCode::UnknownIndex, crate::errors::UNKNOWN_INDEX),
-    (proto::RecordedRefusalCode::UnknownTable, crate::errors::UNKNOWN_TABLE),
-    (proto::RecordedRefusalCode::AlreadyPresent, crate::errors::ALREADY_PRESENT),
-    (proto::RecordedRefusalCode::ConstraintExists, crate::errors::CONSTRAINT_EXISTS),
-    (proto::RecordedRefusalCode::EmptyValidTime, crate::errors::EMPTY_VALID_TIME),
-    (proto::RecordedRefusalCode::IndexExists, crate::errors::INDEX_EXISTS),
-    (proto::RecordedRefusalCode::IndexInUse, crate::errors::INDEX_IN_USE),
-    (proto::RecordedRefusalCode::IndexKey, crate::errors::INDEX_KEY),
-    (proto::RecordedRefusalCode::InvalidConstraint, crate::errors::INVALID_CONSTRAINT),
-    (proto::RecordedRefusalCode::InvalidIndex, crate::errors::INVALID_INDEX),
-    (proto::RecordedRefusalCode::InvalidTable, crate::errors::INVALID_TABLE),
-    (proto::RecordedRefusalCode::InvalidTtl, crate::errors::INVALID_TTL),
-    (proto::RecordedRefusalCode::InvalidValidTime, crate::errors::INVALID_VALID_TIME),
-    (proto::RecordedRefusalCode::LabelledTime, crate::errors::LABELLED_TIME),
-    (proto::RecordedRefusalCode::MixedVisibilityLabels, crate::errors::MIXED_VISIBILITY_LABELS),
-    (proto::RecordedRefusalCode::SchemaHistory, crate::errors::SCHEMA_HISTORY),
-    (proto::RecordedRefusalCode::SystemTable, crate::errors::SYSTEM_TABLE),
-    (proto::RecordedRefusalCode::VisibilityColumnRequired, crate::errors::VISIBILITY_COLUMN_REQUIRED),
-    (proto::RecordedRefusalCode::VisibilityDeclaration, crate::errors::VISIBILITY_DECLARATION),
-    (proto::RecordedRefusalCode::VisibilityLabel, crate::errors::VISIBILITY_LABEL),
-    (proto::RecordedRefusalCode::WriteScope, crate::errors::WRITE_SCOPE),
-    (proto::RecordedRefusalCode::ClockRefused, crate::errors::CLOCK_REFUSED),
-    (proto::RecordedRefusalCode::PlacementImmutable, rtdb_catalog::errors::PLACEMENT_IMMUTABLE),
-    (proto::RecordedRefusalCode::PlacementLocality, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY),
-    (proto::RecordedRefusalCode::ReservedField, rtdb_fold_persisted::errors::RESERVED_FIELD),
-    (proto::RecordedRefusalCode::FencesUnenrolled, rtdb_typed::errors::FENCES_UNENROLLED),
-    (proto::RecordedRefusalCode::FencesUnconfirmed, rtdb_typed::errors::FENCES_UNCONFIRMED),
-    (proto::RecordedRefusalCode::Fenced, rtdb_typed::errors::FENCED),
-    (proto::RecordedRefusalCode::SchemaKey, rtdb_fold_persisted::errors::SCHEMA_KEY),
-    (proto::RecordedRefusalCode::SchemaKeyChange, rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE),
-    (proto::RecordedRefusalCode::SchemaType, rtdb_fold_persisted::errors::SCHEMA_TYPE),
-    (proto::RecordedRefusalCode::SchemaTypeChange, rtdb_fold_persisted::errors::SCHEMA_TYPE_CHANGE),
-    (proto::RecordedRefusalCode::UndeclaredColumn, rtdb_fold_persisted::errors::UNDECLARED_COLUMN),
+const REFUSAL_CODES: &[(i32, rtdb_value::error::Code)] = &[
+    (proto::RecordedRefusalCode::WindowExpired as i32, crate::errors::WINDOW_EXPIRED),
+    (proto::RecordedRefusalCode::KeyExpired as i32, crate::errors::KEY_EXPIRED),
+    (proto::RecordedRefusalCode::KeyWindowTooLong as i32, crate::errors::KEY_WINDOW_TOO_LONG),
+    (proto::RecordedRefusalCode::InvalidWindow as i32, crate::errors::INVALID_WINDOW),
+    (proto::RecordedRefusalCode::InvalidRequirement as i32, crate::errors::INVALID_REQUIREMENT),
+    (proto::RecordedRefusalCode::RequirementFailed as i32, crate::errors::REQUIREMENT_FAILED),
+    (proto::RecordedRefusalCode::WrittenBasis as i32, crate::errors::WRITTEN_BASIS),
+    (proto::RecordedRefusalCode::FeatureRequired as i32, crate::errors::FEATURE_REQUIRED),
+    (proto::RecordedRefusalCode::UnknownIndex as i32, crate::errors::UNKNOWN_INDEX),
+    (proto::RecordedRefusalCode::UnknownTable as i32, crate::errors::UNKNOWN_TABLE),
+    (proto::RecordedRefusalCode::AlreadyPresent as i32, crate::errors::ALREADY_PRESENT),
+    (proto::RecordedRefusalCode::ConstraintExists as i32, crate::errors::CONSTRAINT_EXISTS),
+    (proto::RecordedRefusalCode::EmptyValidTime as i32, crate::errors::EMPTY_VALID_TIME),
+    (proto::RecordedRefusalCode::IndexExists as i32, crate::errors::INDEX_EXISTS),
+    (proto::RecordedRefusalCode::IndexInUse as i32, crate::errors::INDEX_IN_USE),
+    (proto::RecordedRefusalCode::IndexKey as i32, crate::errors::INDEX_KEY),
+    (proto::RecordedRefusalCode::InvalidConstraint as i32, crate::errors::INVALID_CONSTRAINT),
+    (proto::RecordedRefusalCode::InvalidIndex as i32, crate::errors::INVALID_INDEX),
+    (proto::RecordedRefusalCode::InvalidTable as i32, crate::errors::INVALID_TABLE),
+    (proto::RecordedRefusalCode::InvalidTtl as i32, crate::errors::INVALID_TTL),
+    (proto::RecordedRefusalCode::InvalidValidTime as i32, crate::errors::INVALID_VALID_TIME),
+    (proto::RecordedRefusalCode::LabelledTime as i32, crate::errors::LABELLED_TIME),
+    (proto::RecordedRefusalCode::MixedVisibilityLabels as i32, crate::errors::MIXED_VISIBILITY_LABELS),
+    (proto::RecordedRefusalCode::SchemaHistory as i32, crate::errors::SCHEMA_HISTORY),
+    (proto::RecordedRefusalCode::SystemTable as i32, crate::errors::SYSTEM_TABLE),
+    (proto::RecordedRefusalCode::VisibilityColumnRequired as i32, crate::errors::VISIBILITY_COLUMN_REQUIRED),
+    (proto::RecordedRefusalCode::VisibilityDeclaration as i32, crate::errors::VISIBILITY_DECLARATION),
+    (proto::RecordedRefusalCode::VisibilityLabel as i32, crate::errors::VISIBILITY_LABEL),
+    (proto::RecordedRefusalCode::WriteScope as i32, crate::errors::WRITE_SCOPE),
+    (proto::RecordedRefusalCode::ClockRefused as i32, crate::errors::CLOCK_REFUSED),
+    (proto::RecordedRefusalCode::PlacementImmutable as i32, rtdb_catalog::errors::PLACEMENT_IMMUTABLE),
+    (proto::RecordedRefusalCode::PlacementLocality as i32, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY),
+    (proto::RecordedRefusalCode::ReservedField as i32, rtdb_fold_persisted::errors::RESERVED_FIELD),
+    (proto::RecordedRefusalCode::FencesUnenrolled as i32, rtdb_typed::errors::FENCES_UNENROLLED),
+    (proto::RecordedRefusalCode::FencesUnconfirmed as i32, rtdb_typed::errors::FENCES_UNCONFIRMED),
+    (proto::RecordedRefusalCode::Fenced as i32, rtdb_typed::errors::FENCED),
+    (proto::RecordedRefusalCode::SchemaKey as i32, rtdb_fold_persisted::errors::SCHEMA_KEY),
+    (proto::RecordedRefusalCode::SchemaKeyChange as i32, rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE),
+    (proto::RecordedRefusalCode::SchemaType as i32, rtdb_fold_persisted::errors::SCHEMA_TYPE),
+    (proto::RecordedRefusalCode::SchemaTypeChange as i32, rtdb_fold_persisted::errors::SCHEMA_TYPE_CHANGE),
+    (proto::RecordedRefusalCode::UndeclaredColumn as i32, rtdb_fold_persisted::errors::UNDECLARED_COLUMN),
 ];
 
 /// The generic kind and the payload-bearing erased unit are the only
 /// declarations supplied by the details. Named declarations take priority,
 /// even if their names coincide with the corresponding kind's own name.
-fn refusal_code(error: &Anomaly, received: Option<proto::RecordedRefusalCode>) -> Option<proto::RecordedRefusalCode> {
+fn refusal_code(error: &Anomaly, received: Option<i32>) -> Option<i32> {
     let fallback = if error.erased_unit().is_some() && error.code.name == rtdb_value::error::ERASED_UNIT {
-        Some(proto::RecordedRefusalCode::ErasedUnit)
+        Some(proto::RecordedRefusalCode::ErasedUnit as i32)
     } else if error.is_caller_error() && error.code.name == error.kind.name() {
-        Some(proto::RecordedRefusalCode::Kind)
+        Some(proto::RecordedRefusalCode::Kind as i32)
     } else {
         None
     };
@@ -399,18 +399,18 @@ fn encode_refusal(error: &Anomaly) -> Result<(i32, Vec<u8>)> {
         .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Only a definite recorded refusal may enter a receipt"))?;
     let details = serde_json::to_vec(error)
         .map_err(|error| Anomaly::from_code(crate::errors::RECORD_ENCODING, error.to_string()))?;
-    Ok((code as i32, details))
+    Ok((code, details))
 }
 
 fn decode_refusal(code: i32, details: &[u8]) -> Result<Anomaly> {
     let wire_code = proto::RecordedRefusalCode::try_from(code).map_err(|_| invalid_record())?;
     let mut error: Anomaly = serde_json::from_slice(details).map_err(|_| invalid_record())?;
-    if let Some(declared) = refusal_label::lookup(REFUSAL_CODES, wire_code) {
+    if let Some(declared) = refusal_label::lookup(REFUSAL_CODES, code) {
         error.code = declared.clone();
     } else if wire_code == proto::RecordedRefusalCode::ErasedUnit {
         error.code = rtdb_value::error::Code::new(rtdb_value::error::ERASED_UNIT, error.kind.clone());
     }
-    refusal_code(&error, Some(wire_code)).ok_or_else(invalid_record)?;
+    refusal_code(&error, Some(code)).ok_or_else(invalid_record)?;
     Ok(error)
 }
 

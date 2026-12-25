@@ -22,6 +22,27 @@ mod body;
 #[path = "../../../rust/crates/tx/src/transact/recorded.rs"]
 mod recorded;
 
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/value/src/error/kind.rs"]
+pub mod kind;
+#[path = "../../../rust/crates/value/src/error/same_kind.rs"]
+mod same_kind;
+#[path = "../../../rust/crates/value/src/error/code.rs"]
+pub mod code;
+pub mod error {
+    pub use crate::code::*;
+    pub use crate::kind::*;
+    pub(crate) use crate::same_kind;
+}
+
+/// A kind's name, which every proof here passes over.
+mod named {
+    impl crate::kind::Kind {
+        pub fn name(&self) -> &'static str { "" }
+    }
+}
+
 #[path = "../../../rust/crates/tx/src/transact/refusal_label.rs"]
 mod refusal_label;
 
