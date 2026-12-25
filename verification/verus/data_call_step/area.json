@@ -27,7 +27,12 @@
     "proof::laws::a_read_at_an_epoch_wants_its_writer": "verification/verus/data_call_step/laws.rs",
     "proof::laws::another_pool_enters_by_scope_alone": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_sweep_does_not_outlive_its_epoch": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::a_relayed_page_has_a_witness": "verification/verus/data_call_step/laws.rs"
+    "proof::laws::a_relayed_page_has_a_witness": "verification/verus/data_call_step/laws.rs",
+    "proof::call_step::time_left": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::opening": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::lane_named": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::nothing_starts_at_the_deadline": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
     "a_client_brings_a_certificate": {
@@ -264,6 +269,57 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "function": "page_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_starts_at_the_deadline": {
+      "defect": "A call at its deadline still has time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "        Some(left) => left > 0,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_starts_past_the_deadline": {
+      "defect": "Work starts although the deadline has passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "if in_time { Opening::Runs } else { Opening::Over }",
+          "replace": "Opening::Runs"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_lane_is_interactive": {
+      "defect": "A lane that nobody knows is read as the interactive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "Values::One => if known { LaneNamed::Named } else { LaneNamed::Refused },",
+          "replace": "Values::One => if known { LaneNamed::Named } else { LaneNamed::Interactive },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "function": "lane_named",
           "category": "postcondition not satisfied"
         }
       ]

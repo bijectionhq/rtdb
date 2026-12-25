@@ -49,4 +49,19 @@ pub(crate) fn a_sweep_does_not_outlive_its_epoch(sealed: Sweep, now: Sweep)
     assert(!out);
 }
 
+/// At its deadline a call is over, and nothing is started for it.
+pub(crate) fn nothing_starts_at_the_deadline(cancelled: bool) {
+    let in_time = crate::call_step::time_left(Some(0));
+    let out = crate::call_step::opening(cancelled, in_time);
+    assert(!(out is Runs));
+}
+
+/// A lane that nobody knows never runs as an interactive call.
+pub(crate) fn no_unknown_lane_is_interactive(values: Values)
+    requires !(values is None),
+{
+    let out = crate::call_step::lane_named(values, false);
+    assert(out is Refused);
+}
+
 }

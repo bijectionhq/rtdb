@@ -188,9 +188,77 @@ pub(super) fn page_witness(from_peer: bool, arrived: bool, routed: bool) -> Page
     if from_peer { PageWitness::Arrived } else { PageWitness::Fresh }
 }
 
+/// Whether time is left to work in. `left` holds the nanoseconds to the deadline of a call, and is absent once that is past.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left is Some && left->0 > 0)))]
+pub(super) fn time_left(left: Option<u128>) -> bool {
+    match left {
+        Some(left) => left > 0,
+        None => false,
+    }
+}
+
+/// How a call goes on that may have ended before its work began.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Opening {
+    Runs,
+    Cancelled,
+    Over,
+}
+
+/// Work starts for no caller that has gone and at no time past the deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Runs <==> !cancelled && in_time,
+    out is Cancelled <==> cancelled,
+))]
+pub(super) fn opening(cancelled: bool, in_time: bool) -> Opening {
+    if cancelled { return Opening::Cancelled; }
+    if in_time { Opening::Runs } else { Opening::Over }
+}
+
+/// Which lane a call runs in.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum LaneNamed {
+    /// It names none.
+    Interactive,
+    Named,
+    Refused,
+}
+
+/// `known` says that the first value of the header is a lane. Two lanes, or one that nobody knows, are refused and never read
+/// as the interactive one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Interactive <==> values is None,
+    out is Named <==> values is One && known,
+))]
+pub(super) fn lane_named(values: Values, known: bool) -> LaneNamed {
+    match values {
+        Values::None => LaneNamed::Interactive,
+        Values::One => if known { LaneNamed::Named } else { LaneNamed::Refused },
+        Values::More => LaneNamed::Refused,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_work_starts_after_its_caller_or_its_deadline() {
+        assert!(time_left(Some(1)) && !time_left(Some(0)) && !time_left(None));
+        assert_eq!(opening(false, true), Opening::Runs);
+        assert_eq!(opening(false, false), Opening::Over);
+        assert_eq!(opening(true, false), Opening::Cancelled);
+    }
+
+    #[test]
+    fn a_lane_that_nobody_knows_is_refused() {
+        assert_eq!(lane_named(Values::None, false), LaneNamed::Interactive);
+        assert_eq!(lane_named(Values::One, true), LaneNamed::Named);
+        assert_eq!(lane_named(Values::One, false), LaneNamed::Refused);
+        assert_eq!(lane_named(Values::More, true), LaneNamed::Refused);
+    }
 
     #[test]
     fn a_relayed_page_without_a_witness_does_not_leave() {

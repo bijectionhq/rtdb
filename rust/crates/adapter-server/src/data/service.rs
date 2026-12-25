@@ -332,11 +332,11 @@ async fn run_until<T>(
     let Some(cutoff) = deadline else {
         return run(admitted, work, effect).await;
     };
-    if admitted.cancellation().is_cancelled() {
-        return Err(cancelled_status(effect));
-    }
-    if monotonic.now() >= cutoff {
-        return Err(over_status(admitted, effect));
+    let in_time = call_step::time_left(cutoff.checked_duration_since(monotonic.now()).map(|left| left.as_nanos()));
+    match call_step::opening(admitted.cancellation().is_cancelled(), in_time) {
+        call_step::Opening::Runs => {}
+        call_step::Opening::Cancelled => return Err(cancelled_status(effect)),
+        call_step::Opening::Over => return Err(over_status(admitted, effect)),
     }
     tokio::select! {
         biased;
@@ -373,17 +373,18 @@ pub(super) struct RequestControls {
 
 fn parse_traffic_lane(metadata: &MetadataMap) -> Result<TrafficLane, Status> {
     let mut values = metadata.get_all(TRAFFIC_LANE_HEADER).iter();
-    let Some(first) = values.next() else {
-        return Ok(TrafficLane::Interactive);
+    let first = values.next();
+    let lane = first.and_then(|value| value.to_str().ok()).and_then(TrafficLane::parse);
+    let told = match (first.is_some(), values.next().is_some()) {
+        (false, _) => call_step::Values::None,
+        (true, false) => call_step::Values::One,
+        (true, true) => call_step::Values::More,
     };
-    if values.next().is_some() {
-        return Err(invalid_request_status("duplicate x-bijection-traffic-lane metadata"));
+    match (call_step::lane_named(told, lane.is_some()), lane) {
+        (call_step::LaneNamed::Interactive, _) => Ok(TrafficLane::Interactive),
+        (call_step::LaneNamed::Named, Some(lane)) => Ok(lane),
+        _ => Err(invalid_request_status("the x-bijection-traffic-lane metadata names one known lane")),
     }
-    let raw = first
-        .to_str()
-        .map_err(|_| invalid_request_status("invalid x-bijection-traffic-lane metadata"))?;
-    TrafficLane::parse(raw)
-        .ok_or_else(|| invalid_request_status("invalid x-bijection-traffic-lane metadata"))
 }
 
 fn remaining_deadline(monotonic: &dyn Monotonic, deadline: Option<Tick>, effect: RefusalEffect) -> Result<Option<Duration>, Status> {
@@ -392,7 +393,7 @@ fn remaining_deadline(monotonic: &dyn Monotonic, deadline: Option<Tick>, effect:
     };
     let remaining = cutoff
         .checked_duration_since(monotonic.now())
-        .filter(|remaining| !remaining.is_zero())
+        .filter(|remaining| call_step::time_left(Some(remaining.as_nanos())))
         .ok_or_else(|| deadline_exceeded_status(effect))?;
     Ok(Some(remaining))
 }
