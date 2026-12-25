@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
 use rtdb_value::byte_sum::ByteSum;
-use super::relation::{self, MAX_PACKED_BYTES, MAX_PACKED_ROWS, Packing, Stack};
+use super::relation::{self, Packing, Part, Stack};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
@@ -329,27 +329,19 @@ impl IndexBatch {
     }
 
     pub fn try_join_live_run(run: &[&Self]) -> Option<Arc<Self>> {
-        let (first, rest) = run.split_first()?;
-        let rows = run.iter().try_fold(0usize, |rows, batch| rows.checked_add(batch.len()))?;
-        if rest.is_empty() || rows > MAX_PACKED_ROWS
-            || first.events.has_entity_keys() || first.events.has_commit_positions() || first.events.has_origin_column()
-        {
-            return None;
-        }
+        let first = run.first()?;
         let budget = first.arrow_reservation().budget().snapshot_budget()?;
-        for batch in rest {
-            if batch.packing_level != first.packing_level || batch.arrow().schema_ref() != first.arrow().schema_ref()
-                || batch.events.has_entity_keys() || batch.events.has_commit_positions() || batch.events.has_origin_column()
-                || !Arc::ptr_eq(budget, batch.arrow_reservation().budget().snapshot_budget()?)
-            {
-                return None;
-            }
-        }
-        let reserved_input = run.iter()
-            .fold(ByteSum::of(0), |bytes, batch| bytes.plus(batch.arrow().get_array_memory_size())).get()?;
-        if reserved_input > MAX_PACKED_BYTES { return None; }
+        let parts: Vec<Part> = run.iter().map(|batch| Part {
+            rows: batch.len(),
+            level: batch.packing_level,
+            bytes: batch.arrow().get_array_memory_size(),
+            plain: !batch.events.has_entity_keys() && !batch.events.has_commit_positions() && !batch.events.has_origin_column(),
+            alike: batch.arrow().schema_ref() == first.arrow().schema_ref()
+                && batch.arrow_reservation().budget().snapshot_budget().is_some_and(|other| Arc::ptr_eq(budget, other)),
+        }).collect();
+        let level = relation::joined_level(&parts)?;
         let mut packed = Self::concat_rows_of(run.iter().copied(), budget).ok()?;
-        Arc::get_mut(&mut packed)?.packing_level = first.packing_level.checked_add(1)?;
+        Arc::get_mut(&mut packed)?.packing_level = level;
         Some(packed)
     }
 

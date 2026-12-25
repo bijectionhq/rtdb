@@ -45,7 +45,9 @@
     "proof::relation::append": "rust/crates/fold-persisted/src/live/relation.rs",
     "proof::relation::run_end": "rust/crates/fold-persisted/src/live/relation.rs",
     "proof::relation::rows_alike": "rust/crates/fold-persisted/src/live/relation.rs",
-    "proof::install::install": "rust/crates/fold-persisted/src/live/install.rs"
+    "proof::install::install": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::relation::joined_level": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
     "no_batch_is_added": {
@@ -355,6 +357,74 @@
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_with_a_column_of_its_own_is_joined": {
+      "defect": "A batch whose rows state their origin in a column of its own is joined with plain ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "if !part.plain || !part.alike || part.level != level { return None; }",
+          "replace": "if !part.alike || part.level != level { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "joined_level",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_run_of_two_schemas_is_joined": {
+      "defect": "A batch of another schema or another budget is joined.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "if !part.plain || !part.alike || part.level != level { return None; }",
+          "replace": "if !part.plain || part.level != level { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "joined_level",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_run_past_the_limit_is_joined": {
+      "defect": "One join copies more rows than its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "if part.rows > MAX_PACKED_ROWS - rows || part.bytes > MAX_PACKED_BYTES - bytes { return None; }",
+          "replace": "if part.bytes > MAX_PACKED_BYTES - bytes { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "joined_level",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_joined_batch_keeps_its_level": {
+      "defect": "A joined batch keeps the level of its parts, so the next join takes it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "Some(level + 1) }",
+          "replace": "Some(level) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "joined_level",
           "category": "postcondition not satisfied"
         }
       ]

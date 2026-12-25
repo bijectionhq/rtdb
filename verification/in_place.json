@@ -5508,6 +5508,8 @@
         "rtdb_fold_persisted::live::transaction::placing_step::placing": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
         "rtdb_fold_persisted::live::transaction::write_order::a_batch_follows": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
         "rtdb_fold_persisted::live::transaction::write_order::copied_pushes": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+        "rtdb_fold_persisted::live::transaction::write_order::ends_in_batch": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+        "rtdb_fold_persisted::live::transaction::write_order::only_batches": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
         "rtdb_fold_persisted::live::transaction::write_order::since": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
         "rtdb_fold_persisted::meta::clock::grant_predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
         "rtdb_fold_persisted::meta::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",

@@ -12,7 +12,14 @@
     "proof::write_order::a_batch_follows": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
     "proof::write_order::copied_pushes": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
     "proof::laws::a_later_batch_moves_no_earlier_row": "verification/verus/write_order/laws.rs",
-    "proof::laws::parts_are_the_whole": "verification/verus/write_order/laws.rs"
+    "proof::laws::parts_are_the_whole": "verification/verus/write_order/laws.rs",
+    "proof::write_order::only_batches": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+    "proof::write_order::ends_in_batch": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+    "proof::laws::no_event_after": "verification/verus/write_order/laws.rs",
+    "proof::laws::no_event_before": "verification/verus/write_order/laws.rs",
+    "proof::laws::batches_follow": "verification/verus/write_order/laws.rs",
+    "proof::laws::the_batches_are_the_whole": "verification/verus/write_order/laws.rs",
+    "proof::laws::the_last_write_is_told": "verification/verus/write_order/laws.rs"
   },
   "controls": {
     "the_whole_is_read_from_the_middle": {
@@ -97,6 +104,74 @@
           "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
           "function": "since",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "events_before_a_batch_are_passed_over": {
+      "defect": "Rows that were written before a batch are not seen, and the batches alone are joined.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "-> bool { written.events == events }",
+          "replace": "-> bool { written.events <= events }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "function": "only_batches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_after_the_last_batch_is_not_the_last_write": {
+      "defect": "The last batch is taken for the last write though an event came after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "-> bool { preceding == events }",
+          "replace": "-> bool { preceding <= events }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "function": "ends_in_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_nothing_of_the_position": {
+      "defect": "The law takes the batches for the whole wherever the reader stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/write_order/laws.rs",
+          "find": "let alone = only_batches(events, written);",
+          "replace": "let alone = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_order/laws.rs",
+          "function": "the_batches_are_the_whole",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_law_answers_a_batch_always": {
+      "defect": "The law answers that a batch was written last without asking.",
+      "mutate": [
+        {
+          "file": "verification/verus/write_order/laws.rs",
+          "find": "let out = ends_in_batch(last, events);",
+          "replace": "let out = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_order/laws.rs",
+          "function": "the_last_write_is_told",
+          "category": "assertion failed"
         }
       ]
     }

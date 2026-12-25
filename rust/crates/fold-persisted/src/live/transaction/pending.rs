@@ -24,14 +24,14 @@ impl PendingTable {
     }
 
     pub(super) fn last_batch(&self) -> Option<&IndexBatch> {
-        self.batches.last().filter(|batch| batch.preceding_events == self.events.len())
+        self.batches.last().filter(|batch| write_order::ends_in_batch(batch.preceding_events, self.events.len()))
             .map(|batch| batch.batch.as_ref())
     }
 
     pub(super) fn compatible_runs_since(&self, written: WritePosition) -> Option<&[PendingBatch]> {
         let runs = self.batches.get(written.batches..)?;
         let [PendingBatch { batch: first, .. }, _, ..] = runs else { return None; };
-        if written.events != self.events.len() { return None; }
+        if !write_order::only_batches(self.events.len(), written) { return None; }
         let schema = first.arrow().schema_ref();
         (first.put_types() == &self.declared && runs.iter().all(|run| {
             run.can_concat && run.batch.arrow().schema_ref() == schema
@@ -63,7 +63,7 @@ impl PendingTable {
         if batches.is_empty() {
             return IndexBatch::copy_events(events, &self.declared, budget);
         }
-        if let [only] = batches && events.is_empty()
+        if let [only] = batches && write_order::only_batches(self.events.len(), written)
             && self.declared.iter().all(|(name, ty)| only.batch.put_types().get(name) == Some(ty))
         {
             return Ok(Arc::clone(&only.batch));

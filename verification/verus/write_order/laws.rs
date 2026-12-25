@@ -1,6 +1,9 @@
 //! Laws of the order in which an open transaction copies the rows that it wrote.
 
-use crate::write_order::{before, copied, events_at, since, stands, through_batch, Piece, WritePosition};
+use crate::write_order::{
+    batches_in, before, copied, ends_in_batch, events_at, events_in, next_event, only_batches, since, stands, through_batch, Piece,
+    WritePosition, Wrote,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -50,6 +53,111 @@ fn parts_are_the_whole(earlier: &[usize], now: &[usize], middle: usize, events: 
         assert(before(now@, start) + whole =~= whole);
     }
     (first, then, whole)
+}
+
+proof fn no_event_after(preceding: Seq<usize>, events: usize, written: WritePosition, at: int)
+    requires stands(preceding, events, written), written.batches <= at < preceding.len(),
+    ensures preceding[at] <= events,
+    decreases preceding.len() - at,
+{
+    if at + 1 < preceding.len() {
+        no_event_after(preceding, events, written, at + 1);
+        assert(next_event(preceding, written, at + 1) <= preceding[at + 1]);
+    }
+}
+
+proof fn no_event_before(preceding: Seq<usize>, events: usize, written: WritePosition, at: int)
+    requires stands(preceding, events, written), written.batches <= at < preceding.len(),
+    ensures written.events <= preceding[at],
+    decreases at,
+{
+    assert(next_event(preceding, written, at) <= preceding[at]);
+    if at > written.batches { no_event_before(preceding, events, written, at - 1); }
+}
+
+proof fn batches_follow(preceding: Seq<usize>, events: usize, written: WritePosition, upto: usize)
+    requires stands(preceding, events, written), written.events == events, written.batches <= upto <= preceding.len(),
+    ensures before(preceding, WritePosition { events, batches: upto })
+        == before(preceding, written) + batches_in(written.batches as int, upto as int),
+    decreases upto,
+{
+    let all = before(preceding, written) + batches_in(written.batches as int, upto as int);
+    if upto == written.batches {
+        assert(all =~= before(preceding, written));
+    } else {
+        let at = upto - 1;
+        batches_follow(preceding, events, written, at as usize);
+        no_event_before(preceding, events, written, at);
+        no_event_after(preceding, events, written, at);
+        assert(preceding[at] == events);
+        assert(events_at(preceding, upto as int) == events);
+        assert(through_batch(preceding, upto as int) == through_batch(preceding, at)
+            + events_in(events_at(preceding, at), events as int).push(Wrote::Batch(at)));
+        assert(before(preceding, WritePosition { events, batches: upto })
+            =~= before(preceding, WritePosition { events, batches: at as usize }).push(Wrote::Batch(at)));
+        assert(all =~= (before(preceding, written) + batches_in(written.batches as int, at)).push(Wrote::Batch(at)));
+    }
+}
+
+/// WRITE-ORDER-2: where only batches came after a position, these batches in their order are what stands to be copied: joining
+/// them leaves no row out and puts none over a later version of itself. Where it is not so, an event is among it.
+fn the_batches_are_the_whole(preceding: &[usize], events: usize, written: WritePosition) -> (out: (bool, Option<Vec<Piece>>))
+    requires stands(preceding@, events, written),
+    ensures
+        out.1 matches Some(pieces)
+            && (out.0 ==> copied(pieces@) == batches_in(written.batches as int, preceding@.len() as int))
+            && (!out.0 ==> written.events < events),
+{
+    let alone = only_batches(events, written);
+    let pieces = since(preceding, events, written);
+    let count = preceding.len();
+    proof {
+        let from = before(preceding@, written);
+        let rest = copied(pieces->0@);
+        if alone {
+            let batches = batches_in(written.batches as int, preceding@.len() as int);
+            batches_follow(preceding@, events, written, count);
+            assert((from + rest).skip(from.len() as int) =~= rest);
+            assert((from + batches).skip(from.len() as int) =~= batches);
+        } else if preceding@.len() > written.batches {
+            no_event_before(preceding@, events, written, written.batches as int);
+            no_event_after(preceding@, events, written, written.batches as int);
+        }
+    }
+    (alone, pieces)
+}
+
+/// WRITE-ORDER-3: a transaction takes its last write for a batch exactly when a batch was written last. So an admission or a
+/// unit that is recorded for the last write goes to the last write, and to no event before it.
+fn the_last_write_is_told(preceding: &[usize], events: usize) -> (out: bool)
+    requires
+        0 < preceding@.len() < usize::MAX,
+        stands(preceding@, events, WritePosition { events: 0, batches: 0 }),
+    ensures ({
+        let written = before(preceding@, WritePosition { events, batches: preceding@.len() as usize });
+        &&& written.len() > 0
+        &&& written.last() == if out { Wrote::Batch(preceding@.len() - 1) } else { Wrote::Event(events - 1) }
+    }),
+{
+    let last = preceding[preceding.len() - 1];
+    let out = ends_in_batch(last, events);
+    proof {
+        let count = preceding@.len() as int;
+        let earlier = through_batch(preceding@, count);
+        let later = events_in(last as int, events as int);
+        no_event_after(preceding@, events, WritePosition { events: 0, batches: 0 }, count - 1);
+        assert(events_at(preceding@, count) == last);
+        let ending = events_in(events_at(preceding@, count - 1), last as int).push(Wrote::Batch(count - 1));
+        assert(earlier == through_batch(preceding@, count - 1) + ending);
+        assert(earlier.last() == ending.last());
+        if out {
+            assert(earlier + later =~= earlier);
+        } else {
+            assert((earlier + later).last() == later.last());
+            assert(later.last() == Wrote::Event(events - 1));
+        }
+    }
+    out
 }
 
 }

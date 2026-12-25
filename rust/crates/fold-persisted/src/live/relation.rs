@@ -298,6 +298,97 @@ verus! {
     }
 }
 
+/// What a batch of a run states before the run is joined.
+pub(super) struct Part {
+    pub rows: usize,
+    pub level: u8,
+    /// The bytes that a join copies of it.
+    pub bytes: usize,
+    /// Its rows stand in the plain layout, without an entity key, a commit position or an origin in columns of their own.
+    pub plain: bool,
+    /// It has the schema and the budget of the first batch of the run.
+    pub alike: bool,
+}
+
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+    pub open spec fn rows_in_parts(parts: Seq<Part>) -> int
+        decreases parts.len(),
+    {
+        if parts.len() == 0 { 0 } else { rows_in_parts(parts.drop_last()) + parts.last().rows }
+    }
+
+    pub open spec fn bytes_in_parts(parts: Seq<Part>) -> int
+        decreases parts.len(),
+    {
+        if parts.len() == 0 { 0 } else { bytes_in_parts(parts.drop_last()) + parts.last().bytes }
+    }
+
+    pub open spec fn may_join(parts: Seq<Part>) -> bool {
+        &&& 2 <= parts.len()
+        &&& forall|i: int| 0 <= i < parts.len() ==>
+            (#[trigger] parts[i]).plain && parts[i].alike && parts[i].level == parts[0].level
+        &&& rows_in_parts(parts) <= MAX_PACKED_ROWS
+        &&& bytes_in_parts(parts) <= MAX_PACKED_BYTES
+    }
+
+    proof fn a_prefix_holds_no_more(parts: Seq<Part>, count: int)
+        requires 0 <= count <= parts.len(),
+        ensures
+            0 <= rows_in_parts(parts.take(count)) <= rows_in_parts(parts),
+            0 <= bytes_in_parts(parts.take(count)) <= bytes_in_parts(parts),
+        decreases parts.len(),
+    {
+        if count == parts.len() {
+            assert(parts.take(count) =~= parts);
+            if count > 0 { a_prefix_holds_no_more(parts.drop_last(), count - 1); }
+        } else {
+            a_prefix_holds_no_more(parts.drop_last(), count);
+            assert(parts.drop_last().take(count) =~= parts.take(count));
+        }
+    }
+}
+
+/// The level of the batch that joins a run, or none where the run stays as it is. A batch with a column of its own beside the
+/// plain layout, with another schema or with another budget is never joined: its rows would lose what that column says, or be
+/// paid for by nobody.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    ensures out == if may_join(parts@) && parts@[0].level < u8::MAX { Some((parts@[0].level + 1) as u8) } else { None },
+))]
+pub(super) fn joined_level(parts: &[Part]) -> Option<u8> {
+    if parts.len() < 2 { return None; }
+    let level = parts[0].level;
+    let mut rows = 0usize;
+    let mut bytes = 0usize;
+    let mut at = 0usize;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            at <= parts@.len(), 2 <= parts@.len(), level == parts@[0].level,
+            rows == rows_in_parts(parts@.take(at as int)), rows <= MAX_PACKED_ROWS,
+            bytes == bytes_in_parts(parts@.take(at as int)), bytes <= MAX_PACKED_BYTES,
+            forall|i: int| 0 <= i < at ==> (#[trigger] parts@[i]).plain && parts@[i].alike && parts@[i].level == level,
+        decreases parts@.len() - at,
+    ))]
+    while at < parts.len() {
+        let part = &parts[at];
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! {
+            let next = parts@.take(at as int + 1);
+            assert(next.drop_last() =~= parts@.take(at as int));
+            assert(next.last() == parts@[at as int]);
+            a_prefix_holds_no_more(parts@, at as int + 1);
+        }
+        if !part.plain || !part.alike || part.level != level { return None; }
+        if part.rows > MAX_PACKED_ROWS - rows || part.bytes > MAX_PACKED_BYTES - bytes { return None; }
+        rows += part.rows;
+        bytes += part.bytes;
+        at += 1;
+    }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { assert(parts@.take(at as int) =~= parts@); }
+    if level == u8::MAX { None } else { Some(level + 1) }
+}
+
 /// How many batches at the tail one join takes, or none. They have one level, stay within [`MAX_PACKED_ROWS`] together,
 /// and hold at least twice the rows of the largest, so a row is copied a bounded number of times over its life.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
@@ -700,7 +791,7 @@ pub(super) fn first_from(starts: &[u32], row: u32, end: u64) -> usize {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{Packing, Stack, add_group, locate};
+    use super::{MAX_PACKED_BYTES, MAX_PACKED_ROWS, Packing, Part, Stack, add_group, joined_level, locate};
 
     impl<T> Stack<T> for Vec<T> {
         fn count(&self) -> usize { self.len() }
@@ -714,6 +805,20 @@ mod tests {
 
     fn joined(parts: &[(u32, Batch)]) -> Batch {
         Batch { rows: parts.iter().flat_map(|(_, part)| part.rows.iter().copied()).collect(), level: parts[0].1.level + 1 }
+    }
+
+    #[test]
+    fn a_run_is_joined_only_from_plain_batches_of_one_kind() {
+        let part = || Part { rows: MAX_PACKED_ROWS / 2, level: 3, bytes: MAX_PACKED_BYTES / 2, plain: true, alike: true };
+        assert_eq!(joined_level(&[part(), part()]), Some(4));
+        for other in [
+            Part { rows: MAX_PACKED_ROWS / 2 + 1, ..part() }, Part { bytes: MAX_PACKED_BYTES / 2 + 1, ..part() },
+            Part { level: 2, ..part() }, Part { plain: false, ..part() }, Part { alike: false, ..part() },
+        ] {
+            assert_eq!(joined_level(&[part(), other]), None);
+        }
+        assert_eq!(joined_level(&[part()]), None);
+        assert_eq!(joined_level(&[Part { level: u8::MAX, ..part() }, Part { level: u8::MAX, ..part() }]), None);
     }
 
     #[test]

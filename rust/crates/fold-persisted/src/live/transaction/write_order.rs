@@ -82,6 +82,9 @@ pub(crate) open spec fn stands(preceding: Seq<usize>, events: usize, written: Wr
     &&& next_event(preceding, written, preceding.len() as int) <= events
 }
 
+/// The batches `from..upto`, in order.
+pub(crate) open spec fn batches_in(from: int, upto: int) -> Seq<Wrote> { Seq::new((upto - from) as nat, |i: int| Wrote::Batch(from + i)) }
+
 /// Events up to `upto` and then a batch follow what was written before `(next, at)`.
 pub(crate) proof fn a_batch_follows(preceding: Seq<usize>, next: usize, at: usize)
     requires at < preceding.len(), at < usize::MAX, events_at(preceding, at as int) <= next <= preceding[at as int],
@@ -107,6 +110,15 @@ pub(crate) proof fn copied_pushes(pieces: Seq<Piece>, piece: Piece)
 }
 
 }
+
+/// Whether only batches were written after `written`, where `events` events stand now. They are then the whole of what is to copy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (written.events == events)))]
+pub(crate) fn only_batches(events: usize, written: WritePosition) -> bool { written.events == events }
+
+/// Whether the last write is a batch, where `preceding` events stood before the last batch and `events` stand now. Otherwise it
+/// is the last event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (preceding == events)))]
+pub(crate) fn ends_in_batch(preceding: usize, events: usize) -> bool { preceding == events }
 
 /// The pieces written after `written`, in order. `preceding` has for each batch how many events stood before it, and `events` is
 /// how many stand now. `None` where `written` is no earlier position of the two lists.
