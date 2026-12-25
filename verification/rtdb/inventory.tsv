@@ -13109,3 +13109,12 @@ verification/verus/box_sides/laws.rs	-	verus	keep	r-w4-query	An edge on a side o
 verification/verus/box_sides/laws.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 verification/verus/box_sides/proof.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 verification/verus/box_sides/proof.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/typed/src/read/first_rows.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+rust/crates/value/src/algebra/heap.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+rust/crates/typed/src/read.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/area.json	-	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/area.json	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/proof.rs	-	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/proof.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/laws.rs	-	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
+verification/verus/first_rows/laws.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active

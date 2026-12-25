@@ -1110,6 +1110,7 @@ The table says what is registered. A run record says what passed.
 | [`firing_class`](../verus/firing_class/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs` |
 | [`first_expiry`](../verus/first_expiry/area.json) | 6 | 4 | `rust/crates/typed/src/read/first_expiry/proved.rs` |
 | [`first_ids`](../verus/first_ids/area.json) | 9 | 8 | `rust/crates/fold-persisted/src/persisted/first_ids.rs` |
+| [`first_rows`](../verus/first_rows/area.json) | 5 | 3 | `rust/crates/typed/src/read/first_rows.rs`, `rust/crates/value/src/algebra/heap.rs` |
 | [`flat_key`](../verus/flat_key/area.json) | 4 | 7 | `rust/crates/query-operators/src/scalar_key/flat_key.rs` |
 | [`flat_truth`](../verus/flat_truth/area.json) | 20 | 17 | `rust/crates/format/src/key_bound.rs`, `rust/crates/query-operators/src/flat_scan.rs`, `rust/crates/value/src/flat_truth.rs` |
 | [`floor_raise`](../verus/floor_raise/area.json) | 6 | 8 | `rust/crates/log/src/restorable_floor/raise.rs` |

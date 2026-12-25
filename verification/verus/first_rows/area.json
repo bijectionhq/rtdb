@@ -1,0 +1,69 @@
+{
+  "summary": "The rows of a page of selected rows, while the read goes on. Among all rows that were offered, in any order, those that are held are the first, as many as there is room for: a row that is not held stands behind each of them, and none is dropped while there is room.",
+  "caller_sources": [
+    "rust/crates/typed/src/read.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::first_rows::no_rows": "rust/crates/typed/src/read/first_rows.rs",
+    "proof::first_rows::offer": "rust/crates/typed/src/read/first_rows.rs",
+    "proof::first_rows::arranged": "rust/crates/typed/src/read/first_rows.rs",
+    "proof::first_rows::settled": "rust/crates/typed/src/read/first_rows.rs",
+    "proof::laws::a_row_that_is_not_held_comes_behind_the_page": "verification/verus/first_rows/laws.rs"
+  },
+  "controls": {
+    "an_earlier_row_is_refused": {
+      "defect": "A row that belongs on the page is refused, and one that comes later takes its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "if !later(&first.rows[latest], &item) {",
+          "replace": "if later(&first.rows[latest], &item) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "offer",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_keeps_its_rows_in_no_order": {
+      "defect": "The places are never ordered, so the row that leaves need not be the latest.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "if first.rows.len() == first.room {",
+          "replace": "if first.rows.len() > first.room {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_row_stays_at_the_root": {
+      "defect": "A row that took the place of the latest one stays at the root, so the next row is compared with the wrong one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "heap::sift(&mut first.heap, 0, row_at, later);",
+          "replace": "heap::sift(&mut first.heap, first.room - 1, row_at, later);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

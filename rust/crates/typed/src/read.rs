@@ -71,6 +71,9 @@ mod analytics;
 mod empty_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_page;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod first_rows;
 mod first_expiry;
 mod held;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -101,6 +104,7 @@ mod work;
 use aggregate_stop::next_start;
 pub use ended_page::{PageLoss, PageTold, page_told};
 pub use first_expiry::ExpiryWindow;
+use first_rows::{Offered, no_rows, offer};
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
@@ -4081,25 +4085,10 @@ pub(crate) fn rows_with_staged<'r, R: 'r>(
     committed.chain(additions.map(move |row| (row, staged_origin)))
 }
 
-struct ReplayRow<'row, 'order, R> {
+struct ReplayRow<'row, R> {
     key: Keyset,
-    order: &'order [crate::filter::OrderKey],
     row: &'row Row,
     extra: &'row R,
-}
-
-impl<R> PartialEq for ReplayRow<'_, '_, R> {
-    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
-}
-
-impl<R> Eq for ReplayRow<'_, '_, R> {}
-
-impl<R> PartialOrd for ReplayRow<'_, '_, R> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-}
-
-impl<R> Ord for ReplayRow<'_, '_, R> {
-    fn cmp(&self, other: &Self) -> Ordering { Keyset::compare(self.order, &self.key, &other.key) }
 }
 
 /// Whether the page takes its next row. It refuses a first row that the caller's ceiling does not hold.
@@ -4133,8 +4122,10 @@ fn select_page<'r, R: Clone + 'r>(
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
     let held = |key: &Keyset| key.0.iter()
-        .fold(std::mem::size_of::<ReplayRow<'_, '_, R>>(), |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
-    let mut first = BinaryHeap::new();
+        .fold(std::mem::size_of::<(ReplayRow<'_, R>, usize)>(), |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
+    let compared = |a: &ReplayRow<'_, R>, b: &ReplayRow<'_, R>| Keyset::compare(order, &a.key, &b.key);
+    // One row past the page says whether the page ends the read.
+    let mut first = no_rows(limit + 1);
     for (row, extra) in selected {
         let key = if primary { primary_keyset(row, valid_time) }
             else { Keyset::of_page(order, row, include_place, valid_time) };
@@ -4142,19 +4133,20 @@ fn select_page<'r, R: Clone + 'r>(
             if primary { !Keyset::compare(order, after, &key).is_lt() }
             else { !after.precedes_row(order, row) }
         }) { continue; }
-        let candidate = ReplayRow { key, order, row, extra };
-        if first.len() < limit + 1 {
-            budget.charge(held(&candidate.key))?;
-            first.push(candidate);
-        } else if let Some(mut worst) = first.peek_mut() && candidate < *worst {
-            budget.charge(held(&candidate.key))?;
-            budget.release(held(&worst.key));
-            *worst = candidate;
+        let bytes = held(&key);
+        match offer(&mut first, ReplayRow { key, row, extra }, |a, b| compared(a, b).is_gt()) {
+            Offered::Held => budget.charge(bytes)?,
+            Offered::Replaced(gone) => {
+                budget.charge(bytes)?;
+                budget.release(held(&gone.key));
+            }
+            Offered::Refused(_) => {}
         }
     }
+    let mut first = first.into_rows();
+    first.sort_unstable_by(compared);
     let mut more = page_cut(None, first.len(), limit).successor.is_some();
     if more && let Some(past) = first.pop() { budget.release(held(&past.key)); }
-    let first = first.into_sorted_vec();
     let mut rows = Vec::with_capacity(first.len());
     let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut resume_key: Option<&Keyset> = None;
