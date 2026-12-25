@@ -28,6 +28,9 @@ pub(super) enum Held {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// Whether a lease deadline is over.
+pub(super) type Past = spec_fn(WitnessedDeadline) -> bool;
+
 /// The segment starts at `through` or before, so it can hold a frame that the erase covers.
 pub(super) open spec fn reaches(row: SegmentRetirement, through: u64) -> bool { row.extent.base <= through }
 
@@ -70,7 +73,7 @@ pub(super) open spec fn explains<I>(
 ))]
 pub(super) fn judge<I: Copy, P: Fn(WitnessedDeadline) -> bool>(
     through: u64, frontier: u64, rows: &[(I, SegmentRetirement)], expired: P,
-    #[cfg(verus_keep_ghost)] past: Ghost<spec_fn(WitnessedDeadline) -> bool>,
+    #[cfg(verus_keep_ghost)] past: Ghost<Past>,
 ) -> Result<(), Held> {
     if extent::destroyed(Evidence::Dropped { through, standing: frontier }).is_ok() { return Ok(()); }
     let mut held = Held::Undropped;

@@ -42,7 +42,7 @@ pub open spec fn in_prefix(image: (u64, u64), end: u64) -> bool {
     ensures
         out is None <==> covers_some(base, image) && !in_prefix(image->0, end),
         !covers_some(base, image) ==> out == Some((masking_base, base)),
-        out matches Some(start) && covers_some(base, image) ==> {
+        out matches Some(start) ==> covers_some(base, image) ==> {
             &&& start.1 == image->Some_0.0 + 1
             &&& masking_base <= start.0
             &&& image->Some_0.1 <= start.0

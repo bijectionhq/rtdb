@@ -125,7 +125,10 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Some == self.health_spec() is Regressed,
-            out matches Some(error) ==> self.health_spec()->error == *error,
+            out matches Some(error) ==> match self.health_spec() {
+                Health::Regressed { error: regressed_error, .. } => regressed_error == *error,
+                _ => false,
+            },
     ))]
     pub(crate) fn regressed(&self) -> Option<&E> {
         match self {
