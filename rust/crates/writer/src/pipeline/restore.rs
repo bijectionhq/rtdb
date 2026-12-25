@@ -72,6 +72,7 @@ pub struct Restored {
 }
 
 mod attempt_run;
+mod expose_run;
 mod floor_step;
 mod give_up_run;
 mod judge_step;
@@ -82,6 +83,7 @@ mod path_step;
 mod rewind_run;
 mod show_run;
 mod stamp_run;
+mod word_run;
 use floor_step::{FloorSource, LossBirth, LossRoot};
 use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
@@ -900,29 +902,18 @@ impl Forks<'_> {
 
     /// Stores the word that `retry` was given up where its receipt would stand. `base` is the parked head it would replace.
     async fn store_given_up(&mut self, log: &DatabaseLog, base: &Versioned<Head>, retry: [u8; 32]) -> Result<()> {
-        if self.database.seat.phase.writer().is_some() {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
-        }
-        self.database.check_quarantine(log).await?;
-        self.open_restore_base(log, base).await?;
-        let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
-        let publication = self.database.flush_read().publications_under(epoch)?.publication();
-        let options = &self.database.options;
-        let word = GivenUpRestore { database: *log.database().as_bytes(), retry };
-        // A repeat writes the same bytes, which the store accepts, and so publishes what an interrupted call left out.
-        let stored = receipt_seals::record_restore(
-            publication.store.as_ref(), &options.domain, options.database, &retry, word.encode()?,
-        ).await;
-        if let Err(error) = stored {
-            let found = receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await?;
-            return Err(match found {
-                Some(receipt) if !receipt.starts_with(GIVEN_UP_FORMAT) => Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
-                    "The restore has its receipt in the bucket, so it is decided and nobody gives it up. \
-                     A rewind is finished from that receipt without its keepers. A stamp still needs them"),
-                _ => error,
-            });
-        }
-        Ok(publication.keys.publish().await?)
+        let Ok((stored, _)) = drive(lent(word_run::begin(), WordPort { forks: self, log, base, retry, publication: None }),
+            |(ask, mut port)| async move {
+                let told = port.answer(ask).await.unwrap_or_else(word_run::Told::Failed);
+                Ok::<_, Infallible>((told, port))
+            }).await;
+        stored.map_err(|refusal| match refusal {
+            word_run::Refusal::Failed(error) => error,
+            word_run::Refusal::Decided => Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
+                "The restore has its receipt in the bucket, so it is decided and nobody gives it up. \
+                 A rewind is finished from that receipt without its keepers. A stamp still needs them"),
+            word_run::Refusal::Stray => invalid_restore(),
+        })
     }
 
     async fn finish_committed_restore(
@@ -1587,18 +1578,12 @@ impl Forks<'_> {
         &self, log: &DatabaseLog, epoch: AppendAuthority, head: &Versioned<Head>, recorded: &RecordedHeadRestore,
         admission: ParkAdmission,
     ) -> Result<()> {
-        if head.value.recorded().0 != recorded.at || recorded.publication_epoch != epoch.epoch.0 {
-            return Err(invalid_restore());
-        }
-        let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(
-            self.database.store.as_ref(), log.database(), epoch.epoch.0, &image,
-        ).await?;
-        self.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;
-        if log.scoped_heads.is_some() {
-            log.expose_restore(recorded.retry, head, recorded.cut(), None).await?;
-        }
-        Ok(())
+        let named = expose_run::Named {
+            receipt_epoch: recorded.publication_epoch, epoch: epoch.epoch.0, receipt_at: recorded.at, at: head.value.recorded().0,
+        };
+        ExposePort {
+            forks: self, log, epoch, head, retry: recorded.retry, cut: recorded.cut(), rewind: None, admission: Some(admission), stored: None,
+        }.run(named).await
     }
 
     async fn require_restorable_lane_history(
@@ -1781,13 +1766,14 @@ impl Forks<'_> {
         let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.now().replication()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
         self.database.raise_answer_floor(recorded.restore.at).await?;
-        let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
-        self.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;
-        if log.scoped_heads.is_some() {
-            log.expose_restore(scope.retry_digest, head, evidence, Some(&last_restore)).await?;
-        }
-        Ok(())
+        let at = head.value.recorded().0;
+        let named = expose_run::Named {
+            receipt_epoch: scope.successor_epoch, epoch: epoch.epoch.0, receipt_at: last_restore.opening.fields.marker_position.0, at,
+        };
+        ExposePort {
+            forks: self, log, epoch, head, retry: scope.retry_digest, cut: evidence, rewind: Some(&last_restore),
+            admission: Some(admission), stored: None,
+        }.run(named).await
     }
 
     /// Installs this database's newest registered publication or its birth root as the head a
@@ -1921,6 +1907,57 @@ impl ShowPort<'_, '_> {
             }
         }
         Ok(Told::Done)
+    }
+}
+
+/// The calls of [`expose_run`], which decides their order, on a parked head of a restore.
+struct ExposePort<'r, 'a> {
+    forks: &'r Forks<'a>,
+    log: &'r DatabaseLog,
+    epoch: AppendAuthority,
+    head: &'r Versioned<Head>,
+    /// The key of the order.
+    retry: [u8; 32],
+    cut: RecordedCut,
+    /// The evidence of a rewind. A dependency stamp has none.
+    rewind: Option<&'r SealedRestore>,
+    admission: Option<ParkAdmission>,
+    /// The root's object, once it is stored.
+    stored: Option<rtdb_reclaim_ledger::collection::ParkedObject>,
+}
+
+impl ExposePort<'_, '_> {
+    async fn run(self, named: expose_run::Named) -> Result<()> {
+        let scoped = self.log.scoped_heads.is_some();
+        let Ok((shown, _)) = drive(lent(expose_run::begin(named, scoped), self), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(expose_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        shown.map_err(|refusal| match refusal {
+            expose_run::Refusal::Failed(error) => error,
+            expose_run::Refusal::Foreign => invalid_restore(),
+        })
+    }
+
+    async fn answer(&mut self, ask: expose_run::Ask) -> Result<expose_run::Told<Anomaly>> {
+        use expose_run::Ask;
+
+        let Self { forks, log, epoch, head, retry, cut, rewind, .. } = *self;
+        match ask {
+            Ask::Object => {
+                let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
+                self.stored = Some(rtdb_fold_persisted::durable_roots::publication::put_cold(
+                    forks.database.store.as_ref(), log.database(), epoch.epoch.0, &image,
+                ).await?);
+            }
+            Ask::Register => {
+                let admission = self.admission.take().ok_or_else(invalid_restore)?;
+                let stored = self.stored.take().ok_or_else(invalid_restore)?;
+                forks.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;
+            }
+            Ask::Show => log.expose_restore(retry, head, cut, rewind).await?,
+        }
+        Ok(expose_run::Told::Done)
     }
 }
 
@@ -2743,6 +2780,52 @@ impl GiveUpPort<'_, '_> {
             }
         }
         Ok(Told::Open)
+    }
+}
+
+/// The calls of [`word_run`] for the order `retry`.
+struct WordPort<'r, 'a> {
+    forks: &'r mut Forks<'a>,
+    log: &'r DatabaseLog,
+    /// The parked head that the restore would replace.
+    base: &'r Versioned<Head>,
+    retry: [u8; 32],
+    /// What the word is stored with, whose keys come after it.
+    publication: Option<super::flush::Publication>,
+}
+
+impl WordPort<'_, '_> {
+    async fn answer(&mut self, ask: word_run::Ask) -> Result<word_run::Told<Anomaly>> {
+        use word_run::{Ask, Told};
+
+        let (log, base, retry) = (self.log, self.base, self.retry);
+        match ask {
+            Ask::Base => {
+                if self.forks.database.seat.phase.writer().is_some() {
+                    return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
+                }
+                self.forks.database.check_quarantine(log).await?;
+                self.forks.open_restore_base(log, base).await?;
+                let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
+                self.publication = Some(self.forks.database.flush_read().publications_under(epoch)?.publication());
+            }
+            // A repeat writes the same bytes, which the store accepts, and so publishes what an interrupted call left out.
+            Ask::Store => {
+                let publication = self.publication.as_ref().ok_or_else(invalid_restore)?;
+                let options = &self.forks.database.options;
+                let word = GivenUpRestore { database: *log.database().as_bytes(), retry };
+                receipt_seals::record_restore(
+                    publication.store.as_ref(), &options.domain, options.database, &retry, word.encode()?,
+                ).await?;
+            }
+            Ask::Look => {
+                let options = &self.forks.database.options;
+                let found = receipt_seals::restore(self.forks.database.store.as_ref(), &options.domain, options.database, &retry).await?;
+                return Ok(Told::Receipt(found.is_some_and(|word| !word.starts_with(GIVEN_UP_FORMAT))));
+            }
+            Ask::Keys => { self.publication.as_ref().ok_or_else(invalid_restore)?.keys.publish().await?; }
+        }
+        Ok(Told::Done)
     }
 }
 

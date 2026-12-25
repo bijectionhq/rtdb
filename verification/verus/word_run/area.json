@@ -1,0 +1,105 @@
+{
+  "summary": "How the word that a restore was given up is stored. It counts only once durable keys open it, and the restore is told as decided only where its receipt was read. That the key is written once stays with the store.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::word_run::begin": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+    "proof::word_run::WordRun::step": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+    "proof::laws::keys_come_only_behind_the_word": "verification/verus/word_run/laws.rs"
+  },
+  "controls": {
+    "the_word_is_stored_over_an_awake_writer": {
+      "defect": "The word is stored before anybody looked for an awake writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "find": "Next::Ask(Ask::Base, WordRun::Base) }",
+          "replace": "Next::Ask(Ask::Store, WordRun::Store) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_word_that_nobody_can_open_counts": {
+      "defect": "The restore is given up although the keys of its word can still be lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "find": "(WordRun::Store, Told::Done) => Next::Ask(Ask::Keys, WordRun::Keys),",
+          "replace": "(WordRun::Store, Told::Done) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_word_counts_as_stored": {
+      "defect": "A write that failed goes on to the keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "find": "(WordRun::Store, Told::Failed(why)) => Next::Ask(Ask::Look, WordRun::Look { why }),",
+          "replace": "(WordRun::Store, Told::Failed(_)) => Next::Ask(Ask::Keys, WordRun::Keys),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_write_counts_as_a_receipt": {
+      "defect": "A write that failed says that the restore is decided, although no receipt was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "find": "(WordRun::Look { why }, Told::Receipt(false)) => Next::Done(Err(Refusal::Failed(why))),",
+          "replace": "(WordRun::Look { .. }, Told::Receipt(false)) => Next::Done(Err(Refusal::Decided)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/word_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_step_makes_keys_durable": {
+      "defect": "The law is asked of every step.",
+      "mutate": [
+        {
+          "file": "verification/verus/word_run/laws.rs",
+          "find": "        <WordRun<E> as Law<Ask, Told<E>, Result<(), Refusal<E>>>>::awaits(&run, Ask::Keys),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/word_run/laws.rs",
+          "function": "keys_come_only_behind_the_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

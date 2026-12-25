@@ -1,0 +1,106 @@
+{
+  "summary": "In which order a parked head of a restore becomes the one that everybody reads. Its root is stored and the register that keeps its files names it before its mark goes, and only a head that its receipt names is shown.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::expose_run::begin": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+    "proof::expose_run::ExposeRun::step": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+    "proof::expose_run::ExposeRun::shows_only_a_registered_head": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+    "proof::laws::a_foreign_receipt_shows_no_head": "verification/verus/expose_run/laws.rs"
+  },
+  "controls": {
+    "another_writers_receipt_shows_the_head": {
+      "defect": "A receipt of another epoch shows the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "find": "if named.receipt_epoch != named.epoch || named.receipt_at != named.at {",
+          "replace": "if named.receipt_at != named.at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_is_shown_unregistered": {
+      "defect": "The mark goes before the register names the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "find": "Next::Ask(Ask::Register, ExposeRun { scoped, stage: Stage::Register })",
+          "replace": "Next::Ask(Ask::Show, ExposeRun { scoped, stage: Stage::Show })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hidden_head_counts_as_shown": {
+      "defect": "The restore is told as done while the mark still hides its head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "find": "                if !scoped { return Next::Done(Ok(())); }\n                Next::Ask(Ask::Show, ExposeRun { scoped, stage: Stage::Show })\n",
+          "replace": "                Next::Done(Ok(()))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_step_may_show": {
+      "defect": "The law is asked of the first step too.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "find": "        requires self.asks(Ask::Show),\n        ensures stored(), registered(),",
+          "replace": "        ensures stored(), registered(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "function": "shows_only_a_registered_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_receipt_is_foreign": {
+      "defect": "The law is asked of the head's own receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/expose_run/laws.rs",
+          "find": "        named.receipt_at != named.at,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expose_run/laws.rs",
+          "function": "a_foreign_receipt_shows_no_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

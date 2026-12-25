@@ -13411,3 +13411,21 @@ verification/verus/shape_answers/laws.rs	-	verus	keep	r-w4-query	A shape answers
 verification/verus/shape_answers/laws.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 verification/verus/shape_answers/proof.rs	-	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 verification/verus/shape_answers/proof.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
+verification/verus/expose_run/area.json	-	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+verification/verus/expose_run/area.json	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+verification/verus/expose_run/laws.rs	-	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+verification/verus/expose_run/laws.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+verification/verus/expose_run/proof.rs	-	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+verification/verus/expose_run/proof.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+rust/crates/writer/src/pipeline/restore/expose_run.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+rust/crates/effects/src/plan/contract.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+verification/verus/word_run/area.json	-	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+verification/verus/word_run/area.json	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+verification/verus/word_run/laws.rs	-	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+verification/verus/word_run/laws.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+verification/verus/word_run/proof.rs	-	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+verification/verus/word_run/proof.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+rust/crates/writer/src/pipeline/restore/word_run.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+rust/crates/effects/src/plan/contract.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
