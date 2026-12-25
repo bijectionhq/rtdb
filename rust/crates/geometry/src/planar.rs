@@ -13,7 +13,7 @@
 //! an area's sides along the cut and around a pole are drawn on the ±180 and
 //! ±90 lines. Cartesian frames already have planar edges, so both are plain
 //! admission there.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     arcs::{
@@ -184,7 +184,7 @@ fn import(value: &Gv, tolerance: f64, work: &mut GeometryWork) -> Result<Gv, Geo
             };
             let mut structured: Vec<Vec<Vec<Pos>>> = Vec::new();
             let mut rings = Vec::new();
-            for polygon in polygons {
+            for (at, polygon) in polygons.into_iter().enumerate() {
                 let mut part = Vec::new();
                 for (index, ring) in items(Some(polygon))?.iter().enumerate() {
                     let mut ring = positions(ring, work)?;
@@ -203,11 +203,11 @@ fn import(value: &Gv, tolerance: f64, work: &mut GeometryWork) -> Result<Gv, Geo
                     }
                     let ring = densify_line(&ring, tolerance, work)?;
                     part.push(ring.clone());
-                    rings.push((ring, hole));
+                    rings.push((ring, hole, at));
                 }
                 structured.push(part);
             }
-            let polygons = if rings.iter().flat_map(|(ring, _)| ring).any(|p| on_seam(*p)) {
+            let polygons = if rings.iter().flat_map(|(ring, ..)| ring).any(|p| on_seam(*p)) {
                 join(rings, work)?
             } else {
                 structured
@@ -301,21 +301,23 @@ fn turn(u: Pos, v: Pos, w: Pos) -> f64 {
 /// line have no length; edges along the antimeridian are split at each
 /// other's vertices and cancel against their reverse, as the two sides of a
 /// cut do. The rest are linked into rings, turning most to the left where
-/// rings touch, and grouped into polygons.
+/// rings touch, and grouped into polygons. Each ring is given with whether it
+/// is a hole and with the number of its part. A part of which no edge is left
+/// has no boundary, and is refused.
 fn join(
-    rings: Vec<(Vec<Pos>, bool)>,
+    rings: Vec<(Vec<Pos>, bool, usize)>,
     work: &mut GeometryWork,
 ) -> Result<Vec<Vec<Vec<Pos>>>, GeometryRefusal> {
     let mut latitudes: Vec<f64> = rings
         .iter()
-        .flat_map(|(ring, _)| ring)
+        .flat_map(|(ring, ..)| ring)
         .filter(|p| on_seam(**p))
         .map(|p| p[1])
         .collect();
     latitudes.sort_by(f64::total_cmp);
     latitudes.dedup();
-    let mut edges: Vec<(Pos, Pos, bool)> = Vec::new();
-    for (ring, hole) in &rings {
+    let mut edges: Vec<(Pos, Pos, bool, usize)> = Vec::new();
+    for (ring, hole, part) in &rings {
         for pair in ring.windows(2) {
             let (p, q) = (pair[0], pair[1]);
             work.charge(1)?;
@@ -337,12 +339,12 @@ fn join(
                 let mut from = p;
                 for lat in stops {
                     let to = [side, lat];
-                    edges.push((from, to, *hole));
+                    edges.push((from, to, *hole, *part));
                     from = to;
                 }
-                edges.push((from, q, *hole));
+                edges.push((from, q, *hole, *part));
             } else {
-                edges.push((p, q, *hole));
+                edges.push((p, q, *hole, *part));
             }
         }
     }
@@ -350,7 +352,7 @@ fn join(
     // Cancel each edge against an unmatched reverse.
     let mut open: BTreeMap<([u64; 3], [u64; 3]), Vec<usize>> = BTreeMap::new();
     let mut live = vec![true; edges.len()];
-    for (index, (p, q, _)) in edges.iter().enumerate() {
+    for (index, (p, q, ..)) in edges.iter().enumerate() {
         work.charge(1)?;
         if let Some(other) = open.get_mut(&(key(*q), key(*p))).and_then(Vec::pop) {
             live[index] = false;
@@ -358,6 +360,18 @@ fn join(
         } else {
             open.entry((key(*p), key(*q))).or_default().push(index);
         }
+    }
+    let mut unbounded: BTreeSet<usize> = rings.iter().map(|(.., part)| *part).collect();
+    for ((.., part), live) in edges.iter().zip(&live) {
+        if *live {
+            unbounded.remove(part);
+        }
+    }
+    if !unbounded.is_empty() {
+        // The sides of the frame cancel against each other, or against those of other parts.
+        return Err(invalid(
+            "a part has no boundary left on the ellipsoid: it is the whole earth, or other parts share all its sides, and no polygon writes it",
+        ));
     }
     let mut outgoing: BTreeMap<[u64; 3], Vec<usize>> = BTreeMap::new();
     for (index, (p, ..)) in edges.iter().enumerate() {
@@ -377,7 +391,7 @@ fn join(
         loop {
             work.charge(1)?;
             live[current] = false;
-            let (from, to, edge_hole) = edges[current];
+            let (from, to, edge_hole, _) = edges[current];
             hole &= edge_hole;
             ring.push(to);
             if key(to) == start {
@@ -396,10 +410,6 @@ fn join(
         let last = ring.len() - 1;
         ring[last] = ring[0];
         linked.push((ring, hole));
-    }
-    if linked.is_empty() {
-        // Each side of the frame cancels against the other: no edge is left, and an area without one goes on everywhere.
-        return Err(invalid("a polygon of the whole earth has no boundary on the ellipsoid, so no polygon writes it"));
     }
     group(linked, work)
 }
@@ -700,8 +710,11 @@ fn pieces(vertices: &[Pos], area: bool) -> Vec<Vec<Pos>> {
 }
 
 /// The latitude where the arc p→q meets the meridian of the continuous
-/// longitude `line`.
+/// longitude `line`. Along a pole's line that is the pole.
 fn crossing_latitude(p: Pos, q: Pos, line: f64) -> f64 {
+    if p[1] == q[1] && p[1].abs() == 90.0 {
+        return p[1];
+    }
     let normal = cross(arcs::direction(p), arcs::direction(q));
     let meridian = arcs::direction([line, 0.0]);
     // The meridian's plane holds the z axis and its equatorial direction.
@@ -756,6 +769,17 @@ fn planar_contains(ring: &[Pos], p: Pos) -> bool {
     inside
 }
 
+/// The closed ring, begun at a position that is no pole. A pole has the
+/// longitudes of the sides that meet there, so a ring that begins with one
+/// would end at another longitude than it starts from.
+fn off_the_poles(ring: &[Pos]) -> Vec<Pos> {
+    let open = &ring[..ring.len().saturating_sub(1)];
+    let start = open.iter().position(|p| p[1].abs() != 90.0).unwrap_or(0);
+    let mut turned: Vec<Pos> = open[start..].iter().chain(&open[..start]).copied().collect();
+    turned.extend(turned.first().copied());
+    turned
+}
+
 /// An admitted polygon as planar polygons: rings crossing the antimeridian
 /// are cut there and the pieces closed along the frame with the region on
 /// their left; holes join the piece holding them.
@@ -768,7 +792,7 @@ fn cut_polygon(
     let mut closed: Vec<Vec<Pos>> = Vec::new();
     for ring in rings {
         // A cut that the ring has already is drawn once, by the frame.
-        let vertices = unwrapped(&arcs::without_seam_cuts(true, ring), tolerance, work)?;
+        let vertices = unwrapped(&off_the_poles(&arcs::without_seam_cuts(true, ring)), tolerance, work)?;
         let mut parts = pieces(&vertices, true);
         if parts.len() == 1
             && parts[0].first() == parts[0].last()

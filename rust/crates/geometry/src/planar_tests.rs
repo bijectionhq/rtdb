@@ -378,3 +378,61 @@ fn a_side_on_the_antimeridian_is_written_once() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// The cut at 180 degrees lies at the pole that the line passes.
+#[test]
+fn a_line_over_a_pole_is_cut_at_that_pole() -> anyhow::Result<()> {
+    for (latitude, pole) in [(80, 90), (-80, -90)] {
+        let line = native(json!({"type":"LineString","coordinates":[[90,latitude],[-90,latitude]]}))?;
+        let planar = export(&line)?;
+        assert_eq!(
+            planar,
+            json!({"type":"MultiLineString","coordinates":[
+                [[90,latitude],[90,pole],[180,pole]],
+                [[-180,pole],[-90,pole],[-90,latitude]]
+            ]}),
+        );
+    }
+    Ok(())
+}
+
+/// Where a ring begins changes nothing of the area that is written.
+#[test]
+fn a_ring_written_from_a_pole_keeps_its_area() -> anyhow::Result<()> {
+    for (pole, south) in [(90.0, false), (-90.0, true)] {
+        for (west, east, at, count) in [
+            (170.0, 175.0, 180.0, 1), (170.0, 175.0, 0.0, 1), (-20.0, 30.0, 0.0, 1), (170.0, -170.0, 0.0, 2), (170.0, -170.0, 180.0, 2),
+        ] {
+            let latitude = pole * 8.0 / 9.0;
+            let mut ring = vec![[at, pole], [west, latitude], [east, latitude]];
+            if south {
+                ring.reverse();
+            }
+            let mut areas = Vec::new();
+            for _ in 0..3 {
+                ring.rotate_left(1);
+                let closed: Vec<Pos> = ring.iter().chain(ring.first()).copied().collect();
+                let geometry = native(json!({"type":"Polygon","coordinates":[closed]}))?;
+                let planar = export(&geometry)?;
+                let polygons = planar_polygons(&planar);
+                assert_eq!(polygons.len(), count, "{closed:?}: {planar}");
+                for ring in polygons.iter().flatten() {
+                    assert!(ring.windows(3).all(|run| run[0] != run[2]), "{closed:?}: {planar}");
+                }
+                areas.push(polygons.iter().flatten().map(|ring| planar_area(ring)).sum::<f64>());
+            }
+            assert!(areas.iter().all(|area| *area > 0.0 && (area - areas[0]).abs() < 1e-6 && *area < 2_000.0), "{west} {east}: {areas:?}");
+        }
+    }
+    Ok(())
+}
+
+/// A part without an edge of its own is not left out in silence.
+#[test]
+fn a_part_that_cancels_is_refused_beside_another() {
+    let world = json!([[[-180,-90],[180,-90],[180,90],[-180,90],[-180,-90]]]);
+    let square = json!([[[0,0],[10,0],[10,10],[0,10],[0,0]]]);
+    for coordinates in [json!([world, square]), json!([square, world]), json!([square, [[[0,90],[10,90],[20,90],[0,90]]]])] {
+        assert!(import(json!({"type":"MultiPolygon","coordinates":coordinates})).is_err(), "{coordinates}");
+    }
+}

@@ -199,7 +199,8 @@ fn end(frame: &CoordinateFrame, cut: &(Point, Option<Pos>), work: &mut GeometryW
 /// metres on what rounding changed, and what it created. The bound is the
 /// largest rounding of a coordinate that it keeps, or the greatest width of a
 /// part that rounds to nothing, where that is more. It doesn't say how far
-/// such a part lay from those that are kept.
+/// such a part lay from those that are kept. Where all that remains rounds to
+/// nothing, as of A less a rounded copy of A, it is refused at every limit.
 pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operation: Overlay, work: &mut GeometryWork) -> Result<(Value, f64, Created), GeometryRefusal> {
     work.scoped(|work| {
         let mut created = Created::default();
@@ -286,7 +287,7 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
         let polygons = polygons(space, rings, &mut created.collapsed, work)?;
         if frame.is_geographic() && covered && polygons.is_empty() {
             // An area without a ring: it goes on over every side.
-            return Err(refused("the overlay covers the whole earth, or all but a gap that rounds to nothing, and no polygon writes that"));
+            return Err(refused("the overlay has an area that no polygon writes: the whole earth, or a part narrower than its coordinates' rounding"));
         }
         let lines = chains(frame, lines, &mut deviation, work)?;
         // Loose points held by the result and reached by none of its parts.
