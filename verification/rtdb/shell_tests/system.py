@@ -338,6 +338,8 @@ class SystemShellTests(ShellCase):
              "    visibility.clear_table(snapshot.label_column(&scan.table.name.table).is_some())?;\n", ""),
             ("decisions-refuse", "a typed guard predicate is cleared before its rows are read",
              "        view.clear(predicate, written)?;\n", ""),
+            ("decisions-refuse", "an erase tells a caller whose scope is restricted no conflict, since the label of the erased row is gone",
+             "view.visibility.require(view.view.label_column(&read.table).is_some(), None)", "view.visibility.require(false, None)"),
             ("decisions-refuse", "a typed guard discloses only readable places or authorized written keys",
              "(Basis::Labels | Basis::Open, _) => DecisionSupport::Open,\n        };\n        self.visibility.clear(column.is_some(), support)",
              "(Basis::Labels | Basis::Open, _) => DecisionSupport::Written,\n        };\n        self.visibility.clear(column.is_some(), support)"),

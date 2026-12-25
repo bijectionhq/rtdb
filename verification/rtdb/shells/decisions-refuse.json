@@ -54,6 +54,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
+        "an erase tells a caller whose scope is restricted no conflict, since the label of the erased row is gone": "let changes = view\\.view\\.changes\\(read, Version\\(after\\)\\)\\.map_err\\(retired\\(index\\)\\)\\?;[\\s\\S]*?if evidence::tells_of_an_erase\\(since\\.0, redacted\\) \\{\\s*view\\.visibility\\.require\\(view\\.view\\.label_column\\(&read\\.table\\)\\.is_some\\(\\), None\\)\\s*\\.map_err\\(\\|_\\| Refusal::ProtectedRowUnreadable\\)\\?;\\s*\\}[\\s\\S]*?Ok\\(conflict\\.map\\(Version\\)\\)",
         "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| match predicate\\.mistyped_operand\\(def\\) \\{[^;]*?None => Refusal::InvalidMutation \\{ mutation: index \\},\\s*\\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*guard_def = Some",
         "a typed guard discloses only readable places or authorized written keys": "&& closed\\.zip\\(predicate\\.pinned_ids\\(\\)\\)\\.is_some_and\\(\\|\\(places, ids\\)\\| written\\.covers\\(&predicate\\.table, places, &ids\\)\\);\\s*let support = match \\(basis\\(writes, column == Some\\(crate::model::PLACE\\), closed\\.is_some\\(\\)\\), closed\\) \\{\\s*\\(Basis::Written, _\\) => DecisionSupport::Written,\\s*\\(Basis::Labels, Some\\(places\\)\\) => DecisionSupport::Labels\\(places\\),\\s*\\(Basis::Labels \\| Basis::Open, _\\) => DecisionSupport::Open,\\s*\\};\\s*self\\.visibility\\.clear\\(column\\.is_some\\(\\), support\\)"
       }

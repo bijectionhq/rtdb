@@ -1616,7 +1616,11 @@ class TransactionShellTests(ShellCase):
     def test_a_guard_counts_the_erases_that_the_ledger_tells(self):
         law = "a guard counts each erase of a selected row at the commit that the ledger tells"
         for original, mutants in (
-            ("LedgerTarget::Exact(versions) => versions.iter().any(|version| admits(*version)),", ("LedgerTarget::Exact(_) => false,",)),
+            ("LedgerTarget::Exact(versions) => versions.iter().any(|version| admits(*version)),",
+             ("LedgerTarget::Exact(_) => false,", "LedgerTarget::Exact(_) => true,")),
+            # An erased row at a place that the guard does not name tells nothing.
+            ("addresses.admits(key, &valid)", ("true",)),
+            ("LedgerTarget::Whole { .. } => anywhere(),", ("LedgerTarget::Whole { .. } => true,",)),
             ("Ok(at) => changes.redacted = changes.redacted.into_iter().chain(at.map(Version)).min(),", ("Ok(_) => {}",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
