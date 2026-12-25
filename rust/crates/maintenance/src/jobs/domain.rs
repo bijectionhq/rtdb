@@ -53,7 +53,7 @@ use crate::compact::offload_step::{Run, answers_for, may_leave};
 use crate::job::available_jobs_purging;
 use crate::failure::{RemovalBehind, RemovalState};
 use crate::unit_purge::{Scan, UnitHits, UnitPurge};
-use crate::walk::{Walk, each, unless_failed};
+use crate::walk::{Answers, each, unless_failed};
 use super::standing_step::judged;
 use crate::{MergeConfig, SegmentCompactor, SnapshotSource, build_derived_job,
     plan_derived_jobs, uncovered_records};
@@ -116,7 +116,7 @@ impl JobPlan {
     /// The jobs, for a caller that needs every table planned.
     pub fn complete(self) -> Result<Vec<JobRequest>> { unless_failed(self.requests, self.unreadable) }
 
-    fn of<R: IntoIterator<Item = JobRequest>>(walk: Walk<&TableRef, R, Anomaly>) -> Self {
+    fn of<R: IntoIterator<Item = JobRequest>>(walk: Answers<&TableRef, R, Anomaly>) -> Self {
         Self {
             requests: walk.done.into_iter().flat_map(|(_, requests)| requests).collect(),
             unreadable: walk.failed.into_iter().map(|(table, error)| (table.clone(), error)).collect(),
