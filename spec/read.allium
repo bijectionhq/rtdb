@@ -377,7 +377,7 @@ use "./history.allium" as history
 -- A C ABI SQL statement prepares and reads against its creation-time default database through the session.
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
 -- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
--- On a live seated writer whose locally published durable head covers the session's read floor, statement preparation binds against that local head without a pre-read quorum round, refreshing family erasure masks whenever the database has ancestors.
+-- A statement preparation outside a pinned transaction binds against a head that is confirmed after the request, as a linearizable read does. A writer that lost its seat refuses it, because its catalog can lack what its successor defined.
 -- Restricted readers bind governed tables from their SQL declarations, excluding row-derived names and types from result descriptions and wildcard expansion.
 -- Relation discovery for restricted readers omits governed table identities, their index declarations, and system relations that require unrestricted visibility.
 -- A restricted reader's catalog relations project exactly the relations discovery lists, each with the schema the reader's own binding gives it.

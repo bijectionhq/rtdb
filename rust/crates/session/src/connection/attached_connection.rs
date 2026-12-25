@@ -454,14 +454,7 @@ impl SessionPlacement {
         let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
         let (attachment, _) = self.node.admit_attached(&self.database, Right::Read, self.identity.as_ref(), Some(&Arc::downgrade(&database)), cancellation).await?;
         let at = ReadSelector::linearizable().with_floor(await_floor);
-        let read = attachment.serving().query().prepare_read(at, clock.as_micros()?, cancellation).await.map_err(|error| {
-            if at.is_linearizable() && error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)) {
-                lost_placement(attachment.name())
-            } else {
-                error
-            }
-        })?;
-        let capture = LogQueryCapture { attachment: Arc::downgrade(&attachment), read };
+        let capture = open_log_sql(&attachment, at, clock.as_micros()?, cancellation).await?;
         self.node.attached_database(&self.database, Some(&capture.attachment))?;
         Ok((TimeBasis::default(), Some(QueryCapture::Log(Arc::new(capture)))))
     }

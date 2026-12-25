@@ -11,7 +11,6 @@ use rtdb_database::{
 };
 use rtdb_tx::transact::Receipt;
 use rtdb_value::{
-    cut_selection::FloorHeld,
     error::{Anomaly, Result},
     labels::ReaderScope, timestamp::Timestamp,
 };
@@ -107,33 +106,6 @@ impl Attachment {
             None => self.write_read(cancellation).await.map(WriteRead::Linearizable),
         }
     }
-
-    /// Admits a catalog-only cut for SQL statement preparation: uses the local seated writer's
-    /// committed head when it covers `at` without a quorum round, otherwise [`Self::admit_query`].
-    async fn prepare_read(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
-        if at.is_linearizable() && at.cap.is_none() {
-            let local = cancellation.run_until_cancelled(async {
-                let start = self.placed.runtime_now();
-                let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
-                    return Ok(None);
-                };
-                if let Some(floor) = at.floor {
-                    match admitted.floor_held(floor) {
-                        FloorHeld::Held => {}
-                        FloorHeld::Undone(undone) => return Err(undone),
-                        FloorHeld::HeadBehind | FloorHeld::AskedBefore => return Ok(None),
-                    }
-                }
-                tracing::debug!(target: "rtdb::session::commit", local_prepare_cut = true,
-                    query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
-                Ok::<_, Anomaly>(Some(HeldRead::from(admitted)))
-            }).await.ok_or_else(interrupted)??;
-            if let Some(read) = local {
-                return Ok(read);
-            }
-        }
-        self.admit_query(at, cancellation).await
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -166,11 +138,6 @@ impl QueryPort<'_> {
     /// Optimistic write read over the local seated writer's committed head ([`Attachment::write_read_optimistic`]).
     pub async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead> {
         self.0.write_read_optimistic(cancellation).await
-    }
-
-    /// Admits a catalog-only cut for SQL statement preparation ([`Attachment::prepare_read`]).
-    pub async fn prepare_read(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead> {
-        self.0.prepare_read(at, cancellation).await
     }
 
 }

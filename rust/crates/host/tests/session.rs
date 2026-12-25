@@ -913,6 +913,18 @@ async fn transaction_metrics_distinguish_asynchronous_submission_and_failed_exec
     placed.stop().await;
 }
 
+/// A successor may have defined a table that this node's catalog lacks, so no statement is prepared against that catalog.
+#[tokio::test]
+async fn a_deposed_writer_prepares_no_statement_against_its_old_catalog() {
+    let (placed, mut session) = opened().await;
+    session.state_mut().prepare_basis().await.unwrap();
+    let _successor = placed.cell.writer(placed.database_id("rtdb"), 2).await;
+    // The session waits for its database to come back, and no longer than this test needs.
+    let prepared = tokio::time::timeout(std::time::Duration::from_secs(2), session.state_mut().prepare_basis()).await;
+    assert!(!matches!(prepared, Ok(Ok(_))), "the old writer prepared a statement");
+    drop(session);
+}
+
 #[tokio::test]
 async fn preparation_and_unchecked_reads_leave_an_undeclared_transaction_unpinned() {
     let (placed, mut session) = opened().await;
