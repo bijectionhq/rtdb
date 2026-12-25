@@ -264,7 +264,12 @@ fn control_names_follow_the_reference_identifier_rule() {
         assert_eq!(parse(source), ControlStatement::Show { name: name.into() }, "{source}");
     }
     assert_eq!(parse("SET LOCAL TIME ZONE 'Europe/Paris'"), parse("SET TRANSACTION TIME ZONE 'Europe/Paris'"));
-    assert_eq!(parse("SET LOCAL TIME ZONE DEFAULT"), parse("SET TRANSACTION TIME ZONE DEFAULT"));
+    for source in ["SET TIME ZONE DEFAULT", "SET TIME ZONE LOCAL", "SET SESSION TIME ZONE LOCAL", "SET TIMEZONE LOCAL", "RESET TIME ZONE"] {
+        assert_eq!(parse(source), ControlStatement::Reset(rtdb_plan::ResetTarget::Setting("timezone".into())), "{source}");
+    }
+    for source in ["SET LOCAL TIME ZONE DEFAULT", "SET LOCAL TIME ZONE LOCAL"] {
+        assert_eq!(parse_control(source, &Default::default()).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+    }
     assert!(matches!(parse("SET AWAIT_TOKEN = 'x'"), ControlStatement::SetAwaitToken(_)));
 }
 

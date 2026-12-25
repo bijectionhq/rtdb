@@ -1007,6 +1007,9 @@ Connect as the principal that has the rights you want.
 It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the transaction ends.
 It is refused outside a transaction, and after the first query or write of one.
 Use `SET TIME ZONE` for the session.
+`SET LOCAL TIME ZONE DEFAULT` and `SET LOCAL TIME ZONE LOCAL` are refused: they gave the zone of the session, where PostgreSQL gives that of the server.
+
+`SET TIME ZONE DEFAULT` and `SET TIME ZONE LOCAL` now return the session to the zone that it opened with. They were refused as unknown zones.
 
 === An answer that was cut off no longer reads as a whole one
 

@@ -291,28 +291,19 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
             ast::ClockTimeSetting::Default => ControlValue::Default,
             ast::ClockTimeSetting::Expr(expr) => ControlValue::Expression(expr),
         })),
-        // The zone of the open transaction alone: its commit keeps the zone of the session.
-        ast::ControlStatement::SetTimeZone { local: true, value: ast::TimeZoneSetting::Default, .. } => {
-            Ok(ControlStatement::SetTransaction(TransactionOptions { access: None, timezone: Some(ControlValue::Default) }))
+        ast::ControlStatement::SetTimeZone { local, value: ast::TimeZoneSetting::Default | ast::TimeZoneSetting::Local, span } => {
+            // The zone that the session began with. A transaction knows only the zone of the session, which may be another.
+            if local {
+                return Err(sql_error("SET LOCAL TIME ZONE requires a zone; SET TRANSACTION TIME ZONE DEFAULT takes that of the session", input, span));
+            }
+            Ok(ControlStatement::Reset(ResetTarget::Setting("timezone".into())))
         }
-        ast::ControlStatement::SetTimeZone { local, value, span } => {
-            let expr = match value {
-                ast::TimeZoneSetting::Default => ast::Expr {
-                    kind: ast::ExprKind::Literal(ast::Literal::String("DEFAULT".into())),
-                    span,
-                },
-                ast::TimeZoneSetting::Local => ast::Expr {
-                    kind: ast::ExprKind::Literal(ast::Literal::String("LOCAL".into())),
-                    span,
-                },
-                ast::TimeZoneSetting::Expr(expr) => expr,
-            };
-            Ok(if local {
-                ControlStatement::SetTransaction(TransactionOptions { access: None, timezone: Some(ControlValue::Expression(expr)) })
-            } else {
-                ControlStatement::SetTimeZone(expr)
-            })
-        }
+        ast::ControlStatement::SetTimeZone { local, value: ast::TimeZoneSetting::Expr(expr), .. } => Ok(if local {
+            // The zone of the open transaction alone: its commit keeps the zone of the session.
+            ControlStatement::SetTransaction(TransactionOptions { access: None, timezone: Some(ControlValue::Expression(expr)) })
+        } else {
+            ControlStatement::SetTimeZone(expr)
+        }),
         ast::ControlStatement::SetAwaitToken { value, .. } => Ok(ControlStatement::SetAwaitToken(value)),
         ast::ControlStatement::SetGeneric { name, values, is_default, span, .. } => {
             let param_name = name

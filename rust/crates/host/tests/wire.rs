@@ -2651,6 +2651,11 @@ async fn a_local_time_zone_ends_with_its_transaction() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     let before = rows(&client.query("SHOW TIME ZONE").await);
+    for reset in ["SET TIME ZONE DEFAULT", "SET TIME ZONE LOCAL"] {
+        client.query("SET TIME ZONE 'Asia/Tokyo'").await;
+        assert!(!tags(&client.query(reset).await).contains(&b'E'), "{reset}");
+        assert_eq!(rows(&client.query("SHOW TIME ZONE").await), before, "{reset}");
+    }
     client.query("BEGIN").await;
     assert_eq!(tags(&client.query("SET LOCAL TIME ZONE 'Asia/Tokyo'").await), b"CZ");
     assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"Asia/Tokyo".to_vec())]]);
