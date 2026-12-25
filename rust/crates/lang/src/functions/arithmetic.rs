@@ -795,6 +795,15 @@ fn unary_math_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef 
     }
 }
 
+/// A number of any leg gives a DOUBLE, and each other leg NULL.
+fn meta_double_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let legs: Vec<_> = super::operand(args, 0)?.legs().into_iter().map(|leg| match leg {
+        LogicalType::Scalar(scalar) if crate::types::is_numeric_scalar(&scalar) => LogicalType::Scalar(ScalarType::F64),
+        _ => LogicalType::Null,
+    }).collect();
+    Ok(LogicalType::join_all(&legs))
+}
+
 /// A function under SQL's rule. Only the SQL binder calls it; XTQL keeps the function of the same name without `Sql`.
 fn sql_math_def(id: ScalarId, kernel: RowFn) -> FunctionDef {
     unary_math_def(id, Nameable::SyntaxOnly, Kernel::Elementwise(kernel))
@@ -987,11 +996,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("_meta_double"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any]),
-                result: ResultRule::Derived(|args| Ok(match super::operand(args, 0)? {
-                    LogicalType::Nothing => LogicalType::Nothing,
-                    LogicalType::Scalar(scalar) if crate::types::is_numeric_scalar(scalar) => LogicalType::Scalar(ScalarType::F64),
-                    _ => LogicalType::Null,
-                })),
+                result: ResultRule::Derived(meta_double_type),
                 kernel: Kernel::Elementwise(|args, _| {
                     let [a] = args else { return Err(type_mismatch("_meta_double expects 1 argument")); };
                     if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
@@ -1086,5 +1091,22 @@ fn each_operator_gives_a_value_of_the_type_that_the_table_gives() {
                 assert_eq!(row.logical_type(), planned, "{left:?} {op:?} {right:?}");
             }
         }
+    }
+}
+
+/// (Unrun.)
+#[cfg(test)]
+#[test]
+fn the_double_of_a_nullable_number_is_planned_as_a_nullable_double() {
+    let (integer, text) = (LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
+    let double = LogicalType::Scalar(ScalarType::F64);
+    for (argument, planned) in [
+        (LogicalType::Nothing, LogicalType::Nothing),
+        (integer.clone(), double.clone()),
+        (integer.clone().maybe(), double.clone().maybe()),
+        (integer.join(&text), double.maybe()),
+        (text, LogicalType::Null),
+    ] {
+        assert_eq!(meta_double_type(&[argument]).unwrap(), planned);
     }
 }
