@@ -42,7 +42,8 @@ pub(super) enum Held {
 }
 
 /// Why a root object does not belong under its key.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misfiled {
     Position,
     Name,
@@ -109,7 +110,8 @@ impl Import {
 }
 
 /// Why a root and its checkpoint can't be put together.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Uncertified {
     /// The checkpoint names other bytes, or another position for the last erase.
     Foreign,

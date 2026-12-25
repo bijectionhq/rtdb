@@ -42,6 +42,7 @@ mod root_choice;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_evidence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_identity;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
