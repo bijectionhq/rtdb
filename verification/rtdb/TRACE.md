@@ -1339,6 +1339,7 @@ The table says what is registered. A run record says what passed.
 | [`publication_writer`](../verus/publication_writer/area.json) | 4 | 3 | `rust/crates/adapter-server/src/data/publication_step.rs` |
 | [`publish_run`](../verus/publish_run/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/writer/publish_run.rs` |
 | [`puncture_cover`](../verus/puncture_cover/area.json) | 11 | 7 | `rust/crates/keys/src/keyrings/ggm/apart.rs`, `rust/crates/keys/src/keyrings/ggm/path.rs` |
+| [`puncture_run`](../verus/puncture_run/area.json) | 4 | 12 | `rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs` |
 | [`purge_proposal`](../verus/purge_proposal/area.json) | 4 | 3 | `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs` |
 | [`purge_window`](../verus/purge_window/area.json) | 5 | 3 | `rust/crates/erasure/src/receipt/window.rs` |
 | [`quarantine_bound`](../verus/quarantine_bound/area.json) | 10 | 12 | `rust/crates/cell/src/lifecycle/dispute.rs`, `rust/crates/cell/src/lifecycle/quarantine_bound.rs`, `rust/crates/writer/src/pipeline/quarantine/bound.rs` |
@@ -1392,6 +1393,7 @@ The table says what is registered. A run record says what passed.
 | [`registers_step`](../verus/registers_step/area.json) | 5 | 3 | `rust/crates/cell-records/src/registers_step.rs` |
 | [`relay_admission`](../verus/relay_admission/area.json) | 7 | 4 | `rust/crates/cell/src/peer/relay_admission.rs` |
 | [`release_row_run`](../verus/release_row_run/area.json) | 7 | 5 | `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/release_row_run.rs` |
+| [`release_run`](../verus/release_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/region_recovery/release_run.rs` |
 | [`release_walk`](../verus/release_walk/area.json) | 8 | 10 | `rust/crates/log/src/database_scope/release_step.rs` |
 | [`repeat_ask`](../verus/repeat_ask/area.json) | 3 | 2 | `rust/crates/cell/src/control/repeat_ask.rs` |
 | [`replayed_witness`](../verus/replayed_witness/area.json) | 7 | 11 | `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/log/src/signed_time/replayed.rs`, `rust/crates/tx/src/replay/newest_fact.rs` |
