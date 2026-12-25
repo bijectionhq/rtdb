@@ -58,6 +58,15 @@ impl Interval {
         Ok(Self { lower, upper })
     }
 
+    /// `[lower, upper)`, or none for bounds in the wrong order.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        lower.0 <= upper.0 ==> (out matches Some(range) && range.ends() == (lower.0, upper.0)),
+        lower.0 > upper.0 ==> out is None,
+    ))]
+    pub fn ascending(lower: Timestamp, upper: Timestamp) -> Option<Self> {
+        if lower.0 <= upper.0 { Some(Self { lower, upper }) } else { None }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == self.ends().0))]
     pub fn lower(self) -> Timestamp { self.lower }
 

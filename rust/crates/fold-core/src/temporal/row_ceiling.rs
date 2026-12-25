@@ -29,7 +29,7 @@ pub(super) struct RowCeiling { laid: Laid, valid_times: Vec<Timestamp>, ceilings
 #[cfg(verus_keep_ghost)]
 verus! {
 
-spec fn ends_in(bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>, point: i64) -> i64 {
+pub(super) closed spec fn ends_in(bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>, point: i64) -> i64 {
     ceilings[choose|cell: int| covers(bounds, cell, point)].0
 }
 
@@ -42,7 +42,7 @@ proof fn a_cell_covers(bounds: Seq<Timestamp>, point: i64, last: int) -> (cell: 
 }
 
 /// The cell that covers a point tells when it ends.
-proof fn its_cell_tells(bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>, point: i64) -> (cell: int)
+pub(super) proof fn its_cell_tells(bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>, point: i64) -> (cell: int)
     requires valid_ceiling(bounds, ceilings), point < i64::MAX,
     ensures covers(bounds, cell, point), ends_in(bounds, ceilings, point) == ceilings[cell].0,
 {

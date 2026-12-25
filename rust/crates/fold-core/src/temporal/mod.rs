@@ -10,6 +10,7 @@ use basis::Basis;
 use repr::Coverage;
 use row_ceiling::RowCeiling;
 use row_step::{Reads, Row};
+use shown_step::{Asked, each_shown, image_of};
 
 pub mod basis;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,10 +29,13 @@ pub mod repr;
 mod row_ceiling;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shown_step;
 pub mod table_class;
 pub mod time_map;
 
 pub use label_project::project as project_label;
+pub use shown_step::ResolvedImage;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "PolygonParts", into = "PolygonParts")]
@@ -104,6 +108,11 @@ impl<'a> PolygonView<'a> {
         (first..=last).map(move |cell| {
             ceiling_step::cell_in(self.valid_times, self.system_time_ceilings, cell, (self.interval.lower(), self.interval.upper()))
         })
+    }
+
+    /// Hands `step` what `asked` shows of the version whose interval this is.
+    fn each_shown<A>(&self, asked: Asked, start: A, step: impl Fn(A, TemporalBounds) -> Result<A>) -> Result<A> {
+        each_shown(self.valid_times, self.system_time_ceilings, self.cells, asked, start, step)
     }
 
     pub fn recency(&self) -> Timestamp { range_recency(self.ranges()) }
@@ -338,13 +347,6 @@ enum HistoryCalculator {
     PointSystem(Coverage),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResolvedImage {
-    Value,
-    Absent,
-    Erased,
-}
-
 pub struct HistoryResolver {
     calculator: HistoryCalculator,
     bounds: TemporalBounds,
@@ -437,36 +439,16 @@ impl HistoryResolver {
 
     /// Emits the selected event's clipped rectangles with their disclosure state.
     /// The caller retains the input event's identity for every emitted rectangle.
-    pub fn visit_winners(
-        &mut self,
-        header: &EventHeader,
-        mut emit: impl FnMut(ResolvedImage, Rectangle) -> Result<()>,
-    ) -> Result<()> {
-        let bounds = self.bounds;
-        let clamp_valid_time = self.clamp_valid_time;
-        let mut emit_fragment = |valid_time, system_to| {
-            let image = match header.op {
-                EventOp::Put => ResolvedImage::Value,
-                EventOp::Delete => ResolvedImage::Absent,
-                EventOp::Redacted => ResolvedImage::Erased,
-                EventOp::Erase => return Ok(()),
-            };
-            if header.system_from >= system_to { return Ok(()); }
-            let system_time = Interval::new(header.system_from, system_to)?;
-            if let Some(fragment) = bounds.admit_fragment(TemporalBounds { valid_time, system_time }, clamp_valid_time) {
-                emit(image, Rectangle { valid_time: fragment.valid_time, system_time: fragment.system_time })?;
-            }
-            Ok(())
-        };
-        let emit_polygon = |polygon: PolygonView<'_>| {
-            for (valid_from, valid_to, system_to) in polygon.ranges() {
-                emit_fragment(Interval::new(valid_from, valid_to)?, system_to)?;
-            }
-            Ok(())
+    pub fn visit_winners<F: FnMut(ResolvedImage, Rectangle) -> Result<()>>(&mut self, header: &EventHeader, emit: F) -> Result<()> {
+        let asked = Asked { valid_time: header.valid_time, from: header.system_from, bounds: self.bounds, clamp: self.clamp_valid_time };
+        let image = image_of(header.op);
+        let step = |mut emit: F, fragment: TemporalBounds| -> Result<F> {
+            if let Some(image) = image { emit(image, Rectangle { valid_time: fragment.valid_time, system_time: fragment.system_time })?; }
+            Ok(emit)
         };
         match &mut self.calculator {
-            HistoryCalculator::General(calculator) => calculator.visit(header, emit_polygon).map(|_| ()),
-            HistoryCalculator::PointSystem(coverage) => coverage.visit(header, |valid_time| emit_fragment(valid_time, Timestamp::MAX)),
+            HistoryCalculator::General(calculator) => calculator.visit(header, |polygon| polygon.each_shown(asked, emit, step)).map(|_| ()),
+            HistoryCalculator::PointSystem(coverage) => coverage.visit(header, asked, emit, step).map(|_| ()),
         }
     }
 }

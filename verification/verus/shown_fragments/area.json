@@ -1,0 +1,269 @@
+{
+  "summary": "What a read over some bounds shows of one version of a row. Every point of valid and system time at which the version was shown, and that the bounds have, lies in one fragment and in no second one, and no fragment holds a point at which it was not shown. A clipped fragment stays in the bounds. Both ways to read, over the cells of a ceiling and over the covered instants at a point of system time, go through the same step. That the ceiling handed over is that of the row, and that the caller keeps each fragment, stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/temporal/mod.rs",
+    "rust/crates/fold-core/src/temporal/repr/coverage.rs"
+  ],
+  "required_functions": {
+    "proof::shown_step::cells_follow": "rust/crates/fold-core/src/temporal/shown_step.rs",
+    "proof::shown_step::a_cell_has_one_end": "rust/crates/fold-core/src/temporal/shown_step.rs",
+    "proof::shown_step::one_more_piece": "rust/crates/fold-core/src/temporal/shown_step.rs",
+    "proof::shown_step::image_of": "rust/crates/fold-core/src/temporal/shown_step.rs",
+    "proof::shown_step::piece": "rust/crates/fold-core/src/temporal/shown_step.rs",
+    "proof::shown_step::each_shown": "rust/crates/fold-core/src/temporal/shown_step.rs",
+    "proof::shown_step::each_uncovered": "rust/crates/fold-core/src/temporal/shown_step.rs",
+    "proof::laws::accounts_that_agree": "verification/verus/shown_fragments/laws.rs",
+    "proof::laws::a_version_is_shown_until_its_ceiling": "verification/verus/shown_fragments/laws.rs",
+    "proof::laws::each_point_is_shown_once": "verification/verus/shown_fragments/laws.rs",
+    "proof::laws::a_clipped_fragment_stays_in_the_bounds": "verification/verus/shown_fragments/laws.rs",
+    "proof::laws::both_ways_want_the_same": "verification/verus/shown_fragments/laws.rs",
+    "proof::laws::what_is_covered_is_not_shown": "verification/verus/shown_fragments/laws.rs"
+  },
+  "controls": {
+    "a_redacted_version_counts_as_absent": {
+      "defect": "A version whose value is gone reads as a deleted row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "EventOp::Redacted => Some(ResolvedImage::Erased),",
+          "replace": "EventOp::Redacted => Some(ResolvedImage::Absent),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "image_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fragment_is_not_clipped": {
+      "defect": "A fragment reaches past the bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "TemporalBounds { valid_time, system_time }, asked.clamp);",
+          "replace": "TemporalBounds { valid_time, system_time }, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "piece",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_that_ends_with_the_bounds_is_lost": {
+      "defect": "A version that ended after one microsecond is not shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "    if asked.from.0 >= end.0 { return None; }",
+          "replace": "    if asked.from.0 >= end.0 || asked.from.0 + 1 == end.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_cell_is_passed_over": {
+      "defect": "The walk ends before the last cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "        if cell == cells.1 {",
+          "replace": "        if cell + 1 >= cells.1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "each_shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cell_is_shown_whole": {
+      "defect": "A fragment holds instants of the cell that the version does not.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "cell_in(valid_times, ceilings, cell, (lower, upper));",
+          "replace": "cell_in(valid_times, ceilings, cell, (Timestamp(i64::MIN), upper));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "each_shown",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "what_is_still_shown_is_not_handed_on": {
+      "defect": "An instant that no newer version took over is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "        let found = piece(asked, from, to, end);\n",
+          "replace": "        let found = if end.0 == i64::MAX { None } else { piece(asked, from, to, end) };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "each_shown",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_next_part_begins_at_the_same_place": {
+      "defect": "A part that no newer version covers is shown twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "        from = ends;\n",
+          "replace": "        from = begins;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "each_uncovered",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_covered_part_is_shown": {
+      "defect": "The whole version is shown whatever covers it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "piece(asked, Timestamp(begins), Timestamp(ends), Timestamp(i64::MAX))",
+          "replace": "piece(asked, Timestamp(lower), Timestamp(ends), Timestamp(i64::MAX))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "each_uncovered",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_law_takes_the_read_as_unclipped": {
+      "defect": "The law no longer says that the read clips.",
+      "mutate": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "find": "    requires all_told(asked, until, items), asked.clamp, 0 <= i",
+          "replace": "    requires all_told(asked, until, items), 0 <= i"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "function": "a_clipped_fragment_stays_in_the_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_takes_a_version_at_the_cut_as_later": {
+      "defect": "The covered instants leave out what a newer version took over at the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "find": "covered.defines(at) == (until(at) <= asked",
+          "replace": "covered.defines(at) == (until(at) < asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "function": "both_ways_want_the_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_accounts": {
+      "defect": "The law no longer says that the accounts agree.",
+      "mutate": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "find": "    requires all_told(asked, one, items), forall|at: int| #[trigger] asked.valid_time.holds(at) ==> one(at) == other(at),",
+          "replace": "    requires all_told(asked, one, items),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "function": "accounts_that_agree",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_shows_no_version": {
+      "defect": "The law gives the start back without asking.",
+      "mutate": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "find": "    let out = each_shown(bounds, ends, cells, asked, start, step);",
+          "replace": "    let out: Result<A, E> = Ok(start);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "function": "a_version_is_shown_until_its_ceiling",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_forgets_when_a_point_was_shown": {
+      "defect": "The law asks for a point after the version ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "find": "            && asked.from.0 <= time < until(at) ==> exists",
+          "replace": "            && asked.from.0 <= time ==> exists"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "function": "each_point_is_shown_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_leaves_the_reach_open": {
+      "defect": "The law no longer says that the bounds reach the version.",
+      "mutate": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "find": "        overlap((asked.from.0, i64::MAX), asked.bounds.system_time.ends()),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "function": "what_is_covered_is_not_shown",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

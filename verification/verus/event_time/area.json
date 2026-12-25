@@ -33,7 +33,8 @@
     "proof::laws::a_clipped_fragment_stays_inside_the_request": "verification/verus/event_time/laws.rs",
     "proof::laws::one_transaction_wrote_an_event": "verification/verus/event_time/laws.rs",
     "proof::laws::an_origin_reads_back": "verification/verus/event_time/laws.rs",
-    "proof::laws::an_inclusive_end_is_held": "verification/verus/event_time/laws.rs"
+    "proof::laws::an_inclusive_end_is_held": "verification/verus/event_time/laws.rs",
+    "proof::interval::Interval::ascending": "rust/crates/value/src/time/interval.rs"
   },
   "controls": {
     "reversed_bounds": {
@@ -287,6 +288,23 @@
         {
           "file": "rust/crates/value/src/timestamp.rs",
           "function": "following_or_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bounds_in_the_wrong_order_make_a_range": {
+      "defect": "Bounds in the wrong order give an interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "if lower.0 <= upper.0 { Some(Self { lower, upper }) } else { None }",
+          "replace": "if true { Some(Self { lower, upper }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "ascending",
           "category": "postcondition not satisfied"
         }
       ]

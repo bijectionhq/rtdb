@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, valid_coverage::ValidCoverage};
+use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, TemporalBounds}, valid_coverage::ValidCoverage};
 
-use crate::temporal::{CalculatorState, basis::Basis, ceiling_size};
+use crate::temporal::{CalculatorState, basis::Basis, ceiling_size, shown_step::{Asked, each_uncovered}};
 
 /// At a fixed system-time cut, each eligible overwrite hides its entire valid-time interval.
 pub(crate) struct Coverage {
@@ -55,32 +55,23 @@ impl Coverage {
         Ok(())
     }
 
-    /// Emits the slices of valid time that no newer version of the row defines, then takes the version.
-    pub(crate) fn visit(
-        &mut self,
-        header: &EventHeader,
-        mut emit: impl FnMut(Interval) -> Result<()>,
-    ) -> Result<()> {
-        let step = self.state.classify(header)?;
-        if !step.same_entity { self.covered.clear(); }
+    /// Hands `step` what `asked` shows of the valid time that no newer version of the row defines, then takes the version.
+    pub(in crate::temporal) fn visit<A>(
+        &mut self, header: &EventHeader, asked: Asked, start: A, step: impl Fn(A, TemporalBounds) -> Result<A>,
+    ) -> Result<A> {
+        let met = self.state.classify(header)?;
+        if !met.same_entity { self.covered.clear(); }
         let valid = header.valid_time;
-        if !step.applies || header.op == EventOp::Erase || valid.is_empty() {
-            self.state.advance(header, step);
-            return Ok(());
+        if !met.applies || header.op == EventOp::Erase || valid.is_empty() {
+            self.state.advance(header, met);
+            return Ok(start);
         }
         let (lower, upper) = (valid.lower().0, valid.upper().0);
         let place = self.covered.joins(lower, upper);
         self.admit(self.covered.count() - (place.1 - place.0) + 1)?;
-        let result = (|| {
-            let mut from = lower;
-            while let Some((start, end)) = self.covered.first_uncovered(from, upper) {
-                emit(Interval::from_micros(start, end)?)?;
-                from = end;
-            }
-            Ok(())
-        })();
+        let result = each_uncovered(&self.covered, asked, start, step);
         self.covered.cover_at(lower, upper, place);
-        self.state.advance(header, step);
+        self.state.advance(header, met);
         result
     }
 }

@@ -15016,3 +15016,24 @@ verification/verus/each_entry/laws.rs	-	verus	keep	r-w2-fold	A step for one entr
 verification/verus/each_entry/laws.rs	each_entry	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
 verification/verus/each_entry/proof.rs	-	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
 verification/verus/each_entry/proof.rs	each_entry	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+rust/crates/fold-core/src/temporal/shown_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/timestamp.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/algebra/cut.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/interval_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/time/interval.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/time/event_op.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/valid_coverage.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/each_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/event_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/order_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/ceiling_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/row_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/row_ceiling.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/mod.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/repr/coverage.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+verification/verus/shown_fragments/area.json	-	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+verification/verus/shown_fragments/area.json	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+verification/verus/shown_fragments/laws.rs	-	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+verification/verus/shown_fragments/laws.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+verification/verus/shown_fragments/proof.rs	-	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+verification/verus/shown_fragments/proof.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
