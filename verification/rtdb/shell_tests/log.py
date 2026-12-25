@@ -1140,8 +1140,8 @@ class LogShellTests(ShellCase):
              "actual, expected, matches!(&record.head, Head::Cold(_)),",
              "expected, expected, true,"),
             ("a control write uses the selected basis and retains the matched tag and evidence",
-             "Some(control) if control.kind == ControlKind::Resume => ControlBasis::Resuming,",
-             "Some(control) if control.kind == ControlKind::Resume => ControlBasis::Unfenced,"),
+             "ControlKind::Resume => ControlBasis::Resuming,",
+             "ControlKind::Resume => ControlBasis::Unfenced,"),
             ("a control write uses the selected basis and retains the matched tag and evidence",
              "self.commit_head(Replaced::unsealed(&register.object), bytes, &KeepersOnRecord::nothing()).await",
              "self.commit_head(Replaced::nothing(register.object.key()), bytes, &KeepersOnRecord::nothing()).await"),
@@ -1189,7 +1189,7 @@ class LogShellTests(ShellCase):
              "&& turn.ends() && !restore::marked(bytes)"),
             ("if ending && !prior.is_some_and(restore::marked) { return Err(RegisterError::Lost); }", ""),
             ("restore::select(prior, ending)", "restore::select(prior, false)"),
-            ("if (prior.is_some_and(restore::marked) && !ending)", "if false"),
+            ("prior.is_some_and(restore::marked) && !ending, current.db == next.db,", "false, current.db == next.db,"),
         ):
             self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
 

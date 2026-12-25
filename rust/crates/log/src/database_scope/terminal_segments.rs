@@ -93,23 +93,34 @@ impl DatabaseLog {
         if *current != end {
             return Ok(TerminalSegments::Unconfirmed);
         }
-        let mut segment = match (cause, basis) {
-            (EndCause::Terminal { last: Some(last), .. }, _) => Some(LocalLink::Opened(SegmentRef::new((**last).clone()))),
+        let ended = match cause {
+            EndCause::Terminal { last: Some(_), .. } => release_step::Ended::Opened,
+            EndCause::Terminal { last: None, .. } => release_step::Ended::Parked,
+            EndCause::Split { .. } => release_step::Ended::Split,
+            EndCause::Lost { .. } => release_step::Ended::Lost,
+        };
+        let rests = match basis {
+            RootBasis::Empty => release_step::Rests::Nothing,
+            RootBasis::Fork { cap, .. } => release_step::Rests::Fork { cap: cap.0 },
+            RootBasis::Checkpoint(checkpoint) =>
+                release_step::Rests::Checkpoint { own: checkpoint.db.same_database(&self.db), through: checkpoint.through.0 },
+            RootBasis::Lost { .. } => release_step::Rests::Lost,
+        };
+        let mut segment = match (release_step::newest(ended, rests, end.0), cause, basis) {
+            (release_step::Newest::Last, EndCause::Terminal { last: Some(last), .. }, _) =>
+                Some(LocalLink::Opened(SegmentRef::new((**last).clone()))),
             // The chain has no segment of its own, but the database can still have keys: a restore of the parked birth that was
             // cancelled, given up or ended with the database installed a segment that no public head ever named.
-            (EndCause::Terminal { last: None, .. }, RootBasis::Empty) if end == Lsn(0) => None,
-            (EndCause::Terminal { last: None, .. }, RootBasis::Fork { cap, .. }) if *cap == end => None,
-            (EndCause::Terminal { last: None, .. } | EndCause::Split { .. }, RootBasis::Checkpoint(checkpoint))
-                if checkpoint.db.same_database(&self.db) && checkpoint.through == end =>
-            {
-                Some(self.describe_terminal_segment(checkpoint.genesis()).await?)
-            }
+            (release_step::Newest::Never, ..) => None,
+            (release_step::Newest::OfCheckpoint, _, RootBasis::Checkpoint(checkpoint)) =>
+                Some(self.describe_terminal_segment(checkpoint.genesis()).await?),
             // The lost segment may hold frames past `end`. They were given up with it, and its one key covers them all.
-            (EndCause::Lost { .. }, RootBasis::Lost { .. }) => match self.lost_segment(&head).await? {
+            (release_step::Newest::OfLoss, ..) => match self.lost_segment(&head).await? {
                 Some(lost) => Some(LocalLink::Opened(lost)),
                 None => return Ok(TerminalSegments::Unconfirmed),
             },
-            _ => return Ok(TerminalSegments::Unconfirmed),
+            (release_step::Newest::Unconfirmed | release_step::Newest::Last | release_step::Newest::OfCheckpoint, ..) =>
+                return Ok(TerminalSegments::Unconfirmed),
         };
         let mut through = end;
         let mut local = Vec::new();

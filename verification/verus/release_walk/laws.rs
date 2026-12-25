@@ -38,4 +38,14 @@ pub fn a_live_key_of_the_pool_is_found(chain: &Vec<(bool, bool)>) -> (found: boo
     false
 }
 
+/// A database that was split is never told to have had no segment of its own.
+fn a_split_never_had_no_segment(rests: Rests, end: u64) -> (never: bool)
+    ensures !never,
+{
+    match newest(Ended::Split, rests, end) {
+        Newest::Never => true,
+        _ => false,
+    }
+}
+
 }

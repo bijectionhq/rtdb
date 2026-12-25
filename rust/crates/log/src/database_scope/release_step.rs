@@ -77,3 +77,59 @@ pub(super) fn ends_after_base(base: u64, through: u64) -> bool {
 pub(super) fn same_duty(same_database: bool, same_segment: bool, same_members: bool) -> bool {
     same_database && same_segment && same_members
 }
+
+/// How a history ended.
+#[derive(Clone, Copy)]
+pub(super) enum Ended {
+    /// By a terminal seal of an open segment.
+    Opened,
+    /// By a terminal seal of a parked head.
+    Parked,
+    Split,
+    Lost,
+}
+
+/// What an End stands on.
+#[derive(Clone, Copy)]
+pub(super) enum Rests {
+    Nothing,
+    /// The history of another database up to `cap`.
+    Fork { cap: u64 },
+    /// `own` says that the checkpoint is of the database that ended.
+    Checkpoint { own: bool, through: u64 },
+    Lost,
+}
+
+/// Which segment of an ended database is its newest.
+pub(super) enum Newest {
+    /// The one that the seal ended.
+    Last,
+    /// The one of the checkpoint.
+    OfCheckpoint,
+    /// The one that was declared lost.
+    OfLoss,
+    /// It never had one.
+    Never,
+    /// The End doesn't say, so nothing may be concluded about its keys.
+    Unconfirmed,
+}
+
+/// The newest segment of a history that ended at `end`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Last <==> ended is Opened,
+        out is OfLoss <==> ended is Lost && rests is Lost,
+        out is OfCheckpoint <==> (ended is Parked || ended is Split) && rests == (Rests::Checkpoint { own: true, through: end }),
+        out is Never <==> ended is Parked && ((rests is Nothing && end == 0) || rests == (Rests::Fork { cap: end })),
+))]
+pub(super) fn newest(ended: Ended, rests: Rests, end: u64) -> Newest {
+    match (ended, rests) {
+        (Ended::Opened, _) => Newest::Last,
+        (Ended::Lost, Rests::Lost) => Newest::OfLoss,
+        (Ended::Parked, Rests::Nothing) => if end == 0 { Newest::Never } else { Newest::Unconfirmed },
+        (Ended::Parked, Rests::Fork { cap }) => if cap == end { Newest::Never } else { Newest::Unconfirmed },
+        (Ended::Parked | Ended::Split, Rests::Checkpoint { own, through }) =>
+            if own && through == end { Newest::OfCheckpoint } else { Newest::Unconfirmed },
+        _ => Newest::Unconfirmed,
+    }
+}

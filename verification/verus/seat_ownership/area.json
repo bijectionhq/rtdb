@@ -94,7 +94,10 @@
     "proof::laws::a_quarantined_head_admits_only_its_resolution": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_later_epoch_names_no_earlier_tenure": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_segment_the_seat_never_opened_names_it_nowhere": "verification/verus/seat_ownership/laws.rs",
-    "proof::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs"
+    "proof::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::goes_on": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::may_end": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::selects_held": "rust/crates/log/src/scoped_head/ownership.rs"
   },
   "controls": {
     "a_tenure_forgets_its_epoch": {
@@ -999,6 +1002,108 @@
         {
           "file": "rust/crates/log/src/scoped_head/ownership.rs",
           "function": "leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_roll_moves_the_tenure_to_another_node": {
+      "defect": "A roll that another node signs keeps the epoch of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "both.same_writer && both.same_node && both.left",
+          "replace": "both.same_writer && both.left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_roll_leaves_a_segment_that_it_does_not_name": {
+      "defect": "A roll replaces the head of another segment than the one it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": " && both.left == named && match",
+          "replace": " && match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_roll_opens_a_segment_that_follows_nothing": {
+      "defect": "The new segment does not name the one that the roll left.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "Some(before) => before == named,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_goes_over_a_hidden_restore": {
+      "defect": "An End replaces a head while another turn restores it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "!hidden && same_database && (!loss || open)",
+          "replace": "same_database && (!loss || open)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "may_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_database_is_declared_lost": {
+      "defect": "A loss is declared of a parked head, which has its image.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "!hidden && same_database && (!loss || open)",
+          "replace": "!hidden && same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "may_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_held_batch_is_recorded": {
+      "defect": "An End records another held batch than its order selects.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "selected == recorded && (!selected || same)",
+          "replace": "selected == recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "selects_held",
           "category": "postcondition not satisfied"
         }
       ]

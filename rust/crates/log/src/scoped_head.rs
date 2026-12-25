@@ -928,13 +928,16 @@ impl ScopedHeadRegisters {
         if record.db != *db { return Err(Refusal::InvalidBasis.into()); }
         let mut annex = self.open_annex(db, &record.annex).await.map_err(read_error)?;
         let actual = match annex.control_digest {
-            Some(control) if control.kind == ControlKind::Move => {
-                let (id, _) = self.open_move_control(db, control).await.map_err(read_error)?;
-                ControlBasis::Moving(id.as_u128())
-            }
-            Some(control) if control.kind == ControlKind::Resume => ControlBasis::Resuming,
-            Some(control) if control.kind == ControlKind::Terminal => return Err(Refusal::InvalidBasis.into()),
-            _ => ControlBasis::Unfenced,
+            None => ControlBasis::Unfenced,
+            Some(control) => match control.kind {
+                ControlKind::Move => {
+                    let (id, _) = self.open_move_control(db, control).await.map_err(read_error)?;
+                    ControlBasis::Moving(id.as_u128())
+                }
+                ControlKind::Resume => ControlBasis::Resuming,
+                ControlKind::Terminal => return Err(Refusal::InvalidBasis.into()),
+                ControlKind::Standing => ControlBasis::Unfenced,
+            },
         };
         if !annex_step::selects(
             actual, expected, matches!(&record.head, Head::Cold(_)), matches!(&record.head, Head::End { .. }),
@@ -2074,24 +2077,25 @@ impl ScopedHeadRegisters {
                 return self.commit_head(Replaced::unsealed(object), annex, &on_record).await.map(HeadObject::into_tag);
             }
             // A roll names the segment that it replaces. It is one only over that writer's own Hot head.
-            let rolls = roll.map(|segment| matches!(
-                (before.as_ref(), &next.head),
-                (
-                    Some((before, ..)),
-                    Head::Hot { writer, genesis: next_genesis, .. },
-                ) if before.db == next.db
-                    && matches!(
-                        &before.head,
-                        Head::Hot { segment: from, writer: previous, genesis: prior_genesis }
-                            if *from == segment
-                                && *previous == *writer
-                                && prior_genesis.writer_node == next_genesis.writer_node
-                    )
-                    && matches!(
-                        &next_genesis.predecessor,
-                        Predecessor::Segment { id, .. } if *id == segment
-                    )
-            ));
+            let rolls = roll.map(|segment| {
+                let rolled = match (before.as_ref(), &next.head) {
+                    (Some((before, ..)), Head::Hot { writer, genesis: next_genesis, .. }) => match &before.head {
+                        Head::Hot { segment: from, writer: previous, genesis: prior_genesis } => Some(ownership::Rolled {
+                            same_database: before.db == next.db,
+                            same_writer: *previous == *writer,
+                            same_node: prior_genesis.writer_node == next_genesis.writer_node,
+                            left: from.0,
+                            follows: match &next_genesis.predecessor {
+                                Predecessor::Segment { id, .. } => Some(id.0),
+                                _ => None,
+                            },
+                        }),
+                        Head::Cold(_) | Head::End { .. } => None,
+                    },
+                    _ => None,
+                };
+                ownership::goes_on(segment.0, rolled)
+            });
             let held_epoch = before.as_ref().map_or(0, |(_, epoch, ..)| *epoch);
             let opened = private.as_ref().map_or(next.version.0, |(.., restore_epoch)| *restore_epoch);
             let Some(epoch) = ownership::sealed_epoch(rolls, held_epoch, opened) else {
@@ -2100,11 +2104,10 @@ impl ScopedHeadRegisters {
             // No drop order ends a node's own log, so its End selects no control. The rule above admitted it.
             if matches!(&next.head, Head::End { .. }) && !own {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
-                if (prior.is_some_and(restore::marked) && !ending)
-                    || current.db != next.db
-                    || (matches!(&next.head, Head::End { cause: EndCause::Lost { .. }, .. })
-                        && !matches!(&current.head, Head::Hot { .. }))
-                {
+                if !ownership::may_end(
+                    prior.is_some_and(restore::marked) && !ending, current.db == next.db,
+                    matches!(&next.head, Head::End { cause: EndCause::Lost { .. }, .. }), matches!(&current.head, Head::Hot { .. }),
+                ) {
                     return Err(RegisterError::Lost);
                 }
                 // Two controls can name the same predecessor and held batch
@@ -2140,10 +2143,12 @@ impl ScopedHeadRegisters {
                 if selected.predecessor != current.version.0 {
                     return Err(RegisterError::Lost);
                 }
-                match (selected.held, recorded) {
-                    (None, None) => {}
-                    (Some(bytes), Some(batch)) if BatchSeal::decode(&bytes).as_ref() == Some(batch) => {}
-                    _ => return Err(RegisterError::Lost),
+                let same = match (&selected.held, recorded) {
+                    (Some(bytes), Some(batch)) => BatchSeal::decode(bytes).as_ref() == Some(batch),
+                    _ => false,
+                };
+                if !ownership::selects_held(selected.held.is_some(), recorded.is_some(), same) {
+                    return Err(RegisterError::Lost);
                 }
             }
             let born_with = match &next.head {

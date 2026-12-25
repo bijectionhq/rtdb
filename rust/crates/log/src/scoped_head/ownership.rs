@@ -234,6 +234,47 @@ impl Named {
     }
 }
 
+/// The Hot head that a roll finds and the one that it writes.
+#[derive(Clone, Copy)]
+pub(super) struct Rolled {
+    pub same_database: bool,
+    pub same_writer: bool,
+    pub same_node: bool,
+    /// The segment of the head that is replaced.
+    pub left: u128,
+    /// The segment that the new one names as the one before it.
+    pub follows: Option<u128>,
+}
+
+/// Whether a seal that rolls off `named` goes on in the tenure of the head that it replaces. `rolled` is `None` unless both
+/// heads are Hot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rolled matches Some(both) && both.same_database && both.same_writer && both.same_node
+        && both.left == named && both.follows == Some(named)),
+))]
+pub(super) fn goes_on(named: u128, rolled: Option<Rolled>) -> bool {
+    match rolled {
+        Some(both) => both.same_database && both.same_writer && both.same_node && both.left == named && match both.follows {
+            Some(before) => before == named,
+            None => false,
+        },
+        None => false,
+    }
+}
+
+/// Whether an End may go over a head. Under a restore only the End of that restore's own turn may (`hidden` is false for it).
+/// A loss is declared only of a head that was open: what is parked has its image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!hidden && same_database && (loss ==> open))))]
+pub(super) fn may_end(hidden: bool, same_database: bool, loss: bool, open: bool) -> bool {
+    !hidden && same_database && (!loss || open)
+}
+
+/// Whether an End records the held batch that its order selects: the same one, or both none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (selected == recorded && (selected ==> same))))]
+pub(super) fn selects_held(selected: bool, recorded: bool, same: bool) -> bool {
+    selected == recorded && (!selected || same)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

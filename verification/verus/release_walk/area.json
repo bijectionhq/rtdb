@@ -17,7 +17,9 @@
     "proof::release_step::may_ask": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::release_step::ends_after_base": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::laws::a_live_key_of_the_pool_is_found": "verification/verus/release_walk/laws.rs",
-    "proof::release_step::same_duty": "rust/crates/log/src/database_scope/release_step.rs"
+    "proof::release_step::same_duty": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::newest": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::laws::a_split_never_had_no_segment": "verification/verus/release_walk/laws.rs"
   },
   "controls": {
     "a_live_key_ends_the_walk_as_gone": {
@@ -118,6 +120,74 @@
         {
           "file": "rust/crates/log/src/database_scope/release_step.rs",
           "function": "same_duty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_basis_past_its_end_has_no_segment": {
+      "defect": "An End above position 0 without a basis is taken for a database that never had a segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "if end == 0 { Newest::Never } else { Newest::Unconfirmed }",
+          "replace": "Newest::Never"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_checkpoint_of_a_parent_is_the_newest_segment": {
+      "defect": "The segment of another database is taken for the newest one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "if own && through == end {",
+          "replace": "if through == end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_below_the_end_is_the_newest_segment": {
+      "defect": "A checkpoint below the end is taken for the end, so the segments between are missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "if own && through == end {",
+          "replace": "if own {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_split_is_judged_as_a_parked_end": {
+      "defect": "The law asks about a parked End.",
+      "mutate": [
+        {
+          "file": "verification/verus/release_walk/laws.rs",
+          "find": "newest(Ended::Split, rests, end)",
+          "replace": "newest(Ended::Parked, rests, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/release_walk/laws.rs",
+          "function": "a_split_never_had_no_segment",
           "category": "postcondition not satisfied"
         }
       ]
