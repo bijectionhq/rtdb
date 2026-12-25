@@ -12549,3 +12549,11 @@ verification/verus/move_order/laws.rs	-	verus	keep	r-w1-core	The order of a pool
 verification/verus/move_order/laws.rs	move_order	verus	keep	r-w1-core	The order of a pool move at the desk and the balancer: adopted only at the source's cut, refused only on the source's word, published, marked and released only after the recorded adoption, and given back only after a refusal (move_order)	design	active
 verification/verus/move_order/proof.rs	-	verus	keep	r-w1-core	The order of a pool move at the desk and the balancer: adopted only at the source's cut, refused only on the source's word, published, marked and released only after the recorded adoption, and given back only after a refusal (move_order)	design	active
 verification/verus/move_order/proof.rs	move_order	verus	keep	r-w1-core	The order of a pool move at the desk and the balancer: adopted only at the source's cut, refused only on the source's word, published, marked and released only after the recorded adoption, and given back only after a refusal (move_order)	design	active
+verification/verus/restore_floor/area.json	-	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+verification/verus/restore_floor/area.json	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+verification/verus/restore_floor/laws.rs	-	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+verification/verus/restore_floor/laws.rs	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+verification/verus/restore_floor/proof.rs	-	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+verification/verus/restore_floor/proof.rs	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+rust/crates/writer/src/pipeline/restore/floor_step.rs	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+rust/crates/writer/src/pipeline/restore.rs	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active

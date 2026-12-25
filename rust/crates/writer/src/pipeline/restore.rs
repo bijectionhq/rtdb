@@ -72,6 +72,7 @@ pub struct Restored {
 }
 
 mod attempt_run;
+mod floor_step;
 mod give_up_run;
 mod judge_step;
 mod mark_run;
@@ -80,6 +81,7 @@ mod parked_drop_run;
 mod path_step;
 mod rewind_run;
 mod show_run;
+use floor_step::FloorSource;
 use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
 use path_step::{Entry, Fit, Hidden, KeyWord, LeftOrder, Over, Resume};
@@ -2292,26 +2294,30 @@ pub(super) fn birth_evidence_missing() -> Anomaly {
 impl ForkHistory<'_> {
     pub(super) async fn restore_floor(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
         let floor = RestorableFloor::from_head(&observed.head).map_err(log_anomaly)?;
-        if floor.position > 0 { return Ok((floor, None)); }
         let meta = &self.database.require_prefix()?.transactions.head().meta;
         let root_lsn = meta.birth_root_lsn().map(|root| Lsn(root.0));
-        if let Some(predecessor) = meta.succeeds_loss() {
-            let floor = self.loss_floor(log, observed, predecessor, root_lsn.unwrap_or(Lsn(0))).await?;
-            return Ok((floor, Some(RestoreCutProof::DeclaredLoss)));
-        }
-        let Some(root_lsn) = root_lsn else { return Ok((floor, None)); };
-        if self.unwoken_birth(observed, root_lsn)? {
-            let version = meta.inherited_birth_version().ok_or_else(invalid_restore)?;
-            return self.unwoken_fork_floor(observed, version).await;
-        }
-        let birth = self.fork_birth_proof(log, observed, root_lsn).await?;
-        let fork = birth.forked(log.facts())?.ok_or_else(invalid_restore)?;
-        let cut = fork.branch().ok_or_else(invalid_restore)?;
-        if fork.child().0 != log.database().into_bytes() || meta.inherited_birth_version() != Some(cut.cut.basis.version()) {
-            return Err(invalid_restore());
-        }
-        let floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
-        Ok((floor, Some(RestoreCutProof::ForkBirth(birth.encode()?))))
+        let unwoken = root_lsn.map(|root| self.unwoken_birth(observed, root)).transpose()?.unwrap_or(false);
+        Ok(match floor_step::source(floor.position, meta.succeeds_loss().is_some(), root_lsn.is_some(), unwoken) {
+            FloorSource::Head | FloorSource::Beginning => (floor, None),
+            FloorSource::Loss => {
+                let predecessor = meta.succeeds_loss().ok_or_else(invalid_restore)?;
+                let floor = self.loss_floor(log, observed, predecessor, root_lsn.unwrap_or(Lsn(0))).await?;
+                (floor, Some(RestoreCutProof::DeclaredLoss))
+            }
+            FloorSource::Unwoken => {
+                let version = meta.inherited_birth_version().ok_or_else(invalid_restore)?;
+                self.unwoken_fork_floor(observed, version).await?
+            }
+            FloorSource::Birth => {
+                let birth = self.fork_birth_proof(log, observed, root_lsn.ok_or_else(invalid_restore)?).await?;
+                let fork = birth.forked(log.facts())?.ok_or_else(invalid_restore)?;
+                let cut = fork.branch().ok_or_else(invalid_restore)?;
+                let own = fork.child().0 == log.database().into_bytes();
+                let inherited = meta.inherited_birth_version().map(|version| version.0);
+                let position = floor_step::birth_floor(own, inherited, cut.cut.basis.version().0).ok_or_else(invalid_restore)?;
+                (RestorableFloor { position, time_micros: cut.time_micros() }, Some(RestoreCutProof::ForkBirth(birth.encode()?)))
+            }
+        })
     }
 
     fn unwoken_birth(&self, observed: &HeadObservation, root_lsn: Lsn) -> Result<bool> {

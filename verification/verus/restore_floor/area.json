@@ -1,0 +1,105 @@
+{
+  "summary": "Which record says how far back a database can be restored. A database that was born of another or succeeds a lost one is never told that it has no floor, and a birth record gives one only if it names this database and the version that the database was opened at. That the record is authentic stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::floor_step::source": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+    "proof::floor_step::birth_floor": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+    "proof::laws::an_inherited_history_has_a_floor": "verification/verus/restore_floor/laws.rs"
+  },
+  "controls": {
+    "a_fork_reaches_back_for_ever": {
+      "defect": "A fork is told that nothing left its history, so a restore below its birth is let through.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "    } else if !born {\n",
+          "replace": "    } else if born {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raised_floor_is_passed_over": {
+      "defect": "The head's floor was raised by a trim, and the birth answers in its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "    if raised > 0 {\n",
+          "replace": "    if raised > 1 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_birth_gives_the_floor": {
+      "defect": "The birth record of another child is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "if own && at == cut {",
+          "replace": "if at == cut {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "birth_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_at_another_version_gives_the_floor": {
+      "defect": "The record disagrees with the root that was opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "if own && at == cut {",
+          "replace": "if own && at <= cut {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "birth_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_history_was_inherited": {
+      "defect": "The law asks nothing of the birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "find": "    requires\n        born || succeeds_loss,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "function": "an_inherited_history_has_a_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

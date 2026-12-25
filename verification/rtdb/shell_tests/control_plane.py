@@ -4144,7 +4144,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_a_fork_restore_uses_the_folded_version_even_above_the_birth_lsn(self):
         for shell, law, original, mutant in (
             ("inherited-restore", "rewind uses the committed annex or the authenticated inherited floor",
-             "meta.inherited_birth_version() != Some(cut.cut.basis.version())", "cut.cut.basis.version.0 > edge.through.0"),
+             "let inherited = meta.inherited_birth_version().map(|version| version.0);", "let inherited = Some(cut.cut.basis.version().0);"),
             ("restore-scales", "a fork restore's proof agrees with the exact inherited version in the fold",
              "meta.inherited_birth_version() == Some(version)", "meta.birth_edge().is_some_and(|edge| version.0 <= edge.through.0)"),
             ("restore-scales", "a declared-loss restore proof is restricted to its successor and birth basis",
