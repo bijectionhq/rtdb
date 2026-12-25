@@ -26,6 +26,8 @@ mod compared;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_word;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -34,6 +36,7 @@ mod node;
 mod settled;
 pub use interval::Refused;
 pub use key::{DecimalCoeff, OrderKey, TotalF64};
+pub use key_word::Word;
 pub use local_time::{LocalTime, TimePlace};
 use node::KeyNode;
 

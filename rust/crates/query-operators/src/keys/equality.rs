@@ -1,6 +1,6 @@
 use std::{borrow::Cow, hash::{Hash, Hasher}};
 
-use rtdb_value::{error::Result, gather::{Gather, Node, gather}, order::{OrderKey, TimePlace}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, Node, gather}, order::{DecimalCoeff, OrderKey, TimePlace, Word}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}, number_word::NumberWord}};
 #[cfg(test)]
@@ -63,28 +63,35 @@ impl KeyHash {
     /// The equality the hash follows. A join or a membership test never pairs a NULL.
     pub(crate) fn equality(self) -> NullEquality { self.purpose.nulls() }
 
-    /// Every NaN shares a hash here, and not in the hashes that stored statistics keep. Both zeros share one, and a URI
-    /// hashes as its other spellings do: groups and joins put together what `=` equates.
-    pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
-        match key {
-            ScalarKey::Float(value) => number(NumberWord::double(value.to_bits())),
-            ScalarKey::Signed(value) => integer(value),
-            ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
-            key @ (ScalarKey::Null | ScalarKey::Bool(_) | ScalarKey::Text(_) | ScalarKey::Keyword(_) | ScalarKey::Bytes(_)
-                | ScalarKey::FixedBytes(_) | ScalarKey::Uuid(_) | ScalarKey::Reference(..)) => key.stored_hash(rtdb_columnar::xxhash32, 0),
+    /// The hash of a cell that a direct reader gives ([`Self::key`]).
+    pub fn scalar(self, key: ScalarKey<'_>) -> u32 { self.key(&key.order_key()) }
+
+    /// The hash of a key without members. It reads the key's [`Word`] and nothing else, and equal keys have one word
+    /// (verified `order::key_word::equal_heads_have_one_word`). A number and a URI can be written in more ways than one: a
+    /// number is read by its [`NumberWord`], with one zero and one NaN, and a URI by its normal form.
+    fn key(self, key: &OrderKey<'_>) -> u32 {
+        match key.word() {
+            Word::Absent => 0,
+            Word::Truth(true) => 17,
+            Word::Truth(false) => 19,
+            Word::Number => number(number_word(key)),
+            Word::Bytes(bytes) => rtdb_columnar::xxhash32(bytes, 0),
+            Word::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
+            Word::Time(TimePlace::At { seconds, nanos }) => fold_member(integer(seconds as i64), nanos),
+            Word::Time(TimePlace::Skipped { seconds, nanos }) => fold_member(integer(seconds as i64), nanos) ^ SKIPPED_HASH,
+            Word::One(count) => integer(count as i64),
+            Word::Two(first, second) => fold_member(integer(first), integer(second)),
+            Word::Three(first, second, third) =>
+                fold_member(fold_member(integer(first.into()), integer(second.into())), integer(third)),
+            // The walk of the members hashes a collection.
+            Word::Members => 0,
         }
     }
 
-    /// The hash of the normal form of a date or timestamp, which decides its equality ([`OrderKey::time_place`]).
+    /// The hash of a date or timestamp, by the normal form that decides its equality in the session zone.
     /// Values that cannot be placed share one hash, and comparing them reports why.
     pub(super) fn placed<'a>(self, place: impl FnOnce(ZoneId) -> Result<OrderKey<'a>>) -> u32 {
-        let Some(zone) = self.zone else { return TEMPORAL_HASH; };
-        let (seconds, nanos, kind) = match place(zone).ok().and_then(|key| key.time_place()) {
-            Some(TimePlace::At { seconds, nanos }) => (seconds, nanos, TEMPORAL_HASH),
-            Some(TimePlace::Skipped { seconds, nanos }) => (seconds, nanos, SKIPPED_HASH),
-            None => return TEMPORAL_HASH,
-        };
-        fold_member(integer(seconds as i64), nanos) ^ kind
+        self.zone.and_then(|zone| place(zone).ok()).map_or(TEMPORAL_HASH, |key| self.key(&key))
     }
 
     /// The one walk over the members is [`gather`]. A list folds them in their order. The members of a set, the entries of
@@ -106,34 +113,15 @@ impl KeyHash {
         })
     }
 
-    /// The hash of a value without members.
+    /// The hash of a value without members: that of the key by which it is compared.
     fn leaf(self, value: &Value) -> Result<u32> {
-        if let Some(key) = ScalarKey::from_value(value) { return Ok(self.scalar(key)); }
         Ok(match value {
-            // Equality reads an unsigned number at its own value.
-            Value::U8(value) => integer(i64::from(*value)),
-            Value::U16(value) => integer(i64::from(*value)),
-            Value::U32(value) => integer(i64::from(*value)),
-            Value::U64(value) => match i64::try_from(*value) {
-                Ok(value) => integer(value),
-                Err(_) => number(NumberWord::double((*value as f64).to_bits())),
-            },
-            Value::Decimal(value) => number(NumberWord::double(rtdb_columnar::decimal_double(value)?.to_bits())),
-            Value::F16(_) => self.scalar(rtdb_value::numeric::number(value).map_or(ScalarKey::Null, ScalarKey::Float)),
             Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. } =>
                 self.placed(|zone| OrderKey::from_value(value, zone)),
-            // Two units, widths or splits of one length of time are equal.
-            Value::Time { .. } | Value::Duration { .. } | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
-            | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } => match OrderKey::from_value(value, ZoneId::utc()) {
-                Ok(OrderKey::TimeNanos(nanos) | OrderKey::DurationNanos(nanos) | OrderKey::IntervalDayNanos(nanos)) => integer(nanos as i64),
-                Ok(OrderKey::IntervalYearMonth(months)) => integer(months.into()),
-                Ok(OrderKey::IntervalDayTime { days, millis }) => fold_member(integer(days.into()), integer(millis.into())),
-                Ok(OrderKey::IntervalMonthDayNano { months, days, nanos }) =>
-                    fold_member(fold_member(integer(months.into()), integer(days.into())), integer(nanos.into())),
-                _ => 0,
-            },
-            Value::Uri(_) => 0,
-            value => rtdb_columnar::hash_value(value, 0)? as u32,
+            // This refuses a decimal whose coefficient does not have its declared width.
+            Value::Decimal(value) => number(NumberWord::double(rtdb_columnar::decimal_double(value)?.to_bits())),
+            // No zone moves any other value.
+            value => self.key(&OrderKey::from_value(value, ZoneId::utc())?),
         })
     }
 }
@@ -197,6 +185,22 @@ impl Node for Keyed<'_> {
 }
 
 fn integer(value: i64) -> u32 { number(NumberWord::integer(value)) }
+
+/// What the hash reads of a number. One that is neither a 64-bit integer nor a double is read as the double nearest to it.
+fn number_word(key: &OrderKey<'_>) -> NumberWord {
+    match key {
+        OrderKey::Int(value) => match i64::try_from(*value) {
+            Ok(value) => NumberWord::integer(value),
+            Err(_) => NumberWord::double((*value as f64).to_bits()),
+        },
+        OrderKey::Float(value) => NumberWord::double(value.get().to_bits()),
+        OrderKey::Decimal { unscaled, scale } => NumberWord::double(match unscaled {
+            DecimalCoeff::I128(value) => decimal_bytes_to_f64(&value.to_be_bytes(), *scale),
+            DecimalCoeff::Bytes(bytes) => decimal_bytes_to_f64(bytes, *scale),
+        }.to_bits()),
+        _ => NumberWord::integer(0),
+    }
+}
 
 /// The hash of a number. The integer and the double that `=` puts together round to one double.
 fn number(word: NumberWord) -> u32 {

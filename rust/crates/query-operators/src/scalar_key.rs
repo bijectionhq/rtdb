@@ -1,4 +1,4 @@
-use std::convert::Infallible;
+use std::{borrow::Cow, convert::Infallible};
 use arrow_array::{
     Array, BinaryArray, BooleanArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
     cast::AsArray,
@@ -242,32 +242,35 @@ impl<'a> ScalarKey<'a> {
         (self.stored_hash(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.stored_hash(rtdb_value::murmur3::murmur3_32, seed.bloom.1) as i32)
     }
 
-    /// SQL equality of two present keys, as `OrderKey::sql_eq` decides it, or `None` where the value path decides.
+    /// SQL equality of two present keys: that of `OrderKey::sql_eq`. Two keys of one flat kind need no more than their own
+    /// `==` (verified `a_flat_key_decides_alone`).
     pub fn equal(self, other: Self) -> Option<bool> {
         match (self, other) {
             (Self::Null, _)
             | (_, Self::Null)
             | (Self::Bool(_), Self::Bool(_))
             | (Self::Signed(_), Self::Signed(_))
-            | (Self::Reference(..), Self::Reference(..))
             | (Self::Text(_), Self::Text(_))
             | (Self::Bytes(_), Self::Bytes(_)) => Some(self == other),
-            (Self::Float(left), Self::Float(right)) => Some(TotalF64::new(left) == TotalF64::new(right)),
-            (Self::Signed(left), Self::Float(right)) | (Self::Float(right), Self::Signed(left)) =>
-                OrderKey::Int(i128::from(left)).sql_eq(&OrderKey::Float(TotalF64::new(right))),
-            (Self::Signed(_) | Self::Float(_), other) | (other, Self::Signed(_) | Self::Float(_))
-                if other.byte_buffer().is_some() => Some(false),
-            (Self::Uri(left), Self::Uri(right)) => Some(UriParts::parse(left).ok()?.form() == UriParts::parse(right).ok()?.form()),
-            _ => Some(self.byte_buffer()? == other.byte_buffer()?),
+            _ => self.order_key().sql_eq(&other.order_key()),
         }
     }
 
-    fn byte_buffer(self) -> Option<&'a [u8]> {
+    /// The key as SQL's equality reads it.
+    pub(crate) fn order_key(self) -> OrderKey<'a> {
         match self {
-            Self::Text(value) | Self::Keyword(value) => Some(value.as_bytes()),
-            Self::Bytes(value) | Self::FixedBytes(value) => Some(value),
-            Self::Uuid(value) => Some(value),
-            _ => None,
+            Self::Null => OrderKey::Null,
+            Self::Bool(value) => OrderKey::Bool(value),
+            Self::Signed(value) => OrderKey::Int(i128::from(value)),
+            Self::Float(value) => OrderKey::Float(TotalF64::new(value)),
+            Self::Text(value) => OrderKey::Text(Cow::Borrowed(value)),
+            Self::Keyword(value) => OrderKey::Keyword(Cow::Borrowed(value)),
+            Self::Bytes(value) | Self::FixedBytes(value) => OrderKey::Binary(Cow::Borrowed(value)),
+            Self::Uuid(value) => OrderKey::Uuid(*value),
+            Self::Reference(ReferenceKind::Oid, value) => OrderKey::Oid(value),
+            Self::Reference(ReferenceKind::Class, value) => OrderKey::RegClass(value),
+            Self::Reference(ReferenceKind::Procedure, value) => OrderKey::RegProc(value),
+            Self::Uri(value) => OrderKey::Uri(Cow::Borrowed(value)),
         }
     }
 

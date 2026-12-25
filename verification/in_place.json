@@ -701,8 +701,10 @@
         "rtdb_value::order::key::OrderKey::family_rank": "rust/crates/value/src/order/key.rs",
         "rtdb_value::order::key::OrderKey::is_null": "rust/crates/value/src/order/key.rs",
         "rtdb_value::order::key::OrderKey::time_place": "rust/crates/value/src/order/key.rs",
+        "rtdb_value::order::key::OrderKey::word": "rust/crates/value/src/order/key_word.rs",
         "rtdb_value::order::key::bytes_of": "rust/crates/value/src/order/key.rs",
         "rtdb_value::order::key::text_of": "rust/crates/value/src/order/key.rs",
+        "rtdb_value::order::key_word::equal_heads_have_one_word": "rust/crates/value/src/order/key_word.rs",
         "rtdb_value::order::local_time::LocalTime::cmp_instant": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::LocalTime::instant": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::LocalTime::place": "rust/crates/value/src/order/local_time.rs",
@@ -2042,6 +2044,24 @@
           "file": "rust/crates/value/src/gather.rs",
           "find": "(by.says)(a.head) is Sum, (by.says)(b.head) is Sum,",
           "replace": "(by.says)(a.head) is Sum, (by.says)(b.head) is Fold,"
+        },
+        "an_absent_key_is_read_as_a_number": {
+          "function": "rtdb_value::order::key::OrderKey::word",
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "            Self::Null => Word::Absent,",
+          "replace": "            Self::Null => Word::Number,"
+        },
+        "two_intervals_are_read_by_their_days": {
+          "function": "rtdb_value::order::key::OrderKey::word",
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "Word::Two(*days as i64, *millis as i64)",
+          "replace": "Word::Two(*days as i64, 0)"
+        },
+        "a_reading_is_not_tied_to_its_zone": {
+          "function": "rtdb_value::order::key_word::equal_heads_have_one_word",
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "follows_settled(place), one_zone(a, b), !has",
+          "replace": "follows_settled(place), !has"
         }
       }
     },
