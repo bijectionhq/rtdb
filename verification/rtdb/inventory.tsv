@@ -12524,3 +12524,17 @@ verification/verus/answer_run/proof.rs	answer_run	verus	keep	r-w1-core	What the 
 rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
 rust/crates/effects/src/plan/contract.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
 rust/crates/cell/src/lifecycle/seats/restore.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+rust/crates/query-operators/src/key_kind.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/columnar/src/scalar_table.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/columnar/src/column_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/decimal_storage.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/extension/extension_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/logical/scalar_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/logical/time_unit.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/query-operators/src/flat_keys.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+verification/verus/key_kind/area.json	-	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+verification/verus/key_kind/area.json	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+verification/verus/key_kind/laws.rs	-	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+verification/verus/key_kind/laws.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+verification/verus/key_kind/proof.rs	-	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+verification/verus/key_kind/proof.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active

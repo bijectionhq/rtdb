@@ -1,0 +1,111 @@
+{
+  "summary": "The kind of a flat key from its declared type and from its column: both give one answer by the table of columns and types, and two types of one kind differ at most in the name of a time zone. So a grouping, a join and a sort compare the cells that the plan names.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/flat_keys.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key_kind::of_type": "rust/crates/query-operators/src/key_kind.rs",
+    "proof::key_kind::of_column": "rust/crates/query-operators/src/key_kind.rs",
+    "proof::laws::one_kind_is_one_type": "verification/verus/key_kind/laws.rs"
+  },
+  "controls": {
+    "a_local_time_is_an_instant": {
+      "defect": "A timestamp without a zone groups with one that has a zone.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "find": "if timezone.is_some() { Some(KeyKind::Instant(*unit)) } else { None }",
+          "replace": "Some(KeyKind::Instant(*unit))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "function": "of_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_of_local_times_is_one_of_instants": {
+      "defect": "A column of local times is read as the instants that the plan names.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "find": "ColumnKind::Timestamp { unit, zoned: true }",
+          "replace": "ColumnKind::Timestamp { unit, zoned: _ }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "function": "of_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "milliseconds_are_read_as_seconds": {
+      "defect": "A join of a column of milliseconds with one of seconds compares the bare numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "find": "column_type::TimeUnit::Millisecond => TimeUnit::Millisecond,",
+          "replace": "column_type::TimeUnit::Millisecond => TimeUnit::Second,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "function": "of_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_kind_forgets_the_unit": {
+      "defect": "Instants of all units are one kind, so one second equals one nanosecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "find": "if timezone is Some { Some(KeyKind::Instant(unit)) } else { None }",
+          "replace": "if timezone is Some { Some(KeyKind::Instant(TimeUnit::Second)) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_kind/laws.rs",
+          "function": "one_kind_is_one_type",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "function": "of_type",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "function": "of_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_are_read_as_text": {
+      "defect": "A text and a byte string with the same bytes are one key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "find": "ColumnKind::Binary => KeyKind::Binary,",
+          "replace": "ColumnKind::Binary => KeyKind::Utf8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/key_kind.rs",
+          "function": "of_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -12,32 +12,18 @@ use arrow_array::types::{
 };
 use arrow_array::{Array, BinaryArray, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::NullBuffer;
-use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
-use rtdb_columnar::Column;
-use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
+use rtdb_columnar::{Column, column_type::ColumnKind};
+use rtdb_value::logical::{LogicalType, TimeUnit};
 
+pub(crate) use crate::key_kind::KeyKind;
+use crate::key_kind;
 use crate::reduction::without_nullability;
 use crate::slot_table::{bytes_hash, word_hash};
-
-/// What the cells of a key column stand for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum KeyKind {
-    I64,
-    /// A timestamp with a time zone.
-    Instant(TimeUnit),
-    Bool,
-    Utf8,
-    Binary,
-}
 
 impl KeyKind {
     pub(crate) fn of(logical: &LogicalType) -> Option<Self> {
         match without_nullability(logical) {
-            LogicalType::Scalar(ScalarType::I64) => Some(Self::I64),
-            LogicalType::Scalar(ScalarType::Bool) => Some(Self::Bool),
-            LogicalType::Scalar(ScalarType::Utf8) => Some(Self::Utf8),
-            LogicalType::Scalar(ScalarType::Binary) => Some(Self::Binary),
-            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: Some(_) }) => Some(Self::Instant(*unit)),
+            LogicalType::Scalar(scalar) => key_kind::of_type(scalar),
             _ => None,
         }
     }
@@ -104,21 +90,19 @@ impl<'a> KeyColumn<'a> {
     /// The cells of a flat column of `len` rows and their kind. A column of the null type has no kind and fits any.
     pub(crate) fn bind(column: &'a Column, len: usize) -> Option<(Option<KeyKind>, Self)> {
         let (array, logical) = flat(column, len)?;
-        let (kind, cells) = match array.data_type() {
-            DataType::Null => return Some((None, Self::Nulls)),
-            DataType::Int64 => (KeyKind::I64, integers::<Int64Type>(array)?),
-            DataType::Timestamp(ArrowTimeUnit::Second, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Second), integers::<TimestampSecondType>(array)?),
-            DataType::Timestamp(ArrowTimeUnit::Millisecond, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Millisecond), integers::<TimestampMillisecondType>(array)?),
-            DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Microsecond), integers::<TimestampMicrosecondType>(array)?),
-            DataType::Timestamp(ArrowTimeUnit::Nanosecond, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Nanosecond), integers::<TimestampNanosecondType>(array)?),
-            DataType::Boolean => (KeyKind::Bool, Self::Bool(array.as_any().downcast_ref()?)),
-            DataType::Utf8 => (KeyKind::Utf8, Self::Utf8(array.as_any().downcast_ref()?)),
-            DataType::Binary => (KeyKind::Binary, Self::Binary(array.as_any().downcast_ref()?)),
-            _ => return None,
+        let column = ColumnKind::of(array.data_type())?;
+        if column == ColumnKind::Null { return Some((None, Self::Nulls)); }
+        let kind = key_kind::of_column(column)?;
+        // Each reader takes an array of its own type and no other.
+        let cells = match kind {
+            KeyKind::I64 => integers::<Int64Type>(array)?,
+            KeyKind::Instant(TimeUnit::Second) => integers::<TimestampSecondType>(array)?,
+            KeyKind::Instant(TimeUnit::Millisecond) => integers::<TimestampMillisecondType>(array)?,
+            KeyKind::Instant(TimeUnit::Microsecond) => integers::<TimestampMicrosecondType>(array)?,
+            KeyKind::Instant(TimeUnit::Nanosecond) => integers::<TimestampNanosecondType>(array)?,
+            KeyKind::Bool => Self::Bool(array.as_any().downcast_ref()?),
+            KeyKind::Utf8 => Self::Utf8(array.as_any().downcast_ref()?),
+            KeyKind::Binary => Self::Binary(array.as_any().downcast_ref()?),
         };
         if logical.is_some_and(|logical| KeyKind::of(logical) != Some(kind)) { return None; }
         Some((Some(kind), cells))
