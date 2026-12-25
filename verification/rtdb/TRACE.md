@@ -1323,7 +1323,7 @@ The table says what is registered. A run record says what passed.
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity/src/pool_role.rs` |
 | [`position_holder`](../verus/position_holder/area.json) | 2 | 3 | `rust/crates/fold-core/src/ancestry.rs` |
 | [`predecessor_step`](../verus/predecessor_step/area.json) | 10 | 15 | `rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs` |
-| [`primary_walk`](../verus/primary_walk/area.json) | 84 | 40 | `rust/crates/format/src/key_bound.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/lex.rs` |
+| [`primary_walk`](../verus/primary_walk/area.json) | 105 | 56 | `rust/crates/fold-persisted/src/persisted/read_set/waiting.rs`, `rust/crates/format/src/key_bound.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/near_list.rs` |
 | [`probe_rows`](../verus/probe_rows/area.json) | 11 | 12 | `rust/crates/columnar/src/probe_rows.rs` |
 | [`publication_step`](../verus/publication_step/area.json) | 9 | 9 | `rust/crates/writer/src/pipeline/writer/publication_step.rs` |
 | [`publication_told`](../verus/publication_told/area.json) | 6 | 7 | `rust/crates/writer/src/pipeline/writer/publication_told.rs` |

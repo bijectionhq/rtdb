@@ -1,5 +1,5 @@
 {
-  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the steps of a seek and of the exact point route, the point range, the narrowing by id conditions, the staged rows of a page, the windows of a unit, how a page ends and what a continuation still owes. lex_native::compare is a trusted library specification.",
+  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the ordered list of the keys that wait, the steps of a seek and of the exact point route, the point range, the narrowing by id conditions, the staged rows of a page, the windows of a unit, how a page ends and what a continuation still owes. lex_native::compare is a trusted library specification.",
   "caller_sources": [
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/seek.rs",
@@ -97,7 +97,28 @@
     "proof::key_bound::payload": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::in_payload": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::a_range_of_one_type": "rust/crates/format/src/key_bound.rs",
-    "proof::key_bound::precedes": "rust/crates/format/src/key_bound.rs"
+    "proof::key_bound::precedes": "rust/crates/format/src/key_bound.rs",
+    "proof::near_list::through": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::a_tie_leads_as_its_twin": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::ties_chain": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::held_but_the_last": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::held_with_one_more": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::join": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::arrange": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::take": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::cut_to": "rust/crates/value/src/near_list.rs",
+    "proof::waiting::comes_before_what_does_not": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::a_walk_orders_its_keys": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::is_ahead": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::may_give": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::first_head": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::Waiting::new": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::Waiting::len": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::Waiting::join": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::Waiting::settled": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::Waiting::take": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::waiting::Waiting::give_up": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::laws::the_next_settled_keys_resolve": "verification/verus/primary_walk/laws.rs"
   },
   "controls": {
     "point_end_skips_ids": {
@@ -776,6 +797,278 @@
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_of_whole_numbers_is_one_of_payloads": {
+      "defect": "A range of ids that are not bytes is compared with the ends of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "    if tag != string && tag != binary { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_waiting_key_is_lost_as_others_join": {
+      "defect": "Each key that waits takes a new one with it as it is passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "find": "if twin { let _ = other.pop(); }",
+          "replace": "let _ = other.pop();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "function": "join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_waits_twice": {
+      "defect": "A key that waits already joins once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "find": "let twin = held_first && !test(&list[list.len() - 1], &other[other.len() - 1]);",
+          "replace": "let twin = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "function": "join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_items_are_left_as_they_came": {
+      "defect": "A list of two items is taken for ordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "find": "if items.len() <= 1 {",
+          "replace": "if items.len() <= 2 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "function": "arrange",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_item_is_taken_at_most": {
+      "defect": "Only the first of the items asked for is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "find": "while out.len() < count {",
+          "replace": "while out.len() < count && out.len() < 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_nearest_items_are_cut_off": {
+      "defect": "A list that is cut keeps the wrong number of items.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "find": "let gone = if keep < list.len() { list.len() - keep } else { 0 };",
+          "replace": "let gone = if keep < list.len() { keep } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "function": "cut_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_identities_of_one_key_are_one": {
+      "defect": "Two identities of one key tie, so one of them is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "Ordering::Equal => precedes(reverse, left.1.as_slice(), right.1.as_slice()),",
+          "replace": "Ordering::Equal => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "is_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_after_the_first_given_up_is_given_out": {
+      "defect": "A walk that gave keys up gives out the ones behind them.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "Some(end) => precedes(reverse, handle, end),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "may_give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_live_run_goes_first": {
+      "defect": "The live key of the first run is taken whatever the others hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "if sooner { first = Some(at); }",
+          "replace": "if first.is_none() { first = Some(at); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "first_head",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_key_that_is_not_settled_is_given_out": {
+      "defect": "One key more than the settled ones is given out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "live, end) { return count; }",
+          "replace": "live, end) { return count + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_list_goes_the_other_way": {
+      "defect": "The list of a walk is made for the other direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "Self { reverse, items: Vec::new() }",
+          "replace": "Self { reverse: !reverse, items: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_number_of_waiting_keys_is_one_short": {
+      "defect": "The list tells that nothing waits where keys do.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "-> usize { self.items.len() }",
+          "replace": "-> usize { if self.items.len() == 1 { 0 } else { self.items.len() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_keys_do_not_join": {
+      "defect": "The keys of a page are ordered and then forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "near_list::join(&mut self.items, more, test);",
+          "replace": "let _ = more;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_settled_key_is_left_behind": {
+      "defect": "A walk takes one key where it settled more.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "near_list::take(&mut self.items, count)",
+          "replace": "near_list::take(&mut self.items, if count > 1 { 1 } else { count })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_keys_that_are_given_up_are_the_next_ones": {
+      "defect": "A walk keeps no key where it was to keep some.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "find": "near_list::cut_to(&mut self.items, keep)",
+          "replace": "near_list::cut_to(&mut self.items, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+          "function": "give_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_keys_resolve_in_the_other_direction": {
+      "defect": "The settled keys come after the ones that are left.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "    ensures resolves(reverse, seek, batch),\n{\n    assert forall|key: Seq<u8>, other",
+          "replace": "    ensures resolves(!reverse, seek, batch),\n{\n    assert forall|key: Seq<u8>, other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "the_next_settled_keys_resolve",
           "category": "postcondition not satisfied"
         }
       ]

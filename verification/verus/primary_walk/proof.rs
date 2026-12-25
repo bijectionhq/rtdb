@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_format;
 
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
@@ -35,6 +36,12 @@ pub mod key_walk;
 
 #[path = "../../../rust/crates/typed/src/primary_order.rs"]
 pub mod primary_order;
+
+#[path = "../../../rust/crates/value/src/near_list.rs"]
+pub mod near_list;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/waiting.rs"]
+pub mod waiting;
 
 mod page_statement;
 

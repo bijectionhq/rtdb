@@ -789,7 +789,7 @@ impl<'a> Reader<'a> {
                 entries.push(found);
                 continue;
             }
-            let mut waiting = BTreeSet::<(Vec<u8>, Iid)>::new();
+            let mut waiting = Vec::<(Vec<u8>, Iid)>::new();
             let mut live_runs = Vec::new();
             if ordered_live {
                 let (lo, hi) = seek.payload().ok_or_else(miss)?;
@@ -798,13 +798,13 @@ impl<'a> Reader<'a> {
                     let reverse = seek.reverse;
                     live_runs.push(std::iter::from_fn(move || {
                         if reverse { keys.next_back() } else { keys.next() }
-                    }).peekable());
+                    }));
                 }
             }
             for (id, iid) in &live {
                 if let Some(nominee) = seek.nominee(table, id, *iid)? {
                     hold.add(nominee.0.len())?;
-                    waiting.insert(nominee);
+                    waiting.push(nominee);
                 }
             }
             let mut pages = Vec::new();

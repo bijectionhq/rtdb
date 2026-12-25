@@ -153,6 +153,9 @@ pub mod logical;
 pub mod murmur3;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod nearest_integer;
+#[allow(clippy::indexing_slicing, clippy::len_zero, reason = "Verus proves every index in bounds, over the length.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod near_list;
 #[cfg(feature = "arrow")]
 pub mod numeric;
 #[cfg(feature = "arrow")]

@@ -91,17 +91,20 @@ fn missing_identity_cannot_drain_a_bounded_nomination() {
 fn settlement_waits_for_both_live_and_page_ties_in_each_direction() {
     let binary = |key| EntityId::Binary(vec![key]);
     let range = TypedRange::between(&binary(1), Some(&binary(9))).unwrap();
-    let pending = [2, 4, 6].map(|key| (binary(key).handle_bytes(), Iid::MIN)).into_iter().collect();
+    let pending = [2, 4, 6].map(|key| (binary(key).handle_bytes(), Iid::MIN.0));
     let overlap = (vec![4], vec![4]);
     for reverse in [false, true] {
         let seek = KeySeek { range: &range, reverse, wanted: Some(3) };
+        let mut waiting = super::waiting::Waiting::new(reverse);
+        waiting.join(pending.to_vec());
+        let settled = |room, following: Option<Option<&(Vec<u8>, Vec<u8>)>>, live: Option<&[u8]>| waiting.settled(room, seek.ends(following), live, None);
         let first = [if reverse { 6 } else { 2 }];
-        assert_eq!(seek.settled_prefix(&pending, 3, Some(None), None, None), 0);
-        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), Some(&first), None), 0);
-        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), None, None), 1);
-        assert_eq!(seek.settled_prefix(&pending, 3, None, Some(&[4]), None), 1);
-        assert_eq!(seek.settled_prefix(&pending, 2, None, None, None), 2);
-        assert_eq!(seek.settled_prefix(&pending, 3, None, None, None), 3);
+        assert_eq!(settled(3, Some(None), None), 0);
+        assert_eq!(settled(3, Some(Some(&overlap)), Some(&first)), 0);
+        assert_eq!(settled(3, Some(Some(&overlap)), None), 1);
+        assert_eq!(settled(3, None, Some(&[4])), 1);
+        assert_eq!(settled(2, None, None), 2);
+        assert_eq!(settled(3, None, None), 3);
     }
 }
 

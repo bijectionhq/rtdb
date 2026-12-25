@@ -57,31 +57,19 @@ impl KeySeek<'_> {
         }
     }
 
-    /// Recompute after each nomination. Equal live keys and equal truncated
-    /// page bounds can still change the history at the boundary. No key from `end` on is settled.
-    pub(super) fn settled_prefix(
-        &self, candidates: &BTreeSet<(Vec<u8>, Iid)>, room: usize,
-        following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>, end: Option<&[u8]>,
-    ) -> usize {
-        let settled = |(key, _): &&(Vec<u8>, Iid)| {
-            self.settled(key, following, next_live) && end.is_none_or(|end| leads(self.reverse, key, end))
-        };
-        if self.reverse {
-            candidates.iter().rev().take(room).take_while(settled).count()
-        } else {
-            candidates.iter().take(room).take_while(settled).count()
-        }
-    }
-
     /// Whether no page from `following` on and no live key from `next_live` on can hold a key at or before the typed
     /// `key` in the walk's direction. A range across types settles nothing before its last page: page bounds hold
-    /// payloads, which do not order it.
+    /// payloads, which do not order it. Nor is a key settled from `end` on, the first that a walk gave up.
     pub(super) fn settled(
-        &self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>,
+        &self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>, end: Option<&[u8]>,
     ) -> bool {
+        super::waiting::may_give(self.reverse, key, self.ends(following), next_live, end)
+    }
+
+    /// The bounds of the first unread page, where they order the keys of this range.
+    pub(super) fn ends<'p>(&self, following: Option<Option<&'p (Vec<u8>, Vec<u8>)>>) -> Option<Option<(&'p [u8], &'p [u8])>> {
         let ordered = self.payload().is_some();
-        let following = following.map(|page| page.filter(|_| ordered).map(slices));
-        rtdb_format::key_bound::settles(self.reverse, key.get(1..).unwrap_or_default(), following, next_live)
+        following.map(|page| page.filter(|_| ordered).map(slices))
     }
 }
 
@@ -91,16 +79,6 @@ pub(super) fn leads(reverse: bool, key: &[u8], other: &[u8]) -> bool {
 }
 
 pub(super) fn slices((min, max): &(Vec<u8>, Vec<u8>)) -> (&[u8], &[u8]) { (min.as_slice(), max.as_slice()) }
-
-pub(super) fn next_live_key<'a>(
-    runs: &mut [std::iter::Peekable<impl Iterator<Item = (&'a [u8], Iid)>>], reverse: bool,
-) -> Option<(usize, &'a [u8], Iid)> {
-    runs.iter_mut().enumerate().filter_map(|(run, keys)| {
-        keys.peek().map(|&(key, iid)| (run, key, iid))
-    }).min_by(|(_, left, _), (_, right, _)| {
-        if reverse { right.cmp(left) } else { left.cmp(right) }
-    })
-}
 
 pub(super) const SEEK_HISTORY_BATCH: usize = 256;
 

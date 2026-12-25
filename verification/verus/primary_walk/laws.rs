@@ -4,6 +4,8 @@ use crate::key_walk::{after_row, apart, holds, leads, owed, KeyIs, WindowEnd};
 use crate::lex;
 use crate::page_statement::{reports_every, reports_only};
 use crate::primary_order::{Coordinate, precedes_in};
+use crate::near_list;
+use crate::waiting::{ahead, body_of, Named};
 use vstd::prelude::*;
 
 verus! {
@@ -436,6 +438,41 @@ pub proof fn a_key_that_shows_nothing_ends_a_page(
 {
     if on_page(seek.pages, key) || seek.live.contains(key) {
         a_settled_candidate_leads(reverse, stored, seek, end, key);
+    }
+}
+
+// LAW PRIMARY-WALK-25. The settled keys that stand next in the list of waiting keys resolve together: each is settled, and each
+// comes before every key that is left. `Waiting::settled` counts them and `Waiting::take` takes them. No later step
+// takes one back, since a settled key comes before all that an unread page or a live run holds (law 4).
+pub proof fn the_next_settled_keys_resolve(
+    reverse: bool, seek: Seek, waiting: Seq<Named>, count: int, tag: u8, batch: Set<Seq<u8>>,
+)
+    requires
+        near_list::is_near(waiting, ahead(reverse)), 0 <= count <= waiting.len(),
+        forall|i: int| 0 <= i < waiting.len() ==> (#[trigger] waiting[i]).0@ == seq![tag] + body_of(waiting[i].0@),
+        forall|key: Seq<u8>| #[trigger] seek.waiting.contains(key) <==>
+            exists|i: int| 0 <= i < waiting.len() && body_of((#[trigger] waiting[i]).0@) == key,
+        forall|key: Seq<u8>| #[trigger] batch.contains(key) <==>
+            exists|i: int| waiting.len() - count <= i < waiting.len() && body_of((#[trigger] waiting[i]).0@) == key,
+        forall|i: int| waiting.len() - count <= i < waiting.len()
+            ==> settles(reverse, body_of((#[trigger] waiting[i]).0@), bounds(seek.pages), seek.live),
+    ensures resolves(reverse, seek, batch),
+{
+    assert forall|key: Seq<u8>, other: Seq<u8>| #[trigger] batch.contains(key) && #[trigger] seek.waiting.contains(other)
+        && !batch.contains(other) implies leads(reverse, key, other) by {
+        let i = choose|i: int| waiting.len() - count <= i < waiting.len() && body_of((#[trigger] waiting[i]).0@) == key;
+        let j = choose|j: int| 0 <= j < waiting.len() && body_of((#[trigger] waiting[j]).0@) == other;
+        assert(j < waiting.len() - count);
+        assert(near_list::leads(ahead(reverse), waiting[i], waiting[j]));
+        lex::shifted(seq![tag], key, other);
+        lex::shifted(seq![tag], other, key);
+        assert(key != other);
+        if waiting[i].0@ == waiting[j].0@ { assert(body_of(waiting[i].0@) == body_of(waiting[j].0@)); }
+    }
+    assert forall|key: Seq<u8>| #[trigger] batch.contains(key)
+        implies seek.waiting.contains(key) && settles(reverse, key, bounds(seek.pages), seek.live) by {
+        let i = choose|i: int| waiting.len() - count <= i < waiting.len() && body_of((#[trigger] waiting[i]).0@) == key;
+        assert(body_of(waiting[i].0@) == key);
     }
 }
 
