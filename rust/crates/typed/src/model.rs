@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_index::total::Overflow;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod charge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared_name;
 mod index_value;
@@ -311,17 +314,17 @@ impl Value {
     pub fn charged_bytes(&self) -> usize {
         match self {
             Self::Null => 0,
-            Self::Bool(_) => 1,
-            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => 8,
+            Self::Bool(_) => charge::BOOL,
+            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => charge::WORD,
             Self::Utf8(text) => text.len(),
             Self::Binary(bytes) | Self::Id(bytes) => bytes.len(),
-            Self::Vector(items) => items.len().saturating_mul(4),
-            Self::Point { .. } => 16,
+            Self::Vector(items) => charge::vector(items.len()),
+            Self::Point { .. } => charge::POINT,
             Self::Geometry(wkb) => wkb.len(),
-            Self::Decimal { .. } => 17,
-            Self::List(items) => items.iter().fold(0, |bytes, item| bytes.saturating_add(item.charged_bytes())),
+            Self::Decimal { .. } => charge::DECIMAL,
+            Self::List(items) => items.iter().fold(0, |bytes, item| charge::plus(bytes, item.charged_bytes())),
             Self::Struct(fields) => fields.iter()
-                .fold(0, |bytes, (name, value)| bytes.saturating_add(name.len()).saturating_add(value.charged_bytes())),
+                .fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes())),
         }
     }
 }
@@ -1013,12 +1016,9 @@ impl Row {
     /// The key and value bytes a submit's envelope charges each time a put names this row (`AppendEnvelope`): its
     /// storage key, its units, its valid time and expiry, and every column's name and value.
     pub fn charged_bytes(&self) -> usize {
-        let key = self.place.len().saturating_add(self.id.len()).saturating_add(2);
-        let units = self.units.iter().fold(0usize, |bytes, unit| bytes.saturating_add(unit.len()));
-        let times = 16usize.saturating_add(if self.expires.is_some() { 8 } else { 0 });
-        let columns = self.columns.iter()
-            .fold(0usize, |bytes, (name, value)| bytes.saturating_add(name.len()).saturating_add(value.charged_bytes()));
-        key.saturating_add(units).saturating_add(times).saturating_add(columns)
+        let units = self.units.iter().fold(0, |bytes, unit| charge::plus(bytes, unit.len()));
+        let columns = self.columns.iter().fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes()));
+        charge::row(self.place.len(), self.id.len(), units, self.expires.is_some(), columns)
     }
 
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.

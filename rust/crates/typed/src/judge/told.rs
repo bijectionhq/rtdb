@@ -4,7 +4,8 @@
 //! writes ended, and [`Told::state`] of each deadline is what those steps say.
 #![allow(unexpected_cfgs)]
 
-use super::{removals::{Gone, Names, Takes, is_told, names}, seen::Seen};
+use super::removals::{Gone, Names, Takes, is_told, names};
+use crate::seen::Seen;
 #[cfg(verus_keep_ghost)]
 use super::removals::{self, Step, asked, tells, then};
 #[cfg(verus_keep_ghost)]

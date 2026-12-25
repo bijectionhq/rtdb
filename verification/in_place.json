@@ -3580,6 +3580,9 @@
         "rtdb_typed::judge::seen::Seen::enter": "rust/crates/typed/src/judge/seen.rs",
         "rtdb_typed::judge::seen::Seen::holds": "rust/crates/typed/src/judge/seen.rs",
         "rtdb_typed::judge::seen::Seen::new": "rust/crates/typed/src/judge/seen.rs",
+        "rtdb_typed::seen::Seen::enter": "rust/crates/typed/src/seen.rs",
+        "rtdb_typed::seen::Seen::holds": "rust/crates/typed/src/seen.rs",
+        "rtdb_typed::seen::Seen::new": "rust/crates/typed/src/seen.rs",
         "rtdb_typed::judge::staging::renewal": "rust/crates/typed/src/judge/staging.rs",
         "rtdb_typed::judge::staging::stop": "rust/crates/typed/src/judge/staging.rs",
         "rtdb_typed::judge::told::Told::asks": "rust/crates/typed/src/judge/told.rs",
@@ -3771,6 +3774,14 @@
         "rtdb_typed::maintained::window_step::certified": "rust/crates/typed/src/maintained/window_step.rs",
         "rtdb_typed::maintained::window_step::place": "rust/crates/typed/src/maintained/window_step.rs",
         "rtdb_typed::maintained::window_step::placed_entry": "rust/crates/typed/src/maintained/window_step.rs",
+        "rtdb_typed::model::charge::compared": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::charge::distinct": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::charge::named": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::charge::ordered": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::charge::plus": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::charge::row": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::charge::same_bytes": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::charge::vector": "rust/crates/typed/src/model/charge.rs",
         "rtdb_typed::model::declared_name::is_declared": "rust/crates/typed/src/model/declared_name.rs",
         "rtdb_typed::model::valid_time::ValidTime::beside": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::ValidTime::contains": "rust/crates/typed/src/model/valid_time.rs",
@@ -4768,14 +4779,14 @@
           "replace": "            reseals_one(ledger, held@, span, at, join, cuts@, stretches@, runs@, out@, n, old);\n        }\n    }\n    Vec::new()\n}"
         },
         "met_key_is_not_kept": {
-          "function": "rtdb_typed::judge::seen::Seen::enter",
-          "file": "rust/crates/typed/src/judge/seen.rs",
+          "function": "rtdb_typed::seen::Seen::enter",
+          "file": "rust/crates/typed/src/seen.rs",
           "find": "        self.0.insert(key);\n",
           "replace": ""
         },
         "no_key_was_met": {
-          "function": "rtdb_typed::judge::seen::Seen::holds",
-          "file": "rust/crates/typed/src/judge/seen.rs",
+          "function": "rtdb_typed::seen::Seen::holds",
+          "file": "rust/crates/typed/src/seen.rs",
           "find": "        found\n    }",
           "replace": "        false\n    }"
         },
@@ -4874,6 +4885,54 @@
           "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
           "find": "self.changes.insert(at, sum);",
           "replace": "self.changes.insert(at, change);"
+        },
+        "row_charge_wraps_past_the_greatest_sum": {
+          "function": "rtdb_typed::model::charge::plus",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "        None => usize::MAX,\n    }\n}\n\n/// A row with",
+          "replace": "        None => 0,\n    }\n}\n\n/// A row with"
+        },
+        "row_charge_omits_the_expiry": {
+          "function": "rtdb_typed::model::charge::row",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "if expires { 24 } else { 16 }",
+          "replace": "if expires { 16 } else { 16 }"
+        },
+        "column_charge_omits_its_name": {
+          "function": "rtdb_typed::model::charge::named",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "plus(plus(sum, name), value)",
+          "replace": "plus(plus(sum, 0), value)"
+        },
+        "vector_charge_wraps": {
+          "function": "rtdb_typed::model::charge::vector",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "        None => usize::MAX,\n    }\n}\n\n/// How many units",
+          "replace": "        None => 0,\n    }\n}\n\n/// How many units"
+        },
+        "repeated_unit_is_charged_twice": {
+          "function": "rtdb_typed::model::charge::compared",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "                found = true;",
+          "replace": "                found = false;"
+        },
+        "unit_of_a_long_list_is_not_charged": {
+          "function": "rtdb_typed::model::charge::ordered",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "            total = plus(total, unit.len());",
+          "replace": "            total = plus(total, 0);"
+        },
+        "unit_lists_of_equal_length_are_equal": {
+          "function": "rtdb_typed::model::charge::same_bytes",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "matches!(a.cmp(b), Ordering::Equal)",
+          "replace": "a.len() == b.len()"
+        },
+        "unit_choice_charges_nothing": {
+          "function": "rtdb_typed::model::charge::distinct",
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "{ compared(units) } else",
+          "replace": "{ 0 } else"
         }
       }
     },

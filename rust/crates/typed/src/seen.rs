@@ -1,4 +1,4 @@
-//! The keys that a batch has met, each once.
+//! The keys that a walk has met, each once.
 #![allow(unexpected_cfgs)]
 
 use std::collections::BTreeSet;
@@ -8,17 +8,17 @@ use rtdb_value::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::*};
 
-pub(super) struct Seen<K>(BTreeSet<K>);
+pub(crate) struct Seen<K>(BTreeSet<K>);
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
 impl<K: Ord> Seen<K> {
     /// The set was built under the order of its keys.
-    pub(super) closed spec fn stands(self) -> bool { btree_set_inv(&self.0) }
+    pub(crate) closed spec fn stands(self) -> bool { btree_set_inv(&self.0) }
 
     /// A key that compares equal to `key` was met.
-    pub(super) closed spec fn has(self, key: K) -> bool { exists|k: K| #[trigger] self.0@.contains(k) && same(k, key) }
+    pub(crate) closed spec fn has(self, key: K) -> bool { exists|k: K| #[trigger] self.0@.contains(k) && same(k, key) }
 }
 
 }
@@ -26,13 +26,13 @@ impl<K: Ord> Seen<K> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K: Ord> Seen<K> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(), forall|key: K| !#[trigger] out.has(key)))]
-    pub(super) fn new() -> Self { Self(BTreeSet::new()) }
+    pub(crate) fn new() -> Self { Self(BTreeSet::new()) }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires obeys_cmp::<K>(), self.stands(),
         ensures out == self.has(*key),
     ))]
-    pub(super) fn holds(&self, key: &K) -> bool {
+    pub(crate) fn holds(&self, key: &K) -> bool {
         let found = self.0.contains(key);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -55,7 +55,7 @@ impl<K: Ord> Seen<K> {
         requires obeys_cmp::<K>(), old(self).stands(),
         ensures final(self).stands(), forall|k: K| #[trigger] final(self).has(k) == (old(self).has(k) || same(key, k)),
     ))]
-    pub(super) fn enter(&mut self, key: K) {
+    pub(crate) fn enter(&mut self, key: K) {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *self; let ghost entered = key; }
         self.0.insert(key);

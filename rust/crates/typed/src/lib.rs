@@ -34,6 +34,8 @@ pub mod text;
 pub mod temporal_join;
 pub mod total_basis;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seen;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shown_sum;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod total_rule;

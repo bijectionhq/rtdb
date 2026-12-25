@@ -46,8 +46,6 @@ mod removals;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replaced;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod seen;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told;

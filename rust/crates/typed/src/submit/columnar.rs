@@ -7,13 +7,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow_array::{
-    Array, BinaryArray, BooleanArray, Decimal128Array, FixedSizeListArray, Float32Array,
-    Float64Array, Int64Array, ListArray, RecordBatch, StringArray, StructArray,
-    TimestampMicrosecondArray,
+    Array, ArrowPrimitiveType, BinaryArray, BooleanArray, Decimal128Array, FixedSizeListArray, Float32Array,
+    Float64Array, GenericByteArray, Int64Array, ListArray, PrimitiveArray, RecordBatch, StringArray, StructArray,
+    TimestampMicrosecondArray, types::ByteArrayType,
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
+use rtdb_columnar::{page::{fixed_span, row_span}, parts::{page, texts}};
 
 use crate::model::{
+    charge,
     ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, TableDef, TableName,
     UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
 };
@@ -153,34 +155,20 @@ impl ColumnarSubmitBatch {
     /// without allocating a `Row`, `BTreeMap`, or `Value`.
     pub fn row_charged_bytes(&self, index: usize) -> Option<usize> {
         let (batch, row) = self.locate(index)?;
-        let ids = batch.column(self.sys.id).as_any().downcast_ref::<BinaryArray>()?;
-        let places = batch.column(self.sys.place).as_any().downcast_ref::<BinaryArray>()?;
-        let key = places
-            .value(row)
-            .len()
-            .saturating_add(ids.value(row).len())
-            .saturating_add(2);
+        let key = |column: usize| bytes_at(batch.column(column).as_any().downcast_ref::<BinaryArray>()?, row).map(<[u8]>::len);
+        let (id, place) = (key(self.sys.id)?, key(self.sys.place)?);
+        let units = unit_items(batch.column(self.sys.units).as_any().downcast_ref::<ListArray>()?, row).ok()?;
+        let units = charge::distinct(&items_of(&units).ok()?);
+        let expires = timestamp_at(batch, self.sys.expires, row).ok()?.is_some();
 
-        let units_arr = batch.column(self.sys.units).as_any().downcast_ref::<ListArray>()?;
-        let units_bytes = unique_binary_len_sum(&unit_items(units_arr, row).ok()?);
-
-        let expires_present = timestamp_opt(batch, self.sys.expires, row).is_some();
-        let times = 16usize.saturating_add(if expires_present { 8 } else { 0 });
-
-        let mut columns_bytes = 0usize;
+        let mut columns = 0;
         for (col_def, &col_idx) in self.layout.columns.iter().zip(&self.declared_indices) {
             let array = batch.column(col_idx);
             if !array.is_null(row) {
-                columns_bytes = columns_bytes
-                    .saturating_add(col_def.name.len())
-                    .saturating_add(arrow_value_charged_bytes(&col_def.ty, array.as_ref(), row));
+                columns = charge::named(columns, col_def.name.len(), arrow_value_charged_bytes(&col_def.ty, array.as_ref(), row));
             }
         }
-        Some(
-            key.saturating_add(units_bytes)
-                .saturating_add(times)
-                .saturating_add(columns_bytes),
-        )
+        Some(charge::row(place, id, units, expires, columns))
     }
 
     /// Extracts one [`PutRow`] directly from the validated Arrow columns at `index`,
@@ -189,25 +177,18 @@ impl ColumnarSubmitBatch {
         let (batch, row) = self
             .locate(index)
             .ok_or("a put names a missing typed row")?;
-        let ids = batch
-            .column(self.sys.id)
-            .as_any()
-            .downcast_ref::<BinaryArray>()
-            .ok_or("typed rows lack a binary system column")?;
-        let places = batch
-            .column(self.sys.place)
-            .as_any()
-            .downcast_ref::<BinaryArray>()
-            .ok_or("typed rows lack a binary system column")?;
+        let key = |column: usize| batch.column(column).as_any().downcast_ref::<BinaryArray>()
+            .and_then(|keys| bytes_at(keys, row)).map(<[u8]>::to_vec).ok_or("typed rows lack a binary system column");
+        let (id, place) = (key(self.sys.id)?, key(self.sys.place)?);
         let units_arr = batch
             .column(self.sys.units)
             .as_any()
             .downcast_ref::<ListArray>()
             .ok_or("typed rows lack their units")?;
         let units = row_units(units_arr, row)?;
-        let valid_from = timestamp_opt(batch, self.sys.valid_from, row);
-        let valid_to = timestamp_opt(batch, self.sys.valid_to, row);
-        let expires = timestamp_opt(batch, self.sys.expires, row);
+        let valid_from = timestamp_at(batch, self.sys.valid_from, row)?;
+        let valid_to = timestamp_at(batch, self.sys.valid_to, row)?;
+        let expires = timestamp_at(batch, self.sys.expires, row)?;
 
         let mut columns = BTreeMap::new();
         for (col_def, &col_idx) in self.layout.columns.iter().zip(&self.declared_indices) {
@@ -223,8 +204,8 @@ impl ColumnarSubmitBatch {
 
         Ok(PutRow {
             bound_debits: Default::default(),
-            id: ids.value(row).to_vec(),
-            place: places.value(row).to_vec(),
+            id,
+            place,
             units,
             valid_from: valid_from.map(Instant::At),
             valid_to: valid_to.map(Instant::At),
@@ -299,42 +280,11 @@ fn validate_batch(
         unit_items(units, row)?;
     }
 
-    let valid_from = match sys.valid_from {
-        Some(idx) => Some(
-            batch
-                .column(idx)
-                .as_any()
-                .downcast_ref::<TimestampMicrosecondArray>()
-                .ok_or("a typed system time is not a microsecond timestamp")?,
-        ),
-        None => None,
-    };
-    let valid_to = match sys.valid_to {
-        Some(idx) => Some(
-            batch
-                .column(idx)
-                .as_any()
-                .downcast_ref::<TimestampMicrosecondArray>()
-                .ok_or("a typed system time is not a microsecond timestamp")?,
-        ),
-        None => None,
-    };
-    if let Some(idx) = sys.expires {
-        batch
-            .column(idx)
-            .as_any()
-            .downcast_ref::<TimestampMicrosecondArray>()
-            .ok_or("a typed system time is not a microsecond timestamp")?;
-    }
-
-    if valid_from.is_some() || valid_to.is_some() {
+    timestamp_at(batch, sys.expires, 0)?;
+    if sys.valid_from.is_some() || sys.valid_to.is_some() {
         for row in 0..num_rows {
-            let from = valid_from.and_then(|c| (!c.is_null(row)).then(|| c.value(row)));
-            let to = valid_to.and_then(|c| (!c.is_null(row)).then(|| c.value(row)));
-            if from.is_some() || to.is_some() {
-                ValidTime::new(from.unwrap_or(i64::MIN), to)
-                    .ok_or("a typed row's valid time is empty")?;
-            }
+            let (from, to) = (timestamp_at(batch, sys.valid_from, row)?, timestamp_at(batch, sys.valid_to, row)?);
+            ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or("a typed row's valid time is empty")?;
         }
     }
 
@@ -350,7 +300,8 @@ fn list_items(list: &ListArray, index: usize) -> Result<arrow_array::ArrayRef, &
     if index >= list.len() || list.is_null(index) {
         return Err("missing typed list");
     }
-    let items = list.value(index);
+    let items = row_span(list.value_offsets(), index, list.values().len()).ok_or("missing typed list")?;
+    let items = list.values().slice(items.start, items.len());
     if items.null_count() != 0 {
         return Err("a typed list contains a null item");
     }
@@ -364,7 +315,18 @@ fn unit_items(units: &ListArray, index: usize) -> Result<BinaryArray, &'static s
 
 /// Decode the required set without silently discarding absent custody units.
 pub fn row_units(units: &ListArray, index: usize) -> Result<BTreeSet<Vec<u8>>, &'static str> {
-    Ok(unit_items(units, index)?.iter().flatten().map(<[u8]>::to_vec).collect())
+    Ok(items_of(&unit_items(units, index)?)?.into_iter().map(<[u8]>::to_vec).collect())
+}
+
+/// Every item of an array that has no null.
+fn items_of(items: &BinaryArray) -> Result<Vec<&[u8]>, &'static str> {
+    let rows = texts(items, 0..items.len()).map_err(|_| "typed units are not binary")?;
+    (0..items.len()).map(|at| rows.get(at).flatten().ok_or("a typed list contains a null item")).collect()
+}
+
+/// The bytes of a row that is no null.
+fn bytes_at<T: ByteArrayType<Offset = i32>>(array: &GenericByteArray<T>, row: usize) -> Option<&[u8]> {
+    texts(array, row..row.checked_add(1)?).ok()?.get(0).flatten()
 }
 
 fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
@@ -387,13 +349,9 @@ fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'sta
             if array.data_type() != &DataType::Decimal128(*precision, *scale as i8) {
                 return Err(mismatch);
             }
-            let dec = array.as_any().downcast_ref::<Decimal128Array>().ok_or(mismatch)?;
-            let limit = 10u128.pow(u32::from(*precision));
-            for i in 0..dec.len() {
-                if !dec.is_null(i) && dec.value(i).unsigned_abs() >= limit {
-                    return Err(mismatch);
-                }
-            }
+            let decimals = page(array.as_any().downcast_ref::<Decimal128Array>().ok_or(mismatch)?).map_err(|_| mismatch)?;
+            let fits = |at| decimals.get(at).flatten().is_none_or(|unscaled| ty.admits(&Value::Decimal { unscaled, scale: *scale }));
+            if !(0..decimals.len()).all(fits) { return Err(mismatch); }
         }
         ColumnType::Utf8 => {
             array.as_any().downcast_ref::<StringArray>().ok_or(mismatch)?;
@@ -403,7 +361,8 @@ fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'sta
         }
         ColumnType::Geometry => {
             let wkb = array.as_any().downcast_ref::<BinaryArray>().ok_or(mismatch)?;
-            if (0..wkb.len()).any(|i| !wkb.is_null(i) && !crate::model::canonical_geometry(wkb.value(i))) {
+            let shapes = texts(wkb, 0..wkb.len()).map_err(|_| mismatch)?;
+            if (0..wkb.len()).any(|at| shapes.get(at).flatten().is_some_and(|shape| !crate::model::canonical_geometry(shape))) {
                 return Err(mismatch);
             }
         }
@@ -468,10 +427,9 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
             if array.data_type() != &DataType::Decimal128(*precision, *scale as i8) {
                 return Err(mismatch);
             }
-            let dec = array.as_any().downcast_ref::<Decimal128Array>().ok_or(mismatch)?;
-            if dec.value(index).unsigned_abs() >= 10u128.pow(u32::from(*precision)) {
-                return Err(mismatch);
-            }
+            let decimals = page(array.as_any().downcast_ref::<Decimal128Array>().ok_or(mismatch)?).map_err(|_| mismatch)?;
+            let unscaled = decimals.get(index).flatten().ok_or(mismatch)?;
+            if !ty.admits(&Value::Decimal { unscaled, scale: *scale }) { return Err(mismatch); }
         }
         ColumnType::Utf8 => {
             array.as_any().downcast_ref::<StringArray>().ok_or(mismatch)?;
@@ -481,7 +439,7 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
         }
         ColumnType::Geometry => {
             let wkb = array.as_any().downcast_ref::<BinaryArray>().ok_or(mismatch)?;
-            if !wkb.is_null(index) && !crate::model::canonical_geometry(wkb.value(index)) {
+            if !crate::model::canonical_geometry(bytes_at(wkb, index).ok_or(mismatch)?) {
                 return Err(mismatch);
             }
         }
@@ -510,51 +468,13 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
     Ok(())
 }
 
+/// The time that a system column has for `row`, and `None` where it has none.
 #[inline]
-fn timestamp_opt(batch: &RecordBatch, col: Option<usize>, row: usize) -> Option<i64> {
-    let idx = col?;
-    let arr = batch
-        .column(idx)
-        .as_any()
-        .downcast_ref::<TimestampMicrosecondArray>()?;
-    (!arr.is_null(row)).then(|| arr.value(row))
-}
-
-/// Sums byte lengths of unique non-null entries in a `BinaryArray`, matching
-/// `BTreeSet<Vec<u8>>` deduplication in `Row::charged_bytes` without heap-allocating byte copies.
-fn unique_binary_len_sum(bin: &BinaryArray) -> usize {
-    let len = bin.len();
-    if len == 0 {
-        return 0;
-    }
-    if len == 1 {
-        return if bin.is_null(0) { 0 } else { bin.value(0).len() };
-    }
-    // Common small-set fast path without BTreeSet heap allocation for up to 8 units.
-    if len <= 8 {
-        let mut seen: [&[u8]; 8] = [&[]; 8];
-        let mut count = 0usize;
-        let mut total = 0usize;
-        for i in 0..len {
-            if !bin.is_null(i) {
-                let v = bin.value(i);
-                if !seen.iter().take(count).any(|held| *held == v) && let Some(free) = seen.get_mut(count) {
-                    *free = v;
-                    count += 1;
-                    total = total.saturating_add(v.len());
-                }
-            }
-        }
-        return total;
-    }
-    let mut seen = BTreeSet::new();
-    let mut total = 0usize;
-    for v in bin.iter().flatten() {
-        if seen.insert(v) {
-            total = total.saturating_add(v.len());
-        }
-    }
-    total
+fn timestamp_at(batch: &RecordBatch, column: Option<usize>, row: usize) -> Result<Option<i64>, &'static str> {
+    let mismatch = "a typed system time is not a microsecond timestamp";
+    let Some(column) = column else { return Ok(None) };
+    let times = batch.column(column).as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or(mismatch)?;
+    page(times).ok().and_then(|times| times.get(row)).ok_or(mismatch)
 }
 
 /// Computes `Value::charged_bytes` directly from an Arrow array at `index` with zero allocations.
@@ -563,42 +483,36 @@ pub fn arrow_value_charged_bytes(ty: &ColumnType, array: &dyn Array, index: usiz
         return 0;
     }
     match ty {
-        ColumnType::Bool => 1,
-        ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => 8,
-        ColumnType::Decimal { .. } => 17,
-        ColumnType::Point => 16,
-        ColumnType::Vector { dims } => usize::from(*dims).saturating_mul(4),
+        ColumnType::Bool => charge::BOOL,
+        ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => charge::WORD,
+        ColumnType::Decimal { .. } => charge::DECIMAL,
+        ColumnType::Point => charge::POINT,
+        ColumnType::Vector { dims } => charge::vector(usize::from(*dims)),
         ColumnType::Utf8 => array
             .as_any()
             .downcast_ref::<StringArray>()
-            .map_or(0, |a| a.value(index).len()),
+            .and_then(|text| bytes_at(text, index)).map_or(0, <[u8]>::len),
         ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => array
             .as_any()
             .downcast_ref::<BinaryArray>()
-            .map_or(0, |a| a.value(index).len()),
+            .and_then(|binary| bytes_at(binary, index)).map_or(0, <[u8]>::len),
         ColumnType::List(element) => {
             let Some(list) = array.as_any().downcast_ref::<ListArray>() else {
                 return 0;
             };
-            let items = list.value(index);
-            let mut total = 0usize;
-            for i in 0..items.len() {
-                total = total.saturating_add(arrow_value_charged_bytes(element, items.as_ref(), i));
-            }
-            total
+            let Some(items) = row_span(list.value_offsets(), index, list.values().len()) else { return 0 };
+            items.fold(0, |total, item| charge::plus(total, arrow_value_charged_bytes(element, list.values().as_ref(), item)))
         }
         ColumnType::Struct(fields) => {
             let Some(members) = array.as_any().downcast_ref::<StructArray>() else {
                 return 0;
             };
-            let mut total = 0usize;
+            let mut total = 0;
             for field_type in fields {
                 if let Some(col) = members.column_by_name(&field_type.name)
                     && !col.is_null(index)
                 {
-                    total = total
-                        .saturating_add(field_type.name.len())
-                        .saturating_add(arrow_value_charged_bytes(&field_type.ty, col.as_ref(), index));
+                    total = charge::named(total, field_type.name.len(), arrow_value_charged_bytes(&field_type.ty, col.as_ref(), index));
                 }
             }
             total
@@ -613,10 +527,15 @@ fn vector_items(array: &dyn Array, index: usize, dims: u16) -> Result<&[f32], &'
     let list = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or(mismatch)?;
     if list.value_length() != i32::from(dims) { return Err(mismatch); }
     let items = list.values().as_any().downcast_ref::<Float32Array>().ok_or(mismatch)?;
-    let start = index * usize::from(dims);
-    let end = start + usize::from(dims);
-    if items.null_count() != 0 && (start..end).any(|i| items.is_null(i)) { return Err(mismatch); }
-    items.values().get(start..end).ok_or(mismatch)
+    let span = fixed_span(index, usize::from(dims), items.len()).ok_or(mismatch)?;
+    let rows = page(items).ok().and_then(|items| items.slice(span.start, span.end)).ok_or(mismatch)?;
+    if items.null_count() != 0 && !(0..rows.len()).all(|at| rows.get(at).flatten().is_some()) { return Err(mismatch); }
+    items.values().get(span).ok_or(mismatch)
+}
+
+/// The value of a row that is no null.
+fn cell<T: ArrowPrimitiveType>(array: &PrimitiveArray<T>, index: usize) -> Result<T::Native, &'static str> {
+    page(array).ok().and_then(|rows| rows.get(index)).flatten().ok_or("a typed column does not have its declared Arrow type")
 }
 
 fn point_at(array: &dyn Array, index: usize) -> Result<Value, &'static str> {
@@ -625,8 +544,7 @@ fn point_at(array: &dyn Array, index: usize) -> Result<Value, &'static str> {
     let coordinate = |name| {
         let values = point.column_by_name(name)
             .and_then(|column| column.as_any().downcast_ref::<Float64Array>()).ok_or(mismatch)?;
-        if values.is_null(index) { return Err(mismatch); }
-        Ok(F64(values.value(index)))
+        cell(values, index).map(F64).map_err(|_| mismatch)
     };
     Ok(Value::Point { lon: coordinate("lon")?, lat: coordinate("lat")? })
 }
@@ -646,15 +564,15 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
     }
     Ok(match ty {
         ColumnType::Bool => Value::Bool(downcast!(BooleanArray).value(index)),
-        ColumnType::Int64 => Value::Int64(downcast!(Int64Array).value(index)),
-        ColumnType::Float64 => Value::Float64(F64(downcast!(Float64Array).value(index))),
+        ColumnType::Int64 => Value::Int64(cell(downcast!(Int64Array), index)?),
+        ColumnType::Float64 => Value::Float64(F64(cell(downcast!(Float64Array), index)?)),
         ColumnType::Decimal { precision, scale } => {
             if array.data_type() != &DataType::Decimal128(*precision, *scale as i8) {
                 return Err(mismatch);
             }
             let value = Value::Decimal {
                 scale: *scale,
-                unscaled: downcast!(Decimal128Array).value(index),
+                unscaled: cell(downcast!(Decimal128Array), index)?,
             };
             if !ty.admits(&value) {
                 return Err(mismatch);
@@ -662,10 +580,10 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
             value
         }
         ColumnType::Utf8 => Value::Utf8(downcast!(StringArray).value(index).to_owned()),
-        ColumnType::Binary => Value::Binary(downcast!(BinaryArray).value(index).to_vec()),
-        ColumnType::Geometry => Value::Geometry(downcast!(BinaryArray).value(index).to_vec()),
-        ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
-        ColumnType::Timestamp => Value::Timestamp(downcast!(TimestampMicrosecondArray).value(index)),
+        ColumnType::Binary => Value::Binary(bytes_at(downcast!(BinaryArray), index).ok_or(mismatch)?.to_vec()),
+        ColumnType::Geometry => Value::Geometry(bytes_at(downcast!(BinaryArray), index).ok_or(mismatch)?.to_vec()),
+        ColumnType::Id => Value::Id(bytes_at(downcast!(BinaryArray), index).ok_or(mismatch)?.to_vec()),
+        ColumnType::Timestamp => Value::Timestamp(cell(downcast!(TimestampMicrosecondArray), index)?),
         ColumnType::Vector { dims } => Value::Vector(
             vector_items(array, index, *dims)?.iter().copied().map(F32).collect(),
         ),
