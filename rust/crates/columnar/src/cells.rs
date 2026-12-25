@@ -1,7 +1,7 @@
-use arrow_array::{Array, TimestampMicrosecondArray};
+use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_budget::allocation::AllocationScope;
-use crate::ArrowCell;
+use crate::{ArrowCell, Cells, Raw};
 use rtdb_value::{
     error::Result,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
@@ -67,8 +67,7 @@ pub mod periods {
         {
             return None;
         }
-        let values = array.as_any().downcast_ref::<TimestampMicrosecondArray>()?;
-        Some(values.is_valid(row).then(|| values.value(row)))
+        ticks(&Cells::open(array).ok()??, row)
     }
 
     pub fn bounds(column: &Column, row: usize) -> Option<Option<(i64, i64)>> {
@@ -110,11 +109,17 @@ pub mod periods {
             return Some(None);
         }
         let (_, children, cells) = ArrowCell { field, array, row }.sequence_range()?;
-        let endpoints = children.as_any().downcast_ref::<TimestampMicrosecondArray>()?;
-        let (lower, upper) = (cells.start, cells.end - 1);
-        if endpoints.is_null(lower) || endpoints.is_null(upper) {
-            return None;
+        let endpoints = Cells::open(children).ok()??;
+        Some(Some((ticks(&endpoints, cells.start)??, ticks(&endpoints, cells.end.checked_sub(1)?)??)))
+    }
+
+    /// The count in a row of a column of timestamps, and `None` within for a null. A row that cannot be read has no answer
+    /// here, and the general way reports it.
+    fn ticks(cells: &Cells<'_>, row: usize) -> Option<Option<i64>> {
+        match cells.get(row).ok()? {
+            Some(Raw::Count64(count)) => Some(Some(count)),
+            Some(_) => None,
+            None => Some(None),
         }
-        Some(Some((endpoints.value(lower), endpoints.value(upper))))
     }
 }

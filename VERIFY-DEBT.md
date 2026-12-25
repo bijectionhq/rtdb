@@ -9524,10 +9524,18 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
   `tree::agree` and `gather`, by which every other value is compared and hashed.
   `truth::conjoin`, `hash_float_components`, `NumericCell::read_arrow` and the
   comparison of a vector with a decoded list are gone.
-- **A faster way is chosen.** `Column::borrow_plain_arrow`, `plain_scalar_field`,
-  `canonical_mutation_scalar`, `gather.rs` and `lendable_list_child` list the
-  types that take it. A type that is missing takes the general way. That both
-  ways give the same rows is held by tests, not by a contract.
+- **A faster way is chosen.** What makes each one the general one:
+  `Column::borrow_plain_arrow` names the type that `from_field` gives, which
+  `read_value` asks for without it. `canonical_mutation_scalar` keeps a column
+  that `holds_only_rows` finds clear, and copies any other. `gather.rs` lends a
+  slice of the rows that it would copy. Arrow's slices and copies are trusted.
+  `cells.rs` reads the bounds of a period through `Cells`.
+  **Two ways are still held to one answer by tests alone.** A list that
+  `lendable_list_child` lends is read by `ScalarList` and `NumericSpan` in
+  rtdb-value, which name the types of columns and open arrays themselves:
+  rtdb-value cannot use this crate. `scalar_table`, `raw_cell`, `page` and `parts`
+  have to move there first. And resolve writes a page of puts whose fields are
+  `plain_scalar_field` at once, and any other page row by row.
 - **A size is counted.** `batch::flat_copy_bytes`, `copy_flat_ranges` and
   `rows_only.rs` ask how many bytes a cell or a buffer has. Where the size is an
   estimate, `memory::cover_built` compares it with what was built.
