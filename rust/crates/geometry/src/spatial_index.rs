@@ -121,7 +121,7 @@ impl sought::Reaching for Grown<'_> {
 
 impl Covers<GeometryRefusal> for Grown<'_> {
     fn cover(&mut self, reach: f64) -> Result<Vec<cells::CellId>, GeometryRefusal> {
-        let reach_m = reach.min(MAX_POINT_DISTANCE_METRES);
+        let reach_m = crate::float::least(reach, MAX_POINT_DISTANCE_METRES);
         cells::cover(&Near { geometry: self.region, reach_m }, MAX_QUERY_CELLS, self.work)
     }
 

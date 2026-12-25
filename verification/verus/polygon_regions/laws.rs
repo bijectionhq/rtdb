@@ -1,4 +1,4 @@
-use crate::regions::{ComparesRings, Rel, RingInfo, apart, bounds, defect, fills, holes_apart, merged, polygon_relation, region_relation, some, union_relation};
+use crate::regions::{ComparesRings, Lie, Rel, RingInfo, apart, bounds, defect, fills, holes_apart, lying, merged, polygon_relation, region_relation, some, union_relation};
 use vstd::prelude::*;
 
 verus! {
@@ -77,6 +77,94 @@ fn admitted_holes_are_apart<E, R: ComparesRings<E>>(count: usize, rings: &mut R,
         Ok(Some(_)) => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// The points of a ring, and those of the region that it bounds, which are never on the ring.
+pub ghost struct Drawn<P> {
+    pub rim: Set<P>,
+    pub region: Set<P>,
+}
+
+pub open spec fn closed<P>(ring: Drawn<P>) -> Set<P> { ring.region.union(ring.rim) }
+
+/// Points that hang together lie all in a region or all off it, unless one is on its rim.
+pub open spec fn hangs_together<P>(points: Set<P>, ring: Drawn<P>) -> bool {
+    points.disjoint(ring.rim) ==> points.subset_of(ring.region) || points.disjoint(closed(ring))
+}
+
+/// PREMISES on two rings, which their being closed curves without a crossing gives: a rim hangs together, and so does a region.
+/// A rim is the edge of its region, so it leaves neither what the region lies in nor what the region has nothing of.
+pub open spec fn drawn<P>(a: Drawn<P>, b: Drawn<P>) -> bool {
+    &&& hangs_together(a.rim, b) && hangs_together(a.region, b)
+    &&& a.region.subset_of(b.region) ==> a.rim.subset_of(closed(b))
+    &&& a.region.disjoint(closed(b)) ==> a.rim.disjoint(b.region)
+}
+
+/// `relation` is where the point lies.
+pub open spec fn located<P>(relation: Rel, point: P, ring: Drawn<P>) -> bool {
+    &&& relation is Inside <==> ring.region.contains(point) && !ring.rim.contains(point)
+    &&& relation is Outside <==> !closed(ring).contains(point)
+}
+
+/// Neither ring starts in the region of the other, so no point is in both.
+proof fn rings_that_start_apart_are_apart<P>(a: Drawn<P>, b: Drawn<P>, start: P, other: P)
+    requires
+        drawn(a, b), drawn(b, a), a.rim.disjoint(b.rim), a.rim.contains(start), b.rim.contains(other),
+        !closed(b).contains(start), !closed(a).contains(other),
+    ensures closed(a).disjoint(closed(b)),
+{
+    assert(b.rim.disjoint(a.rim));
+    assert(!a.rim.subset_of(b.region)) by { assert(!b.region.contains(start)); }
+    assert(!b.rim.subset_of(a.region)) by { assert(!a.region.contains(other)); }
+    assert(a.rim.disjoint(closed(b)) && b.rim.disjoint(closed(a)));
+    assert(a.region.disjoint(b.rim)) by {
+        assert forall|p: P| !(a.region.contains(p) && b.rim.contains(p)) by { assert(closed(a).contains(p) || !a.region.contains(p)); }
+    }
+    if a.region.subset_of(b.region) {
+        assert(closed(b).contains(start));
+    }
+    assert(a.region.disjoint(closed(b)));
+}
+
+/// A hole that starts in the shell's region, where the shell starts off the hole's, lies in that region with all its points.
+proof fn a_hole_that_starts_inside_is_inside<P>(hole: Drawn<P>, shell: Drawn<P>, start: P, other: P)
+    requires
+        drawn(hole, shell), drawn(shell, hole), hole.rim.disjoint(shell.rim), hole.rim.contains(start), shell.rim.contains(other),
+        shell.region.contains(start), !closed(hole).contains(other),
+    ensures closed(hole).subset_of(shell.region),
+{
+    assert(shell.rim.disjoint(hole.rim));
+    assert(!hole.rim.disjoint(closed(shell))) by { assert(closed(shell).contains(start)); }
+    assert(hole.rim.subset_of(shell.region));
+    assert(!shell.rim.subset_of(hole.region)) by { assert(!hole.region.contains(other)); }
+    assert(shell.rim.disjoint(closed(hole)));
+    assert(hole.region.disjoint(shell.rim)) by {
+        assert forall|p: P| !(hole.region.contains(p) && shell.rim.contains(p)) by { assert(closed(hole).contains(p) || !hole.region.contains(p)); }
+    }
+    if hole.region.disjoint(closed(shell)) {
+        assert(!shell.region.contains(start));
+    }
+    assert(hole.region.subset_of(shell.region));
+}
+
+/// Rings that are told as lying so do, with every point of theirs, though only one point of each was looked at.
+fn one_point_of_each_ring_tells_all<P>(touch: bool, first: Rel, other: Rel, inside: bool, a: Ghost<Drawn<P>>, b: Ghost<Drawn<P>>, start: Ghost<P>, start_of_other: Ghost<P>)
+    requires
+        drawn(a@, b@), drawn(b@, a@), !touch ==> a@.rim.disjoint(b@.rim), a@.rim.contains(start@), b@.rim.contains(start_of_other@),
+        located(first, start@, b@), located(other, start_of_other@, a@),
+{
+    let told = lying(touch, Some(first), Some(other), inside);
+    proof {
+        assert(crate::regions::fits(Some(first), first) && crate::regions::fits(Some(other), other));
+        if told is Told && told->0 {
+            if inside {
+                a_hole_that_starts_inside_is_inside(a@, b@, start@, start_of_other@);
+            } else {
+                rings_that_start_apart_are_apart(a@, b@, start@, start_of_other@);
+            }
+        }
+    }
+    assert(told is Told && (told->0 ==> if inside { closed(a@).subset_of(b@.region) } else { closed(a@).disjoint(closed(b@)) }));
 }
 
 /// A place on a trajectory is in at most one of the merged spans.

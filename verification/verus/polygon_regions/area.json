@@ -1,5 +1,5 @@
 {
-  "summary": "Where a point lies in a polygon follows from the side of each ring on which it lies: inside where the shell's region has it and no hole's has. In a union it is inside where one part has it inside, and else on the boundary where one part's boundary has it. Rings form a polygon only where each hole lies in the shell without touching it and no two holes have a common point. That holes whose boxes are apart have no common point is a premise, and so is the side of a ring that the parity of the crossings gives. Spans of a trajectory are merged without a gap or an overlap.",
+  "summary": "Where a point lies in a polygon follows from the side of each ring on which it lies: inside where the shell's region has it and no hole's has. In a union it is inside where one part has it inside, and else on the boundary where one part's boundary has it. Rings form a polygon only where each hole lies in the shell without touching it and no two holes have a common point. Two rings that don't touch are told apart, or one inside the other, from one point of each, if rims and regions hang together. That holes whose boxes are apart have no common point is a premise, and so is the side of a ring that the parity of the crossings gives. Spans of a trajectory are merged without a gap or an overlap.",
   "caller_sources": [
     "rust/crates/geometry/src/lib.rs",
     "rust/crates/geometry/src/topology.rs",
@@ -21,13 +21,17 @@
     "proof::regions::region_relation": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::merged": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::defect": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::lying": "rust/crates/geometry/src/topology/regions.rs",
     "proof::laws::a_union_has_no_order": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_part_takes_nothing_away": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_ring_parts_the_points": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::the_way_round_changes_nothing": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_hole_takes_its_points_away": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::admitted_holes_are_apart": "verification/verus/polygon_regions/laws.rs",
-    "proof::laws::a_place_is_in_one_span": "verification/verus/polygon_regions/laws.rs"
+    "proof::laws::a_place_is_in_one_span": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::rings_that_start_apart_are_apart": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::a_hole_that_starts_inside_is_inside": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::one_point_of_each_ring_tells_all": "verification/verus/polygon_regions/laws.rs"
   },
   "controls": {
     "a_hole_keeps_its_inside": {
@@ -180,6 +184,40 @@
           "file": "rust/crates/geometry/src/topology/regions.rs",
           "function": "merged",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_ring_that_holds_the_other_is_apart": {
+      "defect": "Two holes are told as apart though the other one starts inside the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "        Some(_) => Lie::Told(false),\n",
+          "replace": "        Some(_) => Lie::Told(!inside),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "lying",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_that_rings_touch": {
+      "defect": "The law is told of rings that touch as of ones that don't.",
+      "mutate": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "find": "    let told = lying(touch, Some(first), Some(other), inside);\n",
+          "replace": "    let told = lying(false, Some(first), Some(other), inside);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "function": "one_point_of_each_ring_tells_all",
+          "category": "precondition not satisfied"
         }
       ]
     },

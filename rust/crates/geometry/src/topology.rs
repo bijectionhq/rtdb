@@ -13,11 +13,13 @@ pub(crate) mod sectors;
 use regions::{
     defect,
     inside_other,
+    lying,
     polygon_relation,
     region_relation,
     union_relation,
     ComparesRings,
     Defect,
+    Lie,
     RingInfo,
 };
 
@@ -546,6 +548,19 @@ impl Lying<'_> {
         let side = self.rings[other].locate_direction(self.rings[of].vertices()[0], self.work)?;
         Ok(region_relation(side, self.sides[other]))
     }
+
+    /// Whether ring `i` lies `inside` the region of ring `j`, or else off it, and ring `j` off that of ring `i`.
+    fn lie(&mut self, i: usize, j: usize, inside: bool) -> Result<bool, GeometryRefusal> {
+        let touch = self.meeting.contains(&(i.min(j), i.max(j)));
+        let (mut first, mut other) = (None, None);
+        loop {
+            match lying(touch, first, other, inside) {
+                Lie::Told(so) => return Ok(so),
+                Lie::AskFirst => first = Some(self.start(i, j)?),
+                Lie::AskOther => other = Some(self.start(j, i)?),
+            }
+        }
+    }
 }
 
 /// Verus does not read this type. So this stands for how the rings lie, and no proof opens it.
@@ -559,9 +574,7 @@ impl regions::Rings for Lying<'_> {
 impl ComparesRings<GeometryRefusal> for Lying<'_> {
     fn lies_in_the_shell(&mut self, hole: usize) -> Result<bool, GeometryRefusal> {
         self.work.charge(self.rings[0].vertices().len())?;
-        Ok(!self.meeting.contains(&(0, hole))
-            && self.start(hole, 0)? == Rel::Inside
-            && self.start(0, hole)? == Rel::Outside)
+        self.lie(hole, 0, true)
     }
 
     fn near(&mut self, i: usize, j: usize) -> Result<bool, GeometryRefusal> {
@@ -571,9 +584,7 @@ impl ComparesRings<GeometryRefusal> for Lying<'_> {
 
     fn are_apart(&mut self, i: usize, j: usize) -> Result<bool, GeometryRefusal> {
         self.work.charge(self.rings[i].vertices().len() + self.rings[j].vertices().len())?;
-        Ok(!self.meeting.contains(&(j, i))
-            && self.start(i, j)? == Rel::Outside
-            && self.start(j, i)? == Rel::Outside)
+        self.lie(i, j, false)
     }
 }
 
