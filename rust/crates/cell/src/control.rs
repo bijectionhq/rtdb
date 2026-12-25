@@ -14,6 +14,7 @@ mod partner_node;
 mod pool_kek;
 mod reclamation;
 mod repeat_ask;
+mod revocation_carry;
 mod store_admission;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -802,7 +803,8 @@ impl ControlPlane {
 
     /// Carries Control's accepted terminal revocation snapshot in the cell's grant-root stream, so that data hosts
     /// observe every accepted revocation in the snapshot they already read, and wakes the data pools' nodes when a
-    /// revision was recorded. Control start repeats it, so a crash after the row was created only delays the carry.
+    /// revision was recorded. Control repeats it at its start and every minute ([`Self::run_revocation_carry`]), so a crash
+    /// or a failure after the row was created only delays the carry.
     pub async fn carry_terminal_revocations(&self) -> Result<()> {
         let accepted = self.desk.records().terminal_principal_revocations(self.desk.cell()).await?;
         let before = self.grant_root_set().await?.version();

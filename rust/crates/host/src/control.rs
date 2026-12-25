@@ -166,6 +166,15 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             Ok(())
         });
     }
+    // A cell with legacy authority has no stream of grant roots to carry a revocation into.
+    if active {
+        let plane = Arc::clone(&plane);
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            plane.run_revocation_carry(cancellation).await;
+            Ok(())
+        });
+    }
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {

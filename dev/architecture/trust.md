@@ -365,6 +365,22 @@ It records one digest for good, and each check compares its own kind of digest:
 It never refuses a login, a read, a watch or a submission without a fence.
 No call tells an operator these digests, except that of a fence actor, which is none of them, and the reply does not say whether the digest names anybody.
 
+How long it takes until a recorded revocation is obeyed everywhere depends on who checks it.
+The times below start when Control has the row, which is before the answer to the operator.
+
+| Who checks | How it learns of the row | The longest wait |
+|---|---|---|
+| Control: operator calls, lifecycle orders, copy exports, new keys and key lookups | It reads the rows for each call. | None: the next call. A call that Control has admitted already runs on. |
+| The writer of a database: typed submissions that write or claim a fence | It reads the rows one second after its last read ended. | A second and the time of a read and an append. While it cannot read the rows it goes on with those it has, without a limit. |
+| The writer of a database: reactions to the events of a revoked actor, credential or grant | The rows travel in the published grant roots, and a node acts on a read of them for at most 30 seconds from its start (`ROOT_SET_REFRESH`). | 30 seconds after the publication. A node that cannot read the roots for longer decides no such reaction. |
+
+The act publishes the roots before it answers, so an operator who has a success waits those 30 seconds at most.
+If the act could not publish them, its answer says that the revocation may stand.
+Every control process compares the rows with the published roots each minute and carries what is missing (`run_revocation_carry`).
+While one control process runs and reaches the store, that makes a minute and 30 seconds in all, and the time of the reads and writes themselves.
+Without them there is no limit: an incident tells of it once the carry failed for three minutes, and again every three minutes.
+A reaction that was decided before is not undone, and the host that runs it may finish its work.
+
 What works at once against the holder of a chain is `RemoveGrantRoot`, or a rotation of the root.
 Every node follows within 30 seconds, and an answer that was already released has 30 seconds more.
 It ends every chain of that root, whoever holds it.

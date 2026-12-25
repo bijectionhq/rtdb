@@ -1011,6 +1011,10 @@ class ControlPlaneShellTests(ShellCase):
              "if held.value.version() == lost_to {\n                return Err(error);\n            }", "return Err(error);"),
             ("Control start carries its accepted terminal revocations",
              "plane.carry_terminal_revocations().await?;", ""),
+            ("Control carries what the published grant roots lack at a steady pace",
+             "plane.run_revocation_carry(cancellation).await;", "let _ = (&plane, cancellation);"),
+            ("a carry of revocations that keeps failing reaches an operator",
+             "let open = failed.iter().map(|_| ()).collect();", "let open = BTreeSet::new();"),
             ("a configured session write records its configured provenance",
              "DatabaseAdmission::Configured(_) => principal.configured_provenance(database),", "DatabaseAdmission::Configured(_) => Ok(None),"),
         ):

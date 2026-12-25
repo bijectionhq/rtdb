@@ -172,7 +172,16 @@
         "rust/crates/host/src/control.rs"
       ],
       "require": {
-        "Control start carries its accepted terminal revocations": "plane\\.record_configured_policy\\([^;]*\\)\\.await\\?;\\s*plane\\.carry_terminal_revocations\\(\\)\\.await\\?;"
+        "Control start carries its accepted terminal revocations": "plane\\.record_configured_policy\\([^;]*\\)\\.await\\?;\\s*plane\\.carry_terminal_revocations\\(\\)\\.await\\?;",
+        "Control carries what the published grant roots lack at a steady pace": "(?s)if active \\{\\s*let plane = Arc::clone\\(&plane\\);\\s*let cancellation = cancellation\\.clone\\(\\);\\s*driver\\.spawn\\(async move \\{\\s*plane\\.run_revocation_carry\\(cancellation\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/revocation_carry.rs"
+      ],
+      "require": {
+        "a carry of revocations that keeps failing reaches an operator": "(?s)let failed = plane\\.carry_terminal_revocations\\(\\)\\.await\\.err\\(\\);.*?let open = failed\\.iter\\(\\)\\.map\\(\\|_\\| \\(\\)\\)\\.collect\\(\\);\\s*let now = rtdb_cell_records::timing::millis\\(self\\.began\\.elapsed\\(plane\\.dialer\\.monotonic\\(\\)\\)\\);\\s*for \\(\\) in self\\.failing\\.left\\(&open, now\\) \\{.*?tracing::error!\\(target: \"rtdb::incident\", code,"
       }
     }
   ]

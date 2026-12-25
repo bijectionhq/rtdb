@@ -2482,6 +2482,9 @@ Every rebound law keeps its strength.
 | `authz-authority-cut` · a data host reads terminal revocations from its grant-root observation | **ADDED** | Reading none of the carried rows fails. |
 | `authz-authority-cut` · Control carries each recorded terminal revocation into the grant-root stream | **ADDED** | Removing the carry after the create-only row fails. |
 | `authz-authority-cut` · Control start carries its accepted terminal revocations | **ADDED** | Removing the start-time catch-up fails. |
+| `authz-authority-cut` · a carry of revocations that lost to another publication is repeated over the set that won | **ADDED** | Stopping at the first lost publication fails. |
+| `authz-authority-cut` · Control carries what the published grant roots lack at a steady pace | **ADDED** | Not starting the job fails. |
+| `authz-authority-cut` · a carry of revocations that keeps failing reaches an operator | **ADDED** | Forgetting the failures fails. |
 
 ## Stable fence actor digest reads (`feat(fence)`, lane fence-actor)
 
