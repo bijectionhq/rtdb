@@ -45,7 +45,6 @@ pub mod generator;
 pub mod geodesy;
 #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two, and a vertex index is taken modulo the length of its ring.")]
 pub mod measure;
-pub mod mgrs;
 #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two.")]
 mod offset;
 pub mod operations;
@@ -84,6 +83,7 @@ pub use space::{
 };
 pub mod trajectory;
 pub mod union;
+pub mod utm;
 pub mod wkb;
 
 #[cfg(test)]
@@ -1634,23 +1634,6 @@ fn admit_coordinates_nested<'a>(
 // ------------------------------------------------------------------ topology
 
 pub use topology::regions::Rel;
-
-/// Refine each conservative unordered edge pair once through the packed tree.
-pub fn meeting_pairs(
-    edges: &[(Pos, Pos)],
-    visit: &mut dyn FnMut(usize, usize, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
-    work: &mut GeometryWork,
-) -> Result<bool, GeometryRefusal> {
-    let before = work.allocated_bytes;
-    let outcome = (|| {
-        work.allocate(edges.len().saturating_mul(std::mem::size_of::<[f64; 4]>()))?;
-        let boxes: Vec<[f64; 4]> = edges.iter().map(edge_box).collect();
-        let tree = spatial_tree::PackedBoxes::new(&boxes, work)?;
-        tree.pairs(&mut |_, _| true, visit, work)
-    })();
-    work.release(work.allocated_bytes - before);
-    outcome
-}
 
 /// The point at parameter t of segment a-b (a and b exactly at 0 and 1).
 pub fn point_along(a: Pos, b: Pos, t: f64) -> Pos {

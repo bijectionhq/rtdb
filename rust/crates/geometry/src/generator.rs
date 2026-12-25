@@ -122,7 +122,7 @@ pub enum Hemisphere {
     South,
 }
 
-impl From<Hemisphere> for crate::mgrs::Hemisphere {
+impl From<Hemisphere> for crate::utm::Hemisphere {
     fn from(value: Hemisphere) -> Self {
         match value {
             Hemisphere::North => Self::North,
@@ -297,27 +297,27 @@ fn chart(chart: Chart, direction: Direction, positions: &[[f64; 2]], work: &mut 
                     return Err(refused("a UTM zone is 1 to 60"));
                 }
                 crate::trajectory::validate_position(p)?;
-                let projected = crate::mgrs::utm_forward(p, zone, hemisphere.into());
+                let projected = crate::utm::utm_forward(p, zone, hemisphere.into());
                 Some([projected.easting, projected.northing])
             },
             (Chart::Utm { zone, hemisphere }, Direction::Inverse) => {
                 if !(1..=60).contains(&zone) {
                     return Err(refused("a UTM zone is 1 to 60"));
                 }
-                let projected = crate::mgrs::Projected { easting: p[0], northing: p[1] };
-                Some(crate::mgrs::utm_inverse(projected, zone, hemisphere.into()))
+                let projected = crate::utm::Projected { easting: p[0], northing: p[1] };
+                Some(crate::utm::utm_inverse(projected, zone, hemisphere.into()))
             },
             (Chart::Ups { hemisphere }, Direction::Forward) => {
                 crate::trajectory::validate_position(p)?;
                 if (p[1] > 0.0) != (hemisphere == Hemisphere::North) && p[1] != 0.0 {
                     return Err(refused("a UPS chart sees its own hemisphere"));
                 }
-                let projected = crate::mgrs::ups_forward(p);
+                let projected = crate::utm::ups_forward(p);
                 Some([projected.easting, projected.northing])
             },
             (Chart::Ups { hemisphere }, Direction::Inverse) => {
-                let projected = crate::mgrs::Projected { easting: p[0], northing: p[1] };
-                Some(crate::mgrs::ups_inverse(projected, hemisphere.into()))
+                let projected = crate::utm::Projected { easting: p[0], northing: p[1] };
+                Some(crate::utm::ups_inverse(projected, hemisphere.into()))
             },
             (Chart::Cube { face }, Direction::Forward) => {
                 if face > 5 {

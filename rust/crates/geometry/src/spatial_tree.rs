@@ -333,4 +333,14 @@ mod pair_tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn a_search_for_pairs_is_charged_to_what_the_work_has_left() {
+        let limit = crate::TierBound::WorkSteps.limit() as usize;
+        let mut work = GeometryWork::default();
+        let tree = PackedBoxes::new(&[[0., 0., 1., 1.]; 3], &mut work).expect("a tree");
+        work.charge(work.remaining_steps() - 1).expect("one step is left");
+        let error = tree.pairs(&mut |_, _| true, &mut |_, _, _| Ok(false), &mut work).expect_err("the work is spent");
+        assert_eq!(error.bound.map(|bound| (bound.kind, bound.limit as usize)), Some((crate::TierBound::WorkSteps, limit)));
+    }
 }
