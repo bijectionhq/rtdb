@@ -444,8 +444,12 @@ pub trait HeadAuthority: Send + Sync {
     /// that stands.
     async fn birth(&self, db: Db, plan: BirthPlan, terms: BirthTerms, admission: BirthAdmission) -> Result<Born>;
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
-    /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name.
-    async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born>;
+    /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name. `record` writes the
+    /// child's birth record. It is awaited once the timer stands and the parent admits the fork, and before anything of the
+    /// child is in storage.
+    async fn prepare_fork(
+        &self, child: Db, parent: Rebuildable, fork: PreparedFork, record: futures::future::BoxFuture<'_, Result<()>>,
+    ) -> Result<Born>;
     /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
     /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
     async fn fork_id_spent(&self, child: Db) -> Result<bool>;

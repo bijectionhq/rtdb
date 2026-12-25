@@ -4668,10 +4668,10 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let older_cut = TerminalCut { position: older, time_micros: Some(older_time) };
     let past_end = TerminalCut { position: end + 1, ..expected };
     let child = Db(uuid::Uuid::new_v4());
-    assert_eq!(prepare(child, older_cut, older_evidence.clone()).await.unwrap_err().code.name, CUT_RETIRED);
-    assert_eq!(prepare(child, past_end, end_evidence.clone()).await.unwrap_err().code.name, CUT_UNSEALABLE);
-    assert_eq!(prepare(child, cut, older_evidence).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
-    assert_eq!(prepare(child, TerminalCut { time_micros: Some(time + 1), ..cut }, evidence.clone())
+    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), older_cut, older_evidence.clone()).await.unwrap_err().code.name, CUT_RETIRED);
+    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), past_end, end_evidence.clone()).await.unwrap_err().code.name, CUT_UNSEALABLE);
+    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), cut, older_evidence).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
+    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), TerminalCut { time_micros: Some(time + 1), ..cut }, evidence.clone())
         .await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
 
     let desk = cell.fork_desk(&node).await.unwrap();

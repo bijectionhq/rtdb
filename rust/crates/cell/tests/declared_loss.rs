@@ -150,7 +150,7 @@ impl HeadAuthority for QuietHeads {
         self.standings.lock().insert(db, (1, 10, Standing::default()));
         Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
-    async fn prepare_fork(&self, _: Db, _: rtdb_cell_records::records::Rebuildable, _: PreparedFork) -> Result<Born> { unreachable!() }
+    async fn prepare_fork(&self, _: Db, _: rtdb_cell_records::records::Rebuildable, _: PreparedFork, _: futures::future::BoxFuture<'_, Result<()>>) -> Result<Born> { unreachable!() }
     async fn require_unused_media(&self, _: Db) -> Result<()> { Ok(()) }
     async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }

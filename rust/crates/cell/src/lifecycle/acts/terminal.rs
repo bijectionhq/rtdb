@@ -106,6 +106,9 @@ pub enum UnboundEnd {
     /// The unborn id is still kept for its caller, so the timer has to ask again. `asked_micros` is when that caller first
     /// asked, and absent for a birth that genesis declared.
     Awaited { asked_micros: Option<i64> },
+    /// An import from a lost region holds the id, so the timer has to ask again. If the import gives way, this birth's record is
+    /// ended then.
+    Held,
 }
 
 /// What the timer of an import attempt found ([`LifecycleActs::end_unborn_import`]).
@@ -782,8 +785,11 @@ impl LifecycleActs {
         let ended = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
-            self.end_unbound_locked(db, &tenancy).await
-        }?;
+            match self.end_unbound_locked(db, &tenancy).await? {
+                UnboundEnd::Settled if self.records.import_reservation(&self.cell, db).await?.is_some() => UnboundEnd::Held,
+                ended => ended,
+            }
+        };
         // Only after the successor's turn is given back: the loss is finished under the lost database's own.
         if ended == UnboundEnd::Settled { self.finish_loss_into(db).await?; }
         Ok(ended)
@@ -869,7 +875,14 @@ impl LifecycleActs {
                     ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Discarded { .. } => Found::Over,
                 },
             }),
-            Act::End => if self.end_unbound(db).await? == UnboundEnd::Ended { Told::Ended } else { Told::Left },
+            Act::End => match self.end_unbound(db).await? {
+                UnboundEnd::Ended => Told::Ended,
+                // The timer stays, and ends the record of the fork once the import gave way.
+                UnboundEnd::Held => return Err(Anomaly::from_code(
+                    rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("An import from a lost region holds {db}; retry"),
+                )),
+                UnboundEnd::Settled | UnboundEnd::Awaited { .. } => Told::Left,
+            },
             Act::EndUnplaced => {
                 let tenancy = self.residency.tenancy(db);
                 let _turn = tenancy.lock_turn().await;
@@ -1007,6 +1020,8 @@ impl LifecycleActs {
     /// Who has the id of `db`, by its birth record, the name of that record and the disposition of a reserved fork.
     async fn unbound_owner(&self, db: Db) -> Result<unbound_run::Owner<NamedRecord, (ForkDiscard, ForkDiscardTarget)>> {
         use unbound_run::Owner;
+        // A fence of the id would refuse the import its birth.
+        if self.records.import_reservation(&self.cell, db).await?.is_some() { return Ok(Owner::Elsewhere); }
         let Some(named) = self.records.named(&self.cell, db).await?.map(|observed| observed.value) else { return Ok(Owner::Nobody(None)) };
         if let Some(name) = named.name.as_deref()
             && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)

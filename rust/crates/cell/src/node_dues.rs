@@ -1338,13 +1338,13 @@ impl DueExecutor for NodeDueExecutor {
                 let end = self.acts.end_unbound(db).await?;
                 self.awaited_births.reviewed(db, match end {
                     UnboundEnd::Awaited { asked_micros } => asked_micros,
-                    UnboundEnd::Ended | UnboundEnd::Settled => None,
+                    UnboundEnd::Ended | UnboundEnd::Settled | UnboundEnd::Held => None,
                 });
                 Ok(match end {
                     UnboundEnd::Ended => FireOutcome::Done,
                     UnboundEnd::Settled => FireOutcome::Superseded,
                     // The timer stays armed. So the pool cannot close over the birth, and a drain ends it at the next review.
-                    UnboundEnd::Awaited { .. } => FireOutcome::Later {
+                    UnboundEnd::Awaited { .. } | UnboundEnd::Held => FireOutcome::Later {
                         at: rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::UNBORN_REVIEW)),
                     },
                 })

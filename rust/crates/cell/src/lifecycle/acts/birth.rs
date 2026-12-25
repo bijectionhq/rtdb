@@ -34,6 +34,15 @@ pub(super) fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 
+/// Another preparation has `child`. It may have been refused, and its record stands until the timer of its reservation.
+fn fork_conflict(child: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
+        "{child} is already bound to a fork with another source, cut, statement or audience. If that fork is not attached, its \
+         reservation ends by itself at most {} minutes after it was made, and the id is spent then. Fork under another id",
+        crate::lifecycle::desk::FORK_RESERVATION_MILLIS / 60_000,
+    ))
+}
+
 /// Whether the record `bound` is the one that the birth of `named` writes.
 fn same_birth(bound: &NamedRecord, named: &NamedRecord) -> bool {
     bound.name == named.name && bound.class == named.class && bound.fork_source == named.fork_source
@@ -157,27 +166,27 @@ impl LifecycleActs {
         {
             return Err(birth_conflict(db));
         }
-        // A loss successor's id is planned before its birth, and several calls can use it. Its record comes first: it fixes
-        // the access that the birth signs, and it says which loss an unborn or unnamed successor waits for.
-        let recorded_first = matches!(plan, BirthPlan::LossSuccessor { .. });
         let attempt = async {
             // A retry over a bound name arms it too. It writes the birth root again, and the database can be dropped and
             // disposed of on another node meanwhile. The timer ends no database whose name binds it.
             let unbound_due = self.heads.arm_unbound_birth(db).await?;
-            if recorded_first {
+            // A first claim leaves no record under an id that storage has already.
+            if admission == BirthAdmission::Fresh {
+                self.heads.require_unused_media(db).await?;
+            }
+            // The record comes before anything in storage. It takes the id against an import from a lost region, it fixes the
+            // access that the birth signs, and it says which loss an unborn or unnamed successor waits for.
+            if claim != IdClaim::Genesis {
                 self.record_birth(db, &named).await?;
             }
             // The birth signs what this record stores, and nothing else can give it terms.
             let born = self.heads.birth(db, plan, named.terms(db)?, admission).await?;
-            if claim != IdClaim::Genesis && !recorded_first {
-                self.record_birth(db, &named).await?;
-            }
             if takes_name {
                 self.bind_born(db, name).await?;
             }
             Ok::<_, Anomaly>((unbound_due, born))
         };
-        // The arm, both places of the record and the publication spend the same bound. It is polled first, so an attempt that
+        // The arm, the record, the birth and the publication spend the same bound. It is polled first, so an attempt that
         // slept past it issues no further write.
         let (unbound_due, mut born) = tokio::select! {
             biased;
@@ -349,8 +358,8 @@ impl LifecycleActs {
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
         let Created { window, class, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
-        // A reserved id has its record before its founder entry, and every other one gets its record after the birth. Neither
-        // seed changes, so each attempt signs the same bytes.
+        // A reserved id has its record before its founder entry, and every other one gets its record from its first attempt, with
+        // the seed of the founder entry. Neither seed changes, so each attempt signs the same bytes.
         let reserved = self.records.named(&self.cell, db).await?.and_then(|record| record.value.audience_seed);
         let named = NamedRecord {
             class, birth_access: Some(access), audience_seed: Some(match reserved { Some(seed) => seed, None => founder.birth_seed()? }),
@@ -427,7 +436,8 @@ impl LifecycleActs {
         })
     }
 
-    /// Creates the birth record of `db`. One that stands must say the same.
+    /// Creates the birth record of `db`. One that stands must say the same. It is read after `create_named` looked at the route,
+    /// so an import that took the id shows here.
     async fn record_birth(&self, db: Db, named: &NamedRecord) -> Result<()> {
         if let CasOutcome::Conflict = self.records.create_named(&self.cell, db, named).await? {
             let bound = self.records.binding(&self.cell, db).await?;
@@ -551,6 +561,26 @@ impl LifecycleActs {
         Ok(())
     }
 
+    /// Creates the birth record of the prepared fork `child`. One that stands must say the same, except that the fork may have an
+    /// audience by now.
+    async fn record_prepared(&self, child: Db, named: &NamedRecord) -> Result<()> {
+        if let CasOutcome::Conflict = self.records.create_named(&self.cell, child, named).await? {
+            let bound = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
+            if bound.as_ref().is_none_or(|bound| {
+                bound.fork_source != named.fork_source || bound.feed_key != named.feed_key
+                    || bound.fork_reservation_pool != named.fork_reservation_pool
+                    || bound.statement != named.statement || bound.prepared_audience != named.prepared_audience
+                    || bound.audience_seed != named.audience_seed
+            }) {
+                return Err(match bound {
+                    Some(bound) if bound.fork_reservation_pool.is_some() => fork_conflict(child),
+                    _ => birth_conflict(child),
+                });
+            }
+        }
+        Ok(())
+    }
+
     async fn prepare_fork_under_turn(
         &self, child: Db, tenancy: &Tenancy, source: Rebuildable, fork: PreparedFork,
     ) -> Result<LifecycleOutcome> {
@@ -560,32 +590,15 @@ impl LifecycleActs {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
         }
         let parent = fork.parent;
-        let cut = fork.cut;
-        let expected_feed_key = rtdb_log::feed_key::at_birth(&fork.feed_key, child.0);
-        let (admitted, seed) = (fork.admitted, fork.seed);
-        let born = self.heads.prepare_fork(child, source, fork).await?;
         let named = NamedRecord {
-            feed_key: expected_feed_key.clone(),
-            fork_source: Some(ForkSource { parent, cut }),
+            feed_key: rtdb_log::feed_key::at_birth(&fork.feed_key, child.0),
+            fork_source: Some(ForkSource { parent, cut: fork.cut }),
             fork_reservation_pool: Some(self.pool.clone()),
-            prepared_audience: Some(admitted.audience),
-            audience_seed: Some(seed),
-            ..NamedRecord::at_birth(None, Some(admitted.statement))
+            prepared_audience: Some(fork.admitted.audience),
+            audience_seed: Some(fork.seed),
+            ..NamedRecord::at_birth(None, Some(fork.admitted.statement))
         };
-        match self.records.create_named(&self.cell, child, &named).await? {
-            CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => {
-                let bound = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
-                if bound.as_ref().is_none_or(|bound| {
-                    bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
-                        || bound.fork_reservation_pool != named.fork_reservation_pool
-                        || bound.statement != named.statement || bound.prepared_audience != named.prepared_audience
-                        || bound.audience_seed != named.audience_seed
-                }) {
-                    return Err(birth_conflict(child));
-                }
-            }
-        }
+        let born = self.heads.prepare_fork(child, source, fork, Box::pin(self.record_prepared(child, &named))).await?;
         let (writer_epoch, birth_bytes) = if born.birth_bytes.is_empty() {
             let _permit = self.residency.admit_wake(child)?;
             if !matches!(self.wake_locked(child, tenancy, &super::WakeBasis::UnpublishedChild { version: born.version }, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {

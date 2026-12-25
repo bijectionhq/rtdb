@@ -417,7 +417,12 @@ impl HeadAuthority for Trace {
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec(), loss_cut: None })
     }
 
-    async fn prepare_fork(&self, child: Db, parent: rtdb_cell_records::records::Rebuildable, fork: PreparedFork) -> Result<Born> {
+    async fn prepare_fork(
+        &self, child: Db, parent: rtdb_cell_records::records::Rebuildable, fork: PreparedFork,
+        record: futures::future::BoxFuture<'_, Result<()>>,
+    ) -> Result<Born> {
+        record.await?;
+        let terms = fork.terms();
         self.birth(
             child,
             BirthPlan::Forked {
@@ -428,7 +433,7 @@ impl HeadAuthority for Trace {
                 custody_edep: fork.custody_edep,
                 kept_by: None,
             },
-            fork.terms,
+            terms,
             BirthAdmission::Replay,
         )
         .await

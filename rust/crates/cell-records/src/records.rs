@@ -52,6 +52,7 @@ mod receipt_write_step;
 mod roster_step;
 use receipt_write_step::{HeldReceipt, finishing, reserving};
 pub use authority_cut::AuthorityEpoch;
+mod claim_run;
 mod create_row_run;
 use create_row_run::Created;
 mod drop;
@@ -1060,42 +1061,75 @@ impl ControlRecords {
         Ok(Some(access))
     }
 
-    /// Records the birth of `db`, create-only. An id that an import from a lost region holds takes no other birth.
-    ///
-    /// The import reserves the route of its id and then looks for a birth record, and a birth writes its record and then looks
-    /// at the route. So one of the two sees the other, and no import is bound to an id under which another database is born.
-    /// Only a prepared fork has a birth record before its own route is reserved.
+    /// Records the birth of `db`, create-only, before anything of it is in storage. An id that an import from a lost region holds
+    /// takes no other birth ([`claim_run`]). On [`CasOutcome::Conflict`] the caller reads whose record stands.
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
-        if self.named(cell, db).await?.is_none() && self.import_holds(cell, db, record).await? {
-            return Err(held_by_import(db));
+        use claim_run::{End, Unfinished};
+        let port = |act| async move {
+            Ok::<_, std::convert::Infallible>(self.claim_act(cell, db, record, act).await.unwrap_or_else(claim_run::Told::Failed))
+        };
+        let Ok(end) = rtdb_effects::plan::drive(claim_run::begin(), port).await;
+        match end {
+            Ok(End::Recorded(tag)) => Ok(CasOutcome::Applied(tag)),
+            Ok(End::Stands) => Ok(CasOutcome::Conflict),
+            Err(Unfinished::Held) => Err(held_by_import(db)),
+            Err(Unfinished::Moved) => Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!(
+                "The birth record of {db} was replaced or removed while the birth began; create under another id"
+            ))),
+            Err(Unfinished::Unsettled) => Err(Anomaly::from_code(
+                crate::errors::LIFECYCLE_CONFLICT, format!("The claim of {db} did not settle"),
+            )),
+            Err(Unfinished::Failed(error)) => Err(error),
         }
-        let written = self.write_named(cell, db, record).await?;
-        if self.import_holds(cell, db, record).await? {
-            if let CasOutcome::Applied(tag) = &written {
-                let _ = self.name_bindings().delete_tagged(&self.named_key(cell, db)?, tag).await?;
-            }
-            return Err(held_by_import(db));
-        }
-        Ok(written)
     }
 
-    /// Whether the route of `db` is reserved for an import and not for the birth of `record`. The attach of a prepared fork
-    /// reserves the same way, and it claims the fork first. It may do so while the preparation that wrote `record` still looks.
+    async fn claim_act(
+        &self, cell: &Cell, db: Db, record: &NamedRecord, act: claim_run::Act<Tag>,
+    ) -> Result<claim_run::Told<Tag, Anomaly>> {
+        use claim_run::{Act, Told};
+        Ok(match act {
+            Act::Look | Act::Route => Told::Held(self.import_holds(cell, db, record).await?),
+            Act::Write => match self.write_named(cell, db, record).await? {
+                CasOutcome::Applied(tag) => Told::Wrote(tag),
+                CasOutcome::Conflict => Told::Stood,
+            },
+            Act::Record(tag) => {
+                let stands = self.named(cell, db).await?.is_some_and(|stands| stands.tag == tag);
+                Told::Kept { tag, stands }
+            }
+        })
+    }
+
+    /// Whether the route of `db` is reserved for an import and not for the birth of `record`.
     async fn import_holds(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<bool> {
-        if !self.birth_reserved(cell, db).await? { return Ok(false); }
-        let Some(pool) = &record.fork_reservation_pool else { return Ok(true) };
-        Ok(!matches!(
+        Ok(self.birth_reserved(cell, db).await? && !self.attaches(db, record).await?)
+    }
+
+    /// Whether `record` is of a prepared fork that an attach claimed. The attach reserves the route as an import does, and it
+    /// claims the fork first. It may do so while a preparation that wrote `record` still looks.
+    pub(super) async fn attaches(&self, db: Db, record: &NamedRecord) -> Result<bool> {
+        let Some(pool) = &record.fork_reservation_pool else { return Ok(false) };
+        Ok(matches!(
             self.fork_disposition(pool, db).await?.map(|disposition| disposition.value),
             Some(ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. })
         ))
     }
 
-    /// Records the birth of an import, whose route is still reserved as `enrolled` or already published from it.
+    /// Records the birth of an import, whose route is still reserved as `enrolled` or already published from it. The import has
+    /// the id for good by now ([`claim_run`]), so the record of a birth that lost it goes.
     pub async fn create_imported(&self, cell: &Cell, db: Db, record: &NamedRecord, enrolled: &PoolReference) -> Result<CasOutcome> {
-        if !self.import_enrolled(cell, db, enrolled).await? {
-            return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{db}'s import holds no reservation")));
+        const LOSERS: usize = 4;
+
+        for _ in 0..LOSERS {
+            if !self.import_enrolled(cell, db, enrolled).await? {
+                return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{db}'s import holds no reservation")));
+            }
+            if let CasOutcome::Applied(tag) = self.write_named(cell, db, record).await? { return Ok(CasOutcome::Applied(tag)); }
+            let Some(stands) = self.named(cell, db).await? else { continue };
+            if stands.value == *record || !self.birth_reserved(cell, db).await? { return Ok(CasOutcome::Conflict); }
+            let _ = self.name_bindings().delete_tagged(&self.named_key(cell, db)?, &stands.tag).await?;
         }
-        self.write_named(cell, db, record).await
+        Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("Births keep taking the record of {db}'s import; retry")))
     }
 
     /// An id with a recorded end takes no second record: its birth would be refused, and until then the record would give the old

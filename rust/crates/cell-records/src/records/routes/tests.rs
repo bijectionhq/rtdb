@@ -1038,6 +1038,14 @@ async fn an_id_that_an_import_holds_takes_no_other_birth() {
     assert!(records.create_named(&cell, held, &birth).await.is_err());
     assert!(records.named(&cell, held).await.unwrap().is_some(), "the record of the import stays");
 
+    // The import has the id, and the record of a birth that lost it stands. The import takes its place.
+    let (lost, theirs) = (db(614), Pool::new("lost"));
+    records.create_named(&cell, lost, &birth).await.unwrap().applied().unwrap();
+    let enrolled_lost = records.reserve_import(&cell, &theirs, lost).await.unwrap();
+    records.create_imported(&cell, lost, &imported, &enrolled_lost).await.unwrap().applied().unwrap();
+    assert_eq!(records.named(&cell, lost).await.unwrap().unwrap().value.name, None);
+    assert!(records.create_named(&cell, lost, &birth).await.is_err());
+
     // The record of a birth that stopped stands, and the import reserved the route after it.
     let stopped = db(612);
     records.create_named(&cell, stopped, &birth).await.unwrap().applied().unwrap();
@@ -1055,6 +1063,8 @@ async fn an_id_that_an_import_holds_takes_no_other_birth() {
     records.create_named(&cell, fork, &prepared).await.unwrap().applied().unwrap();
     records.reserve_birth_pool(&cell, &pool, fork).await.unwrap();
     assert_eq!(records.create_named(&cell, fork, &prepared).await.unwrap_err().code, crate::errors::CLAIMED_ID_TAKEN, "nobody claimed the fork");
+    assert!(records.import_reservation(&cell, fork).await.unwrap().is_some(), "an import that finds the record gives its own route up");
+    assert!(records.named(&cell, fork).await.unwrap().is_some(), "and nobody takes the record back");
     let binding = ForkPublication {
         name: None, placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },

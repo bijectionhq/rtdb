@@ -8,7 +8,7 @@ use rtdb_cell_records::records::check_receipt_admission;
 use rtdb_value::coord::Version;
 use rtdb_value::error::{ConflictKind, ForbiddenKind, Kind, OutcomeEffect};
 
-const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
+pub(crate) const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
@@ -582,7 +582,14 @@ impl LifecycleDesk {
         if refused.is_without_effect() {
             let unborn = match kept {
                 None => true,
-                Some(child) => matches!(self.records.named(&self.cell, child).await, Ok(None)),
+                // The record of the fork stands before its head, so only the head says that it was born.
+                Some(child) => match self.records.named(&self.cell, child).await {
+                    Ok(None) => true,
+                    Ok(Some(_)) => matches!(
+                        self.dispatcher.read(pool, LifecycleRead::Head { db: child }, budget).await, Ok(LifecycleReadAnswer::Head(None)),
+                    ),
+                    Err(_) => false,
+                },
             };
             return if unborn { refused } else { refused.open() };
         }

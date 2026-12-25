@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a birth attempt spends one bound on its timer, its record and its birth": "let attempt = async \\{\\s+[^;]*let unbound_due = self\\.heads\\.arm_unbound_birth\\(db\\)\\.await\\?;\\s+if recorded_first \\{\\s+self\\.record_birth\\(db, &named\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.birth\\(db, plan, named\\.terms\\(db\\)\\?, admission\\)\\.await\\?;[\\s\\S]*?biased;\\s+outlived = self\\.heads\\.birth_outlived\\(\\) => return Err\\(outlived\\),\\s+attempted = attempt => attempted\\?,"
+        "a birth attempt spends one bound on its timer, its record and its birth": "let attempt = async \\{\\s+[^;]*let unbound_due = self\\.heads\\.arm_unbound_birth\\(db\\)\\.await\\?;[^;]*if admission == BirthAdmission::Fresh \\{\\s+self\\.heads\\.require_unused_media\\(db\\)\\.await\\?;\\s+\\}[^;]*if claim != IdClaim::Genesis \\{\\s+self\\.record_birth\\(db, &named\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.birth\\(db, plan, named\\.terms\\(db\\)\\?, admission\\)\\.await\\?;[\\s\\S]*?biased;\\s+outlived = self\\.heads\\.birth_outlived\\(\\) => return Err\\(outlived\\),\\s+attempted = attempt => attempted\\?,"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "the timer of an unborn birth stays armed while the id is kept": "UnboundEnd::Ended => FireOutcome::Done,\\s+UnboundEnd::Settled => FireOutcome::Superseded,[\\s\\S]{0,200}?UnboundEnd::Awaited \\{ \\.\\. \\} => FireOutcome::Later \\{"
+        "the timer of an unborn birth stays armed while the id is kept": "UnboundEnd::Ended => FireOutcome::Done,\\s+UnboundEnd::Settled => FireOutcome::Superseded,[\\s\\S]{0,200}?UnboundEnd::Awaited \\{ \\.\\. \\} \\| UnboundEnd::Held => FireOutcome::Later \\{"
       }
     },
     {
@@ -502,7 +502,7 @@
       ],
       "require": {
         "a birth that finds its database ended frees the name only after a drop": "NameNext::Keep => \\{\\}\\s+NameNext::Free => self\\.records\\.drop_name\\(&self\\.pool, name, db\\)\\.await\\?,\\s+NameNext::PassOn\\(successor\\) => \\{[^}]*self\\.write_name\\(super::NameWrite::Succeed \\{",
-        "a birth is told only after its head was published": "self\\.record_birth\\(db,\\s+\\&named\\)\\.await\\?;\\s+\\}\\s+if\\s+takes_name\\s+\\{\\s+self\\.bind_born\\(db,\\s+name\\)\\.await\\?;\\s+\\}\\s+Ok::<_,\\s+Anomaly>\\(\\(unbound_due,\\s+born\\)\\)[\\s\\S]*?async\\s+fn\\s+bind_born\\(\\&self,\\s+db:\\s+Db,\\s+name:\\s+\\&str\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.publish_birth\\(db,\\s+Publication::Name\\(name\\)\\)\\.await\\.map_err\\(\\|why\\|\\s+unborn\\(db,\\s+why\\)\\)\\s+\\}[\\s\\S]*?let\\s+Ok\\(end\\)\\s+=\\s+drive\\(bind_run::begin\\(matches!\\(way,\\s+Publication::Standing\\(_\\)\\)\\),\\s+port\\)\\.await;[\\s\\S]*?if\\s+!view\\.standing\\.is_unbound\\(\\)\\s+\\{\\s+return\\s+Ok\\(Told::Found\\(Found::Published\\)\\);\\s+\\}[\\s\\S]*?SealOp::CommitStanding\\s+\\{\\s+expected_version:\\s+version,\\s+next_standing:\\s+standing\\.bound\\(\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+attach_under_turn\\([\\s\\S]*?self\\.publish_birth\\(db,\\s+Publication::Attach\\(name\\.map\\(DatabaseName::as_str\\)\\)\\)\\.await\\.map_err\\(\\|why\\|\\s+unborn\\(db,\\s+why\\)\\)\\?;"
+        "a birth is told only after its head was published": "self\\.record_birth\\(db,\\s+\\&named\\)\\.await\\?;\\s+\\}[^;]*self\\.heads\\.birth\\(db,\\s+plan,\\s+named\\.terms\\(db\\)\\?,\\s+admission\\)\\.await\\?;\\s+if\\s+takes_name\\s+\\{\\s+self\\.bind_born\\(db,\\s+name\\)\\.await\\?;\\s+\\}\\s+Ok::<_,\\s+Anomaly>\\(\\(unbound_due,\\s+born\\)\\)[\\s\\S]*?async\\s+fn\\s+bind_born\\(\\&self,\\s+db:\\s+Db,\\s+name:\\s+\\&str\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.publish_birth\\(db,\\s+Publication::Name\\(name\\)\\)\\.await\\.map_err\\(\\|why\\|\\s+unborn\\(db,\\s+why\\)\\)\\s+\\}[\\s\\S]*?let\\s+Ok\\(end\\)\\s+=\\s+drive\\(bind_run::begin\\(matches!\\(way,\\s+Publication::Standing\\(_\\)\\)\\),\\s+port\\)\\.await;[\\s\\S]*?if\\s+!view\\.standing\\.is_unbound\\(\\)\\s+\\{\\s+return\\s+Ok\\(Told::Found\\(Found::Published\\)\\);\\s+\\}[\\s\\S]*?SealOp::CommitStanding\\s+\\{\\s+expected_version:\\s+version,\\s+next_standing:\\s+standing\\.bound\\(\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+attach_under_turn\\([\\s\\S]*?self\\.publish_birth\\(db,\\s+Publication::Attach\\(name\\.map\\(DatabaseName::as_str\\)\\)\\)\\.await\\.map_err\\(\\|why\\|\\s+unborn\\(db,\\s+why\\)\\)\\?;"
       }
     },
     {

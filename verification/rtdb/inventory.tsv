@@ -12208,3 +12208,14 @@ verification/verus/group_admission/laws.rs	-	verus	keep	r-w4-query	All rows of a
 verification/verus/group_admission/laws.rs	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
 verification/verus/group_admission/proof.rs	-	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
 verification/verus/group_admission/proof.rs	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+rust/crates/cell-records/src/records/claim_run.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/import_run.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+verification/verus/id_claim/area.json	-	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+verification/verus/id_claim/area.json	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+verification/verus/id_claim/laws.rs	-	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+verification/verus/id_claim/laws.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+verification/verus/id_claim/proof.rs	-	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+verification/verus/id_claim/proof.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	design	active
+rust/crates/cell-records/src/records.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
+rust/crates/cell/src/lifecycle/region_recovery/installer.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
+rust/crates/effects/src/plan/contract.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active

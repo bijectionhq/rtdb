@@ -273,11 +273,15 @@ impl HeadAuthority for FakeHeads {
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: bytes, loss_cut: None })
     }
 
-    async fn prepare_fork(&self, child: Db, _: rtdb_cell_records::records::Rebuildable, fork: PreparedFork) -> Result<Born> {
+    async fn prepare_fork(
+        &self, child: Db, _: rtdb_cell_records::records::Rebuildable, fork: PreparedFork,
+        record: futures::future::BoxFuture<'_, Result<()>>,
+    ) -> Result<Born> {
         if self.retired_unborn.lock().contains(&child) { return Err(Anomaly::gone("fenced")); }
         if self.closed_parents.lock().contains(&fork.parent) && !self.births.lock().contains_key(&child) {
             return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_UNLINKED, "closed"));
         }
+        record.await?;
         self.events.lock().push(format!("prepare:{child}:pos={}:exp={}", fork.cut.position, fork.expires_at));
         self.heads.lock().entry(child).or_insert((1, fork.cut.position, 2, Standing::default()));
         let bytes = format!("fork-birth:{child}").into_bytes();
@@ -2303,6 +2307,8 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
         records.create_named(&cell, another, &NamedRecord::new("another", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
         if born { heads.insert_live(another, 1, 5, 1); }
         records.reserve_import(&cell, &pool, another).await.unwrap();
+        // The timer of the birth waits while the import holds the id, because a fence would refuse the import its birth.
+        assert!(matches!(runner.fire_purpose(another, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap(), FireOutcome::Later { .. }));
         assert_eq!(runner.fire_purpose(another, &whole).await.unwrap(), FireOutcome::Done);
         assert!(!heads.retired_unborn.lock().contains(&another) && !heads.unborn_disposals.lock().contains(&another));
         assert!(records.import_reservation(&cell, another).await.unwrap().is_none());

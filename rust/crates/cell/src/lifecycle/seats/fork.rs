@@ -135,7 +135,9 @@ impl Seats {
     /// idempotently, verifies signed parent cut evidence and exact cut time (including a retained terminal
     /// parent cut), arms the fork expiry and edge markers, stages the birth root under a fork-staging
     /// attempt, and adopts the child's `Cold{ForkRoot}` head. No pool name is bound yet.
-    pub async fn prepare_fork(&self, child: Db, fork: &PreparedFork) -> Result<Born> {
+    pub async fn prepare_fork(
+        &self, child: Db, fork: &PreparedFork, record: futures::future::BoxFuture<'_, Result<()>>,
+    ) -> Result<Born> {
         let parent = fork.parent;
         let refused = |message| Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, message));
         match fork_shape(parent == child, fork.purpose == ForkPurpose::Continue, fork.filter.is_some()) {
@@ -161,6 +163,7 @@ impl Seats {
 
         if let Some((root, basis)) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {
             self.verify_fork_log_cut(parent, fork.cut, seal).await?;
+            record.await?;
             let adopted = self.adopt_fork_head(child, fork, selection.as_ref(), root, basis, feed_key).await?;
             if !self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.unwrap_or(false) {
                 tracing::warn!(%child, "A settled fork's edge stays open until its timer");
@@ -183,6 +186,11 @@ impl Seats {
         // A list of the parent's forks reads the parent's head and then its edges. This attempt judges the parent again after its
         // edge is open, so one that such a list does not name finds the parent suspended or ended here (`RTDB.Cell.ForkList`).
         if let Err(error) = self.forkable_parent(parent, &parent_log, version).await {
+            self.abort_fork_edge(&edge).await;
+            return Err(error);
+        }
+        // Before the staging, so that nothing of the fork is in storage under an id that an import from a lost region holds.
+        if let Err(error) = record.await {
             self.abort_fork_edge(&edge).await;
             return Err(error);
         }

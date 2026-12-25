@@ -252,13 +252,15 @@ impl ControlRecords {
         Ok(slot.is_some_and(|slot| matches!(slot.value.state(), RouteState::BirthReserved(_))))
     }
 
-    /// The reservation that an import holds for `db`, while its route is not published. The one of a prepared fork is no import's.
+    /// The reservation that an import holds for `db`, while its route is not published. The one that the attach of a fork made is no import's.
     pub async fn import_reservation(&self, cell: &Cell, db: Db) -> Result<Option<PoolReference>> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
         let Some(RouteState::BirthReserved(held)) = slot.map(|slot| slot.value.state().clone()) else { return Ok(None) };
-        // A fork has its birth record before its attach reserves a route, so this read misses none.
-        let is_fork = self.named(cell, db).await?.is_some_and(|birth| birth.value.fork_reservation_pool.is_some());
-        Ok(if is_fork { None } else { Some(held) })
+        // A fork has its birth record and its claim before its attach reserves a route, so this read misses none.
+        Ok(match self.named(cell, db).await? {
+            Some(birth) if self.attaches(db, &birth.value).await? => None,
+            _ => Some(held),
+        })
     }
 
     /// Gives up exactly the reservation `held` of `db`. A later one and a published route stay.

@@ -341,12 +341,14 @@ impl HeadAuthority for NodeHeads {
         born
     }
 
-    async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born> {
+    async fn prepare_fork(
+        &self, child: Db, parent: Rebuildable, fork: PreparedFork, record: futures::future::BoxFuture<'_, Result<()>>,
+    ) -> Result<Born> {
         require_source(parent, fork.parent)?;
         tokio::select! {
             biased;
             outlived = self.birth_outlived() => Err(outlived),
-            born = self.seats.prepare_fork(child, &fork) => born,
+            born = self.seats.prepare_fork(child, &fork, record) => born,
         }
     }
 

@@ -1013,6 +1013,7 @@ mod operations;
 mod reads;
 mod refused;
 pub use admission::OwnOrder;
+pub(crate) use admission::FORK_RESERVATION_MILLIS;
 pub use reads::DeskReads;
 pub use refused::OrderRefused;
 use refused::ReceiptHome;

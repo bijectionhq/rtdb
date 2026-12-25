@@ -520,7 +520,12 @@ The installer refuses an image whose cut disagrees with the certified database c
 The source's import record names one replacement for good, so it is created last: the replacement's claim names the source, its route is reserved in the recovery pool, its id is looked at once more, and the claim vouches for it.
 An id that a database of the Cell has or had is refused (`rtdb.multi/claimed-id-taken`), its claim is given back, its route is given up, and the source can be imported under another id.
 The loser of two imports of one source gives its id back in the same way.
-No other birth is recorded under an id whose route is reserved for an import: `ControlRecords::create_named` reads the route before and after it writes the birth record, and takes its own record back.
+At most one of a birth and an import writes anything under an id (`claim_run.rs`, `verification/verus/id_claim`).
+A birth writes its record before anything in storage, then reads the route, and goes on only if no import holds it and the record is still its own.
+An import reserves the route and then looks for a birth record.
+If each sees the other, both give way: the create or fork is refused with `rtdb.multi/claimed-id-taken`, the import gives its reservation up, and each goes on under another id.
+Nobody takes a record back. The timer of a refused birth ends it, and waits while an import holds the id. An import that has the id replaces a record that lost it.
+So a refused fork keeps its birth record until its reservation ends, and the same child id with another source, cut or audience is refused until then (`rtdb.multi/claimed-id-bound`).
 It bears the replacement through the `ReplacementHistory` data-plane port as the `SucceedsLoss` successor at the certified logical cut, signs the `DeclaredLossBirth` bound to the fenced generation, settles the import record and only then admits the replacement.
 An exact retry reads the recorded signed binding directly.
 Before admission, Control rereads the witness, rechecks live coverage against the same loss and verifies the signed binding.
