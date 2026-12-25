@@ -1,0 +1,271 @@
+{
+  "summary": "What each signed entry adds to a read of an index: a version is an answer of the index exactly where a full read shows it at some instant of the window, by valid time or by both clocks. A block is passed over only where no entry of it can add anything, and compaction drops a pair only where every cut that is still read counts it as nothing.",
+  "caller_sources": [
+    "rust/crates/index/src/section.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::selection::a_sum_has_room": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::a_sum_is_small": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::retractions_add_nothing": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::Selection::reads_slices": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::Selection::weight": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::Selection::may_meet": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::shown_width": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::taking": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::Net::nothing": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::Net::with": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::Net::standing": "rust/crates/index/src/section/selection.rs",
+    "proof::selection::pair": "rust/crates/index/src/section/selection.rs",
+    "proof::laws::the_last_entry_adds_its_instants": "verification/verus/section_selection/laws.rs",
+    "proof::laws::no_entry_stands_nowhere": "verification/verus/section_selection/laws.rs",
+    "proof::laws::a_sum_finds_an_instant": "verification/verus/section_selection/laws.rs",
+    "proof::laws::widths_count_instants": "verification/verus/section_selection/laws.rs",
+    "proof::laws::a_window_answers_what_a_full_read_shows": "verification/verus/section_selection/laws.rs",
+    "proof::laws::widths_count_instants_as_of": "verification/verus/section_selection/laws.rs",
+    "proof::laws::both_windows_answer_what_a_full_read_shows": "verification/verus/section_selection/laws.rs",
+    "proof::laws::the_parts_add_up_to_the_net": "verification/verus/section_selection/laws.rs"
+  },
+  "controls": {
+    "a_valid_read_ignores_the_slice": {
+      "defect": "A read by valid time says that it does not need the slice of an entry, so each entry weighs nothing and no row is found.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "Self::Valid { .. } | Self::Bitemporal { .. } => true,",
+          "replace": "Self::Valid { .. } => false,\n            Self::Bitemporal { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "reads_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_commit_at_the_cut_is_missed": {
+      "defect": "An entry written by the commit at the cut adds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "if edit.at > cut { return 0; }",
+          "replace": "if edit.at >= cut { return 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_edit_ends_an_earlier_view": {
+      "defect": "A read by both clocks takes the edits written after the first instant that it samples, so a version that ended later in the window is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "if first < system.to && edit.time <= first { shown_width(",
+          "replace": "if first < system.to { shown_width("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slice_is_cut_at_the_wrong_end": {
+      "defect": "The width of a slice is taken in an empty window.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "window.from, window.to, now, slice.expiry),\n",
+          "replace": "window.from, window.from, now, slice.expiry),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "shown_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_with_one_new_write_is_skipped": {
+      "defect": "A block is passed over because its first entry is old, although a later one is new.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "after < reach.last_at,",
+          "replace": "after < reach.first_at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "may_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_of_the_window_is_skipped": {
+      "defect": "A block is passed over because its first edit lies after the start of the system window.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "reach.first_system < system.to\n",
+          "replace": "reach.first_system < system.from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "may_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_forgets_a_position": {
+      "defect": "The bounds of a block do not take the position of an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "let reach = reach.with(edit.at);",
+          "replace": "let reach = reach.with(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "taking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_starts_with_a_count": {
+      "defect": "A version that has no entry stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "Self { sum: 0, assertion: None }",
+          "replace": "Self { sum: 1, assertion: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_assertion_is_lost": {
+      "defect": "The entry that asserts a version is not kept, so a version that stands is not answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "        }\n        out\n    }",
+          "replace": "        }\n        Self { sum: out.sum, assertion: None }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_version_stands": {
+      "defect": "A version whose assertions and retractions add up to nothing is an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "if self.sum > 0 { self.assertion }",
+          "replace": "if self.sum >= 0 { self.assertion }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "compaction_drops_a_pair_that_a_cut_splits": {
+      "defect": "Compaction drops an assertion because it lies below the horizon, although its retraction does not: a cut between them loses the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "if first.time > horizon || second.time > horizon { Pair::Kept }",
+          "replace": "if first.time > horizon && second.time > horizon { Pair::Kept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_third_entry_goes_unseen": {
+      "defect": "A third entry of one version is not a fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "if first.asserts == second.asserts || more { return",
+          "replace": "if first.asserts == second.asserts { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/selection.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_instant_of_a_window_is_lost": {
+      "defect": "An index answers only what stands after the first instant of the window.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "<==> exists|v: int| window.from <= v < window.to && #[trigger] stands(edits, cut, i64::MAX",
+          "replace": "<==> exists|v: int| window.from < v < window.to && #[trigger] stands(edits, cut, i64::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "a_window_answers_what_a_full_read_shows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_that_grows_is_judged_by_its_first_instant": {
+      "defect": "The first instant decides although the valid time of a version can grow afterwards.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "born <= s <= t ==>",
+          "replace": "born <= t <= s ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "both_windows_answer_what_a_full_read_shows",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

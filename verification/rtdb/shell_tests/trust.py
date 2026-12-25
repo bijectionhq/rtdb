@@ -1393,9 +1393,9 @@ class TrustShellTests(ShellCase):
             ('a count takes a stored block sum only for a whole block whose selected entries the reader admits',
              '|| entries.iter().all(|entry| !selected(entry) || read.admits_version(entry))) {', '|| true) {'),
             ('a count takes a stored block sum only for a whole block whose selected entries the reader admits',
-             'let selected = |entry: &SignedEntry| entry.at <= read.cut && selection.weight(entry) > 0;', 'let selected = |entry: &SignedEntry| entry.at < read.cut && selection.weight(entry) > 0;'),
+             'let selected = |entry: &SignedEntry| weight(selection, read.cut, entry) > 0;', 'let selected = |entry: &SignedEntry| weight(selection, read.cut, entry) > 1;'),
             ('compaction drops a pair only at or below the horizon',
-             'if first.time > horizon || second.time > horizon {', 'if first.time > horizon && second.time > horizon {'),
+             'entries.peek().is_some_and(same_version), horizon) {', 'entries.peek().is_some_and(same_version), i64::MAX) {'),
         ):
             self.check_rejected_replacements("section-coverage", law, original, (mutant,))
 

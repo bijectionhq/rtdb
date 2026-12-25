@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use super::moved_entry::{self, EntryStamps, Stamp};
 use super::projection::VersionId;
 use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
+use selection::{Edit, Mark, Net, Pair, Selection, Slice, Window};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod blocks;
@@ -32,6 +33,7 @@ pub mod front;
 mod key;
 pub mod key_order;
 pub mod part;
+mod selection;
 
 pub use clock::clock_at_valid_boundary;
 pub use key::SectionKey;
@@ -45,15 +47,6 @@ pub type IndexDelta = BTreeMap<SectionKey, Vec<SignedEntry>>;
 pub enum Sign {
     Minus,
     Plus,
-}
-
-impl Sign {
-    fn factor(self) -> i64 {
-        match self {
-            Self::Minus => -1,
-            Self::Plus => 1,
-        }
-    }
 }
 
 /// The additive summary of a set of entries: rows, a length (a text document's token count, or a term's frequency)
@@ -687,7 +680,7 @@ impl Section {
     fn candidates<'a>(&'a self, range: &KeyRange, cut: u64, selection: Selection) -> impl DoubleEndedIterator<Item = &'a SignedEntry> + use<'a> {
         let span = self.indexes_in_range(range);
         let (from, to) = blocks::covering(span.start, span.end);
-        (from..to).filter(move |&i| self.block(i).may_contribute(cut, selection)).flat_map(move |i| {
+        (from..to).filter(move |&i| selection.may_meet(cut, &self.block(i).reach)).flat_map(move |i| {
             let clip = blocks::clip(i, span.start, span.end, self.data.entries.len());
             self.run(clip.first..clip.past)
         })
@@ -695,13 +688,13 @@ impl Section {
 
     fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
         let range = self.indexes_in_range(range);
-        let selection = window.map_or(Selection::All, |(window, now)| Selection::Valid { window, now });
+        let selection = window.map_or(Selection::All, |(window, now)| Selection::Valid { window: window.into(), now });
         let (from, to) = blocks::covering(range.start, range.end);
         for index in from..to {
-            if !self.block(index).may_contribute(read.cut, selection) { continue; }
+            if !selection.may_meet(read.cut, &self.block(index).reach) { continue; }
             let clip = blocks::clip(index, range.start, range.end, self.data.entries.len());
             let entries = self.run(clip.first..clip.past);
-            let selected = |entry: &SignedEntry| entry.at <= read.cut && selection.weight(entry) > 0;
+            let selected = |entry: &SignedEntry| weight(selection, read.cut, entry) > 0;
             // Only occurrences in this prefix can disqualify it. Never cache a reader's admission.
             if clip.whole && ((read.mask.is_empty() && read.admitted.is_none())
                 || entries.iter().all(|entry| !selected(entry) || read.admits_version(entry))) {
@@ -730,11 +723,12 @@ impl Section {
                 kept.push(first);
                 continue;
             };
-            if first.sign == second.sign || entries.peek().is_some_and(same_version) {
-                return Err(Anomaly::from_code(crate::errors::DUPLICATE_INDEX_ENTRY, "An index version was asserted or retracted twice"));
-            }
-            if first.time > horizon || second.time > horizon {
-                kept.extend([first, second]);
+            let mark = |entry: &SignedEntry| Mark { asserts: entry.sign == Sign::Plus, time: entry.time };
+            match selection::pair(mark(&first), mark(&second), entries.peek().is_some_and(same_version), horizon) {
+                Pair::Twice => return Err(Anomaly::from_code(
+                    crate::errors::DUPLICATE_INDEX_ENTRY, "An index version was asserted or retracted twice")),
+                Pair::Kept => kept.extend([first, second]),
+                Pair::Dropped => {}
             }
         }
         Ok(Self::sorted(kept))
@@ -767,29 +761,6 @@ impl CutSummary {
     }
 }
 
-/// The same selection supplies the necessary block conditions and exact leaf weight.
-#[derive(Clone, Copy)]
-enum Selection {
-    All,
-    Writes { after: u64 },
-    Valid { window: ValidSlice, now: i64 },
-    Bitemporal { window: ValidSlice, now: i64, system: ValidSlice },
-}
-
-impl Selection {
-    fn weight(self, entry: &SignedEntry) -> i128 {
-        match self {
-            Self::All => 1,
-            Self::Writes { after } => i128::from(entry.at > after),
-            Self::Valid { window, now } => valid_weight(entry, window, now),
-            Self::Bitemporal { window, now, system } => {
-                let first = entry.version.system_from.max(system.from);
-                if first < system.to && entry.time <= first { valid_weight(entry, window, now) } else { 0 }
-            }
-        }
-    }
-}
-
 /// Immutable extrema include both signs. A zero signed total would not suffice:
 /// a retraction and an unrelated replacement can cancel in the total alone.
 #[derive(Debug)]
@@ -804,26 +775,11 @@ impl EntryBlock {
     fn new(entries: &[SignedEntry]) -> Self {
         let mut sliced = true;
         let reach = entries.iter().fold(blocks::Reach::nothing(), |reach, entry| {
-            let reach = reach.with(entry.at);
-            match temporal_bounds(entry) {
-                // A signed piece requires both its version and this edit by the sampled instant.
-                Some((slice, expiry)) => reach.with_slice(entry.version.system_from.max(entry.time), slice.from, slice.to, expiry),
-                None => { sliced = false; reach }
-            }
+            let edit = edit(entry, true);
+            sliced &= edit.slice.is_some();
+            selection::taking(reach, edit)
         });
         Self { reach, sliced, summary: OnceLock::new() }
-    }
-
-    fn may_contribute(&self, cut: u64, selection: Selection) -> bool {
-        let reach = &self.reach;
-        let valid = ValidSlice { from: reach.from, to: reach.to };
-        reach.first_at <= cut && match selection {
-            Selection::All => true,
-            Selection::Writes { after } => after < reach.last_at,
-            Selection::Valid { window, now } => valid.live_width(window, now, reach.last_expiry) > 0,
-            Selection::Bitemporal { window, now, system } =>
-                reach.first_system < system.to && valid.live_width(window, now, reach.last_expiry) > 0,
-        }
     }
 }
 
@@ -1302,8 +1258,12 @@ impl<'a> IndexRead<'a> {
         Self { admitted, ..self }
     }
 
-    fn counted(&self, entry: &SignedEntry) -> bool {
-        entry.at <= self.cut && self.admits_version(entry)
+    fn counted(&self, entry: &SignedEntry) -> bool { self.amount(Selection::All, entry) > 0 }
+
+    /// What an entry adds to this read, before its sign.
+    fn amount(&self, selection: Selection, entry: &SignedEntry) -> i128 {
+        let amount = weight(selection, self.cut, entry);
+        if amount > 0 && self.admits_version(entry) { amount } else { 0 }
     }
 
     fn admits_version(&self, entry: &SignedEntry) -> bool {
@@ -1319,7 +1279,7 @@ impl<'a> IndexRead<'a> {
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
         let selection = Selection::Writes { after };
         self.active_sections().flat_map(move |section| section.candidates(range, self.cut, selection))
-            .filter(move |entry| selection.weight(entry) > 0 && self.counted(entry))
+            .filter(move |entry| self.amount(selection, entry) > 0)
     }
 
     /// Pulls visible entries from the range in the requested direction, netting each key and version as it arrives.
@@ -1348,7 +1308,7 @@ impl<'a> IndexRead<'a> {
     pub fn entries_valid_slices<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.entries_by(range, direction, |key| key, Selection::Valid { window, now })
+        self.entries_by(range, direction, |key| key, Selection::Valid { window: window.into(), now })
     }
 
     /// Short-circuits at the first live, non-erased, non-expired entry in `range`.
@@ -1397,7 +1357,7 @@ impl<'a> IndexRead<'a> {
     pub fn entries_valid<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.entries_by(range, direction, valid_key, Selection::Valid { window, now })
+        self.entries_by(range, direction, valid_key, Selection::Valid { window: window.into(), now })
     }
 
     /// Produces each version visible during both requested windows, up to the captured cut.
@@ -1412,8 +1372,8 @@ impl<'a> IndexRead<'a> {
         bounds: rtdb_value::time::TemporalBounds,
         now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        let valid = ValidSlice { from: bounds.valid_time.lower().0, to: bounds.valid_time.upper().0 };
-        let system = ValidSlice { from: bounds.system_time.lower().0, to: bounds.system_time.upper().0 };
+        let valid = Window { from: bounds.valid_time.lower().0, to: bounds.valid_time.upper().0 };
+        let system = Window { from: bounds.system_time.lower().0, to: bounds.system_time.upper().0 };
         self.entries_by(range, direction, valid_key, Selection::Bitemporal { window: valid, now, system })
     }
 
@@ -1428,21 +1388,12 @@ impl<'a> IndexRead<'a> {
         std::iter::from_fn(move || {
             while let Some(first) = entries.next() {
                 let mut next = Some(first);
-                let mut net = 0i128;
-                let mut assertion = None;
+                let mut net = Net::nothing();
                 while let Some(entry) = next {
-                    if self.counted(entry) {
-                        let amount = selection.weight(entry);
-                        net += amount * i128::from(entry.sign.factor());
-                        if amount > 0 && entry.sign == Sign::Plus {
-                            assertion = Some(entry);
-                        }
-                    }
+                    net = net.with(self.amount(selection, entry), entry.sign == Sign::Plus, entry);
                     next = entries.next_if(|entry| same_version(first, entry));
                 }
-                if net > 0 && let Some(entry) = assertion {
-                    return Some(entry);
-                }
+                if let Some(entry) = net.standing() { return Some(entry); }
             }
             None
         })
@@ -1503,8 +1454,21 @@ impl<'a> IndexRead<'a> {
 
 fn valid_key(key: &[u8]) -> &[u8] { ValidSlice::split(key).map_or(key, |(key, _)| key) }
 
-fn valid_weight(entry: &SignedEntry, window: ValidSlice, now: i64) -> i128 {
-    temporal_bounds(entry).map_or(0, |(slice, expiry)| slice.live_width(window, now, expiry))
+impl From<ValidSlice> for Window {
+    fn from(slice: ValidSlice) -> Self { Self { from: slice.from, to: slice.to } }
+}
+
+/// What a read asks of an entry. The slice is decoded only for a read that asks for it.
+fn edit(entry: &SignedEntry, sliced: bool) -> Edit {
+    let bounds = if sliced { temporal_bounds(entry) } else { None };
+    Edit {
+        at: entry.at, system_from: entry.version.system_from, time: entry.time,
+        slice: bounds.map(|(slice, expiry)| Slice { from: slice.from, to: slice.to, expiry }),
+    }
+}
+
+fn weight(selection: Selection, cut: u64, entry: &SignedEntry) -> i128 {
+    selection.weight(cut, edit(entry, selection.reads_slices()))
 }
 
 fn temporal_bounds(entry: &SignedEntry) -> Option<(ValidSlice, i64)> {
@@ -1599,7 +1563,7 @@ mod tests {
     #[test]
     fn candidate_blocks_skip_only_impossible_signed_inputs_in_both_directions() {
         let window = ValidSlice { from: 4, to: 5 };
-        let selection = Selection::Valid { window, now: 7 };
+        let selection = Selection::Valid { window: window.into(), now: 7 };
         let posting = |key: u8, at, slice: ValidSlice, expiry: i64| {
             let mut item = entry(&[key], key, at, Sign::Plus, 0);
             item.version.encode(&mut item.key);
@@ -1623,7 +1587,7 @@ mod tests {
         let section = Section::decode(&Section::new(items).encode()).unwrap();
         let all = (vec![], vec![]);
         let view = section.view(&(vec![0, 10], vec![3, 11]));
-        let expected = view.entries().iter().filter(|e| e.at <= 2 && valid_weight(e, window, 7) > 0);
+        let expected = view.entries().iter().filter(|e| weight(selection, 2, e) > 0);
         assert_eq!(view.candidates(&all, 2, selection).count(), 11);
         assert!(view.candidates(&all, 2, selection).eq(expected.clone()));
         assert!(view.candidates(&all, 2, selection).rev().eq(expected.rev()));
@@ -1714,7 +1678,10 @@ mod tests {
                     for window in windows {
                         for now in [expired - 1, expired] {
                             let admitted = sections.iter().flat_map(|section| section.in_range(range))
-                                .filter(|entry| entry.at <= cut && !mask.hides(&entry.version) && valid_weight(entry, window, now) > 0);
+                                .filter(|entry| {
+                                    let selection = Selection::Valid { window: window.into(), now };
+                                    !mask.hides(&entry.version) && weight(selection, cut, entry) > 0
+                                });
                             let expected = admitted.clone().fold(WideSummary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
                             let contributors = admitted.fold(ContributorDigest::default(), |digest, entry| {
                                 digest.combine(ContributorDigest::signed(entry))
@@ -1868,13 +1835,13 @@ mod tests {
             ]),
         ];
         let candidates = |to| sections[1].candidates(&(vec![], vec![]), 4, Selection::Bitemporal {
-            window: right, now: 5, system: ValidSlice { from: 2, to },
+            window: right.into(), now: 5, system: Window { from: 2, to },
         }).count();
         assert_eq!(candidates(3), 0);
         assert_eq!(candidates(4), 4);
         let retraction = Section::new(vec![change(b'a', 2, 3, Sign::Minus, whole)]);
         let later = Section::new(vec![change(b'a', 2, 4, Sign::Minus, whole)]);
-        let opening = Selection::Bitemporal { window: right, now: 5, system: ValidSlice { from: 3, to: 4 } };
+        let opening = Selection::Bitemporal { window: right.into(), now: 5, system: Window { from: 3, to: 4 } };
         for (edits, expected) in [(retraction, 0), (later, 1)] {
             let history = [Section::new(vec![old.clone()]), edits];
             let seen = read(&history, 4, &mask);
