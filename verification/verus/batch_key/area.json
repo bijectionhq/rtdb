@@ -1,0 +1,123 @@
+{
+  "summary": "The row id of a batch is its position, the most significant byte first, and eight zeroes. Rows lie in the order of their positions, and an id that no batch has gives no position.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/temporal/time_map.rs"
+  ],
+  "required_functions": {
+    "proof::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+    "proof::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+    "proof::laws::rows_lie_in_the_order_of_positions": "verification/verus/batch_key/laws.rs",
+    "proof::laws::a_row_gives_back_its_position": "verification/verus/batch_key/laws.rs"
+  },
+  "controls": {
+    "a_row_ends_in_a_one": {
+      "defect": "The last byte of a row is not zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "find": "0, 0, 0, 0, 0, 0, 0, 0];",
+          "replace": "0, 0, 0, 0, 0, 0, 0, 1];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_bytes_change_places": {
+      "defect": "The two lowest bytes of a position change places, so rows leave their order.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "find": "word[6], word[7],",
+          "replace": "word[7], word[6],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_foreign_id_gives_a_position": {
+      "defect": "An id whose second half is not zero gives a position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "find": "if rest[at] != 0 {",
+          "replace": "if rest[at] > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "function": "decode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_second_half_is_not_read": {
+      "defect": "Nothing after the position is looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "find": "    while at < rest.len() {",
+          "replace": "    while at + 1 < rest.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_orders_the_other_way": {
+      "defect": "The law puts a later batch first.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "find": "    requires a < b,\n",
+          "replace": "    requires a > b,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "function": "rows_lie_in_the_order_of_positions",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_reads_another_position": {
+      "defect": "The law asks for the next position.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "find": "    let id = encode(position);",
+          "replace": "    let id = encode(position ^ 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "function": "a_row_gives_back_its_position",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

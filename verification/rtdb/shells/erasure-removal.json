@@ -226,7 +226,7 @@
         "rust/crates/fold-core/src/erasure/policy.rs"
       ],
       "require": {
-        "a regime's bounds must fit inside its legal bound (K11)": "reserved\\.is_none_or\\(\\|reserved\\|\\ reserved\\ >\\ legal_bound\\)"
+        "a regime's bounds must fit inside its legal bound (K11)": "if\\s+!bound_step::admits_regime\\(\\s*self\\.inflight\\.duration\\(\\)\\.as_nanos\\(\\),\\s*rewrite_bound\\.as_nanos\\(\\),\\s*window\\.as_nanos\\(\\),\\s*legal_bound\\.as_nanos\\(\\),\\s*rewrite_throughput,?\\s*\\)\\s*\\{"
       }
     },
     {

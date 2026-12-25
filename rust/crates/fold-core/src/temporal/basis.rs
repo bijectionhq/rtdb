@@ -13,7 +13,7 @@ pub struct Basis {
 
 impl Basis {
     pub fn new(cut: Timestamp, seen: Timestamp, cap: Timestamp) -> Result<Self> {
-        if cut > seen || seen == Timestamp::MAX || cap > cut.next()? {
+        if !basis_step::addresses(cut.0, seen.0, cap.0) {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_TEMPORAL_BASIS,
                 "The temporal basis requires an addressable cut and admission head, with the cap at or below the cut successor",
@@ -48,7 +48,7 @@ impl Basis {
 
     /// Inclusive SQL limit. A cap cannot give an untimed prefix a data time.
     pub fn system_limit(self, cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.cut().map(|cut| cap.map_or(cut, |cap| cut.min(cap)))
+        self.cut().map(|cut| Timestamp(basis_step::limit(cut.0, cap.map(|cap| cap.0))))
     }
 
     pub fn seen(self) -> Option<Timestamp> {
@@ -80,14 +80,14 @@ pub enum Selector {
 
 impl Selector {
     pub fn interval(self, default: Timestamp) -> Result<Interval> {
-        match self {
-            Self::Default => Interval::at(default),
-            Self::All => Ok(Interval::ALL),
-            Self::At(at) => Interval::at(at),
-            Self::FromTo { from, to } => Interval::new(from, to.max(from)),
-            Self::Between { from, to } if to < from => Interval::new(from, from),
-            Self::Between { from, to } => Interval::between(from, to),
-        }
+        let (lo, hi) = match self {
+            Self::Default => return Interval::at(default),
+            Self::All => return Ok(Interval::ALL),
+            Self::At(at) => return Interval::at(at),
+            Self::FromTo { from, to } => basis_step::from_to(from.0, to.0),
+            Self::Between { from, to } => basis_step::between(from.0, to.0),
+        };
+        Interval::from_micros(lo, hi)
     }
 }
 

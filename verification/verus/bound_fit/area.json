@@ -1,0 +1,140 @@
+{
+  "summary": "The bounds of an erase. A deployment and a regime may state a wait for work in flight, a rewrite and a window only if all three fit in the legal bound one after the other.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/policy.rs"
+  ],
+  "required_functions": {
+    "proof::bound_step::within": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::bound_step::fits": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::bound_step::admits_regime": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::laws::an_erase_is_collected_after_the_last_work_that_misses_it": "verification/verus/bound_fit/laws.rs"
+  },
+  "controls": {
+    "the_least_bound_is_refused": {
+      "defect": "A bound at the least value is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "least <= asked && asked",
+          "replace": "least < asked && asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_above_the_most_is_taken": {
+      "defect": "A bound above the greatest value is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": " && asked <= most }",
+          "replace": " }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_window_is_left_out": {
+      "defect": "The wait and the rewrite fill the legal bound, and the window passes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": " && window <= legal - inflight - rewrite",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_bound_fits_alone": {
+      "defect": "Each bound is compared with the legal one by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "rewrite <= legal - inflight &&",
+          "replace": "rewrite <= legal && rewrite + window <= legal &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "fits",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "a_regime_without_a_window": {
+      "defect": "A regime states a window of no length.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "window > 0 && throughput > 0 && fits",
+          "replace": "throughput > 0 && fits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "admits_regime",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_regime_without_a_throughput": {
+      "defect": "A regime states that a rewrite moves no byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "window > 0 && throughput > 0 && fits",
+          "replace": "window > 0 && fits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "admits_regime",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_no_regime": {
+      "defect": "The law speaks of bounds that nobody admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "find": "if admits_regime(inflight, rewrite, window, legal, throughput) {",
+          "replace": "if !admits_regime(inflight, rewrite, window, legal, throughput) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "function": "an_erase_is_collected_after_the_last_work_that_misses_it",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

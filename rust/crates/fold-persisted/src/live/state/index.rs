@@ -599,7 +599,7 @@ impl LiveIndex {
         self
     }
 
-    /// The system times of [`LiveIndex::batches`], for `time_map::lookup`.
+    /// The system times of [`LiveIndex::batches`].
     pub fn batch_times(&self) -> &imbl::OrdMap<u64, Timestamp> { &self.batch_times }
 }
 

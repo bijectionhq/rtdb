@@ -1,8 +1,6 @@
 //! Batch times and receipts as system tables: `rtdb$batches` maps a log position to its batch's system time,
 //! `rtdb$receipts` holds one row per retry receipt. Neither is held whole in memory.
 
-use std::collections::BTreeMap;
-
 use rtdb_value::{id::{EntityId, Iid, Place, RECEIPTS_TABLE, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -64,20 +62,20 @@ pub fn receipts_columns() -> StructFields<LogicalType> {
 /// The IID of `pos`'s row in `rtdb$batches`; IID order is position order, so a predecessor read in IID
 /// order finds the last batch at or below a position.
 pub fn batch_iid(pos: u64) -> Iid {
-    let mut bytes = [0; 16];
-    bytes[..8].copy_from_slice(&pos.to_be_bytes());
-    Iid(bytes)
+    Iid(batch_key::encode(pos))
 }
 
 /// The position a `rtdb$batches` IID encodes, or `None` for an IID `batch_iid` never returns.
 pub fn batch_pos(iid: Iid) -> Option<u64> {
-    let (pos, rest) = iid.0.split_first_chunk::<8>()?;
-    rest.iter().all(|&byte| byte == 0).then(|| u64::from_be_bytes(*pos))
+    batch_key::decode(&iid.0)
 }
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_key;
 
 fn receipt_digest(namespace: Option<[u8; 32]>, key: &[u8]) -> [u8; 16] {
     let mut hash = Sha256::new();
@@ -123,17 +121,6 @@ pub enum TimeLookup {
     Predecessor { iid_hi: Iid },
 }
 
-/// The system time of the last batch at or below `pos` (TM-1).
-/// `live` holds the times of the batches above `flushed`.
-pub fn lookup(live: &BTreeMap<u64, Timestamp>, flushed: u64, pos: u64) -> TimeLookup {
-    if pos > flushed
-        && let Some((&position, &time)) = live.range(flushed + 1..=pos).next_back()
-    {
-        return TimeLookup::Live { position, time };
-    }
-    TimeLookup::Predecessor { iid_hi: batch_iid(pos.min(flushed)) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,16 +139,5 @@ mod tests {
         let ids = [receipt_id(None, key), receipt_id(Some([0; 32]), key), receipt_id(Some([1; 32]), key), receipt_id(None, b"attempt2")];
         assert!(ids.iter().enumerate().all(|(i, a)| ids[i + 1..].iter().all(|b| a != b)));
         assert_eq!(receipt_id(None, key), ids[0]);
-    }
-
-    #[test]
-    fn a_cut_reads_its_time_from_the_live_index_above_the_flush_and_from_the_table_below() {
-        let live = BTreeMap::from([(12, Timestamp(120)), (15, Timestamp(150))]);
-        assert_eq!(lookup(&live, 10, 15), TimeLookup::Live { position: 15, time: Timestamp(150) });
-        assert_eq!(lookup(&live, 10, 14), TimeLookup::Live { position: 12, time: Timestamp(120) });
-        assert_eq!(lookup(&live, 10, 99), TimeLookup::Live { position: 15, time: Timestamp(150) });
-        assert_eq!(lookup(&live, 10, 11), TimeLookup::Predecessor { iid_hi: batch_iid(10) });
-        assert_eq!(lookup(&live, 10, 7), TimeLookup::Predecessor { iid_hi: batch_iid(7) });
-        assert_eq!(lookup(&BTreeMap::new(), u64::MAX, u64::MAX), TimeLookup::Predecessor { iid_hi: batch_iid(u64::MAX) });
     }
 }

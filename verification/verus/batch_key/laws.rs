@@ -1,0 +1,41 @@
+//! The rows of batches lie in the order of their positions.
+
+use crate::batch_key::{decode, encode, row};
+use vstd::prelude::*;
+
+verus! {
+
+/// `a` comes before `b`: they agree up to a byte that is less in `a`.
+spec fn before(a: Seq<u8>, b: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < a.len() && #[trigger] a[i] < b[i] && forall|j: int| 0 <= j < i ==> #[trigger] a[j] == b[j]
+}
+
+/// BATCH-KEY-1: the row of an earlier batch comes first, so the last row at or below that of a position is its predecessor's.
+proof fn rows_lie_in_the_order_of_positions(a: u64, b: u64)
+    requires a < b,
+    ensures before(row(a), row(b)),
+{
+    let (x, y) = (row(a), row(b));
+    assert(((a >> 56u64) as u8) < ((b >> 56u64) as u8) || (((a >> 56u64) as u8) == ((b >> 56u64) as u8)
+        && (((a >> 48u64) as u8) < ((b >> 48u64) as u8) || (((a >> 48u64) as u8) == ((b >> 48u64) as u8)
+        && (((a >> 40u64) as u8) < ((b >> 40u64) as u8) || (((a >> 40u64) as u8) == ((b >> 40u64) as u8)
+        && (((a >> 32u64) as u8) < ((b >> 32u64) as u8) || (((a >> 32u64) as u8) == ((b >> 32u64) as u8)
+        && (((a >> 24u64) as u8) < ((b >> 24u64) as u8) || (((a >> 24u64) as u8) == ((b >> 24u64) as u8)
+        && (((a >> 16u64) as u8) < ((b >> 16u64) as u8) || (((a >> 16u64) as u8) == ((b >> 16u64) as u8)
+        && (((a >> 8u64) as u8) < ((b >> 8u64) as u8) || (((a >> 8u64) as u8) == ((b >> 8u64) as u8)
+        && (a as u8) < (b as u8))))))))))))))) by (bit_vector) requires a < b;
+    let i: int = if x[0] < y[0] { 0 } else if x[1] < y[1] { 1 } else if x[2] < y[2] { 2 } else if x[3] < y[3] { 3 }
+        else if x[4] < y[4] { 4 } else if x[5] < y[5] { 5 } else if x[6] < y[6] { 6 } else { 7 };
+    assert(x[i] < y[i]);
+}
+
+/// BATCH-KEY-2: a row gives back its position.
+fn a_row_gives_back_its_position(position: u64)
+{
+    let id = encode(position);
+    let read = decode(id.as_slice());
+    assert(id@ == row(position));
+    assert(read == Some(position));
+}
+
+}

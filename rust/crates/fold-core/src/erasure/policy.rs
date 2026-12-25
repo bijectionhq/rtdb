@@ -7,7 +7,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lapse::{self, Witnes
 
 use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
-use super::LineageErasures;
+use super::{LineageErasures, bound_step};
 
 /// What the erase job is given past an erase's in-flight deadline to land its rewrite and its punctures.
 pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60);
@@ -55,8 +55,9 @@ impl ErasurePolicy {
     /// This policy under the bounds a regime states. Refuses [`crate::errors::INVALID_ERASURE_BOUNDS`] where a bound is zero,
     /// or where the in-flight bound, the rewrite bound and a window do not fit in the legal bound.
     pub fn with_bounds(self, legal_bound: Duration, rewrite_bound: Duration, window: Duration, rewrite_throughput: u64) -> Result<Self> {
-        let reserved = self.inflight.duration().checked_add(rewrite_bound).and_then(|total| total.checked_add(window));
-        if window.is_zero() || rewrite_throughput == 0 || reserved.is_none_or(|reserved| reserved > legal_bound) {
+        if !bound_step::admits_regime(
+            self.inflight.duration().as_nanos(), rewrite_bound.as_nanos(), window.as_nanos(), legal_bound.as_nanos(), rewrite_throughput,
+        ) {
             return Err(Anomaly::from_code(crate::errors::INVALID_ERASURE_BOUNDS, format!(
                 "The legal bound {legal_bound:?} must cover T_INFLIGHT {:?}, the rewrite bound {rewrite_bound:?} and a window of {window:?}, \
                  and the window and the rewrite throughput must be positive", self.inflight.duration())));
@@ -101,14 +102,18 @@ impl EraseInflight {
     /// acknowledge.
     pub const DELIVERY_MARGIN: Duration = Duration::from_secs(45);
 
+    fn is_offered(inflight: Duration) -> bool {
+        bound_step::within(inflight.as_nanos(), Self::MIN.as_nanos(), Self::MAX.as_nanos())
+    }
+
     /// Refuses [`crate::errors::INVALID_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`], and where `inflight` and `rewrite`
     /// together pass [`LEGAL_ERASURE_BOUND`].
     pub fn new(inflight: Duration, rewrite: Duration) -> Result<Self> {
-        if !(Self::MIN..=Self::MAX).contains(&inflight) {
+        if !Self::is_offered(inflight) {
             return Err(Anomaly::from_code(crate::errors::INVALID_ERASE_INFLIGHT,
                 format!("T_INFLIGHT is {inflight:?}; it lies between {:?} and {:?}", Self::MIN, Self::MAX)));
         }
-        if inflight.checked_add(rewrite).is_none_or(|total| total > LEGAL_ERASURE_BOUND) {
+        if !bound_step::fits(inflight.as_nanos(), rewrite.as_nanos(), 0, LEGAL_ERASURE_BOUND.as_nanos()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_ERASE_INFLIGHT, format!(
                 "T_INFLIGHT {inflight:?} and the rewrite bound {rewrite:?} together pass the legal erasure bound {LEGAL_ERASURE_BOUND:?}")));
         }
@@ -118,7 +123,7 @@ impl EraseInflight {
     /// The bound an erase recorded when it was admitted, read back: it held then, whatever the cell's bound is now.
     /// Refuses [`crate::errors::RECORDED_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`].
     pub fn recorded(inflight: Duration) -> Result<Self> {
-        if !(Self::MIN..=Self::MAX).contains(&inflight) {
+        if !Self::is_offered(inflight) {
             return Err(Anomaly::from_code(crate::errors::RECORDED_ERASE_INFLIGHT, format!("An erase recorded T_INFLIGHT {inflight:?}, outside its bounds")));
         }
         Ok(Self(inflight))

@@ -13023,3 +13023,29 @@ verification/verus/demand/area.json	demand	verus	keep	r-w4-query	A decision made
 verification/verus/demand/proof.rs	-	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
 verification/verus/demand/proof.rs	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
 rust/crates/eval/src/run.rs	branch_pieces	verus	keep	r-w4-query	A row takes the value that its own branch gave for it, never another row's (branch_pieces).	design	active
+rust/crates/fold-core/src/erasure/bound_step.rs	bound_fit	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+rust/crates/fold-core/src/erasure/policy.rs	bound_fit	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+verification/verus/bound_fit/area.json	-	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+verification/verus/bound_fit/area.json	bound_fit	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+verification/verus/bound_fit/laws.rs	-	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+verification/verus/bound_fit/laws.rs	bound_fit	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+verification/verus/bound_fit/proof.rs	-	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+verification/verus/bound_fit/proof.rs	bound_fit	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
+rust/crates/fold-core/src/erasure/dependency_step.rs	receipt_dependency	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+rust/crates/fold-core/src/erasure/dependency.rs	receipt_dependency	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+rust/crates/fold-core/src/erasure/mask.rs	receipt_dependency	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+verification/verus/receipt_dependency/area.json	-	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+verification/verus/receipt_dependency/area.json	receipt_dependency	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+verification/verus/receipt_dependency/laws.rs	-	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+verification/verus/receipt_dependency/laws.rs	receipt_dependency	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+verification/verus/receipt_dependency/proof.rs	-	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+verification/verus/receipt_dependency/proof.rs	receipt_dependency	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
+rust/crates/fold-core/src/temporal/time_map/batch_key.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+rust/crates/value/src/big_endian.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+rust/crates/fold-core/src/temporal/time_map.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+verification/verus/batch_key/area.json	-	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+verification/verus/batch_key/area.json	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+verification/verus/batch_key/laws.rs	-	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+verification/verus/batch_key/laws.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+verification/verus/batch_key/proof.rs	-	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
+verification/verus/batch_key/proof.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active

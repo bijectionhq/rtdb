@@ -60,7 +60,11 @@
     "proof::laws::exact_cut_excludes_a_later_position_and_applies_erasure": "verification/verus/temporal/laws.rs",
     "proof::laws::already_erased_history_skips_later_coordinates_of_the_fold": "verification/verus/temporal/laws.rs",
     "proof::laws::genesis_admits_only_erases_at_or_before_its_seen_head": "verification/verus/temporal/laws.rs",
-    "proof::ordering::follows": "rust/crates/fold-core/src/temporal/order_step.rs"
+    "proof::ordering::follows": "rust/crates/fold-core/src/temporal/order_step.rs",
+    "proof::basis::addresses": "rust/crates/fold-core/src/temporal/basis_step.rs",
+    "proof::basis::limit": "rust/crates/fold-core/src/temporal/basis_step.rs",
+    "proof::basis::from_to": "rust/crates/fold-core/src/temporal/basis_step.rs",
+    "proof::basis::between": "rust/crates/fold-core/src/temporal/basis_step.rs"
   },
   "controls": {
     "a_split_names_the_first_cell": {
@@ -805,6 +809,74 @@
         {
           "file": "rust/crates/fold-core/src/temporal/order_step.rs",
           "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_above_its_head_is_read": {
+      "defect": "A read stands on a cut later than the newest batch that it saw.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "{ cut <= seen && seen < i64::MAX && cap <= cut + 1 }",
+          "replace": "{ seen < i64::MAX && cut < i64::MAX && cap <= cut + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "function": "addresses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cap_passes_the_cut": {
+      "defect": "A statement capped after its cut reads past the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "Some(cap) => if cap < cut { cap } else { cut },",
+          "replace": "Some(cap) => cap,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reversed_range_turns_round": {
+      "defect": "A range whose end lies before its start selects the time between them.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "(from, if to < from { from } else { to })",
+          "replace": "(if to < from { to } else { from }, if to < from { from } else { to })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "function": "from_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "between_leaves_out_its_end": {
+      "defect": "The last instant of an inclusive range is not selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "else if to < i64::MAX { (from, to + 1) }",
+          "replace": "else if to < i64::MAX { (from, to) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "function": "between",
           "category": "postcondition not satisfied"
         }
       ]

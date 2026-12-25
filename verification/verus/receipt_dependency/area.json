@@ -1,0 +1,177 @@
+{
+  "summary": "What the entries of a receipt's attachment mean. An erase closes the receipts before it that name what it took, and an attachment that would grow too long names tables or the lineage in their place.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/dependency.rs",
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::dependency_step::closes": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+    "proof::dependency_step::lists_rows": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+    "proof::dependency_step::lists_tables": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+    "proof::laws::a_receipt_that_widened_is_closed_too": "verification/verus/receipt_dependency/laws.rs",
+    "proof::laws::a_later_receipt_keeps_its_answer": "verification/verus/receipt_dependency/laws.rs",
+    "proof::laws::an_attachment_is_bounded": "verification/verus/receipt_dependency/laws.rs"
+  },
+  "controls": {
+    "the_receipt_of_the_erase_is_closed": {
+      "defect": "The receipt that the erase itself wrote is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "version < below,",
+          "replace": "version <= below,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withheld_answer_is_given": {
+      "defect": "A retry reads the answer that its own decision erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "Dependency::Withheld => true,\n        Dependency::Unresolved => owes,\n        Dependency::Any => owes || older,",
+          "replace": "Dependency::Withheld => older,\n        Dependency::Unresolved => owes,\n        Dependency::Any => owes || older,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_resolution_is_forgotten": {
+      "defect": "A receipt over the whole lineage keeps its answer though an inherited erase is not resolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "Dependency::Any => owes || older,",
+          "replace": "Dependency::Any => older,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_unit_waits_for_its_order": {
+      "defect": "A unit that is closed counts only for older receipts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "    held || match entry {\n",
+          "replace": "    match entry {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_row_too_many_is_listed": {
+      "defect": "An attachment never lists its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "{ rows <= bound }",
+          "replace": "{ rows < bound }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "lists_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fold_over_the_lineage_lists_its_tables": {
+      "defect": "A fold over rows of an unknown table names only the known ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "{ !any && tables <= bound }",
+          "replace": "{ tables <= bound }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "lists_tables",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_lets_the_lineage_lag": {
+      "defect": "The law lets the last erase of the lineage be older than that of a row.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "find": " && row <= last),",
+          "replace": "),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "function": "a_receipt_that_widened_is_closed_too",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_lets_an_erase_follow": {
+      "defect": "The law lets an erase follow the receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "find": "==> last <= version,",
+          "replace": "==> last <= version + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "function": "a_later_receipt_keeps_its_answer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_forgets_the_entry_of_the_tables": {
+      "defect": "The law forgets the entry that stands beside the tables.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "find": "<= 2 * bound + 1)",
+          "replace": "<= 2 * bound)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "function": "an_attachment_is_bounded",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

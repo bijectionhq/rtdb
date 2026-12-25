@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, held_step::Held, mark_step::{EraseMark, takes_effect_at}, mask_step::{Slot, reaches}, posting_step::{Posting, under_erase}};
+use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, mark_step::{EraseMark, takes_effect_at}, mask_step::{Slot, reaches}, posting_step::{Posting, under_erase}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -695,13 +695,20 @@ impl LineageErasures {
     /// ordered before the erase, so every later one keeps its answer. An inherited erase this member has not resolved has no
     /// place in its order yet and closes every aggregate. A withheld answer is closed from its own decision on.
     pub fn closes_dependency(&self, digest: &[u8; 32], version: u64) -> bool {
-        if self.closes_in_memory(digest) || *digest == dependency::withheld_digest() { return true; }
-        if *digest == dependency::unresolved_digest() { return self.has_unresolved(); }
-        if self.is_empty() && self.entries.is_empty() { return false; }
-        let closed = self.dependents.0.get_or_init(|| self.closed_dependencies());
-        if *digest == dependency::any_digest() { return version < closed.any || self.has_unresolved(); }
-        closed.named.get(digest).is_some_and(|bound| version < *bound)
+        let held = self.closes_in_memory(digest);
+        let entry = dependency::entry_of(digest);
+        let (below, owes) = match entry {
+            _ if held => (None, false),
+            Dependency::Withheld => (None, false),
+            Dependency::Unresolved => (None, self.has_unresolved()),
+            Dependency::Any | Dependency::Named if self.is_empty() && self.entries.is_empty() => (None, false),
+            Dependency::Any => (Some(self.dependents().any), self.has_unresolved()),
+            Dependency::Named => (self.dependents().named.get(digest).copied(), false),
+        };
+        dependency_step::closes(entry, held, version, below, owes)
     }
+
+    fn dependents(&self) -> &ClosedDependencies { self.dependents.0.get_or_init(|| self.closed_dependencies()) }
 
     fn closed_dependencies(&self) -> ClosedDependencies {
         let standing = |issuer, version: Version| match &self.projected_entries {

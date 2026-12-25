@@ -1,10 +1,14 @@
 //! Pure logical-erasure values and decisions: masks, ledger marks, publication admission, and deployment
 //! erasure policy. No `async`, no store, no clock, and no ports.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_step;
 mod closed_runs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closes_step;
 pub mod dependency;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod dependency_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

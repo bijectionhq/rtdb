@@ -816,8 +816,8 @@ class HistoryShellTests(ShellCase):
              ('rtdb_value::lapse::arm(system_time, LEGAL_ERASURE_BOUND)',
               'Some(Timestamp(system_time.0.saturating_add(i64::try_from(bound.as_micros()).unwrap_or(i64::MAX))))')),
             ("a regime's bounds must fit inside its legal bound (K11)",
-             'reserved.is_none_or(|reserved| reserved > legal_bound)',
-             ('reserved.is_none_or(|reserved| reserved > Duration::MAX)',)),
+             'window.as_nanos(), legal_bound.as_nanos(), rewrite_throughput,',
+             ('window.as_nanos(), Duration::MAX.as_nanos(), rewrite_throughput,',)),
             ("the removal job runs under the deployment's stated legal bound (K11)",
              '.with_bounds(settings.legal_erasure_bound, settings.erase_rewrite_bound, settings.erase_window, settings.erase_rewrite_throughput)',
              ('.with_bounds(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, settings.erase_rewrite_bound, settings.erase_window, settings.erase_rewrite_throughput)',)),
@@ -3601,7 +3601,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the configured in-flight and rewrite bounds must fit the legal deadline",
-            "if inflight.checked_add(rewrite).is_none_or(|total| total > LEGAL_ERASURE_BOUND) {", ("if false {",),
+            "if !bound_step::fits(inflight.as_nanos(), rewrite.as_nanos(), 0, LEGAL_ERASURE_BOUND.as_nanos()) {", ("if false {",),
         )
 
     def test_fold_subfolds_preserve_schema_pins_and_history(self):

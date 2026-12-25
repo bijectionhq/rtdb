@@ -13,6 +13,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::LazyLock};
 use rtdb_value::{id::{Iid, TableRef}, unit_digest::{RECEIPT_DEPENDENCY as DOMAIN, UnitDigest}};
 use sha2::{Digest, Sha256};
 
+use super::dependency_step::{self, Dependency};
+
 const ANY: u8 = 0;
 const SUBJECT: u8 = 1;
 const AGGREGATE: u8 = 2;
@@ -47,6 +49,14 @@ pub fn any_digest() -> [u8; 32] { *ANY_DIGEST }
 pub fn unresolved_digest() -> [u8; 32] { *UNRESOLVED_DIGEST }
 
 pub fn withheld_digest() -> [u8; 32] { *WITHHELD_DIGEST }
+
+/// What the entry with this digest names.
+pub(super) fn entry_of(digest: &[u8; 32]) -> Dependency {
+    if *digest == withheld_digest() { Dependency::Withheld }
+    else if *digest == unresolved_digest() { Dependency::Unresolved }
+    else if *digest == any_digest() { Dependency::Any }
+    else { Dependency::Named }
+}
 
 pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { UnitDigest::of(&named(SUBJECT, table, Some(iid))).0 }
 
@@ -91,12 +101,12 @@ impl Dependencies {
     pub fn entries(&self) -> BTreeSet<Vec<u8>> {
         let mut entries = self.units.clone();
         let mut tables: BTreeSet<&TableRef> = self.tables.iter().collect();
-        if self.rows.values().map(BTreeSet::len).sum::<usize>() > MAX_NAMED {
-            tables.extend(self.rows.keys());
-        } else {
+        if dependency_step::lists_rows(self.rows.values().map(BTreeSet::len).sum(), MAX_NAMED) {
             entries.extend(self.rows.iter().flat_map(|(table, rows)| rows.iter().map(move |iid| named(SUBJECT, table, Some(*iid)))));
+        } else {
+            tables.extend(self.rows.keys());
         }
-        if self.any || tables.len() > MAX_NAMED {
+        if !dependency_step::lists_tables(self.any, tables.len(), MAX_NAMED) {
             entries.insert(reserved(ANY));
         } else if !tables.is_empty() {
             entries.insert(reserved(UNRESOLVED));
