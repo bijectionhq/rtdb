@@ -4,8 +4,7 @@
 //! no read of a series can pass over the retained floor.
 
 use super::admitted_cut::AdmittedCut;
-use arrow_array::RecordBatch;
-use rtdb_format::timeseries::{RoaringBitmap, TimeSeriesBlock, TimeSeriesValueRef, VersionedRetractions};
+use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_value::{coord::Version, error::Result};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -44,8 +43,6 @@ impl SeriesMasks {
 
     pub(super) fn compact_through(&mut self, floor: Version) { self.0.compact_through(floor); }
 
-    pub(super) fn truncated_at(&self, cut: Version) -> Self { Self(self.0.truncated_at(cut)) }
-
     pub(super) fn rewind(&mut self, cut: Version) { self.0.rewind(cut); }
 
     pub(super) fn validate_row_count(&self, row_count: usize) -> Result<()> { self.0.validate_row_count(row_count) }
@@ -58,29 +55,4 @@ impl<'a> MasksAt<'a> {
 
     /// Every hidden row.
     pub(super) fn all(self) -> RoaringBitmap { self.masks.effective_at(self.cut) }
-
-    pub(super) fn count(self) -> usize { self.masks.retracted_count_at(self.cut) }
-
-    pub(super) fn point_entry(self, block: &TimeSeriesBlock, t: i64) -> Option<Option<TimeSeriesValueRef<'_>>> {
-        block.point_entry_at_cut(t, self.masks, self.cut)
-    }
-
-    pub(super) fn range_scan(
-        self, block: &'a TimeSeriesBlock, t0: i64, t1: i64,
-    ) -> impl Iterator<Item = (i64, Option<TimeSeriesValueRef<'a>>)> + 'a {
-        block.range_scan_at(t0, t1, self.masks, self.cut)
-    }
-
-    /// The first column under the name `value`.
-    pub(super) fn renamed_batch(self, block: &TimeSeriesBlock, t0: i64, t1: i64, value: &str) -> Result<RecordBatch> {
-        block.to_record_batch_range_renamed_at(t0, t1, value, self.masks, self.cut)
-    }
-
-    /// The named columns, or all of them.
-    pub(super) fn batch(self, block: &TimeSeriesBlock, t0: i64, t1: i64, columns: Option<&[&str]>) -> Result<RecordBatch> {
-        match columns {
-            Some(columns) => block.to_record_batch_projected_range_at(t0, t1, self.masks, self.cut, columns),
-            None => block.to_record_batch_range_at(t0, t1, self.masks, self.cut),
-        }
-    }
 }
