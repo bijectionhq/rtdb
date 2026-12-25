@@ -118,7 +118,8 @@ impl LostHolds {
     /// Stores what the End of `database` says about its holds, before its masking mark closes. The first statement stands.
     pub async fn open(store: &UnitStore, database: Uuid, told: bool) -> Result<()> {
         let opened = Self { told, ..Self::unstated(database) };
-        store.create(&record_key(database)?, opened.encoded()?).await.map(drop)
+        store.create(&record_key(database)?, opened.encoded()?).await?;
+        Ok(())
     }
 
     /// Adds each of `instances` that the record lacks, and answers the record as it is stored then. The caller read the
@@ -164,7 +165,7 @@ impl LostHolds {
     ///
     /// False if the record changed since it was read. Nothing is released then, and the decision has to be judged again.
     pub async fn decide(store: &UnitStore, release: HoldRelease) -> Result<bool> {
-        let SeenHolds { mut record, tag } = release.seen;
+        let SeenHolds { mut record, tag, failed: _ } = release.seen;
         if record.decided { return Ok(true); }
         record.decided = true;
         for hold in &mut record.holds { hold.units.clear(); }

@@ -18,7 +18,7 @@ use crate::plan_shape::{Plans, Shown};
 use crate::one_page::{Page, one_page};
 use crate::selection_step::moves_below;
 use crate::test_places::{Parted, Place, Placed, parted, placed, stacked};
-use crate::test_stages::one_stage;
+use crate::test_stages::{Written, one_stage};
 #[cfg(verus_keep_ghost)]
 use crate::{join_push::{condition_kept_of, null_extended, preserved_of}, plan_shape::{Shape, Shaped, all_bind, binds, can_fail},
     test_places::{going, going_binds, going_reads, is_bound, over}, test_stages::{Conditions, conjunction, together}};

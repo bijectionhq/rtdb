@@ -22,6 +22,7 @@
       "expect": {
         "failed_theorems": [
           "left_join_keeps_every_left_row",
+          "mode_rows",
           "moving_nullable_side_where_can_create_a_row",
           "probe_output_is_match",
           "unmatched_left_row_is_null_extended"

@@ -638,7 +638,7 @@ message AdapterRefusal {
     Duplicate duplicate = 26;
     GenerationBelowFloor generation_below_floor = 27;
     FenceRefusal fence = 28;
-    uint64 zero_vector = 29;
+    uint64 zero_vector = 30;
   }
   optional SubmitSite site = 23;
 }

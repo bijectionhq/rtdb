@@ -215,7 +215,7 @@ impl Footprint {
         let read = |section: &SectionKey, entry: &SignedEntry| dependency.live_at(section).is_none_or(|instant| {
             entry.temporal_bounds().is_none_or(|(_, expires)| instant.0 < expires)
         });
-        registry_replaced || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read, |_| true) == Effect::Recheck
+        registry_replaced || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck
     }
 }
 

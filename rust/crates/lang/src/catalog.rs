@@ -827,10 +827,14 @@ impl FunctionCatalog {
                 by_name.insert(name.clone(), resolved);
             }
         }
+        let drawing = self.drawing.iter().copied()
+            .filter(|name| by_name.contains_key(&name.to_ascii_lowercase()))
+            .collect();
         Self {
             by_name,
             scalars: self.scalars.clone(),
             defer_bind_fold: self.defer_bind_fold.clone(),
+            drawing,
             aggregates: self.aggregates.clone(),
             windows: self.windows.clone(),
             tables: self.tables.clone(),

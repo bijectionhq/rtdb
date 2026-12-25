@@ -2722,7 +2722,7 @@ fn ingest_describe_inner(
     let keys = seed_left_join_eligibility(spec, preceding, partner)?;
     // A partner row is matched by the key's own value, which stands for the join only where both columns have one type.
     if let Some(field) = partner.right_key_column.declared_field().and_then(|name| described.def.column(name))
-        && keys.iter().flatten().any(|key| !field.ty.admits(key))
+        && keys.iter().flatten().any(|key| !field.ty.admits(key.as_value()))
     {
         return Err(RefillReason::InvalidJoinKey);
     }

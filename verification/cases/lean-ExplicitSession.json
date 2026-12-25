@@ -133,6 +133,7 @@
       "name": "lean-explicit-session-forget-a-shown-basis-at-commit",
       "expect": {
         "failed_theorems": [
+          "a_shown_basis_persists_through_every_nonterminal_sequence",
           "the_commit_keeps_the_basis_that_was_shown"
         ]
       },

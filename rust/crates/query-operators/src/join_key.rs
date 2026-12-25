@@ -189,16 +189,18 @@ impl KeyedBatches {
         match project_batch(&self.programs, 0, &self.execution, &batch) {
             Ok(keyed) => Ok(Some((keyed, None))),
             Err(error) if !self.can_fail || !rtdb_lang::is_of_a_row(&error) => Err(error),
-            Err(_) => self.row_by_row(&batch).await.map(Some),
+            Err(_) => Self::row_by_row(&self.execution, &self.programs, self.width, &batch).await.map(Some),
         }
     }
 
     /// `batch` with its keys, computed for each row on its own.
-    async fn row_by_row(&self, batch: &ColumnBatch) -> Result<(ColumnBatch, Option<FailedRows>)> {
-        let context = &self.execution.context;
+    async fn row_by_row(
+        execution: &ExpressionExecution, programs: &[rtdb_eval::Program], width: usize, batch: &ColumnBatch,
+    ) -> Result<(ColumnBatch, Option<FailedRows>)> {
+        let context = &execution.context;
         let memory = context.memory();
-        let (columns, keys) = self.programs.split_at_checked(self.width).ok_or_else(|| crate::broken("A join side has fewer programs than columns"))?;
-        let mut keyed = project_batch(columns, 0, &self.execution, batch)?;
+        let (columns, keys) = programs.split_at_checked(width).ok_or_else(|| crate::broken("A join side has fewer programs than columns"))?;
+        let mut keyed = project_batch(columns, 0, execution, batch)?;
         let mut failed = PaidVec::<(usize, usize)>::new(memory);
         let mut errors = PaidVec::new(memory);
         let mut first_failures = PaidVec::<Option<Anomaly>>::new(memory);
@@ -207,12 +209,12 @@ impl KeyedBatches {
         failing.fill_to(batch.len.checked_mul(keys.len()).ok_or_else(size_error)?, false)?;
         let row_width = keys.len().max(1);
         for (index, key) in keys.iter().enumerate() {
-            let scope = self.execution.scope()?;
+            let scope = execution.scope()?;
             let mut values = PaidVec::with_capacity(memory, batch.len)?;
             for (row, (failure, failing)) in first_failures.iter_mut().zip(failing.chunks_exact_mut(row_width)).enumerate() {
                 context.check_cancelled_at(row)?;
                 let input = BatchRow { batch, row, admit_dates: true };
-                let value = match self.execution.evaluate_invocation_row(&scope, key, rtdb_eval::ExpressionRow::Borrowed(&input)).await {
+                let value = match execution.evaluate_invocation_row(&scope, key, rtdb_eval::ExpressionRow::Borrowed(&input)).await {
                     Ok(value) => value,
                     Err(error) if !rtdb_lang::is_of_a_row(&error) => return Err(error),
                     Err(error) => {
@@ -239,7 +241,7 @@ impl KeyedBatches {
         if failed.is_empty() { return Ok((keyed, None)); }
         let columns = (0..keyed.columns.len()).collect::<Vec<_>>();
         let rows = gather_rows(&[&keyed], &failed, &columns, GatherCustody::Compact, memory)?;
-        Ok((keyed, Some(FailedRows { rows, errors, keys: of_failed, width: self.width })))
+        Ok((keyed, Some(FailedRows { rows, errors, keys: of_failed, width })))
     }
 }
 

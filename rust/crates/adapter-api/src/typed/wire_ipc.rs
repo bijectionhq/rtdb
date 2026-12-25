@@ -718,7 +718,7 @@ fn overlay_weight(name: &str, column: &dyn Array) -> usize {
         DataType::List(_) => list_weight(column.as_list::<i32>().values().as_ref()),
         DataType::FixedSizeList(..) => present.saturating_mul(usize::try_from(column.as_fixed_size_list().value_length()).unwrap_or(0)),
         DataType::Struct(fields) => fields.iter().zip(column.as_struct().columns())
-            .fold(0, |sum, (field, child)| sum.saturating_add(overlay_weight(field.name(), child.as_ref()))),
+            .fold(0usize, |sum, (field, child)| sum.saturating_add(overlay_weight(field.name(), child.as_ref()))),
         _ => 0,
     };
     present.saturating_mul(each).saturating_add(inner)

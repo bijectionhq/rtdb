@@ -141,7 +141,7 @@ pub(crate) fn longest_pause(floor: u64, ceiling: u64, failures: u32) -> u64 {
 }
 
 /// The pause itself: `longest` less the jitter, which takes at most half of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures longest - longest / 2 <= out <= longest)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures longest - longest / 2 <= out <= longest))]
 pub(crate) fn shortened(longest: u64, jitter: u64) -> u64 {
     let half = longest / 2;
     longest - if jitter < half { jitter } else { half }

@@ -12,7 +12,7 @@ use rcgen::{
     BasicConstraints, Certificate, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer,
     KeyPair, KeyUsagePurpose, PKCS_ED25519, SanType,
 };
-use rtdb_adapter_api::{DataClient, data::v1::ReadRequest};
+use rtdb_adapter_api::{DataClient, data::v1::{ReadRequest, read_request}};
 use tokio::{
     process::{Child, Command},
     time::{Instant, sleep, timeout},

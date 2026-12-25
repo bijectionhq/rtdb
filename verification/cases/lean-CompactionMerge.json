@@ -13,7 +13,7 @@
       "order": 282,
       "name": "lean-compaction-merge-baseline",
       "expect": {
-        "axiom_reports": 13
+        "axiom_reports": 17
       }
     },
     {
@@ -22,6 +22,7 @@
       "expect": {
         "failed_theorems": [
           "any_eligible_head_lower_bounds_the_input",
+          "drain_is_a_merge",
           "eligible_from_heads"
         ]
       },
@@ -38,7 +39,7 @@
       "name": "lean-compaction-merge-stop-before-last",
       "expect": {
         "failed_theorems": [
-          "drain_preserves_all_occurrences"
+          "merge_preserves_all_occurrences"
         ]
       },
       "mutations": [

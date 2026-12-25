@@ -482,7 +482,7 @@ impl CastTarget {
             Self::RegClass | Self::RegProc => true,
             Self::Logical(ty) | Self::ExplicitLogical(ty) => names_object(ty),
             Self::List(target) | Self::WithTemporalPrecision { target, .. } | Self::SqlTemporal { target, .. } => target.names_object(),
-            Self::DecimalDefault | Self::Decimal { .. } | Self::Varchar { .. } | Self::Char { .. } | Self::Timestamp { .. }
+            Self::DecimalDefault | Self::Decimal { .. } | Self::Timestamp { .. }
             | Self::Time { .. } | Self::Duration { .. } | Self::IntervalDefault | Self::Interval(_) | Self::Oid
             | Self::DeferredInterval(_) | Self::SqlInteger(_) | Self::SqlReal | Self::SqlText => false,
         }

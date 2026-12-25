@@ -5,8 +5,9 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, BinaryArray, BooleanArray, Int64Array, RecordBatch, StringArray};
 use arrow_buffer::BooleanBuffer;
 
-use super::{Admission, Column, ColumnType, Filter, KeyRange, TableDef, TypedValue as Value, evaluate_filter_mask,
+use super::{Admission, ColumnType, Filter, KeyRange, TableDef, TypedValue as Value, evaluate_filter_mask,
     filter_supports_vectorized, index::AggregatePrefix, invalid_predicate};
+use crate::filter::Column;
 use crate::workspace::{checked_add_bytes, checked_mul_bytes, with_scratch};
 use rtdb_value::error::Result;
 

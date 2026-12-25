@@ -300,7 +300,9 @@ impl ImageBase {
         write_founder(out, self.founder);
         self.replaced.write(out);
         out.array(self.destroyed.len() as u64);
-        self.destroyed.iter().try_for_each(|stated| stated.write(out))
+        for stated in &self.destroyed {
+            stated.write(out);
+        }
     }
 
     fn read(input: &mut Reader<'_>) -> Option<Self> {

@@ -708,7 +708,7 @@ impl MaintainedRelation {
         }
         bytes = bytes.saturating_add(self.groups.retained_bytes(
             |key| checked_group_key_bytes(key).unwrap_or(u64::MAX),
-            |value| value.held_bytes() as u64,
+            |value| value.as_value().held_bytes() as u64,
         ));
         bytes
     }

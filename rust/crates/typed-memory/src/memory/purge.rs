@@ -823,7 +823,8 @@ impl MemoryDatabase {
         }
         if ended.is_empty() { return Ok(Vec::new()); }
         let stored = PurgedRows { state: &self.state, closed, at };
-        rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(defined, row)| (*defined, row.as_ref()))).map_err(|_| {
+        let whole = BTreeSet::new();
+        rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(defined, row)| (*defined, row.as_ref(), &whole))).map_err(|_| {
             Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "A purged row's bound has no ledger to refund")
         })
     }

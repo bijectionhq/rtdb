@@ -4,8 +4,8 @@
 //! and the column form both run the one function. A plan reads this through
 //! [`ComputeHandle::total`](crate::ComputeHandle), and a function of any other kind counts as one that can fail.
 
-use arrow_array::{Array, StringArray, types::Int32Type};
-use rtdb_columnar::{ChargedColumn, FundedStringBuilder};
+use arrow_array::{StringArray, types::Int32Type};
+use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
 use crate::arrow_kernel::{ArrowInput, check_row, filled_column, primitive_column};

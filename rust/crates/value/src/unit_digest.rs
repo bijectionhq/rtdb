@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId, value::Value};
+use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
+#[cfg(feature = "arrow")]
+use crate::value::Value;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -9,6 +11,7 @@ pub const UNITS: &str = "_units";
 
 /// The units that an attachment cell lists, each through `of`: none for a cell that is absent or null. `None` for any other
 /// cell that is not a list of binaries. Its row may carry a unit that nobody can read, so it is not a row without units.
+#[cfg(feature = "arrow")]
 pub fn attached<T>(cell: Option<&Value>, mut of: impl FnMut(&[u8]) -> T) -> Option<Vec<T>> {
     match cell {
         None | Some(Value::Null | Value::Undefined) => Some(Vec::new()),

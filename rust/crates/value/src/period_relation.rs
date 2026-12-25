@@ -28,6 +28,18 @@ pub struct Period { lower: i64, upper: i64 }
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
 pub(crate) struct PeriodParts { pub(crate) lower: i64, pub(crate) upper: i64 }
 
+/// A stored or received period passes the same judge as a computed one.
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+impl TryFrom<PeriodParts> for Period {
+    type Error = crate::error::Anomaly;
+
+    fn try_from(PeriodParts { lower, upper }: PeriodParts) -> crate::error::Result<Self> {
+        Self::new(Some(lower), Some(upper)).ok_or_else(|| {
+            crate::error::Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "A period must start before it ends")
+        })
+    }
+}
+
 /// The relations of two periods that a predicate names, beside `CONTAINS` and `OVERLAPS`. XTDB defines them, and
 /// `STRICTLY OVERLAPS` is its name for lying strictly inside.
 #[derive(Clone, Copy)]

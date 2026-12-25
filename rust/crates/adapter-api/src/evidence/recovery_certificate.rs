@@ -18,7 +18,7 @@ use rtdb_keys::{
     family_head::recovery::{Bucket, ClosureLink, IssuerMark, RegionalKey, Window},
 };
 use rtdb_value::{
-    error::{Anomaly, Code, IncorrectKind, Kind, Result},
+    error::{Anomaly, Code, IncorrectKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
 use uuid::Uuid;
