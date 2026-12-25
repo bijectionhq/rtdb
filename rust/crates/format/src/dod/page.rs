@@ -1,8 +1,7 @@
-//! One page of a timestamp stream: what of it a range read takes.
+//! One page of a timestamp stream: its rows, as its codes give them.
 //!
-//! The entry of the directory says enough of many pages: one whose timestamps are all before the range or all after it is
-//! passed over, and one that lies inside is counted without its rows. The rows of any other page are taken from its codes,
-//! and refused where they are not what the entry says. `verification/verus/stamp_page` mounts this file.
+//! They are refused where they are not what the entry of the directory says of them. `verification/verus/stamp_page` mounts
+//! this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -15,19 +14,6 @@ use {
     rtdb_value::varint,
     vstd::prelude::*,
 };
-
-/// What a range read takes of a page.
-#[allow(clippy::large_enum_variant, reason = "The rows are read where they stand and are kept nowhere.")]
-pub(super) enum Taken {
-    /// Every row is earlier than the range.
-    Before,
-    /// Every row is later.
-    After,
-    /// Every row is in the range, and only their number was asked for.
-    Within,
-    /// The rows of the page. What stands after them is no row.
-    Rows([i64; ROWS]),
-}
 
 /// Why bytes are not the page of an entry.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
@@ -61,30 +47,18 @@ pub(super) open spec fn begins_with(stored: Seq<u8>, rows: Seq<i64>, entry: Entr
 
 }
 
-/// Takes the page of `rows` rows that `entry` names. `counts` says that only the number of its rows in the range is asked
-/// for.
+/// The page of `rows` rows that `entry` names. What stands after them is no row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(Taken::Before) ==> forall|page: Seq<i64>, i: int|
-        #[trigger] agrees(page, *entry, ordered) && 0 <= i < page.len() ==> #[trigger] page[i] < from,
-    out matches Ok(Taken::After) ==> forall|page: Seq<i64>, i: int|
-        #[trigger] agrees(page, *entry, ordered) && 0 <= i < page.len() ==> to < #[trigger] page[i],
-    out matches Ok(Taken::Within) ==> counts && forall|page: Seq<i64>, i: int|
-        #[trigger] agrees(page, *entry, ordered) && 0 <= i < page.len() ==> from <= #[trigger] page[i] <= to,
-    out matches Ok(Taken::Rows(page)) ==> 0 < rows <= 128 && agrees(page@.take(rows as int), *entry, ordered)
+    out matches Ok(page) ==> 0 < rows <= 128 && agrees(page@.take(rows as int), *entry, ordered)
         && begins_with((*old(input))@, page@.take(rows as int), *entry, (*final(input))@),
 ))]
-pub(super) fn read_page<'a>(
-    input: &mut &'a [u8], entry: &Entry, rows: usize, ordered: bool, from: i64, to: i64, counts: bool,
-) -> Result<Taken, Misread> {
+pub(super) fn read_page<'a>(input: &mut &'a [u8], entry: &Entry, rows: usize, ordered: bool) -> Result<[i64; ROWS], Misread> {
     if rows == 0 || rows > ROWS { return Err(Misread::Codes(Unpacked::Shape)); }
     let count = if rows > 2 { rows - 2 } else { 0 };
     let packed = match unpack(input, count, entry.width) {
         Ok(packed) => packed,
         Err(why) => return Err(Misread::Codes(why)),
     };
-    if entry.max < from { return Ok(Taken::Before); }
-    if ordered && entry.first > to { return Ok(Taken::After); }
-    if counts && ordered && entry.first >= from && entry.max <= to { return Ok(Taken::Within); }
     let codes = packed.codes();
     let page = rows_of(entry.first, entry.delta, &codes, rows);
     let whole: &[i64] = &page;
@@ -101,7 +75,7 @@ pub(super) fn read_page<'a>(
         }
         assert(coded(page, entry.delta, kept));
     }
-    Ok(Taken::Rows(page))
+    Ok(page)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -110,26 +84,21 @@ mod tests {
     use crate::series_pack::{code_rows, pack};
 
     #[test]
-    fn a_page_is_read_only_where_its_entry_leaves_a_row_open() {
+    fn a_page_is_read_only_where_its_rows_are_what_its_entry_says() {
         let rows = [10, 12, 15, 20];
         let (delta, codes, width) = code_rows(&rows);
         let mut stored = Vec::new();
         pack(&mut stored, &codes, rows.len() - 2, width);
         stored.push(9);
         let entry = Entry { first: 10, max: 20, offset: 0, delta, width };
-        let read = |entry: &Entry, from, to, counts| {
+        let read = |entry: &Entry| {
             let mut rest = stored.as_slice();
-            let taken = read_page(&mut rest, entry, rows.len(), true, from, to, counts);
-            if taken.is_ok() { assert_eq!(rest, [9]); }
-            taken
+            let page = read_page(&mut rest, entry, rows.len(), true);
+            if page.is_ok() { assert_eq!(rest, [9]); }
+            page.map(|page| page[..4] == rows)
         };
-        assert!(matches!(read(&entry, 21, 30, true), Ok(Taken::Before)));
-        assert!(matches!(read(&entry, 1, 9, true), Ok(Taken::After)));
-        assert!(matches!(read(&entry, 10, 20, true), Ok(Taken::Within)));
-        for (from, to, counts) in [(10, 20, false), (11, 20, true), (10, 19, true)] {
-            assert!(matches!(read(&entry, from, to, counts), Ok(Taken::Rows(page)) if page[..4] == rows));
-        }
+        assert_eq!(read(&entry), Ok(true));
         let wrong = Entry { max: 21, ..entry };
-        assert!(matches!(read(&wrong, 11, 20, false), Err(Misread::Rows)));
+        assert_eq!(read(&wrong), Err(Misread::Rows));
     }
 }

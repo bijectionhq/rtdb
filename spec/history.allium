@@ -460,7 +460,7 @@
 -- A Roaring mask removes whole segments by their positions before the edit.
 -- The independently checksummed header permits pruning empty blocks and queries outside [min_from, max_to) without reading payloads.
 -- Full decoding verifies the block checksum, column extents, canonical ordering, coalescing and agreement with the header.
--- Native columnar `TimeSeriesBlock` storage (`RTDBTS03`) encodes `valid: "instant"` series as single- or multi-column measurement bundles sharing one indexed ZigZag bitpacked delta-of-delta timestamp stream, per-column typed buffers with optional validity bitmaps, and a shared portable Roaring `RetractionBitmap`.
+-- Native columnar `TimeSeriesBlock` storage (`RTDBTS03`) encodes `valid: "instant"` series as single- or multi-column measurement bundles sharing one ZigZag bitpacked delta-of-delta timestamp stream, per-column typed buffers with optional validity bitmaps, and a shared portable Roaring `RetractionBitmap`.
 -- A validity bitmap has one bit for each row, and the offsets of a variable-width column ascend from zero to the length of its bytes.
 -- A column payload is stored compressed only where its decompressed length is one that a reader opens, and as it is otherwise.
 -- Retraction bitmaps and delta lists that a reader would refuse for their size are refused when they are written.
@@ -474,8 +474,7 @@
 -- An `RTDBTS03` header carries the block's row count, column count, primary value type, and first and last timestamps, which decoding checks against its timestamps.
 -- `Float64` values are stored in independent pages choosing the smallest of sampled ALP integer frames with raw exceptions, canonical Gorilla XOR and raw IEEE-754 bits, so every value, including `-0.0`, subnormals, infinities and NaN payloads, decodes to the exact bits it was written with.
 -- Timestamp and float streams carry checksums and restart every 128 rows.
--- Inclusive timestamp lookup on sorted streams uses first and maximum timestamps and byte offsets to unpack only boundary pages.
--- Unordered timestamps round-trip independently but cannot be searched as a contiguous interval or admitted to a series bundle.
+-- An unordered timestamp stream is refused in a series bundle.
 -- Half-open float aggregates count every row and fold exceptions in place.
 -- Ordered sums agree with a left-to-right decoded fold from positive zero, using wide integer reduction when every intermediate sum is exact.
 -- Scaled sums reduce each uninterrupted decimal run in wide integers before scaling and can round differently.

@@ -8787,7 +8787,6 @@
         "rtdb_format::tag_marks::meet": "rust/crates/format/src/tag_marks.rs",
         "rtdb_format::tag_marks::tag_mark": "rust/crates/format/src/tag_marks.rs",
         "rtdb_format::tag_marks::unions_are_lawful": "rust/crates/format/src/tag_marks.rs",
-        "rtdb_format::time_rows::rows_within": "rust/crates/format/src/time_rows.rs",
         "rtdb_format::timeseries::block_frame::a_header_has_one_stored_form": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::a_stored_header_reads_back": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::bounds_hold": "rust/crates/format/src/timeseries/block_frame.rs",

@@ -6633,13 +6633,6 @@ verification/verus/history_floor/laws.rs	-	verus	keep	r-w2-fold	The history floo
 verification/verus/history_floor/laws.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
 verification/verus/history_floor/proof.rs	-	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
 verification/verus/history_floor/proof.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
-rust/crates/format/src/time_rows.rs	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	design	active
-verification/verus/time_rows/area.json	-	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	design	active
-verification/verus/time_rows/area.json	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	design	active
-verification/verus/time_rows/laws.rs	-	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	design	active
-verification/verus/time_rows/laws.rs	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	design	active
-verification/verus/time_rows/proof.rs	-	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	design	active
-verification/verus/time_rows/proof.rs	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	design	active
 rust/crates/cell/src/lifecycle/wake_step.rs	wake_step	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active
 verification/verus/wake_step/area.json	-	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active
 verification/verus/wake_step/area.json	wake_step	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active
@@ -7794,7 +7787,6 @@ rust/crates/format/src/cow_page.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.File
 rust/crates/format/src/cow_page.rs	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	inferred	active
 rust/crates/format/src/dod.rs	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	inferred	active
 rust/crates/format/src/dod.rs	page_codes	verus	keep	r-w1-core	Codes of a series page (no Lean rule): a page of timestamps and an integer of a decimal page read back as written, and the stored width holds every code (page_codes)	inferred	active
-rust/crates/format/src/dod.rs	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	inferred	active
 rust/crates/format/src/entity_history.rs	arrow_tail	verus	keep	r-w1-core	Arrow tail (no Lean rule): a footer has a place only before the magic that closes the file and inside it (arrow_tail)	inferred	active
 rust/crates/format/src/entity_history.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	inferred	active
 rust/crates/format/src/entity_history.rs	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	inferred	active
@@ -7830,7 +7822,6 @@ rust/crates/format/src/lib.rs	packed_bits	verus	keep	r-w1-core	Module registrati
 rust/crates/format/src/lib.rs	packed_cells	verus	keep	r-w1-core	Module registration of packed_cells	inferred	active
 rust/crates/format/src/lib.rs	page_facts	verus	keep	r-w1-core	Module registration of page_facts	inferred	active
 rust/crates/format/src/lib.rs	tag_marks	verus	keep	r-w1-core	Module registration of tag_marks	inferred	active
-rust/crates/format/src/lib.rs	time_rows	verus	keep	r-w1-core	Module registration of time_rows	inferred	active
 rust/crates/format/src/lib.rs	zone_skip	verus	keep	r-w1-core	Module registration of zone_skip	inferred	active
 rust/crates/format/src/metadata.rs	element_place	verus	keep	r-w1-core	Place of an element summary (no Lean rule): the element summary of a list or set column is taken from its stored place only where the column's last child stands directly before the column (element_place)	inferred	active
 rust/crates/format/src/metadata.rs	iid_block	verus	keep	r-w4-query	RTDB.Read.FileReach (point_reads_the_row, scan_reads_the_row): a page whose sorted block of entity ids holds none of the wanted ids is skipped, and it holds no row of a wanted entity [spec/read.allium]	inferred	active
@@ -7865,7 +7856,6 @@ rust/crates/format/src/timeseries.rs	int_step	verus	keep	r-w1-core	Int64 step of
 rust/crates/format/src/timeseries.rs	packed_bits	verus	keep	r-w1-core	Packed bits (no Lean rule): marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits (packed_bits)	inferred	active
 rust/crates/format/src/timeseries.rs	packed_cells	verus	keep	r-w1-core	Packed cells (no Lean rule): cells are read back whole by offsets that are in order and inside the bytes, and lengths that do not add up to the bytes give no cells (packed_cells)	inferred	active
 rust/crates/format/src/timeseries.rs	retraction_cut	verus	keep	math-core-rtdb-coverage	RTDB.Read.Changes seenAt/seen_prefix_is_filter: a time series block's retraction deltas ascend by version and a read at a cut sees exactly the prefix committed at or before it; mask, point and range checks, count, delta recording, compaction, fork truncation and rewind all take that prefix, and a recorded delta merges into the last seen one or is inserted right after the prefix, keeping the deltas ascending (slot_at, inserted_ascends), and decode accepts a delta only after an older one (follows, pushed_ascends) (retraction_cut)	inferred	active
-rust/crates/format/src/timeseries.rs	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	inferred	active
 rust/crates/format/src/timeseries.rs	ts_column	verus	keep	r-w1-core	Stored time series block and its columns (no Lean rule): read whole or not at all, read back as stored, one stored form, and written in that form (ts_column)	inferred	active
 rust/crates/format/src/timeseries.rs	ts_value_tag	verus	keep	math-core-rtdb-coverage	Time series value-type byte (no Lean rule; a wire code): tag_of and read_tag round-trip both ways and every other byte is refused (ts_value_tag)	inferred	active
 rust/crates/format/src/timeseries/block_frame.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	inferred	active
@@ -8225,7 +8215,6 @@ rust/crates/value/src/algebra/cut.rs	run_container	verus	keep	r-w1-core	Shared i
 rust/crates/value/src/algebra/cut.rs	run_starts	verus	keep	r-w4-query	Shared input of run_starts: the bisection of a slice at the place where a test stops holding	inferred	active
 rust/crates/value/src/algebra/cut.rs	segment_chunks	verus	keep	r-w1-core	Shared input of segment_chunks: the bisection of a slice at the place where a test stops holding	inferred	active
 rust/crates/value/src/algebra/cut.rs	stepped_line	verus	keep	r-w2-fold	Shared input of stepped_line: the bisection of a slice at the place where a test stops holding	inferred	active
-rust/crates/value/src/algebra/cut.rs	time_rows	verus	keep	r-w1-core	Rows of a time range (no Lean rule): a range read of an ascending timestamp column takes exactly the rows in the inclusive range (time_rows)	inferred	active
 rust/crates/value/src/algebra/cut.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the bisection of a slice at the place where a test stops holding	inferred	active
 rust/crates/value/src/algebra/cut.rs	value_line	verus	keep	r-w2-fold	Shared input of value_line: the bisection of a slice at the place where a test stops holding	inferred	active
 rust/crates/value/src/algebra/cut.rs	compaction_step	verus	keep	r-w4-query	RTDB.Algebra.Cut: the bisection that finds the cells an interval meets	design	active
@@ -9169,20 +9158,18 @@ verification/verus/column_values/laws.rs	-	verus	keep	r-w1-core	The values of a 
 verification/verus/column_values/laws.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
 verification/verus/column_values/proof.rs	-	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
 verification/verus/column_values/proof.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
-rust/crates/format/src/dod/page.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-rust/crates/format/src/dod/directory.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-rust/crates/format/src/series_pack/bit_lanes.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-rust/crates/format/src/series_pack/code_frame.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-rust/crates/format/src/series_pack/page_codes.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-rust/crates/value/src/field.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-rust/crates/value/src/varint.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-rust/crates/value/src/word_bits.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-verification/verus/stamp_page/area.json	-	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-verification/verus/stamp_page/area.json	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-verification/verus/stamp_page/laws.rs	-	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-verification/verus/stamp_page/laws.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-verification/verus/stamp_page/proof.rs	-	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
-verification/verus/stamp_page/proof.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/dod/page.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/format/src/dod/directory.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/format/src/series_pack/bit_lanes.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/format/src/series_pack/code_frame.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/format/src/series_pack/page_codes.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/value/src/field.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/value/src/varint.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/value/src/word_bits.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+verification/verus/stamp_page/area.json	-	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+verification/verus/stamp_page/area.json	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+verification/verus/stamp_page/proof.rs	-	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+verification/verus/stamp_page/proof.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
 rust/crates/value/src/byte_reader.rs	byte_reader	verus	keep	r-w1-core	The one cursor over untrusted bytes (no Lean rule): taken and left bytes are the input, a refusal takes nothing, and accepted bytes are the encodings of what was read (byte_reader)	design	active
 rust/crates/value/src/field.rs	byte_reader	verus	keep	r-w1-core	The one cursor over untrusted bytes (no Lean rule): taken and left bytes are the input, a refusal takes nothing, and accepted bytes are the encodings of what was read (byte_reader)	design	active
 rust/crates/value/src/big_endian.rs	byte_reader	verus	keep	r-w1-core	The one cursor over untrusted bytes (no Lean rule): taken and left bytes are the input, a refusal takes nothing, and accepted bytes are the encodings of what was read (byte_reader)	design	active
@@ -9801,7 +9788,7 @@ rust/crates/crypto/src/row_iid.rs	keyed_message	verus	keep	r-w1-core	Keyed ident
 rust/crates/deploy/src/iam/register_access.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
 rust/crates/fold-persisted/src/history/restore.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
 rust/crates/format/src/batch_ipc.rs	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
-rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
 rust/crates/format/src/event.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
 rust/crates/format/src/event/operation.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
 rust/crates/format/src/metadata.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active

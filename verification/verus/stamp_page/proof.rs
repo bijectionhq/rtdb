@@ -26,6 +26,4 @@ mod series_pack {
     pub(crate) use crate::page_codes::{ROWS, coded, gap, rows_of, wrapped};
 }
 
-mod laws;
-
 fn main() {}

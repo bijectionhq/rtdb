@@ -1,5 +1,5 @@
 {
-  "summary": "One page of a timestamp stream. A range read passes over a page only where no timestamp that its entry allows is in the range, and counts one without its rows only where every such timestamp is. The rows that it does take are those of the codes in front of the cursor, and are what the entry says: its first and its greatest timestamp, ascending in an ordered stream. That the entry of a page that is passed over is true is the checksum of the stream, and how the pages are joined is read off the caller.",
+  "summary": "One page of a timestamp stream. Its rows are those of the codes in front of the cursor, and are what the entry says: its first and its greatest timestamp, ascending in an ordered stream. How the pages are joined is read off the caller.",
   "caller_sources": [
     "rust/crates/format/src/dod.rs"
   ],
@@ -7,45 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::page::read_page": "rust/crates/format/src/dod/page.rs",
-    "proof::laws::no_row_is_missed": "verification/verus/stamp_page/laws.rs",
-    "proof::laws::a_whole_read_passes_over_none": "verification/verus/stamp_page/laws.rs"
+    "proof::page::read_page": "rust/crates/format/src/dod/page.rs"
   },
   "controls": {
-    "a_page_is_passed_over_by_its_first_row": {
-      "defect": "A page is passed over although its last rows are in the range.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/dod/page.rs",
-          "find": "if entry.max < from { return Ok(Taken::Before); }",
-          "replace": "if entry.first < from { return Ok(Taken::Before); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/dod/page.rs",
-          "function": "read_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_page_that_begins_before_the_range_is_counted": {
-      "defect": "Every row of a page is counted although its first ones are too early.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/dod/page.rs",
-          "find": "if counts && ordered && entry.first >= from && entry.max <= to {",
-          "replace": "if counts && ordered && entry.max <= to {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/dod/page.rs",
-          "function": "read_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "rows_are_not_held_against_their_entry": {
       "defect": "Rows are given out that are not what the directory says of them.",
       "mutate": [
@@ -53,6 +17,23 @@
           "file": "rust/crates/format/src/dod/page.rs",
           "find": "    if !holds(&whole[0..rows], entry.max, ordered) { return Err(Misread::Rows); }\n",
           "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/page.rs",
+          "function": "read_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_out_of_order_are_given_out": {
+      "defect": "The rows of an ordered stream are given out although they do not ascend.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/page.rs",
+          "find": "holds(&whole[0..rows], entry.max, ordered)",
+          "replace": "holds(&whole[0..rows], entry.max, false)"
         }
       ],
       "expect": [

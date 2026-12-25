@@ -2,11 +2,9 @@
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
     series_pack::{ROWS, begin, code_rows, open, pack, seal, unpacked},
-    time_rows::rows_within,
     timeseries::damaged,
 };
 use rtdb_value::error::{Anomaly, Result};
-use std::ops::Range;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -15,7 +13,7 @@ use directory::{Entry, Misread, read_directory, rows_at, write_directory};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page;
-use page::{Taken, read_page};
+use page::read_page;
 
 const MAGIC: &[u8; 4] = b"DOD1";
 const _: () = assert!(directory::ROWS == ROWS);
@@ -39,72 +37,37 @@ impl DodBlock {
         seal(out)
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Vec<i64>> {
-        Ok(scan(bytes, None, None)?.1)
-    }
-
-    /// Inclusive timestamp bounds, returning half-open row indices.
-    /// Unordered streams cannot in general be represented by one range.
     #[cfg(test)]
-    pub fn range_indices(bytes: &[u8], from: i64, to: i64) -> Result<Range<usize>> {
-        Ok(scan(bytes, Some((from, to)), None)?.0)
-    }
+    pub fn decode(bytes: &[u8]) -> Result<Vec<i64>> { scan(bytes, None) }
 }
 
-/// A series read supplies outer bounds and materializes just the matching rows.
-pub(crate) fn scan(
-    bytes: &[u8],
-    bounds: Option<(i64, i64)>,
-    outer: Option<(usize, i64, i64)>,
-) -> Result<(Range<usize>, Vec<i64>)> {
+/// The timestamps of an ordered stream of `outer.0` rows from `outer.1` to `outer.2`. Without `outer`, those of any stream.
+pub(crate) fn scan(bytes: &[u8], outer: Option<(usize, i64, i64)>) -> Result<Vec<i64>> {
     let (count, input) = open(bytes, MAGIC)?;
     let (ordered, directory, mut input) = read_directory(input, count.div_ceil(ROWS)).map_err(misread)?;
-    if !ordered && (bounds.is_some() || outer.is_some()) {
+    if !ordered && outer.is_some() {
         return Err(misread(Misread::Order));
     }
     let length = input.len();
     let mut out = Vec::new();
-    let mut start = 0;
-    let mut end = 0;
     let mut last = None;
     let mut initial = 0;
-    let (from, to) = bounds.unwrap_or((i64::MIN, i64::MAX));
     for (i, entry) in directory.iter().enumerate() {
         let n = rows_at(count, i);
-        let Entry { first, max, .. } = *entry;
         if !entry.stands(n, (length - input.len()) as u64, ordered, last) {
             return Err(damaged("Inconsistent timestamp directory"));
         }
         if i == 0 {
-            initial = first;
+            initial = entry.first;
         }
-        last = Some(max);
-        let counts = bounds.is_some() && outer.is_none();
-        let page = match read_page(&mut input, entry, n, ordered, from, to, counts).map_err(misread_page)? {
-            Taken::Before => {
-                start += n;
-                end += n;
-                continue;
-            }
-            Taken::After => continue,
-            Taken::Within => {
-                end += n;
-                continue;
-            }
-            Taken::Rows(page) => page,
-        };
-        let page = page.get(..n).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?;
-        let rows = if bounds.is_some() { rows_within(page, from, to) } else { 0..n };
-        start += rows.start;
-        end += rows.end;
-        if bounds.is_none() || outer.is_some() {
-            out.extend_from_slice(page.get(rows).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?);
-        }
+        last = Some(entry.max);
+        let page = read_page(&mut input, entry, n, ordered).map_err(misread_page)?;
+        out.extend_from_slice(page.get(..n).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?);
     }
     if !input.is_empty() || outer.is_some_and(|v| v != (count, initial, last.unwrap_or(0))) {
         return Err(damaged("Timestamp extent or bounds mismatch"));
     }
-    Ok((if from > to { 0..0 } else { start..end }, out))
+    Ok(out)
 }
 
 fn misread(why: Misread) -> Anomaly { damaged(reason(why)) }
@@ -138,15 +101,13 @@ mod tests {
         ] {
             let bytes = DodBlock::encode(&ts);
             assert_eq!(DodBlock::decode(&bytes).unwrap(), ts);
-            assert_eq!(
-                DodBlock::range_indices(&bytes, i64::MIN, i64::MAX).is_ok(),
-                ts.is_sorted()
-            );
+            let ends = (ts.len(), ts.first().copied().unwrap_or(0), ts.iter().copied().max().unwrap_or(0));
+            assert_eq!(scan(&bytes, Some(ends)).is_ok(), ts.is_sorted());
         }
     }
 
     #[test]
-    fn periodic_and_jittered_ranges_include_duplicates_across_restarts() {
+    fn periodic_and_jittered_streams_keep_duplicates_across_restarts() {
         for step in [1_000_000i64, 300_000_000_000] {
             let regular: Vec<_> = (0..1000)
                 .map(|i| 1_700_000_000_000_000 + i * step)
@@ -163,20 +124,8 @@ mod tests {
             ts[128..132].fill(duplicate);
             let bytes = DodBlock::encode(&ts);
             assert_eq!(DodBlock::decode(&bytes).unwrap(), ts);
-            for (from, to) in [
-                (i64::MIN, 0),
-                (duplicate, duplicate),
-                (ts[3] + 1, ts[900] - 1),
-                (ts[100], ts[128]),
-                (ts[999] + 1, i64::MAX),
-                (i64::MIN, i64::MAX),
-            ] {
-                assert_eq!(
-                    DodBlock::range_indices(&bytes, from, to).unwrap(),
-                    ts.partition_point(|&v| v < from)..ts.partition_point(|&v| v <= to)
-                );
-            }
-            assert_eq!(DodBlock::range_indices(&bytes, 2, 1).unwrap(), 0..0);
+            assert_eq!(scan(&bytes, Some((ts.len(), ts[0], ts[999]))).unwrap(), ts);
+            assert!(scan(&bytes, Some((ts.len(), ts[0], ts[999] + 1))).is_err());
         }
     }
 
@@ -189,7 +138,7 @@ mod tests {
         for at in [0, 4, 12, 13, 29, 45, 46] {
             let mut bad = bytes.clone();
             bad[at] ^= 0xff;
-            assert!(DodBlock::range_indices(&bad, 10, 20).is_err());
+            assert!(scan(&bad, Some((4, 10, 20))).is_err());
             bad.truncate(bad.len() - 8);
             assert!(DodBlock::decode(&seal(bad)).is_err());
         }

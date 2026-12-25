@@ -660,7 +660,7 @@ impl<'a> TimeSeriesExtents<'a> {
     fn decode(&self) -> Result<TimeSeriesBlock> {
         let Header { rows, first, last, .. } = self.header;
         let rows = rows as usize;
-        let (_, timestamps) = crate::dod::scan(self.timestamps, None, Some((rows, first, last)))?;
+        let timestamps = crate::dod::scan(self.timestamps, Some((rows, first, last)))?;
         let mut columns = Vec::with_capacity(self.columns.len());
         for column in &self.columns {
             let values = TimeSeriesColumn::decode_raw(column.value_type, rows, &column.payload()?)?;
