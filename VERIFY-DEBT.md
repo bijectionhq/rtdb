@@ -9157,3 +9157,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes three more controls in `refused_read`, and the build and tests of `rtdb-log`.
 - **SQL and XTQL have one DATE_BIN (lang, 2026-12-25, by reading).** XTQL cut the stride to the unit of its operands, so 1500 ns over microseconds gave a bin after the source. `SqlDateBin` is gone; `DateBin` is exact in nanoseconds, over integers too, and all of it goes through `bin_start` (area `bin_start`). Area `division` still names `temporal.rs` as a caller, which it no longer is.
   Owes the build, `cargo test --locked -p rtdb-lang a_bin_is_exact`, `-p rtdb-query-operators date_bin`, `-p rtdb-sql --test temporal_functions`, `-p rtdb-xtql --test temporal_functions`, and `persisted.py --write` for the name `ScalarId::SqlDateBin` that is gone.
+- **Who sees a governed row, and which place and coordinate a cell has, are under contract (value, 2026-12-25, by reading).** `labels/sight.rs` decides the sight of a table, the row by its label and the narrowing of a reader; `cell/number.rs` joins and splits the number of a cell.
+  Owes the whole-crate proof of `rtdb-value` with their six controls, and the tests of `labels` and `cell`.
+  Trusted, as plain code: `labels.rs` asks `BTreeSet` whether a label is held, and `Iid::cell` reads eight bytes by the standard library.

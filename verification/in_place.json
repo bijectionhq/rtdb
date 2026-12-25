@@ -955,7 +955,14 @@
         "rtdb_value::key_bounds::is_below": "rust/crates/value/src/key_bounds.rs",
         "rtdb_value::key_bounds::from_the_later": "rust/crates/value/src/key_bounds.rs",
         "rtdb_value::key_bounds::to_the_earlier": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::a_range_with_a_key_is_proper": "rust/crates/value/src/key_bounds.rs"
+        "rtdb_value::key_bounds::a_range_with_a_key_is_proper": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::labels::sight::sight": "rust/crates/value/src/labels/sight.rs",
+        "rtdb_value::labels::sight::admits": "rust/crates/value/src/labels/sight.rs",
+        "rtdb_value::labels::sight::narrowed": "rust/crates/value/src/labels/sight.rs",
+        "rtdb_value::cell::number::halves": "rust/crates/value/src/cell/number.rs",
+        "rtdb_value::cell::number::joined": "rust/crates/value/src/cell/number.rs",
+        "rtdb_value::cell::number::place": "rust/crates/value/src/cell/number.rs",
+        "rtdb_value::cell::number::coordinate": "rust/crates/value/src/cell/number.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1677,6 +1684,42 @@
           "file": "rust/crates/value/src/key_bounds.rs",
           "find": "(Some(_), None) => Ordering::Less,",
           "replace": "(Some(_), None) => Ordering::Greater,"
+        },
+        "a_public_reader_sees_governed_rows": {
+          "function": "rtdb_value::labels::sight::sight",
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "find": "(Reader::Public, true) => Sight::Hidden,",
+          "replace": "(Reader::Public, true) => Sight::Whole,"
+        },
+        "a_row_is_seen_by_an_empty_label": {
+          "function": "rtdb_value::labels::sight::admits",
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "find": "Sight::ByLabel => named && held,",
+          "replace": "Sight::ByLabel => held,"
+        },
+        "a_reader_widens_to_a_label_it_does_not_hold": {
+          "function": "rtdb_value::labels::sight::narrowed",
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "find": "if held { Narrowing::Granted } else { Narrowing::Outside }",
+          "replace": "if held { Narrowing::Granted } else { Narrowing::Granted }"
+        },
+        "a_cell_has_another_coordinate_than_asked": {
+          "function": "rtdb_value::cell::number::joined",
+          "file": "rust/crates/value/src/cell/number.rs",
+          "find": "    cell\n}\n\n/// The place",
+          "replace": "    cell ^ 1\n}\n\n/// The place"
+        },
+        "a_place_is_read_from_the_end_of_its_cell": {
+          "function": "rtdb_value::cell::number::place",
+          "file": "rust/crates/value/src/cell/number.rs",
+          "find": "    out\n}",
+          "replace": "    [out[3], out[2], out[1], out[0]]\n}"
+        },
+        "a_coordinate_is_off_by_one": {
+          "function": "rtdb_value::cell::number::coordinate",
+          "file": "rust/crates/value/src/cell/number.rs",
+          "find": "    low\n}",
+          "replace": "    low ^ 1\n}"
         }
       }
     },

@@ -9,6 +9,9 @@ use crate::value::Value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod clearance;
 use clearance::{Basis, cleared};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sight;
+use sight::{Narrowing, Reader, Sight};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelScope {
@@ -122,39 +125,17 @@ impl ReaderScope {
     /// `ForbiddenKind::OutOfScope` if `requested` is empty, contains an empty label,
     /// or names any label not covered by `self`. Never widens authority.
     pub fn narrow_to_read_labels(&self, requested: &BTreeSet<Vec<u8>>) -> crate::error::Result<Self> {
-        if requested.is_empty() || requested.iter().any(Vec::is_empty) {
-            return Err(Anomaly::from_code(
-                Kind::Forbidden(ForbiddenKind::OutOfScope).code(),
-                "Member scope narrowing requires non-empty labels",
-            ));
-        }
-        match self {
-            Self::Unrestricted => Ok(Self::Scoped {
-                labels: LabelScope {
-                    read: requested.clone(),
-                    write: BTreeSet::new(),
-                },
-            }),
-            Self::Scoped { labels } => {
-                if requested.is_subset(&labels.read) {
-                    Ok(Self::Scoped {
-                        labels: LabelScope {
-                            read: requested.clone(),
-                            write: BTreeSet::new(),
-                        },
-                    })
-                } else {
-                    Err(Anomaly::from_code(
-                        Kind::Forbidden(ForbiddenKind::OutOfScope).code(),
-                        "Requested member scope exceeds the caller's admitted reader scope",
-                    ))
-                }
+        let named = !requested.is_empty() && !requested.iter().any(Vec::is_empty);
+        let held = matches!(self, Self::Scoped { labels } if requested.is_subset(&labels.read));
+        let refused = match sight::narrowed(self.reader(), named, held) {
+            Narrowing::Granted => {
+                return Ok(Self::Scoped { labels: LabelScope { read: requested.clone(), write: BTreeSet::new() } });
             }
-            Self::PublicOnly => Err(Anomaly::from_code(
-                Kind::Forbidden(ForbiddenKind::OutOfScope).code(),
-                "Public-only caller cannot narrow into governed member labels",
-            )),
-        }
+            Narrowing::Unnamed => "Member scope narrowing requires non-empty labels",
+            Narrowing::Outside => "Requested member scope exceeds the caller's admitted reader scope",
+            Narrowing::Public => "Public-only caller cannot narrow into governed member labels",
+        };
+        Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), refused))
     }
 
     pub fn for_decision(self) -> DecisionVisibility {
@@ -192,11 +173,20 @@ impl ReaderScope {
         }
     }
 
+    fn reader(&self) -> Reader {
+        match self {
+            Self::PublicOnly => Reader::Public,
+            Self::Unrestricted => Reader::Everything,
+            Self::Scoped { .. } => Reader::ByLabel,
+        }
+    }
+
+    /// How this reader sees a table ([`sight::sight`]).
     pub fn for_table(&self, governed: bool) -> RowAccess<'_> {
-        match (self, governed) {
-            (_, false) | (Self::Unrestricted, true) => RowAccess::All,
-            (Self::PublicOnly, true) => RowAccess::Hidden,
-            (Self::Scoped { labels }, true) => RowAccess::Labels(&labels.read),
+        match (sight::sight(self.reader(), governed), self) {
+            (Sight::Whole, _) => RowAccess::All,
+            (Sight::ByLabel, Self::Scoped { labels }) => RowAccess::Labels(&labels.read),
+            (Sight::Hidden | Sight::ByLabel, _) => RowAccess::Hidden,
         }
     }
 }
@@ -326,11 +316,12 @@ fn binary_label(value: Option<&Value>) -> Option<&[u8]> {
 
 impl RowAccess<'_> {
     pub fn admits(self, label: Option<&[u8]>) -> bool {
-        match self {
-            Self::All => true,
-            Self::Hidden => false,
-            Self::Labels(allowed) => label.is_some_and(|label| !label.is_empty() && allowed.contains(label)),
-        }
+        let (sight, held) = match self {
+            Self::All => (Sight::Whole, false),
+            Self::Hidden => (Sight::Hidden, false),
+            Self::Labels(allowed) => (Sight::ByLabel, label.is_some_and(|label| allowed.contains(label))),
+        };
+        sight::admits(sight, label.is_some_and(|label| !label.is_empty()), held)
     }
 
     #[cfg(feature = "arrow")]

@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{id::{Iid, Place}, unit_digest::HOME_UNIT_PREFIX};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod number;
+
 /// The row's ownership key: `Home` for a row of a table no placement places, otherwise the 64-bit cell its iid starts with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -29,7 +32,7 @@ impl Cell {
     pub fn in_place(place: Place, coordinate: u32) -> Self {
         match place {
             Place::Home => Self::Home,
-            Place::At(prefix) => Self::At(u64::from(u32::from_be_bytes(prefix)) << 32 | u64::from(coordinate)),
+            Place::At(prefix) => Self::At(number::joined(prefix, coordinate)),
         }
     }
 
@@ -37,7 +40,7 @@ impl Cell {
     pub fn place(self) -> Place {
         match self {
             Self::Home => Place::Home,
-            Self::At(cell) => Place::At(((cell >> 32) as u32).to_be_bytes()),
+            Self::At(cell) => Place::At(number::place(cell)),
         }
     }
 
@@ -45,7 +48,7 @@ impl Cell {
     pub fn coordinate(self) -> Option<u32> {
         match self {
             Self::Home => None,
-            Self::At(cell) => Some(cell as u32),
+            Self::At(cell) => Some(number::coordinate(cell)),
         }
     }
 
