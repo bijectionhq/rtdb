@@ -228,6 +228,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),
         Kind::Unavailable(UnavailableKind::KeyMissing) => Reason::KeyMissing(Empty {}),
+        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Reason::ReplicationDiffers(Empty {}),
         Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
@@ -794,6 +795,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::BirthEndedUnborn), Reason::BirthEndedUnborn(Empty {})),
             (Kind::Conflict(ConflictKind::BirthPoolUncovered), Reason::BirthPoolUncovered(Empty {})),
             (Kind::Busy(rtdb_value::error::BusyKind::NoBirthPool), Reason::NoBirthPool(Empty {})),
+            (Kind::Unavailable(UnavailableKind::ReplicationDiffers), Reason::ReplicationDiffers(Empty {})),
             (Kind::Fault(FaultKind::UnrecordableDecision), Reason::UnrecordableDecision(Empty {})),
             (Kind::Conflict(ConflictKind::RestoreGivenUp), Reason::RestoreGivenUp(Empty {})),
             (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),

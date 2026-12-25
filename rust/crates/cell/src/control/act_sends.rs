@@ -2,7 +2,7 @@
 
 use rtdb_cell_records::records::LifecycleOutcome;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::outcome::{Outcome, Standing, Turn};
+use rtdb_value::outcome::{Fate, Outcome, Recourse, Standing, Turn};
 
 use crate::lifecycle::dispatch_unavailable;
 use crate::peer::Answer;
@@ -33,6 +33,9 @@ impl ActSends {
     pub(super) fn answered(&mut self, reply: Result<Answer>) -> Next {
         let answered = match reply {
             Ok(Answer::Acted(outcome)) => Outcome::Decided(outcome),
+            // The next node can run the policy that this one does not, and it gets the same act.
+            Ok(Answer::Refused(refusal)) if super::of_one_node(&refusal) =>
+                Outcome::undecided(Fate::Unknown { recourse: Recourse::SameKey }, refusal),
             Ok(Answer::Refused(refusal)) => Outcome::undecided(refusal.fate(), refusal),
             Ok(_) => {
                 let other = Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else");
@@ -97,6 +100,18 @@ mod tests {
         assert!(matches!(sends.answered(refused(ACT_OUTCOME)), Next::Ask));
         assert!(matches!(sends.answered(refused(closing())), Next::Ask));
         assert_eq!(sends.exhausted().effect(), OutcomeEffect::MayHaveApplied);
+    }
+
+    #[test]
+    fn a_node_of_another_replication_policy_does_not_speak_for_its_pool() {
+        let differs = rtdb_log::errors::REPLICATION_DIFFERS;
+        assert_eq!(differs.kind.retry(), Retry::Never, "that node says the same each time");
+        let mut sends = ActSends::new();
+        // An error that crossed the wire has the code of its kind.
+        assert!(matches!(sends.answered(refused(differs.kind.code())), Next::Ask));
+        let last = sends.exhausted();
+        assert!(last.is(&differs.kind));
+        assert_eq!(last.effect(), OutcomeEffect::MayHaveApplied);
     }
 
     #[test]

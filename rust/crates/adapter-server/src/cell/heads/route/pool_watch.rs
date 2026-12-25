@@ -1078,8 +1078,8 @@ fn u128_of(bytes: &[u8]) -> Option<u128> {
     Some(u128::from_be_bytes(bytes.try_into().ok()?))
 }
 
-/// A head or segment that does not verify leaves the page incomplete. One of another replication policy is unavailable here: it
-/// is no damage, and a client that starts again would meet it again.
+/// A head or segment that does not verify leaves the page incomplete. One of another replication policy is told
+/// as that: it is no damage, and a client that starts again would meet it again.
 fn unverified(refused: logkeeper_contract::Refusal) -> Reason {
     match refused {
         logkeeper_contract::Refusal::OtherReplication { .. } => refusal(&rtdb_log::log_error(refused)),

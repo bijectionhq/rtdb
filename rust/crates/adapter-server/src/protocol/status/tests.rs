@@ -115,6 +115,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::KeyExpired(Empty {}),
         Reason::KeyMissing(Empty {}),
         Reason::Unavailable(Empty {}),
+        Reason::ReplicationDiffers(Empty {}),
         Reason::Unauthorized(refusal::Unauthorized {
             root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None, outside_footprint_audience: false, outside_pool_ceiling: false,
         }),
@@ -299,6 +300,7 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
     matches!(
         reason,
         Reason::Unavailable(_)
+            | Reason::ReplicationDiffers(_)
             | Reason::SealUnavailable(_)
             | Reason::RetryUnverifiable(_)
             | Reason::RetryHistoryLost(_)
@@ -316,6 +318,7 @@ fn a_submit_session_ends_on_a_refusal_against_its_binding_or_of_a_request_that_c
         let against_the_binding = matches!(
             reason,
             Reason::Unavailable(_)
+                | Reason::ReplicationDiffers(_)
                 | Reason::Fenced(refusal::Fenced { fence: None, .. })
                 | Reason::WriterEpochStale(_)
                 | Reason::LogRegressed(_)
@@ -907,7 +910,7 @@ fn a_mutation_whose_error_leaves_its_fate_unknown_is_never_answered_as_not_appli
     ].map(Kind::Interrupted).into_iter().chain([
         UnavailableKind::Unavailable, UnavailableKind::Stopping, UnavailableKind::PeerIo, UnavailableKind::TerminalUnsealed,
         UnavailableKind::KeyMissing, UnavailableKind::ReadRestartsExhausted, UnavailableKind::OutcomeUnknown,
-        UnavailableKind::LogUnavailable, UnavailableKind::SegmentExpired,
+        UnavailableKind::LogUnavailable, UnavailableKind::SegmentExpired, UnavailableKind::ReplicationDiffers,
     ].map(Kind::Unavailable)).chain([
         FaultKind::Internal, FaultKind::CorruptObject, FaultKind::KeyLost, FaultKind::Regressed, FaultKind::PlainCommitment,
         FaultKind::NonEraseRecord, FaultKind::DisposedMarkLost, FaultKind::ErasureIncident,

@@ -257,11 +257,15 @@ fn none_answered(failure: Option<Anomaly>, budget: &DispatchBudget) -> Anomaly {
     failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable)
 }
 
+/// Whether `refusal` speaks for the node that gave it alone. A node keeps its replication policy, and another one of the pool
+/// can run the policy that wrote the log.
+fn of_one_node(refusal: &Anomaly) -> bool { refusal.is(&rtdb_log::errors::REPLICATION_DIFFERS.kind) }
+
 /// Reads what a node said instead of the answer that was asked for. `unexpected` is the error of an answer to another
 /// request.
 fn unanswered(reply: Result<Answer>, unexpected: impl FnOnce() -> Anomaly) -> (AskNext, Anomaly) {
     let (heard, error) = match reply {
-        Ok(Answer::Refused(refusal)) => (Heard::Refused { for_good: refusal.retry() == Retry::Never }, refusal),
+        Ok(Answer::Refused(refusal)) => (Heard::Refused { for_good: refusal.retry() == Retry::Never && !of_one_node(&refusal) }, refusal),
         Ok(_) => (Heard::Other, unexpected()),
         Err(error) => (Heard::Nothing, error),
     };
@@ -774,7 +778,7 @@ impl ControlPlane {
             loop {
                 match self.desk.genesis_database(database).await {
                     Ok(()) => return Ok(()),
-                    Err(error) if error.retry() != Retry::Never => {
+                    Err(error) if error.retry() != Retry::Never || of_one_node(&error) => {
                         tracing::debug!(code = %error.code, name = %database.name, pool = %database.pool,
                             "Waiting to commission a genesis database");
                         tokio::time::sleep(error.retry_after().unwrap_or(Duration::from_secs(2)).min(ACT_TIMEOUT)).await;

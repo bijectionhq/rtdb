@@ -452,7 +452,7 @@ fn page_loss(error: &Anomaly) -> Option<PageLoss> {
         Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::Stopping | UnavailableKind::PeerIo
             | UnavailableKind::TerminalUnsealed | UnavailableKind::ReadRestartsExhausted
             | UnavailableKind::VectorUncalibrated | UnavailableKind::KeyMissing | UnavailableKind::OutcomeUnknown
-            | UnavailableKind::LogUnavailable | UnavailableKind::SegmentExpired) => None,
+            | UnavailableKind::LogUnavailable | UnavailableKind::SegmentExpired | UnavailableKind::ReplicationDiffers) => None,
         Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded
             | InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) => None,
         Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed

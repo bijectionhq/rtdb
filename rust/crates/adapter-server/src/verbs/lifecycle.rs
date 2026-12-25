@@ -37,7 +37,8 @@ pub(crate) fn created(
         .map_err(|refused| match refused {
             seal_evidence::SealRefused::OtherReplication => status_from_anomaly(
                 Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the birth evidence"),
-                RefusalEffect::NotApplied,
+                // The pool answered that it created the database.
+                RefusalEffect::MayHaveApplied,
             ),
             _ => internal("adapter create has invalid birth evidence"),
         })?;

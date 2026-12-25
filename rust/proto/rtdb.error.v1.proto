@@ -270,6 +270,10 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_BIRTH_POOL_UNCOVERED = 201;
   // No pool that the caller's grant covers can take a new database now. Nothing was recorded.
   ERROR_KIND_BUSY_NO_BIRTH_POOL = 202;
+  // Another replication policy than the node's wrote the log of the database. Its records are whole: nothing is damaged, lost
+  // or ended. No repeat on the same node helps. A node with the policy that wrote them opens the database, and if the pool has
+  // none, an operator has to act. A write that was sent may have applied: keep its key, and resolve it on such a node.
+  ERROR_KIND_UNAVAILABLE_REPLICATION_DIFFERS = 203;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

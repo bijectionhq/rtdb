@@ -301,6 +301,7 @@ impl Kind {
             Self::Unavailable(UnavailableKind::OutcomeUnknown) => "rtdb.error/unavailable-outcome-unknown",
             Self::Unavailable(UnavailableKind::LogUnavailable) => "rtdb.error/unavailable-log-unavailable",
             Self::Unavailable(UnavailableKind::SegmentExpired) => "rtdb.error/unavailable-segment-expired",
+            Self::Unavailable(UnavailableKind::ReplicationDiffers) => "rtdb.error/unavailable-replication-differs",
             Self::Interrupted(InterruptedKind::Cancelled) => "rtdb.error/interrupted-cancelled",
             Self::Interrupted(InterruptedKind::Withdrawn) => "rtdb.error/interrupted-withdrawn",
             Self::Interrupted(InterruptedKind::DeadlineExceeded) => "rtdb.error/interrupted-deadline-exceeded",
@@ -940,8 +941,9 @@ mod tests {
         }
         let uncovered = Kind::Conflict(ConflictKind::BirthPoolUncovered);
         assert_eq!((uncovered.retry(), uncovered.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied), "the earlier birth may stand");
-        let missing = Kind::Unavailable(UnavailableKind::KeyMissing);
-        assert_eq!((missing.retry(), missing.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied));
+        for lasting in [UnavailableKind::KeyMissing, UnavailableKind::ReplicationDiffers].map(Kind::Unavailable) {
+            assert_eq!((lasting.retry(), lasting.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied), "{lasting:?}");
+        }
         for (leaf, was) in [
             (Kind::Unavailable(UnavailableKind::OutcomeUnknown), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),

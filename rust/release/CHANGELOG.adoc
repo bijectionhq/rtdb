@@ -304,6 +304,12 @@ An Attach needs a chain that covers the pool where the fork was prepared.
 `PoolClosed` for a Create or an Attach now carries `EFFECT_MAY_HAVE_APPLIED`, because an earlier attempt can have borne the database before the pool closed.
 A client of an earlier build reads the two new kinds as an internal fault, and the two new refusals as a refusal without a reason.
 
+=== A log of another replication policy has a refusal of its own
+
+A node that runs another replication policy than the one that wrote the log of a database now says so: `replication_differs` in a data refusal, and the error kind `UNAVAILABLE_REPLICATION_DIFFERS` (gRPC `UNAVAILABLE`), where an earlier release said `unavailable`.
+The records are whole. Do not repeat the request on the same node: ask another node, and if the pool has none with that policy, an operator has to act.
+A write that was sent may have applied, so keep its key and resolve it on such a node.
+
 === The copies of one record in `sys.held` are found by one unit
 
 Each copy carries one more unit, the digest of its source id (`rtdb_value::unit_digest::held_source`).

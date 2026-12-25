@@ -404,6 +404,9 @@ pub enum UnavailableKind {
     /// The log refused an append, appending nothing, because its segment reached its lifetime: a retry lands on a
     /// fresh segment.
     SegmentExpired,
+    /// Another replication policy than this node's wrote the log of the database. Its records are whole. No later try on a node
+    /// with this policy reads them: another node may, or an operator has to act.
+    ReplicationDiffers,
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
@@ -660,6 +663,8 @@ impl Kind {
             ) => Retry::Later,
             // A positive absence is final for this key. It cannot settle an earlier write.
             Self::Unavailable(UnavailableKind::KeyMissing) => Retry::Never,
+            // A node keeps its replication policy.
+            Self::Unavailable(UnavailableKind::ReplicationDiffers) => Retry::Never,
             Self::Unavailable(UnavailableKind::Stopping | UnavailableKind::PeerIo | UnavailableKind::TerminalUnsealed) => {
                 Retry::Now
             }
@@ -772,7 +777,8 @@ impl Kind {
                 | UnavailableKind::KeyMissing
                 | UnavailableKind::OutcomeUnknown
                 | UnavailableKind::LogUnavailable
-                | UnavailableKind::SegmentExpired,
+                | UnavailableKind::SegmentExpired
+                | UnavailableKind::ReplicationDiffers,
             ) => OutcomeEffect::MayHaveApplied,
             // Only a read is ranked by a vector index.
             Self::Unavailable(UnavailableKind::VectorUncalibrated) => OutcomeEffect::NotApplied,

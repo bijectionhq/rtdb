@@ -56,7 +56,7 @@ impl PoolWatch {
         }
         match self.apply_head(read, &change, committed, state, cursors, changes).await {
             // The log could not supply it now. If no owner does either, the next read says so.
-            Ok(()) | Err(Reason::IncompleteHistory(_) | Reason::Unavailable(_) | Reason::Busy(_)) => Ok(()),
+            Ok(()) | Err(Reason::IncompleteHistory(_) | Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::Busy(_)) => Ok(()),
             Err(reason) => Err(reason),
         }
     }

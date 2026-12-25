@@ -529,6 +529,7 @@ pub fn kind_number(kind: &Kind) -> i32 {
             UnavailableKind::OutcomeUnknown => 72,
             UnavailableKind::LogUnavailable => 88,
             UnavailableKind::SegmentExpired => 89,
+            UnavailableKind::ReplicationDiffers => 203,
         },
         Kind::Interrupted(leaf) => match leaf {
             InterruptedKind::Cancelled => 41,
@@ -733,6 +734,7 @@ pub fn row_of(number: i32) -> Row {
         200 => Row::Plain(Kind::Fault(FaultKind::UnrecordableDecision)),
         201 => Row::Plain(Kind::Conflict(ConflictKind::BirthPoolUncovered)),
         202 => Row::Plain(Kind::Busy(BusyKind::NoBirthPool)),
+        203 => Row::Plain(Kind::Unavailable(UnavailableKind::ReplicationDiffers)),
         _ => Row::Unknown,
     }
 }

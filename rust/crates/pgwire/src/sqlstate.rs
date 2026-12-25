@@ -185,7 +185,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | UnavailableKind::KeyMissing
             | UnavailableKind::OutcomeUnknown
             | UnavailableKind::LogUnavailable
-            | UnavailableKind::SegmentExpired => SqlState("XX000"),
+            | UnavailableKind::SegmentExpired
+            | UnavailableKind::ReplicationDiffers => SqlState("XX000"),
         },
         Kind::Interrupted(leaf) => match leaf {
             InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated => SqlState("57014"),
@@ -226,6 +227,7 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | UnavailableKind::OutcomeUnknown
                     | UnavailableKind::LogUnavailable
                     | UnavailableKind::SegmentExpired
+                    | UnavailableKind::ReplicationDiffers
             )
             | Kind::NotFound(
                 NotFoundKind::NotFound
@@ -328,6 +330,7 @@ mod tests {
             (Kind::NotFound(NotFoundKind::NoHead), Kind::NotFound(NotFoundKind::NotFound)),
             (Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Unavailable(UnavailableKind::SegmentExpired), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Kind::Unavailable(UnavailableKind::ReplicationDiffers), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Fault(FaultKind::PlainCommitment), Kind::Fault(FaultKind::Internal)),
             (Kind::Fault(FaultKind::NonEraseRecord), Kind::Fault(FaultKind::Internal)),
             (Kind::Fault(FaultKind::DisposedMarkLost), Kind::Fault(FaultKind::Internal)),

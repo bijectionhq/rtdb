@@ -378,6 +378,8 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::Unsupported(unsupported) => Anomaly::from_code(crate::protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
             .with_context("feature", unsupported.feature.clone().into()),
         Reason::KeyMissing(_) => Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing).code(), "Missing unit key"),
+        Reason::ReplicationDiffers(_) => Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS,
+            "Another replication policy than that of the pool's node wrote the log of the database"),
         Reason::GenerationBelowFloor(_) => Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::GenerationBelowFloor).code(), "Generation closed"),
         Reason::LimitExceeded(limit) => match proto::refusal::LimitKind::try_from(limit.kind) {
             Ok(class) if class != proto::refusal::LimitKind::Unspecified => {

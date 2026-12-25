@@ -590,6 +590,7 @@ mod tests {
             (Kind::Busy(BusyKind::ParkUnsettled), ErrorKind::BusyParkUnsettled),
             (Kind::Unavailable(UnavailableKind::LogUnavailable), ErrorKind::UnavailableLogUnavailable),
             (Kind::Unavailable(UnavailableKind::SegmentExpired), ErrorKind::UnavailableSegmentExpired),
+            (Kind::Unavailable(UnavailableKind::ReplicationDiffers), ErrorKind::UnavailableReplicationDiffers),
             (Kind::Fault(FaultKind::PlainCommitment), ErrorKind::FaultPlainCommitment),
             (Kind::Fault(FaultKind::NonEraseRecord), ErrorKind::FaultNonEraseRecord),
             (Kind::Fault(FaultKind::DisposedMarkLost), ErrorKind::FaultDisposedMarkLost),

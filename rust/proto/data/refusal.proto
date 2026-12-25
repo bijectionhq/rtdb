@@ -1040,6 +1040,11 @@ message Refusal {
     // copied or closed. What the caller read has changed, or it named a wrong unit. Read again and send the erase anew. If a
     // fresh read is refused as well, a person has to look: do not send the erase without the mark to get past this.
     HoldUnfound hold_unfound = 177;
+    // Another replication policy than the node's wrote the log of the database. Its records are whole: nothing is damaged, lost
+    // or ended. No repeat on the same node helps. A node with the policy that wrote them opens the database, and if the pool has
+    // none, an operator has to act. The effect says what became of a write. After MAY_HAVE_APPLIED keep its key, and resolve it
+    // on such a node.
+    Empty replication_differs = 178;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

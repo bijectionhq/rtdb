@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(proves(&damaged), Word::Damaged);
         let other = Refusal::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard };
         assert_eq!((proves(&other), said(crate::errors::REPLICATION_DIFFERS.name)), (Word::NotKnown, Word::NotKnown));
-        assert_eq!(crate::errors::REPLICATION_DIFFERS.kind, Kind::Unavailable(UnavailableKind::Unavailable));
+        assert_eq!(crate::errors::REPLICATION_DIFFERS.kind, Kind::Unavailable(UnavailableKind::ReplicationDiffers));
         for (refusal, code) in [(damaged, crate::errors::HEAD_DAMAGED), (other, crate::errors::REPLICATION_DIFFERS)] {
             assert_eq!(log_error(refusal.clone()).code, code);
             assert_eq!(log_anomaly(refusal.clone()).code, code);

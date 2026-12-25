@@ -147,7 +147,8 @@ pub(crate) fn feed_open_status(pin: FeedPin, error: Status) -> Status {
 /// applies nothing either, because the writer confirms it at each ordered append.
 fn class(reason: &Reason) -> Class {
     match reason {
-        Reason::Unavailable(_) => Class::Lost,
+        // This node reaches no writer of a log that another replication policy wrote.
+        Reason::Unavailable(_) | Reason::ReplicationDiffers(_) => Class::Lost,
         Reason::Cancelled(_) => Class::Stopped,
         Reason::Internal(_) => Class::Fault,
         Reason::UnrecordableDecision(_) => Class::OwnRecord,

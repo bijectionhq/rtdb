@@ -25,7 +25,7 @@ fn page_loss(reason: &Reason) -> Option<PageLoss> {
         Reason::Undone(_) | Reason::IncarnationChanged(_) => Some(PageLoss::Restored),
         Reason::RankedContinuationStale(_) => Some(PageLoss::Differs),
         Reason::Busy(_) => None,
-        Reason::Unavailable(_) | Reason::Cancelled(_) | Reason::Internal(_) | Reason::UnrecordableDecision(_)
+        Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::Cancelled(_) | Reason::Internal(_) | Reason::UnrecordableDecision(_)
         | Reason::SealUnavailable(_) | Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_)
         | Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) | Reason::Fenced(_) | Reason::WriterEpochStale(_)
         | Reason::LogRegressed(_) | Reason::HistoryTruncated(_) | Reason::Gone(_) | Reason::Moved(_) | Reason::NotWriter(_)
