@@ -1,5 +1,5 @@
 {
-  "summary": "A maintained ranked window keeps exactly the entries of its source that rank before its cutoff, whatever is offered or retracted, and it answers only where its first entries are those of the source. A window that gave up its entries shows none, and is not taken for a whole one. Its two maps and the order of the ranks are proved over the ordered map of the library. Asked of the types of scores and keys, and not shown of those that the service uses: a lawful order, and clones that compare equal to their original.",
+  "summary": "A maintained ranked window keeps exactly the entries of its source that rank before its cutoff, whatever is offered or retracted, and it answers only where its first entries are those of the source. A window that gave up its entries shows none, and is not taken for a whole one. Its two maps and the order of the ranks are proved over the ordered map of the library. The scores and keys that the service gives a window have a lawful order: a float by the word of its bits, a rank of a region by that and its cell, and a row by the bytes of its id and place.",
   "caller_sources": [
     "rust/crates/typed/src/maintained/top_k.rs"
   ],
@@ -67,7 +67,18 @@
     "proof::window_maps::forget": "rust/crates/typed/src/maintained/window_maps.rs",
     "proof::window_maps::recall": "rust/crates/typed/src/maintained/window_maps.rs",
     "proof::window_maps::a_tie_is_as_last": "rust/crates/typed/src/maintained/window_maps.rs",
-    "proof::laws::numbers_are_lawful": "verification/verus/ranked_window/laws.rs"
+    "proof::laws::a_window_of_the_service_is_sound": "verification/verus/ranked_window/laws.rs",
+    "proof::window_key::service_ranks_are_ordered": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::three_floats": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::scores_tie_as_one_value": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::FloatWord::cmp": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::FloatWord::partial_cmp": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::FloatWord::eq": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::FloatWord::again": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::RankWord::cmp": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::RankWord::partial_cmp": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::RankWord::eq": "rust/crates/typed/src/maintained/window_key.rs",
+    "proof::window_key::RankWord::again": "rust/crates/typed/src/maintained/window_key.rs"
   },
   "controls": {
     "a_full_window_forgets_what_it_refused": {
@@ -704,8 +715,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/window_maps.rs",
-          "find": "RankedKey::new(order, score, key.clone())",
-          "replace": "RankedKey::new(TopKOrder::Ascending, score, key.clone())"
+          "find": "RankedKey::new(order, score, key.again())",
+          "replace": "RankedKey::new(TopKOrder::Ascending, score, key.again())"
         }
       ],
       "expect": [
@@ -763,6 +774,176 @@
         {
           "file": "rust/crates/typed/src/maintained/window.rs",
           "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_zero_ranks_as_zero": {
+      "defect": "Scores rank by their bits, so that a negative one ranks after a positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "{ float_bits::key(self.0).cmp(&float_bits::key(other.0)) }",
+          "replace": "{ self.0.cmp(&other.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_scores_have_no_order": {
+      "defect": "A NaN has no order beside a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "impl PartialOrd for FloatWord {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(float_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for FloatWord {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(float_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nan_differs_from_a_nan": {
+      "defect": "Two scores are one only where their bits are, so a NaN with another payload is another score.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "impl PartialEq for FloatWord {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (float_order(*self, *other) is Equal)))]\n    fn eq(&self, other: &Self) -> bool { matches!(self.cmp(other), Ordering::Equal) }",
+          "replace": "impl PartialEq for FloatWord {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (float_order(*self, *other) is Equal)))]\n    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_region_forgets_the_cell": {
+      "defect": "Two hits of a region with one score tie, whatever their cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "            Ordering::Equal => self.cell.cmp(&other.cell),",
+          "replace": "            Ordering::Equal => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_ranks_have_no_order": {
+      "defect": "Two ranks of a region show no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "ensures out == Some(cell_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "ensures out == Some(cell_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ranks_with_one_score_are_one": {
+      "defect": "Two ranks of a region with one score are the same rank.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "ensures out == (cell_order(*self, *other) is Equal)))]\n    fn eq(&self, other: &Self) -> bool { matches!(self.cmp(other), Ordering::Equal) }",
+          "replace": "ensures out == (cell_order(*self, *other) is Equal)))]\n    fn eq(&self, other: &Self) -> bool { matches!(self.score.cmp(&other.score), Ordering::Equal) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copy_of_a_score_is_zero": {
+      "defect": "The second map holds another score than the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "impl Again for FloatWord {\n    fn again(&self) -> Self { *self }",
+          "replace": "impl Again for FloatWord {\n    fn again(&self) -> Self { Self(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copy_of_a_rank_forgets_the_cell": {
+      "defect": "The second map holds a rank without its cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "impl Again for RankWord {\n    fn again(&self) -> Self { *self }",
+          "replace": "impl Again for RankWord {\n    fn again(&self) -> Self { Self { score: self.score, cell: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copy_of_a_key_turns_it_round": {
+      "defect": "The copy of a row key has the place where the id belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "find": "        (id, place)\n",
+          "replace": "        (place, id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_key.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_service_ranks_by_an_unproved_order": {
+      "defect": "The window is sound only by a premise on its scores and keys that nobody shows for the types of the service.",
+      "mutate": [
+        {
+          "file": "verification/verus/ranked_window/laws.rs",
+          "find": "    proof { service_ranks_are_ordered(); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ranked_window/laws.rs",
+          "function": "a_window_of_the_service_is_sound",
           "category": "postcondition not satisfied"
         }
       ]

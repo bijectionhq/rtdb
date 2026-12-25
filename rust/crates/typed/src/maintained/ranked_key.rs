@@ -19,6 +19,8 @@ use vstd::{
     laws_eq::{obeys_eq, obeys_eq_spec_properties}, prelude::*, std_specs::cmp as orders, std_specs::cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec},
 };
 
+use super::window_key::Again;
+
 /// Rank direction before deterministic tiebreaking on `K`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -47,9 +49,6 @@ verus! {
 
 /// Scores and keys have a lawful order each.
 pub open spec fn ordered<S: Ord, K: Ord>() -> bool { obeys_cmp::<S>() && obeys_cmp::<K>() }
-
-/// What a clone gives compares equal to its original.
-pub open spec fn clones_keep<T: Ord + Clone>() -> bool { forall|a: T, b: T| #[trigger] cloned(a, b) ==> same(a, b) }
 
 pub open spec fn decided(first: Ordering, then: Ordering) -> Ordering { if first is Equal { then } else { first } }
 
@@ -126,7 +125,7 @@ proof fn not_after<T: Ord>(a: T, b: T, c: T)
 }
 
 /// A type whose comparison meets [`three`] everywhere has a lawful order.
-proof fn lawful_where_three_are<T: Ord>()
+pub proof fn lawful_where_three_are<T: Ord>()
     requires
         T::obeys_eq_spec(), T::obeys_partial_cmp_spec(), T::obeys_cmp_spec(),
         forall|x: T, y: T| #[trigger] x.partial_cmp_spec(&y) == Some(x.cmp_spec(&y)),
@@ -234,20 +233,17 @@ impl<S, K> RankedKey<S, K> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<S: Ord + Clone, K: Ord + Clone> RankedKey<S, K> {
+impl<S: Again, K: Again> RankedKey<S, K> {
     /// A second copy of the rank.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires ordered::<S, K>(), clones_keep::<S>(), clones_keep::<K>(),
+        requires ordered::<S, K>(),
         ensures same(*self, out),
     ))]
     pub(super) fn again(&self) -> Self {
-        let score = self.score.clone();
-        let key = self.key.clone();
+        let score = self.score.again();
+        let key = self.key.again();
         #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(cloned(self.score, score) && cloned(self.key, key));
-            a_tie_is_one_of_all_parts::<S, K>();
-        }
+        proof! { a_tie_is_one_of_all_parts::<S, K>(); }
         Self { order: self.order, score, key }
     }
 }
@@ -312,6 +308,10 @@ impl<S: Ord, K: Ord> Eq for Worst<S, K> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Again for i32 {
+        fn again(&self) -> Self { *self }
+    }
 
     /// Unrun.
     #[test]

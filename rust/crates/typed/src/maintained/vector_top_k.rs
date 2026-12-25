@@ -212,14 +212,14 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
 
     pub fn truncated(&self) -> bool { self.operator.truncated() }
 
-    pub fn cutoff(&self) -> Option<(&F64, &RankedRowKey)> { self.operator.cutoff() }
+    pub fn cutoff(&self) -> Option<(F64, &RankedRowKey)> { self.operator.cutoff() }
 
-    pub fn resident_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+    pub fn resident_entries(&self) -> impl Iterator<Item = (&RankedRowKey, F64, &R)> {
         let active = !self.operator.is_poisoned();
         self.operator.resident_entries().filter(move |_| active)
     }
 
-    pub fn top_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+    pub fn top_entries(&self) -> impl Iterator<Item = (&RankedRowKey, F64, &R)> {
         self.operator.top_entries()
     }
 
@@ -312,7 +312,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
         let mut top_k_changes = Vec::with_capacity(consolidated.len());
 
         for (key, (before, after)) in consolidated {
-            let prior = match self.operator.score_of(&key).copied() {
+            let prior = match self.operator.score_of(&key) {
                 Some(resident_score) => match before {
                     PriorRowState::Absent => {
                         self.invalidate_with(RefillReason::MissingPriorImage);

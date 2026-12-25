@@ -2,8 +2,8 @@
 //!
 //! `window_step` decides where an entry goes, and [`Window`] carries the decision out over its two maps. Its contract
 //! speaks of any source: whatever entries the window stood for before a call, it stands for the changed ones after it.
-//! Its maps are those of `window_maps`, and the proof asks of scores and keys what `lawful` says there. The Verus
-//! area is `ranked_window`.
+//! Its maps are those of `window_maps`, and the proof asks for a lawful order of scores and keys, which `window_key` shows
+//! of those that the service uses. The Verus area is `ranked_window`.
 
 #![allow(unexpected_cfgs)]
 
@@ -14,8 +14,9 @@ use vstd::{prelude::*, std_specs::btree::btree_map_inv};
 
 use super::ranked_key::{RankedKey, TopKOrder};
 #[cfg(verus_keep_ghost)]
-use super::ranked_key::a_tie_is_one_of_all_parts;
+use super::ranked_key::{a_tie_is_one_of_all_parts, ordered};
 use super::ranked_plan::RefillReason;
+use super::window_key::Again;
 use super::window_maps::{self as maps, Entries, Places};
 use super::window_step::{certified, place, Place};
 #[cfg(verus_keep_ghost)]
@@ -43,14 +44,14 @@ pub(super) struct Window<S, K, R> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
+impl<S: Again, K: Again, R> Window<S, K, R> {
     pub(super) closed spec fn seen(self) -> Seen<RankedKey<S, K>> {
         Seen { kept: maps::kept(self.entries), count: maps::number(self.entries) as int, cut: self.cutoff }
     }
 
     /// The window has room for an entry, its entries hold no more bytes than it may, and each key has the place of its one entry.
     pub(super) closed spec fn sound(self) -> bool {
-        &&& maps::lawful::<S, K>()
+        &&& ordered::<S, K>()
         &&& btree_map_inv(&self.entries) && btree_map_inv(&self.places)
         &&& 0 < self.capacity && maps::number(self.entries) <= self.capacity
         &&& self.retained_bytes <= self.max_bytes
@@ -87,12 +88,12 @@ pub(super) open spec fn without<S: Ord, K: Ord>(source: spec_fn(RankedKey<S, K>)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
+impl<S: Again, K: Again, R> Window<S, K, R> {
     /// A window of a source of which every entry ranks at or past `cutoff`, or which is empty without one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires 0 < capacity,
         ensures
-            maps::lawful::<S, K>() ==> out.sound() && out.empty(),
+            ordered::<S, K>() ==> out.sound() && out.empty(),
             !out.over() && out.direction() == order,
             forall|source: spec_fn(RankedKey<S, K>) -> bool| closed(maps::order::<S, K>(), source)
                 && (forall|rank: RankedKey<S, K>| #[trigger] source(rank) ==> !before(maps::order::<S, K>(), cutoff, rank))
@@ -105,7 +106,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     /// Gives up every entry. What the window stood for has to be read again.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).over(),
-        maps::lawful::<S, K>() ==> final(self).empty(),
+        ordered::<S, K>() ==> final(self).empty(),
         old(self).sound() ==> final(self).sound(),
     ))]
     pub(super) fn end(&mut self, reason: RefillReason) {
@@ -164,7 +165,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     pub(super) fn knows(&self, key: &K) -> bool { self.score(key).is_some() }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures maps::lawful::<S, K>() ==> out == before(maps::order::<S, K>(), self.seen().cut, *rank),
+        ensures ordered::<S, K>() ==> out == before(maps::order::<S, K>(), self.seen().cut, *rank),
     ))]
     pub(super) fn is_before_cutoff(&self, rank: &RankedKey<S, K>) -> bool {
         match &self.cutoff {
@@ -329,7 +330,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == (self.seen().cut is None || self.seen().count > limit),
-            out && maps::lawful::<S, K>() ==> forall|source: spec_fn(RankedKey<S, K>) -> bool| #[trigger] self.stands(source)
+            out && ordered::<S, K>() ==> forall|source: spec_fn(RankedKey<S, K>) -> bool| #[trigger] self.stands(source)
                 ==> answers(maps::order::<S, K>(), self.seen(), source, limit as int),
     ))]
     pub(super) fn is_certified(&self, limit: usize) -> bool {
@@ -338,7 +339,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
         let out = certified(complete, kept, limit);
         #[cfg(verus_keep_ghost)]
         proof! {
-            if out && maps::lawful::<S, K>() {
+            if out && ordered::<S, K>() {
                 maps::ranks_have_a_weak_order::<S, K>();
                 assert forall|source: spec_fn(RankedKey<S, K>) -> bool| #[trigger] self.stands(source)
                     implies answers(maps::order::<S, K>(), self.seen(), source, limit as int) by {
@@ -354,7 +355,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
+impl<S: Again, K: Again, R> Window<S, K, R> {
     /// A sound window that lost the entry `gone` and the place of its key is sound, and it keeps no entry of the key.
     proof fn is_sound_without(self, was: Self, gone: RankedKey<S, K>, key: K)
         requires

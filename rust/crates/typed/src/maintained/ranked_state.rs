@@ -1955,7 +1955,7 @@ impl RankedInner {
                 RankedSnapshot::Vector {
                     entries: operator
                         .top_entries()
-                        .map(|(_, score, entry)| (project(output, entry), *score))
+                        .map(|(_, score, entry)| (project(output, entry), score))
                         .collect(),
                     truncated: operator.truncated(),
                     served: operator.counter(),
@@ -1966,7 +1966,7 @@ impl RankedInner {
                 RankedSnapshot::Text {
                     entries: operator
                         .top_entries()
-                        .map(|(_, score, entry)| (project(output, entry), *score))
+                        .map(|(_, score, entry)| (project(output, entry), score))
                         .collect(),
                     truncated: operator.truncated(),
                     mode: operator.mode(),

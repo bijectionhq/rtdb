@@ -16,7 +16,8 @@
 use std::collections::BTreeMap;
 
 use crate::model::F64;
-use super::{ranked_key::Worst, ranked_plan::kept_window, window::Window};
+use super::{ranked_key::Worst, ranked_plan::kept_window, window::Window, window_key::{Again, FloatWord, RankWord}};
+pub use super::window_key::RankedRowKey;
 pub use super::ranked_key::{RankedKey, TopKOrder};
 pub use super::ranked_plan::{
     MAX_MAINTAINED_TOP_K, RankedMaintenance, RankedPlanEligibility, RankedPlanKind, RefillReason, classify_ranked_maintenance,
@@ -45,9 +46,6 @@ impl RefillReason {
         }
     }
 }
-
-/// Canonical `(id, place)` tie-breaker key matching RTDB `RankOrder::{Ascending, Descending, Spatial}`.
-pub type RankedRowKey = (Vec<u8>, Vec<u8>);
 
 /// Immutable index version identity bound to a maintained ranked operator.
 /// Any change in table generation, index projection identity, or router generation
@@ -161,16 +159,38 @@ pub enum TopKStep<S, K, R> {
     NeedsRefill(RefillReason),
 }
 
+/// A score that a window ranks by. The window keeps its word, which has the same order and gives the score back bit for bit.
+pub trait Score: Copy + PartialEq {
+    type Word: Again;
+
+    fn word(self) -> Self::Word;
+    fn of(word: &Self::Word) -> Self;
+}
+
+impl Score for F64 {
+    type Word = FloatWord;
+
+    fn word(self) -> FloatWord { FloatWord(self.0.to_bits()) }
+    fn of(word: &FloatWord) -> Self { Self(f64::from_bits(word.0)) }
+}
+
+impl Score for Rank {
+    type Word = RankWord;
+
+    fn word(self) -> RankWord { RankWord { score: self.score.word(), cell: self.cell } }
+    fn of(word: &RankWord) -> Self { Self { score: F64::of(&word.score), cell: word.cell } }
+}
+
 /// Passive bounded top-k operator with lookahead buffer and moving cutoff.
-pub struct MaintainedTopK<S, K, R> {
+pub struct MaintainedTopK<S: Score, K, R> {
     order: TopKOrder,
     limit: usize,
     lookahead: usize,
     /// The best `limit + lookahead` entries, taken once by the verified `ranked_window`.
-    window: Window<S, K, R>,
+    window: Window<S::Word, K, R>,
 }
 
-impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
+impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
     /// Seed a bounded top-k operator from admitted baseline rows.
     ///
     /// * `exhausted == true`: `items` contains every matching row of the source; no unseen rows exist
@@ -197,7 +217,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         let capacity = kept_window(limit, lookahead).ok_or(RefillReason::MemoryBound)?;
         let cutoff = match (exhausted, unseen_cutoff) {
             (true, _) => None,
-            (false, Some((score, key))) => Some(RankedKey::new(order, score, key)),
+            (false, Some((score, key))) => Some(RankedKey::new(order, score.word(), key)),
             (false, None) => return Err(RefillReason::InvalidSeed),
         };
         let mut top = Self { order, limit, lookahead, window: Window::new(order, capacity, max_bytes, cutoff) };
@@ -205,7 +225,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             if top.window.knows(&key) {
                 return Err(RefillReason::InvalidSeed);
             }
-            top.offer(RankedKey::new(order, score, key), row, &measure_bytes)?;
+            top.offer(RankedKey::new(order, score.word(), key), row, &measure_bytes)?;
         }
         if !top.window.is_certified(limit) {
             return Err(RefillReason::LookaheadExhausted);
@@ -214,8 +234,8 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     }
 
     /// Gives the window an entry whose key it does not keep. The caller drops the window when memory refuses it.
-    fn offer<F: Fn(&K, &S, &R) -> u64>(&mut self, rank: RankedKey<S, K>, row: R, measure_bytes: &F) -> Result<(), RefillReason> {
-        let bytes = checked_entry_bytes(measure_bytes, &rank.key, &rank.score, &row).ok();
+    fn offer<F: Fn(&K, &S, &R) -> u64>(&mut self, rank: RankedKey<S::Word, K>, row: R, measure_bytes: &F) -> Result<(), RefillReason> {
+        let bytes = checked_entry_bytes(measure_bytes, &rank.key, &S::of(&rank.score), &row).ok();
         if self.window.offer(rank, row, bytes) { Ok(()) } else { Err(RefillReason::MemoryBound) }
     }
 
@@ -235,20 +255,20 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
     pub fn contains_key(&self, key: &K) -> bool { self.window.knows(key) }
 
-    pub fn score_of(&self, key: &K) -> Option<&S> { self.window.score(key) }
+    pub fn score_of(&self, key: &K) -> Option<S> { self.window.score(key).map(S::of) }
 
     /// Iterate every resident entry in deterministic rank order (`entries[..]` including lookahead).
-    pub fn resident_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
-        self.window.entries.iter().rev().map(|(Worst(rk), (row, _))| (&rk.key, &rk.score, row))
+    pub fn resident_entries(&self) -> impl Iterator<Item = (&K, S, &R)> {
+        self.window.entries.iter().rev().map(|(Worst(rk), (row, _))| (&rk.key, S::of(&rk.score), row))
     }
 
     /// Borrow the current certified top-`limit` entries in rank order without cloning. Empty if poisoned.
-    pub fn top_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
-        self.window.entries.iter().rev().take(self.limit).map(|(Worst(rk), (row, _))| (&rk.key, &rk.score, row))
+    pub fn top_entries(&self) -> impl Iterator<Item = (&K, S, &R)> {
+        self.window.entries.iter().rev().take(self.limit).map(|(Worst(rk), (row, _))| (&rk.key, S::of(&rk.score), row))
     }
 
-    pub fn cutoff(&self) -> Option<(&S, &K)> {
-        self.window.cutoff.as_ref().map(|bound| (&bound.score, &bound.key))
+    pub fn cutoff(&self) -> Option<(S, &K)> {
+        self.window.cutoff.as_ref().map(|bound| (S::of(&bound.score), &bound.key))
     }
 
     /// True iff the source holds at least one certified resident row beyond the top-`limit` page.
@@ -262,7 +282,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             .iter()
             .rev()
             .take(self.limit)
-            .map(|(Worst(rk), (row, _))| (rk.key.clone(), rk.score.clone(), row.clone()))
+            .map(|(Worst(rk), (row, _))| (rk.key.clone(), S::of(&rk.score), row.clone()))
             .collect()
     }
 
@@ -274,7 +294,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     {
         let mut total = 0u64;
         for (Worst(rk), (row, _)) in self.window.entries.iter().rev().take(self.limit) {
-            let one = checked_entry_bytes(&measure_bytes, &rk.key, &rk.score, row)?;
+            let one = checked_entry_bytes(&measure_bytes, &rk.key, &S::of(&rk.score), row)?;
             total = total.checked_add(one).ok_or(RefillReason::MemoryBound)?;
         }
         Ok(total)
@@ -322,7 +342,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
         for (Worst(old_rk), (row, _)) in self.window.take_all().into_iter().rev() {
             let new_score = rescore(&old_rk.key, &row);
-            if let Err(reason) = self.offer(RankedKey::new(self.order, new_score, old_rk.key), row, &measure_bytes) {
+            if let Err(reason) = self.offer(RankedKey::new(self.order, new_score.word(), old_rk.key), row, &measure_bytes) {
                 self.window.end(reason);
                 return TopKStep::NeedsRefill(reason);
             }
@@ -384,7 +404,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             && let Some(bound) = &self.window.cutoff
             && consolidated.iter().all(|(key, next)| {
                 !self.window.knows(key) && next.as_ref().is_none_or(|(score, _)| {
-                    RankedKey::new(self.order, score, key)
+                    RankedKey::new(self.order, &score.word(), key)
                         >= RankedKey::new(self.order, &bound.score, &bound.key)
                 })
             })
@@ -408,7 +428,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         F: Fn(&K, &S, &R) -> u64,
     {
         let mut dropped_below_cutoff = false;
-        let mut upserts: Vec<(RankedKey<S, K>, R)> = Vec::new();
+        let mut upserts: Vec<(RankedKey<S::Word, K>, R)> = Vec::new();
 
         // Phase 1: remove every retracted or replaced resident key first so freed bytes
         // are visible to pre-insertion memory admission in Phase 2.
@@ -417,7 +437,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             let Some((score, row)) = next else {
                 continue;
             };
-            let rk = RankedKey::new(self.order, score, key);
+            let rk = RankedKey::new(self.order, score.word(), key);
             if !self.window.is_before_cutoff(&rk) {
                 dropped_below_cutoff |= was_resident;
                 continue;
@@ -459,15 +479,16 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         for (source, other, weight) in [(&prev_top, &next_top, -1), (&next_top, &prev_top, 1)] {
             let mut cursor = 0;
             for (key, score, row) in source {
-                let rank = RankedKey::new(self.order, score, key);
+                let word = score.word();
+                let rank = RankedKey::new(self.order, &word, key);
                 while let Some((other_key, other_score, _)) = other.get(cursor) {
-                    if RankedKey::new(self.order, other_score, other_key) >= rank { break; }
+                    if RankedKey::new(self.order, &other_score.word(), other_key) >= rank { break; }
                     cursor += 1;
                 }
                 if other.get(cursor).is_some_and(|(k, s, r)| k == key && s == score && r == row) {
                     continue;
                 }
-                deltas.push(TopKDelta { key: key.clone(), score: score.clone(), row: row.clone(), weight });
+                deltas.push(TopKDelta { key: key.clone(), score: *score, row: row.clone(), weight });
             }
         }
 
@@ -477,9 +498,9 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
 /// The ordered entry charge covers one identity. The reverse index owns
 /// another copy, and a moving cutoff can outlive its evicted entry.
-pub(crate) fn ranked_index_bytes<'a, S: 'a, R: 'a>(
-    entries: impl Iterator<Item = (&'a RankedRowKey, &'a S, &'a R)>,
-    cutoff: Option<(&S, &'a RankedRowKey)>,
+pub(crate) fn ranked_index_bytes<'a, S, R: 'a>(
+    entries: impl Iterator<Item = (&'a RankedRowKey, S, &'a R)>,
+    cutoff: Option<(S, &'a RankedRowKey)>,
 ) -> Result<u64, RefillReason> {
     let keys = entries.map(|(key, _, _)| key);
     let mut total = 0u64;
@@ -512,6 +533,10 @@ pub(crate) fn checked_entry_bytes<S, K, R>(
 mod tests {
     use super::*;
     use crate::read::ExactFallback;
+
+    impl Again for String {
+        fn again(&self) -> Self { self.clone() }
+    }
 
     fn flat_bytes(_: &String, _: &F64, row: &String) -> u64 {
         row.len() as u64
@@ -580,7 +605,7 @@ mod tests {
         let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 2, 1 << 20, seed, true, None, flat_bytes).unwrap();
         assert!(!top.is_complete());
         assert!(top.truncated());
-        assert_eq!(top.cutoff(), Some((&F64(10.0), &"e".to_owned())));
+        assert_eq!(top.cutoff(), Some((F64(10.0), &"e".to_owned())));
         assert_eq!(top.snapshot(), vec![item("a", 5.0, "doc-a"), item("b", 10.0, "doc-b")]);
 
         // Unseen entrant strictly worse than cutoff ("f" at 10.0 > "e" at 10.0, or "z" at 25.0) stays quiet.
@@ -677,7 +702,7 @@ mod tests {
                 truncated: true,
             }
         );
-        assert_eq!(top.cutoff(), Some((&F64(40.0), &"d".to_owned())));
+        assert_eq!(top.cutoff(), Some((F64(40.0), &"d".to_owned())));
 
         // Score drop of rank 1 ("a") below cutoff (45.0 >= 40.0): lookahead "b"(20) fills rank 2 while "c"(30) still certifies truncated=true.
         let drop_promoted = top.apply_batch(
@@ -838,7 +863,7 @@ mod tests {
         let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed.clone(), true, None, flat_bytes).unwrap();
         assert!(!top.is_complete());
         assert!(top.truncated());
-        assert_eq!(top.cutoff(), Some((&F64(10.0), &"d".to_owned())));
+        assert_eq!(top.cutoff(), Some((F64(10.0), &"d".to_owned())));
 
         // Deleting c (resident lookahead) and d (cutoff) while e is unseen MUST refill (F13-Q12).
         assert_eq!(
@@ -870,7 +895,7 @@ mod tests {
             }
         );
         assert!(!top2.is_complete());
-        assert_eq!(top2.cutoff(), Some((&F64(10.0), &"c".to_owned())));
+        assert_eq!(top2.cutoff(), Some((F64(10.0), &"c".to_owned())));
     }
 
     #[test]

@@ -2,8 +2,8 @@
 //!
 //! One map holds the entries by their rank, the worst first: so the last entry of the window is the first that the map gives.
 //! The other holds the score of each key that has an entry. Ranks and keys that compare equal are one here, whatever else
-//! tells them apart. The proof asks for a lawful order of scores and keys, and that a clone compares equal to its original
-//! ([`lawful`]). The Verus area is `ranked_window`.
+//! tells them apart. The proof asks for a lawful order of scores and keys, which `window_key` shows of those that the
+//! service uses. The Verus area is `ranked_window`.
 
 #![allow(unexpected_cfgs)]
 
@@ -15,9 +15,9 @@ use rtdb_value::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_ord}, prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}};
 
-use super::ranked_key::{RankedKey, TopKOrder, Worst};
+use super::{ranked_key::{RankedKey, TopKOrder, Worst}, window_key::Again};
 #[cfg(verus_keep_ghost)]
-use super::ranked_key::{a_tie_is_one_of_all_parts, clones_keep, ordered, ranks_are_ordered, three_ranks_compare};
+use super::ranked_key::{a_tie_is_one_of_all_parts, ordered, ranks_are_ordered, three_ranks_compare};
 #[cfg(verus_keep_ghost)]
 use super::window_step::{ties, weak};
 
@@ -28,11 +28,6 @@ pub(super) type Places<S, K> = BTreeMap<K, S>;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-/// What the proof asks of the types of scores and keys.
-pub open spec fn lawful<S: Ord + Clone, K: Ord + Clone>() -> bool {
-    ordered::<S, K>() && clones_keep::<S>() && clones_keep::<K>()
-}
 
 pub open spec fn order<S: Ord, K: Ord>() -> spec_fn(RankedKey<S, K>, RankedKey<S, K>) -> bool {
     |a: RankedKey<S, K>, b: RankedKey<S, K>| a.cmp_spec(&b) is Less
@@ -377,7 +372,7 @@ pub(super) fn take<S: Ord, K: Ord, R>(entries: &mut Entries<S, K, R>, rank: Rank
 
 /// Takes the last entry out.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires lawful::<S, K>(), btree_map_inv(old(entries)),
+    requires ordered::<S, K>(), btree_map_inv(old(entries)),
     ensures
         btree_map_inv(final(entries)),
         out is None == (number(*old(entries)) == 0),
@@ -387,7 +382,7 @@ pub(super) fn take<S: Ord, K: Ord, R>(entries: &mut Entries<S, K, R>, rank: Rank
             && forall|other: RankedKey<S, K>| #[trigger] kept(*final(entries))(other)
                 == (!same(other, entry.0) && kept(*old(entries))(other)),
 ))]
-pub(super) fn take_last<S: Ord + Clone, K: Ord + Clone, R>(entries: &mut Entries<S, K, R>) -> Option<(RankedKey<S, K>, u64)> {
+pub(super) fn take_last<S: Again, K: Again, R>(entries: &mut Entries<S, K, R>) -> Option<(RankedKey<S, K>, u64)> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = *entries; }
     let (rank, asked) = match last(entries) {
@@ -428,17 +423,17 @@ pub(super) fn score<'a, S: Ord, K: Ord>(places: &'a Places<S, K>, key: &K) -> Op
 
 /// Notes the entry of a key that has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires lawful::<S, K>(), btree_map_inv(old(places)), !has(*old(places), rank.key),
+    requires ordered::<S, K>(), btree_map_inv(old(places)), !has(*old(places), rank.key),
     ensures
         btree_map_inv(final(places)),
         forall|key: K| #[trigger] has(*final(places), key) == (same(key, rank.key) || has(*old(places), key)),
         forall|other: RankedKey<S, K>| #[trigger] placed_at(*final(places))(other)
             == (same(other.key, rank.key) && same(other.score, rank.score) || placed_at(*old(places))(other)),
 ))]
-pub(super) fn note<S: Ord + Clone, K: Ord + Clone>(places: &mut Places<S, K>, rank: &RankedKey<S, K>) {
+pub(super) fn note<S: Again, K: Again>(places: &mut Places<S, K>, rank: &RankedKey<S, K>) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = *places; }
-    let (key, score) = (rank.key.clone(), rank.score.clone());
+    let (key, score) = (rank.key.again(), rank.score.again());
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost new = key;
@@ -449,7 +444,6 @@ pub(super) fn note<S: Ord + Clone, K: Ord + Clone>(places: &mut Places<S, K>, ra
     proof! {
         comparison::<K>();
         comparison::<S>();
-        assert(cloned(rank.key, new) && cloned(rank.score, given));
         assert(same(new, rank.key) && same(given, rank.score));
         if had is Some {
             let held = choose|held: K| #[trigger] start@.contains_key(held) && same(new, held);
@@ -529,25 +523,24 @@ pub(super) fn forget<S: Ord, K: Ord>(places: &mut Places<S, K>, key: &K) -> Opti
 
 /// Forgets the place of `key`, and says where its entry ranks.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires lawful::<S, K>(), btree_map_inv(old(places)),
+    requires ordered::<S, K>(), btree_map_inv(old(places)),
     ensures
         btree_map_inv(final(places)),
         out is Some == has(*old(places), *key),
         out matches Some(rank) ==> rank.order == order && same(rank.key, *key) && placed_at(*old(places))(rank),
         left(*old(places), *final(places), *key),
 ))]
-pub(super) fn recall<S: Ord + Clone, K: Ord + Clone>(places: &mut Places<S, K>, order: TopKOrder, key: &K) -> Option<RankedKey<S, K>> {
+pub(super) fn recall<S: Again, K: Again>(places: &mut Places<S, K>, order: TopKOrder, key: &K) -> Option<RankedKey<S, K>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = *places; }
     let score = match forget(places, key) {
         Some(score) => score,
         None => return None,
     };
-    let rank = RankedKey::new(order, score, key.clone());
+    let rank = RankedKey::new(order, score, key.again());
     #[cfg(verus_keep_ghost)]
     proof! {
         comparison::<K>();
-        assert(cloned(*key, rank.key));
         let held = choose|held: K| #[trigger] start@.contains_key(held) && same(*key, held) && same(rank.score, start@[held]);
         assert(same(rank.key, *key));
         assert(start@.contains_key(held) && same(rank.key, held) && same(rank.score, start@[held]));

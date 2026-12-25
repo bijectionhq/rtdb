@@ -12331,3 +12331,7 @@ verification/verus/puncture_run/proof.rs	puncture_run	verus	keep	r-w1-core	In wh
 rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
 rust/crates/effects/src/plan/contract.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
+rust/crates/value/src/lex.rs	ranked_window	verus	keep	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	active
+rust/crates/value/src/byte_order_keys.rs	ranked_window	verus	keep	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	active
+rust/crates/value/src/float_bits.rs	ranked_window	verus	keep	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	active
+rust/crates/typed/src/maintained/window_key.rs	ranked_window	verus	keep	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	active

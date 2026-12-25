@@ -235,9 +235,9 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
 
     pub fn truncated(&self) -> bool { self.operator.truncated() }
 
-    pub fn cutoff(&self) -> Option<(&F64, &RankedRowKey)> { self.operator.cutoff() }
+    pub fn cutoff(&self) -> Option<(F64, &RankedRowKey)> { self.operator.cutoff() }
 
-    pub fn resident_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+    pub fn resident_entries(&self) -> impl Iterator<Item = (&RankedRowKey, F64, &R)> {
         let active = !self.operator.is_poisoned();
         self.operator
             .resident_entries()
@@ -245,7 +245,7 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
             .map(|(key, score, entry)| (key, score, &entry.row))
     }
 
-    pub fn top_entries(&self) -> impl Iterator<Item = (&RankedRowKey, &F64, &R)> {
+    pub fn top_entries(&self) -> impl Iterator<Item = (&RankedRowKey, F64, &R)> {
         self.operator
             .top_entries()
             .map(|(key, score, entry)| (key, score, &entry.row))
