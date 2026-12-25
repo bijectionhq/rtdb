@@ -378,7 +378,7 @@ impl AdmittedCapability {
     }
 
     fn leaf_rights(&self) -> LeafRights {
-        LeafRights { gated: self.birth_gated, ..self.leaf.held() }
+        self.leaf.held(self.birth_gated)
     }
 
     /// The leaf's rights at a database birth with explicit `ceilings`, narrowed by its access: a birth-gated right

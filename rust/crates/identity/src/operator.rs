@@ -7,10 +7,9 @@ use logkeeper_contract::effects::WallClock;
 use rtdb_net::{Acceptance, NetStream, Network, dial_name};
 use rtdb_value::error::Result;
 use rustls::{ClientConfig, pki_types::{CertificateDer, ServerName}};
-use x509_parser::extensions::GeneralName;
 
-use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, PoolAddress, Trust, Usage, peer_step,
-    certificate::{leaf, parse_certificate}, node::tls_error, subject::invalid};
+use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, PoolAddress, Trust, Usage, names_step, peer_step,
+    certificate::{alternative_names, leaf, parse_certificate, text}, node::tls_error, subject::{invalid, same_cell}};
 
 const PREFIX: &str = "urn:rtdb:operator:";
 
@@ -34,13 +33,10 @@ impl OperatorSubject {
 
     fn parse(leaf: &CertificateDer<'_>) -> Result<Self> {
         let cert = parse_certificate(leaf)?;
-        let san = cert.subject_alternative_name().ok().flatten().ok_or_else(|| invalid("Missing operator SAN"))?;
-        let [GeneralName::URI(uri)] = san.value.general_names.as_slice() else {
-            return Err(invalid("An operator certificate must have exactly one URI"));
-        };
-        let (cell, name) = uri.strip_prefix(PREFIX).and_then(|s| s.split_once('/'))
-            .ok_or_else(|| invalid("Invalid operator URI"))?;
-        Self::new(cell, name)
+        let names = alternative_names(&cert)?;
+        let (cell, name) = names_step::read_operator(&names)
+            .ok_or_else(|| invalid("An operator certificate must have exactly one name, the URI of an operator"))?;
+        Self::new(text(cell)?, text(name)?)
     }
 }
 
@@ -118,7 +114,7 @@ impl OperatorAdmission {
         let scope = control.scope();
         if !scope.is_control() { return Err(invalid("Only Control admits operators")); }
         let verifier = control.trust().verifier.client_verifier(Arc::new(move |leaf| {
-            if OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell) {
+            if OperatorSubject::parse(leaf).is_ok_and(|operator| same_cell(&operator.cell, &scope.cell)) {
                 Ok(())
             } else {
                 Err(rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))
@@ -134,7 +130,7 @@ impl OperatorAdmission {
         stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("Missing operator certificate"))?;
             let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;
-            if actor.subject.cell != self.control.scope().cell || stream.alpn_protocol() != Some(b"h2") {
+            if !same_cell(&actor.subject.cell, &self.control.scope().cell) || stream.alpn_protocol() != Some(b"h2") {
                 return Err(invalid("Expected an operator of this cell over HTTP/2"));
             }
             let cutoff = actor.not_after;

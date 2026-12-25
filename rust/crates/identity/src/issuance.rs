@@ -8,9 +8,7 @@ use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
 use rustls::pki_types::CertificateSigningRequestDer;
 use x509_parser::{certification_request::X509CertificationRequest, prelude::FromDer};
 
-use crate::{Certificate, KEEPERS_POOL, NodeSubject, SubjectCodec};
-
-const KEEPER_ZONE_CSR_PREFIX: &str = "urn:logkeeper:zone:";
+use crate::{Certificate, NodeSubject, SubjectCodec, names_step};
 
 pub const T_CERT: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -38,7 +36,8 @@ enum Subject {
 
 impl IssuableSubject {
     pub fn task(subject: NodeSubject) -> Result<Self> {
-        if subject.scope.pool() == KEEPERS_POOL {
+        // The zone of a keeper must come from the platform, so a subject that brings its own is no task.
+        if subject.zone().is_some() || names_step::placement(subject.scope.pool.kind(), subject.domain().is_some(), false).is_none() {
             return Err(forbidden("A keeper certificate requires exactly one attested AWS Availability Zone ID"));
         }
         Ok(Self(Subject::Process(subject)))
@@ -98,7 +97,8 @@ impl<A: PlatformAttestation> Issuance<A> {
         let zone = requested_zone(&request.params.subject_alt_names)?;
         let expires_at = now.checked_add(T_CERT).ok_or_else(|| forbidden("Certificate validity is outside the clock range"))?;
         let subject = self.attestation.attest(identity, zone.as_ref()).await?;
-        if subject.process().and_then(NodeSubject::zone) != zone.as_ref() {
+        let attested = subject.process().and_then(NodeSubject::zone);
+        if !names_step::both_or_neither(attested.map(|zone| zone.as_str().as_bytes()), zone.as_ref().map(|zone| zone.as_str().as_bytes())) {
             return Err(forbidden("Only a keeper may request exactly one zone, and it must equal its attested zone"));
         }
         ca.issue(csr, &subject, expires_at).await
@@ -106,16 +106,13 @@ impl<A: PlatformAttestation> Issuance<A> {
 }
 
 fn requested_zone(names: &[SanType]) -> Result<Option<AvailabilityZoneId>> {
-    let mut zones = names.iter().filter_map(|name| match name {
-        SanType::URI(uri) => uri.as_str().strip_prefix(KEEPER_ZONE_CSR_PREFIX),
+    let uris: Vec<&[u8]> = names.iter().filter_map(|name| match name {
+        SanType::URI(uri) => Some(uri.as_str().as_bytes()),
         _ => None,
-    });
-    let Some(zone) = zones.next() else { return Ok(None); };
-    if zones.next().is_some() {
-        return Err(forbidden("The CSR repeats the keeper zone URI"));
-    }
-    AvailabilityZoneId::parse(zone).map(Some)
-        .ok_or_else(|| forbidden("The keeper zone URI must name an AWS Availability Zone ID"))
+    }).collect();
+    let asked = names_step::asked_zone(&uris).map_err(|_| forbidden("The CSR repeats the keeper zone URI"))?;
+    asked.map(|zone| std::str::from_utf8(zone).ok().and_then(AvailabilityZoneId::parse)
+        .ok_or_else(|| forbidden("The keeper zone URI must name an AWS Availability Zone ID"))).transpose()
 }
 
 fn forbidden(message: &str) -> Anomaly {

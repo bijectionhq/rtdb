@@ -347,8 +347,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/access/bits.rs",
-          "find": "names_pool && whole_cell && self.signed.contains",
-          "replace": "names_pool && self.signed.contains"
+          "find": "names_pool && whole_cell && signed.contains",
+          "replace": "names_pool && signed.contains"
         }
       ],
       "expect": [

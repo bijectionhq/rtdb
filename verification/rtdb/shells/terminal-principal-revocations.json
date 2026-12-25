@@ -66,7 +66,7 @@
         "rust/crates/identity/src/operator.rs"
       ],
       "require": {
-        "only a same-cell operator certificate admits a connection": "(?s)if !scope\\.is_control\\(\\).*?OperatorSubject::parse\\(leaf\\)\\.is_ok_and\\(\\|operator\\| operator\\.cell == scope\\.cell\\).*?let actor = CertifiedOperator::verify\\(self\\.control\\.trust\\(\\), chain, now\\)\\?;.*?actor\\.subject\\.cell != self\\.control\\.scope\\(\\)\\.cell"
+        "only a same-cell operator certificate admits a connection": "(?s)if !scope\\.is_control\\(\\).*?OperatorSubject::parse\\(leaf\\)\\.is_ok_and\\(\\|operator\\| same_cell\\(&operator\\.cell, &scope\\.cell\\)\\).*?let actor = CertifiedOperator::verify\\(self\\.control\\.trust\\(\\), chain, now\\)\\?;.*?!same_cell\\(&actor\\.subject\\.cell, &self\\.control\\.scope\\(\\)\\.cell\\)"
       }
     },
     {

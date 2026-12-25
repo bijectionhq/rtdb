@@ -12,7 +12,9 @@ use crate::{
 };
 
 use super::ReceiptNamespace;
+use birth_step::Holder;
 
+mod birth_step;
 mod preimage;
 
 /// Authenticated birth facts supplied by the settlement owner.
@@ -46,8 +48,11 @@ pub fn candidate_for_capability(
     let target = AccessTarget::Database {
         id: birth.database, birth_key: birth.key, labels: capability.label_coverage(),
     };
-    if capability.cell() != birth.cell || capability.pool() != birth.pool
-        || !capability.leaf().pool_ceiling.admits(birth.pool) || !capability.coverage().admits(target)
+    let of_pool = birth_step::is_at_birth_pool(
+        capability.cell().as_str().as_bytes(), capability.pool().as_str().as_bytes(),
+        birth.cell.as_str().as_bytes(), birth.pool.as_str().as_bytes(),
+    );
+    if !of_pool || !capability.leaf().pool_ceiling.admits(birth.pool) || !capability.coverage().admits(target)
     {
         return Err(invalid_grant());
     }
@@ -91,12 +96,11 @@ pub fn candidate_for_configured(
 }
 
 fn check_birth(birth: &ExactBirth<'_>, account: Option<&Account<'_>>) -> Result<()> {
-    let in_realm = match account {
-        Some(Account::Local { realm, subject, .. }) => *realm == birth.cell && !subject.is_empty(),
-        Some(Account::Oidc { issuer, subject }) => !issuer.is_empty() && !subject.is_empty(),
-        None => true,
-    };
-    if birth.database == [0; 16] || birth.key.is_empty() || !in_realm {
+    let holder = account.map(|account| match account {
+        Account::Local { realm, subject, .. } => Holder::Local { realm: realm.as_str().as_bytes(), subject: subject.as_bytes() },
+        Account::Oidc { issuer, subject } => Holder::Oidc { issuer: issuer.as_bytes(), subject: subject.as_bytes() },
+    });
+    if !birth_step::is_exact(&birth.database, birth.key, birth.cell.as_str().as_bytes(), holder) {
         return Err(invalid_grant());
     }
     Ok(())

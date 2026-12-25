@@ -9,12 +9,9 @@ use rtdb_net::tls::validation::PeerChainVerifier;
 use rtdb_value::{error::Result};
 use rtdb_domain::{names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
-use x509_parser::{certificate::X509Certificate, extensions::GeneralName};
+use x509_parser::certificate::X509Certificate;
 
-use crate::{certificate::{chain_end, parse_certificate}, peer_step, subject::invalid};
-
-const CELL_SAN: &str = "urn:rtdb:client-cell:";
-const POOL_SAN: &str = "urn:rtdb:client-pool:";
+use crate::{certificate::{chain_end, parse_certificate, text, uris}, names_step::{self, Unread}, peer_step, subject::invalid};
 
 /// A client certificate issuer trusted by one cell's ingress.
 pub struct ClientPoolTrust {
@@ -61,27 +58,18 @@ impl ClientPoolTrust {
 }
 
 fn client_pools(cert: &X509Certificate<'_>, expected_cell: &CellName) -> Result<BTreeSet<PoolName>> {
-    let names = cert.subject_alternative_name().map_err(|_| invalid("Malformed subject alternative names"))?
-        .ok_or_else(|| invalid("The client certificate names no cell or pools"))?;
-    let mut cell = None;
+    let uris = uris(cert)?;
+    let names: Vec<&[u8]> = uris.iter().map(|uri| uri.as_bytes()).collect();
+    names_step::read_client(&names, expected_cell.as_str().as_bytes()).map_err(|refused| invalid(match refused {
+        Unread::Unknown => "The client certificate carries a URI that names no cell and no pool",
+        Unread::Repeated => "The client certificate repeats its cell",
+        Unread::NotGranted => "The client certificate must grant pools of this cell",
+    }))?;
     let mut pools = BTreeSet::new();
-    for name in &names.value.general_names {
-        let GeneralName::URI(uri) = name else { continue };
-        if let Some(name) = uri.strip_prefix(CELL_SAN) {
-            if cell.replace(name).is_some() {
-                return Err(invalid("The client certificate repeats its cell"));
-            }
-        } else if let Some(name) = uri.strip_prefix(POOL_SAN) {
-            let pool = PoolName::try_from(name.to_owned())?;
-            if !pools.insert(pool) {
-                return Err(invalid("The client certificate repeats a pool"));
-            }
-        } else if uri.starts_with(crate::subject::RTDB_PREFIX) {
-            return Err(invalid("The client certificate carries an unknown RTDB URI"));
+    for pool in names.iter().filter_map(|uri| names_step::client_pool(uri)) {
+        if !pools.insert(PoolName::try_from(text(pool)?.to_owned())?) {
+            return Err(invalid("The client certificate repeats a pool"));
         }
-    }
-    if cell != Some(expected_cell.as_str()) || pools.is_empty() {
-        return Err(invalid("The client certificate must grant pools of this cell"));
     }
     Ok(pools)
 }
@@ -168,6 +156,7 @@ mod tests {
             (&[correct_cell, pool, pool][..], false),
             (&[correct_cell, pool, "urn:rtdb:operator:cell-a/alice"][..], false),
             (&[correct_cell, pool, "urn:rtdb:client-pools:two"][..], false),
+            (&[correct_cell, pool, "https://example.com/two"][..], false),
         ] {
             let mut params = CertificateParams::default();
             params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];

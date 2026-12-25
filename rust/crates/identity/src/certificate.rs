@@ -9,7 +9,7 @@ use rtdb_value::error::Result;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use x509_parser::{certificate::X509Certificate, extensions::GeneralName, parse_x509_certificate};
 
-use crate::{NodeSubject, SubjectCodec, peer_step, subject::invalid};
+use crate::{NodeSubject, SubjectCodec, names_step::{self, Name}, peer_step, subject::invalid};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Certificate {
@@ -69,6 +69,39 @@ pub(crate) fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509C
     Ok(certificate)
 }
 
+fn general_names<'a, 'der>(certificate: &'a X509Certificate<'der>) -> Result<&'a [GeneralName<'der>]> {
+    let san = certificate.subject_alternative_name()
+        .map_err(|_| invalid("Malformed subject alternative names"))?
+        .ok_or_else(|| invalid("The certificate has no subject alternative names"))?;
+    Ok(&san.value.general_names)
+}
+
+/// The alternative names of a certificate as plain values. A form that is not listed here is told as one that nobody
+/// understands, and never left out.
+pub(crate) fn alternative_names<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<Name<'der>>> {
+    Ok(general_names(certificate)?.iter().map(|name| match name {
+        GeneralName::URI(uri) => Name::Uri(uri.as_bytes()),
+        GeneralName::DNSName(_) | GeneralName::RFC822Name(_) | GeneralName::IPAddress(_) | GeneralName::DirectoryName(_) => Name::Known,
+        _ => Name::NotUnderstood,
+    }).collect())
+}
+
+/// Every URI of a certificate, where all of its alternative names were understood.
+pub(crate) fn uris<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<&'der str>> {
+    if !names_step::all_understood(&alternative_names(certificate)?) {
+        return Err(invalid("The certificate carries a name of an unknown form"));
+    }
+    Ok(general_names(certificate)?.iter().filter_map(|name| match name {
+        GeneralName::URI(uri) => Some(*uri),
+        _ => None,
+    }).collect())
+}
+
+/// The text of a part of a URI.
+pub(crate) fn text(value: &[u8]) -> Result<&str> {
+    std::str::from_utf8(value).map_err(|_| invalid("A certificate URI is no text"))
+}
+
 pub(crate) fn valid_from(der: &CertificateDer<'_>) -> Result<SystemTime> {
     instant(parse_certificate(der)?.validity().not_before.timestamp())
 }
@@ -87,14 +120,7 @@ pub(crate) fn chain_end(chain: &[CertificateDer<'_>]) -> Result<SystemTime> {
 
 pub(crate) fn parse_leaf(der: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Leaf> {
     let certificate = parse_certificate(der)?;
-    let san = certificate
-        .subject_alternative_name()
-        .map_err(|_| invalid("Malformed subject alternative names"))?
-        .ok_or_else(|| invalid("The certificate has no subject alternative names"))?;
-    let subject = codec.decode(&mut san.value.general_names.iter().filter_map(|name| match name {
-        GeneralName::URI(uri) => Some(*uri),
-        _ => None,
-    }))?;
+    let subject = codec.decode(&mut uris(&certificate)?.into_iter())?;
     let validity = certificate.validity();
     Ok(Leaf {
         subject,

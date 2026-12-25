@@ -146,3 +146,89 @@ pub(crate) fn shortened(longest: u64, jitter: u64) -> u64 {
     let half = longest / 2;
     longest - if jitter < half { jitter } else { half }
 }
+
+/// The validity of one certificate chain.
+#[derive(Clone, Copy)]
+pub(crate) struct Life {
+    pub(crate) not_before: i64,
+    pub(crate) not_after: i64,
+}
+
+/// What a turn of the renewal does.
+#[derive(Clone, Copy)]
+pub(crate) enum Act {
+    /// Nothing until this instant.
+    Wait(i64),
+    /// It asks the issuer for a chain and installs it.
+    Ask,
+    /// It installs the chain that the process holds already and that a consumer has not taken yet.
+    Install,
+}
+
+/// When to look again: at `wanted`, or at the hand-off or the end of the chain where one of them comes first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= wanted,
+        now < wanted ==> now < out,
+        now < times.expiring_at ==> out <= times.expiring_at,
+        now < not_after ==> out <= not_after,
+        out == wanted || out == times.expiring_at || out == not_after,
+))]
+pub(crate) fn wake_at(now: i64, wanted: i64, times: Times, not_after: i64) -> i64 {
+    let mut at = wanted;
+    if now < times.expiring_at && times.expiring_at < at {
+        at = times.expiring_at;
+    }
+    if now < not_after && not_after < at {
+        at = not_after;
+    }
+    at
+}
+
+/// What a turn at `now` does, given the chain that every consumer presents, with its instants, and the one that the process
+/// holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Wait <==> now < times.renew_at,
+        out is Ask <==> now >= times.renew_at && presented == holds,
+        out matches Act::Wait(until) ==> {
+            &&& now < until <= times.renew_at
+            &&& now < times.expiring_at ==> until <= times.expiring_at
+            &&& now < presented.not_after ==> until <= presented.not_after
+        },
+))]
+pub(crate) fn act(now: i64, times: Times, presented: Life, holds: Life) -> Act {
+    if !is_due(now, times.renew_at) {
+        Act::Wait(wake_at(now, times.renew_at, times, presented.not_after))
+    } else if presented.not_before == holds.not_before && presented.not_after == holds.not_after {
+        Act::Ask
+    } else {
+        Act::Install
+    }
+}
+
+/// The failures in a row after a turn that asked or installed. Only a chain that every consumer took and that is not due
+/// again already ends the row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == 0 <==> installed && now < renew_at,
+        out != 0 ==> out == if failures < u32::MAX { failures + 1 } else { u32::MAX as int },
+))]
+pub(crate) fn failures_after(failures: u32, installed: bool, now: i64, renew_at: i64) -> u32 {
+    if installed && !is_due(now, renew_at) {
+        0
+    } else if failures < u32::MAX {
+        failures + 1
+    } else {
+        failures
+    }
+}
+
+/// When a failed turn is tried again, as far as the pause goes. A sum past the greatest time is that time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if now + wait <= i64::MAX { now + wait } else { i64::MAX as int },
+))]
+pub(crate) fn retry_at(now: i64, wait: u64) -> i64 {
+    let at = now as i128 + wait as i128;
+    if at <= i64::MAX as i128 { at as i64 } else { i64::MAX }
+}

@@ -26,7 +26,7 @@ use rtdb_domain::names::NodeId;
 
 use crate::{
     Certificate, Certified, IdentityPort, NodeKey, PoolAddress, Trust, Usage,
-    peer_step::{self, Replacement}, subject::invalid,
+    names_step::{self, Admits}, peer_step::{self, Replacement}, subject::invalid,
 };
 
 /// The peer names a TLS configuration admits after path validation.
@@ -39,11 +39,12 @@ pub enum PeerPolicy {
 
 impl PeerPolicy {
     pub fn admits(&self, peer: &Certified) -> bool {
-        match self {
-            Self::Any => true,
-            Self::Cell(cell) => peer.scope.cell == *cell,
-            Self::Pool(pool) => peer.scope == *pool,
-        }
+        let policy = match self {
+            Self::Any => Admits::Any,
+            Self::Cell(cell) => Admits::Cell(cell.as_str().as_bytes()),
+            Self::Pool(pool) => pool.only(),
+        };
+        names_step::admits(policy, peer.scope.cell.as_str().as_bytes(), peer.scope.pool().as_bytes())
     }
 }
 

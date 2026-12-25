@@ -104,6 +104,9 @@ pub open spec fn carried(before: Sampled) -> int {
 } // verus!
 
 /// The later of what the wall clock says and what the earlier reading has got to.
+///
+/// A wall clock that once jumped ahead is believed until the process starts again: from then on proofs that end within the
+/// jump are refused, and none lasts longer. No keeper's time is at hand here by which the jump could be known.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.at >= wall,

@@ -289,7 +289,7 @@ class ProtocolsShellTests(ShellCase):
         shell = "member-account-readback"
         for law, original, mutants in (
             ("only a same-cell operator certificate admits a connection",
-             'OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell)', ('unchecked',)),
+             'OperatorSubject::parse(leaf).is_ok_and(|operator| same_cell(&operator.cell, &scope.cell))', ('unchecked',)),
             ("the operator actor comes from the admitted handshake",
              'actor: OperatorActor::from_handshake(&certified)', ('unchecked',)),
             ("the operator listener performs mutual TLS before constructing the actor",

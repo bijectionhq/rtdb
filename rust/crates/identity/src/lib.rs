@@ -30,6 +30,7 @@ pub mod faulty;
 pub mod ingress;
 pub mod issuance;
 mod key;
+mod names_step;
 pub mod local;
 mod node;
 mod operator;

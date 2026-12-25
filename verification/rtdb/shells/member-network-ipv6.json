@@ -209,7 +209,7 @@
         "rust/crates/identity/src/network_caps/cell.rs"
       ],
       "require": {
-        "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*let own = self\\.identity\\.scope\\(\\);\\s*let \\(stream, peer\\) = stream\\.admit_peer_lifetime\\(Arc::clone\\(&self\\.wall\\), \\|stream, now\\| \\{\\s*let chain = stream\\.peer_chain\\("
+        "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*let own = self\\.identity\\.certified\\(\\);\\s*let \\(stream, peer\\) = stream\\.admit_peer_lifetime\\(Arc::clone\\(&self\\.wall\\), \\|stream, now\\| \\{\\s*let chain = stream\\.peer_chain\\("
       }
     }
   ]

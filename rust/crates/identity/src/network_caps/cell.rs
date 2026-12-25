@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::{Certified, NodeIdentity, PoolAddress, Usage, errors::INVALID_CERTIFICATE, peer_step};
+use crate::{Certified, NodeIdentity, Usage, errors::INVALID_CERTIFICATE, peer_step, subject::same_cell};
 
 /// Admits TLS streams of the Cell peer protocols to channels bound to a verified peer of this process's cell.
 #[derive(Clone)]
@@ -38,11 +38,11 @@ impl CellAdmission {
     /// Verifies the presented chain at the stream's paired handshake sample and installs its exclusive cutoff.
     pub fn admit(&self, stream: NetStream, usage: Usage) -> Result<CellChannel> {
         stream.peer_addr().require_member_family()?;
-        let own = self.identity.scope();
+        let own = self.identity.certified();
         let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("The Cell peer presented no certificate"))?;
             let peer = self.identity.peer(chain, now, usage)?;
-            if peer.scope.cell != own.cell {
+            if !same_cell(&peer.scope.cell, &own.scope.cell) {
                 return Err(invalid("The Cell peer certificate names another cell"));
             }
             let not_after = peer.not_after;
@@ -58,7 +58,7 @@ pub struct CellChannel {
     stream: NetStream,
     deadline: Tick,
     peer: Certified,
-    own: PoolAddress,
+    own: Certified,
     usage: Usage,
 }
 
@@ -104,7 +104,7 @@ impl CellChannel {
         let peer = &self.peer;
         peer_step::may_answer_reads(
             self.usage == Usage::Server, peer.scope.is_data(), peer.scope.pool() == pool,
-            self.own.same_pool(&peer.scope), self.own.is_ingress(), peer.role,
+            peer.shares_home(&self.own), self.own.scope.is_ingress(), peer.role,
         )
     }
 

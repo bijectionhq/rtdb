@@ -228,13 +228,13 @@ impl LeafRights {
     }
 
     /// Whether the leaf retires a pool that its ceiling names. The leaf covers the whole cell, holds that very right, and under
-    /// the assignment root the access Recover too.
+    /// the assignment root the access Recover too. It asks for no other right, so it needs no word on what waits for a birth.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (names_pool && whole_cell && self.signed.holds(Right::RetirePool)
-            && (self.access matches Some(access) ==> access.mask() & 8 != 0)),
+        ensures out == (names_pool && whole_cell && signed.holds(Right::RetirePool)
+            && (access matches Some(access) ==> access.mask() & 8 != 0)),
     ))]
-    pub(crate) const fn retires_pool(self, names_pool: bool, whole_cell: bool) -> bool {
-        names_pool && whole_cell && self.signed.contains(Right::RetirePool) && match self.access {
+    pub(crate) const fn retires_pool(signed: RightSet, access: Option<Access>, names_pool: bool, whole_cell: bool) -> bool {
+        names_pool && whole_cell && signed.contains(Right::RetirePool) && match access {
             Some(access) => access.0 & access_step::RECOVER != 0,
             None => true,
         }

@@ -5,8 +5,8 @@
         "rust/crates/identity/src/issuance.rs"
       ],
       "require": {
-        "the signed CSR supplies the zone claim before attestation and signing": "CertificateSigningRequestParams::from_der[\\s\\S]*?requested_zone\\(&request\\.params\\.subject_alt_names\\)\\?[\\s\\S]*?attest\\(identity, zone\\.as_ref\\(\\)\\)\\.await\\?[\\s\\S]*?subject\\.process\\(\\)\\.and_then\\(NodeSubject::zone\\) != zone\\.as_ref\\(\\)[\\s\\S]*?ca\\.issue",
-        "a repeated zone or an account-local AZ name is refused": "if zones\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(forbidden[\\s\\S]*?AvailabilityZoneId::parse\\(zone\\)\\.map\\(Some\\)",
+        "the signed CSR supplies the zone claim before attestation and signing": "CertificateSigningRequestParams::from_der[\\s\\S]*?requested_zone\\(&request\\.params\\.subject_alt_names\\)\\?[\\s\\S]*?attest\\(identity, zone\\.as_ref\\(\\)\\)\\.await\\?[\\s\\S]*?let attested = subject\\.process\\(\\)\\.and_then\\(NodeSubject::zone\\);\\s*if !names_step::both_or_neither\\(attested\\.map\\(\\|zone\\| zone\\.as_str\\(\\)\\.as_bytes\\(\\)\\), zone\\.as_ref\\(\\)\\.map\\(\\|zone\\| zone\\.as_str\\(\\)\\.as_bytes\\(\\)\\)\\) \\{\\s*return Err[\\s\\S]*?ca\\.issue",
+        "a repeated zone or an account-local AZ name is refused": "names_step::asked_zone\\(&uris\\)\\.map_err\\(\\|_\\| forbidden\\([^;]*\\)\\)\\?;[\\s\\S]*?and_then\\(AvailabilityZoneId::parse\\)\\s*\\.ok_or_else\\(\\|\\| forbidden",
         "one zone is added only to the attested keeper subject": "pub fn keeper\\(node: NodeId, cell: &str, zone: AvailabilityZoneId\\) -> Result<Self> \\{\\s*Ok\\(Self\\(Subject::Process\\(NodeSubject::keeper\\(node, cell, zone\\)\\?\\)\\)\\)"
       }
     },

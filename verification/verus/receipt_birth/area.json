@@ -1,0 +1,105 @@
+{
+  "summary": "A receipt namespace is made only for a birth that has a database and a key, for an account of its own cell with no empty name, and by a capability that was admitted in the cell and at the pool of the birth, by their whole names.",
+  "caller_sources": [
+    "rust/crates/trust/src/receipt_namespace/f2.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::birth_step::same": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+    "proof::birth_step::has_id": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+    "proof::birth_step::is_exact": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+    "proof::birth_step::is_at_birth_pool": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+    "proof::laws::a_foreign_account_has_no_birth": "verification/verus/receipt_birth/laws.rs"
+  },
+  "controls": {
+    "a_name_that_sorts_before_is_the_same": {
+      "defect": "Two names of which one sorts before the other are the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "find": "matches!(lex::compare(left, right), Ordering::Equal)",
+          "replace": "!matches!(lex::compare(left, right), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_without_an_id": {
+      "defect": "A database whose id is all zero has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "find": "        at += 1;\n    }\n    false\n",
+          "replace": "        at += 1;\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "function": "has_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_without_a_key": {
+      "defect": "A birth without a key is exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "find": "has_id(database) && key.len() > 0 && of_the_cell",
+          "replace": "has_id(database) && of_the_cell"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "function": "is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_account_of_another_cell": {
+      "defect": "An account of another realm belongs to the cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "find": "same(realm, cell) && subject.len() > 0,",
+          "replace": "subject.len() > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "function": "is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_capability_of_another_cell": {
+      "defect": "A capability of the pool of that name in another cell is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "find": "    same(cell, birth_cell) && same(pool, birth_pool)",
+          "replace": "    same(pool, birth_pool)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/birth_step.rs",
+          "function": "is_at_birth_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

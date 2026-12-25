@@ -7,7 +7,7 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
 use uuid::Uuid;
 
-use crate::pool_role::{self, Access, PoolKind, PoolRole, StatedAccess};
+use crate::{certificate::text, names_step::{self, Admits, Placement, Unread}, pool_role::{self, Access, PoolKind, PoolRole}};
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
 /// operator requests to a pool's nodes. No database lives in it.
@@ -28,7 +28,7 @@ pub enum NodePool {
 
 impl NodePool {
     /// What the pool's processes are.
-    const fn kind(&self) -> PoolKind {
+    pub(crate) const fn kind(&self) -> PoolKind {
         match self {
             Self::Data(_) => PoolKind::Data,
             Self::Control => PoolKind::Control,
@@ -109,7 +109,14 @@ impl PoolAddress {
         matches!(&self.pool, NodePool::Data(_))
     }
 
-    pub fn same_pool(&self, other: &Self) -> bool { self == other }
+    pub fn same_pool(&self, other: &Self) -> bool {
+        names_step::admits(other.only(), self.cell.as_str().as_bytes(), self.pool().as_bytes())
+    }
+
+    /// The policy that admits this pool and no other.
+    pub(crate) fn only(&self) -> Admits<'_> {
+        Admits::Pool { cell: self.cell.as_str().as_bytes(), pool: self.pool().as_bytes() }
+    }
 }
 
 impl fmt::Display for PoolAddress {
@@ -132,13 +139,7 @@ impl ClientDomain {
     /// Lowercase DNS labels of letters, digits and inner hyphens, at least two of them.
     pub fn new(domain: impl Into<String>) -> Result<Self> {
         let domain = domain.into();
-        let label = |label: &str| {
-            (1..=63).contains(&label.len())
-                && label.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-        };
-        if domain.len() > Self::MAX_BYTES || domain.split('.').count() < 2 || !domain.split('.').all(label) {
+        if !names_step::is_client_domain(domain.as_bytes()) {
             return Err(Anomaly::from_code(
                 crate::errors::CLIENT_DOMAIN,
                 format!("A client domain is at most {} bytes of two or more lowercase DNS labels", Self::MAX_BYTES),
@@ -179,14 +180,6 @@ impl PoolRole {
             Self::Member | Self::Control | Self::Ingress | Self::Keeper => None,
         }
     }
-
-    fn from_uri_value(value: &str) -> Option<Self> {
-        match value {
-            FOLLOWER_ROLE => Some(Self::Follower),
-            ANALYTICAL_READER_ROLE => Some(Self::AnalyticalReader),
-            _ => None,
-        }
-    }
 }
 
 impl Access {
@@ -195,17 +188,6 @@ impl Access {
         match self {
             Self::Writer => "writer",
             Self::Reader => "reader",
-        }
-    }
-}
-
-impl StatedAccess {
-    fn from_uri_value(value: Option<&str>) -> Self {
-        match value {
-            None => Self::Absent,
-            Some("writer") => Self::Known(Access::Writer),
-            Some("reader") => Self::Known(Access::Reader),
-            Some(_) => Self::Unknown,
         }
     }
 }
@@ -307,8 +289,8 @@ pub trait SubjectCodec: Send + Sync {
 pub struct UrnSubjectCodec(());
 
 const PREFIX: &str = "urn:logkeeper:";
-/// Every URI of RTDB's own. A reader refuses one that it does not know, because it can state a restriction.
-pub(crate) const RTDB_PREFIX: &str = "urn:rtdb:";
+// `names_step` reads what is written here. A new kind of URI is read by every node before an issuer writes it, and a kind that
+// a Control certificate ever carried stays readable for good (`names_step::Kind`).
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
 
@@ -340,68 +322,40 @@ impl SubjectCodec for UrnSubjectCodec {
     }
 
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-        let (mut node, mut cell, mut pool, mut domain, mut zone, mut access) = (None, None, None, None, None, None);
-        let mut named = None;
-        for uri in names {
-            if let Some(value) = uri.strip_prefix(ROLE_PREFIX) {
-                let role = PoolRole::from_uri_value(value);
-                if role.is_none() || named.is_some() {
-                    return Err(invalid("The certificate must name one follower or analytical reader role at most once"));
-                }
-                named = role;
-                continue;
-            }
-            if uri.starts_with(RTDB_PREFIX) {
-                return Err(invalid("A process certificate names no operator, no client and nothing unknown of RTDB's"));
-            }
-            let Some(name) = uri.strip_prefix(PREFIX) else { continue; };
-            let repeated = if let Some(value) = name.strip_prefix("node:") {
-                let id = Uuid::parse_str(value)
-                    .ok()
-                    .filter(|id| id.hyphenated().to_string() == value)
-                    .and_then(|id| NodeId::new(id).ok())
-                    .ok_or_else(|| invalid("A node URI needs a canonical nonzero UUID"))?;
-                node.replace(id).is_some()
-            } else if let Some(value) = name.strip_prefix("cell:") {
-                cell.replace(value).is_some()
-            } else if let Some(value) = name.strip_prefix("pool:") {
-                pool.replace(value).is_some()
-            } else if let Some(value) = name.strip_prefix("domain:") {
-                domain.replace(value).is_some()
-            } else if let Some(value) = name.strip_prefix("zone:") {
-                zone.replace(value).is_some()
-            } else if let Some(value) = name.strip_prefix("role:") {
-                access.replace(value).is_some()
-            } else {
-                return Err(invalid("The certificate carries an unknown subject URI"));
-            };
-            if repeated {
-                return Err(invalid("The certificate repeats a URI kind"));
-            }
-        }
-        let (Some(node), Some(cell), Some(pool)) = (node, cell, pool) else {
+        let uris: Vec<&[u8]> = names.map(str::as_bytes).collect();
+        let read = names_step::read_process(&uris).map_err(|refused| invalid(match refused {
+            Unread::Repeated => "The certificate repeats a URI kind",
+            Unread::Unknown | Unread::NotGranted => "The certificate carries a URI that names nothing of a process",
+        }))?;
+        let (Some(node), Some(cell), Some(pool)) = (read.node, read.cell, read.pool) else {
             return Err(invalid("The certificate lacks a node, cell or pool URI"));
         };
-        let scope = PoolAddress::new(cell, pool)?;
-        let role = pool_role::stated(scope.pool.kind(), named, StatedAccess::from_uri_value(access))
+        let node = text(node)?;
+        let node = Uuid::parse_str(node)
+            .ok()
+            .filter(|id| id.hyphenated().to_string() == node)
+            .and_then(|id| NodeId::new(id).ok())
+            .ok_or_else(|| invalid("A node URI needs a canonical nonzero UUID"))?;
+        let cell = text(cell)?;
+        let scope = PoolAddress::new(cell, text(pool)?)?;
+        let named = read.role.map(|value| names_step::reading_role(value)
+            .ok_or_else(|| invalid("A role URI names a follower or an analytical reader"))).transpose()?;
+        let role = pool_role::stated(scope.pool.kind(), named, names_step::stated_access(read.access))
             .ok_or_else(|| invalid("The certificate must state its Logkeeper access exactly as its pool role has it"))?;
-        if scope.pool == NodePool::Keeper {
-            let zone = zone.and_then(AvailabilityZoneId::parse)
-                .filter(|_| domain.is_none())
-                .ok_or_else(|| invalid("A keeper certificate needs exactly one AWS Availability Zone ID"))?;
-            return NodeSubject::keeper(node, cell, zone);
-        }
-        if zone.is_some() {
-            return Err(invalid("Only a keeper certificate names an Availability Zone"));
-        }
-        let subject = NodeSubject::of_role(node, scope, role)?;
-        match domain {
-            Some(domain) => {
-                let domain = DomainName::try_from(domain.to_owned())
-                    .map_err(|_| invalid("The certificate names an invalid storage domain"))?;
-                subject.with_domain(domain)
+        let placement = names_step::placement(scope.pool.kind(), read.domain.is_some(), read.zone.is_some())
+            .ok_or_else(|| invalid("A keeper names its zone alone, a data pool's process a domain at most, and any other neither"))?;
+        match placement {
+            Placement::Zone => {
+                let zone = read.zone.map(text).transpose()?.and_then(AvailabilityZoneId::parse)
+                    .ok_or_else(|| invalid("A keeper certificate needs exactly one AWS Availability Zone ID"))?;
+                NodeSubject::keeper(node, cell, zone)
             }
-            None => Ok(subject),
+            Placement::Domain => {
+                let domain = read.domain.map(text).transpose()?.and_then(|domain| DomainName::try_from(domain.to_owned()).ok())
+                    .ok_or_else(|| invalid("The certificate names an invalid storage domain"))?;
+                NodeSubject::of_role(node, scope, role)?.with_domain(domain)
+            }
+            Placement::Nothing => NodeSubject::of_role(node, scope, role),
         }
     }
 }
@@ -433,6 +387,14 @@ impl Certified {
         self.placement.as_ref().and_then(CertificatePlacement::zone)
     }
 
+    /// Whether the peer is of the pool of `own` and of its storage domain. A certificate for another domain, from before the
+    /// pool's name was given out again, opens nothing of the pool.
+    pub(crate) fn shares_home(&self, own: &Self) -> bool {
+        self.scope.same_pool(&own.scope) && names_step::both_or_neither(
+            self.domain().map(|domain| domain.as_str().as_bytes()), own.domain().map(|domain| domain.as_str().as_bytes()),
+        )
+    }
+
     pub fn subject(&self) -> NodeSubject {
         NodeSubject {
             node: self.node,
@@ -441,6 +403,11 @@ impl Certified {
             placement: self.placement.clone(),
         }
     }
+}
+
+/// Whether two cells have the same name, from the first byte to the last.
+pub(crate) fn same_cell(left: &CellName, right: &CellName) -> bool {
+    names_step::same(left.as_str().as_bytes(), right.as_str().as_bytes())
 }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
@@ -466,7 +433,8 @@ mod tests {
         assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), follower);
 
         for other in ["urn:rtdb:role:worker", "urn:rtdb:role:node", "urn:rtdb:role:", "urn:rtdb:roles:follower",
-            "urn:rtdb:operator:cell-a/alice", "urn:rtdb:client-cell:cell-a", "urn:rtdb:client-pool:pool-a"] {
+            "urn:rtdb:operator:cell-a/alice", "urn:rtdb:client-cell:cell-a", "urn:rtdb:client-pool:pool-a", "URN:RTDB:role:follower",
+            "spiffe://cell-a/follower"] {
             let mut named = codec.encode(&member);
             named.push(other.into());
             assert!(codec.decode(&mut named.iter().map(String::as_str)).is_err(), "{other}");

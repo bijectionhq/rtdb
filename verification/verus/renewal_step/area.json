@@ -16,7 +16,12 @@
     "proof::renewal_step::is_due": "rust/crates/identity/src/renewal_step.rs",
     "proof::renewal_step::longest_pause": "rust/crates/identity/src/renewal_step.rs",
     "proof::renewal_step::shortened": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::wake_at": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::act": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::failures_after": "rust/crates/identity/src/renewal_step.rs",
+    "proof::renewal_step::retry_at": "rust/crates/identity/src/renewal_step.rs",
     "proof::laws::a_holder_has_time_to_hand_off": "verification/verus/renewal_step/laws.rs",
+    "proof::laws::a_turn_without_gain_waits": "verification/verus/renewal_step/laws.rs",
     "proof::laws::a_failure_is_followed_by_a_pause": "verification/verus/renewal_step/laws.rs"
   },
   "controls": {
@@ -169,6 +174,74 @@
         {
           "file": "rust/crates/identity/src/renewal_step.rs",
           "function": "shortened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_hand_off_is_slept_through": {
+      "defect": "A process that waits sleeps past the instant of its hand-off.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "    if now < times.expiring_at && times.expiring_at < at {\n        at = times.expiring_at;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "wake_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_that_is_held_is_asked_for_again": {
+      "defect": "A chain that a consumer did not take is asked for again and not installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "    } else if presented.not_before == holds.not_before && presented.not_after == holds.not_after {\n        Act::Ask\n    } else {\n        Act::Install\n    }",
+          "replace": "    } else {\n        Act::Ask\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_renewal_that_gains_nothing_counts": {
+      "defect": "A chain that is due again already ends the row of failures.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "    if installed && !is_due(now, renew_at) {",
+          "replace": "    if installed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "failures_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_wraps": {
+      "defect": "A retry past the greatest time is never.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "find": "if at <= i64::MAX as i128 { at as i64 } else { i64::MAX }",
+          "replace": "if at <= i64::MAX as i128 { at as i64 } else { now }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/renewal_step.rs",
+          "function": "retry_at",
           "category": "postcondition not satisfied"
         }
       ]

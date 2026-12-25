@@ -264,7 +264,7 @@ impl MemberContext {
         let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("The member certificate is missing"))?;
             let peer = self.identity.peer(chain, now, usage)?;
-            if !peer_step::is_pool_member(peer.scope == self.identity.scope(), peer.scope.is_data(), peer.role) {
+            if !peer_step::is_pool_member(peer.shares_home(&self.identity.certified()), peer.scope.is_data(), peer.role) {
                 return Err(invalid("The certificate must name a member of this data pool"));
             }
             if let Some(target) = target {

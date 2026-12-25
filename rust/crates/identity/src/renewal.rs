@@ -30,7 +30,7 @@ use parking_lot::Mutex;
 use logkeeper_contract::effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use tokio::{sync::watch, task::JoinHandle};
 
-use crate::{IdentityPort, NodeIdentity, renewal_step::{self, Stage, Times}};
+use crate::{IdentityPort, NodeIdentity, renewal_step::{self, Act, Life, Stage, Times}};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Policy {
@@ -181,31 +181,16 @@ impl Validity {
             not_after_system,
         }
     }
-}
 
-struct Schedule {
-    renew_at: WallTime,
-    alarm_at: WallTime,
-    expiring_at: WallTime,
-    not_after: WallTime,
-    not_after_system: SystemTime,
+    fn life(self) -> Life {
+        Life { not_before: self.not_before.as_micros(), not_after: self.not_after.as_micros() }
+    }
 }
 
 fn instants(validity: Validity, policy: &Policy, spread: Spread) -> Times {
     let (not_before, not_after) = (validity.not_before.as_micros(), validity.not_after.as_micros());
     let quarter = Duration::from_micros(renewal_step::third_long(not_before, not_after) / 4);
     renewal_step::instants(not_before, not_after, micros(policy.expiry_lead), micros(spread.portion(quarter, 0)))
-}
-
-fn schedule(validity: Validity, policy: &Policy, spread: Spread) -> Schedule {
-    let Times { renew_at, alarm_at, expiring_at } = instants(validity, policy, spread);
-    Schedule {
-        renew_at: WallTime::from_micros(renew_at),
-        alarm_at: WallTime::from_micros(alarm_at),
-        expiring_at: WallTime::from_micros(expiring_at),
-        not_after: validity.not_after,
-        not_after_system: validity.not_after_system,
-    }
 }
 
 fn standing(validity: Validity, policy: &Policy, now: WallTime, failing: bool) -> Standing {
@@ -232,8 +217,7 @@ async fn run(
 ) {
     let spread = Spread::of(&identity);
     let mut failures = 0u32;
-    // The validity every consumer presents: the identity's once every hook
-    // has installed it.
+    // The validity every consumer presents: the identity's once every hook has installed it.
     let mut presented = Validity::of(&identity);
     loop {
         if *stop.borrow() {
@@ -246,77 +230,50 @@ async fn run(
             *previous = current;
             changed
         });
-        let due = schedule(presented, &policy, spread);
-        if !renewal_step::is_due(now.as_micros(), due.renew_at.as_micros()) {
-            let next = [due.renew_at, due.expiring_at, due.not_after]
-                .into_iter()
-                .filter(|at| *at > now)
-                .min()
-                .unwrap_or(due.renew_at);
-            let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), next);
-            tokio::select! {
-                biased;
-                _ = stop.changed() => return,
-                _ = monotonic.sleep_until(deadline) => continue,
+        let times = instants(presented, &policy, spread);
+        let act = renewal_step::act(now.as_micros(), times, presented.life(), Validity::of(&identity).life());
+        let until = match act {
+            Act::Wait(until) => until,
+            Act::Ask | Act::Install => {
+                let renewed = if matches!(act, Act::Ask) { renew(&identity, port.as_ref(), now).await } else { Ok(()) };
+                let installed = renewed.and_then(|()| install(&identity, &hooks));
+                if installed.is_ok() {
+                    presented = Validity::of(&identity);
+                }
+                let now = wall.now().as_micros();
+                let times = instants(presented, &policy, spread);
+                failures = renewal_step::failures_after(failures, installed.is_ok(), now, times.renew_at);
+                report(&identity, failures, installed.err(), renewal_step::is_due(now, times.alarm_at));
+                if failures == 0 {
+                    continue;
+                }
+                let retry = renewal_step::retry_at(now, micros(policy.retry_after(failures, spread)));
+                renewal_step::wake_at(now, retry, times, presented.not_after.as_micros())
             }
-        }
-        // The identity may already hold a renewed chain that a hook failed to
-        // install: then only the hooks are repeated.
-        let renewed = if Validity::of(&identity) == presented {
-            renew(&identity, port.as_ref(), wall.now()).await
-        } else {
-            Ok(())
         };
-        let installed = renewed.and_then(|()| install(&identity, &hooks));
-        if installed.is_ok() {
-            presented = Validity::of(&identity);
+        let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), WallTime::from_micros(until));
+        tokio::select! {
+            biased;
+            _ = stop.changed() => return,
+            _ = monotonic.sleep_until(deadline) => {}
         }
-        // An authority that answers with the old chain, or a clock far ahead of its own, leaves the next renewal due at
-        // once. That is a failure too, so it is paused and alarmed and not repeated without end.
-        let schedule = schedule(presented, &policy, spread);
-        let gained = installed.and_then(|()| {
-            if renewal_step::is_due(wall.now().as_micros(), schedule.renew_at.as_micros()) {
-                Err(crate::subject::invalid("The renewed certificate is already due for renewal"))
-            } else {
-                Ok(())
-            }
-        });
-        match gained {
-            Ok(()) => {
-                failures = 0;
-                tracing::info!(
-                    node = %identity.node(),
-                    not_after = crate::node::unix_seconds(identity.not_after()),
-                    "renewed the node certificate"
-                );
-            }
-            Err(error) => {
-                failures = failures.saturating_add(1);
-                let now = wall.now();
-                if now >= schedule.alarm_at {
-                    tracing::error!(
-                        node = %identity.node(),
-                        not_after = crate::node::unix_seconds(schedule.not_after_system),
-                        code = %error.code.name,
-                        "node certificate renewal overdue by T_cert/3; the CA or issuance function is unreachable"
-                    );
-                } else {
-                    tracing::warn!(node = %identity.node(), code = %error.code.name, "node certificate renewal failed");
-                }
-                let retry_at = now.saturating_add(policy.retry_after(failures, spread));
-                let next = [retry_at, schedule.expiring_at, schedule.not_after]
-                    .into_iter()
-                    .filter(|at| *at > now)
-                    .min()
-                    .unwrap_or(retry_at);
-                let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), next);
-                tokio::select! {
-                    biased;
-                    _ = stop.changed() => return,
-                    _ = monotonic.sleep_until(deadline) => {}
-                }
-            }
-        }
+    }
+}
+
+/// Says how a renewal went. One without an error that still failed brought a chain that is due for renewal already: the old one
+/// again, one under an issuer that is about to end, or one that a clock far ahead takes for old.
+fn report(identity: &NodeIdentity, failures: u32, error: Option<rtdb_value::error::Anomaly>, overdue: bool) {
+    let node = identity.node();
+    let not_after = crate::node::unix_seconds(identity.not_after());
+    if failures == 0 {
+        tracing::info!(%node, not_after, "renewed the node certificate");
+        return;
+    }
+    let code = error.map_or("renewed-certificate-already-due", |error| error.code.name);
+    if overdue {
+        tracing::error!(%node, not_after, code, "node certificate renewal overdue by T_cert/3; the CA or issuance function gives no newer certificate");
+    } else {
+        tracing::warn!(%node, not_after, code, "node certificate renewal failed");
     }
 }
 
@@ -335,6 +292,21 @@ async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: WallTime) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Schedule {
+        renew_at: WallTime,
+        alarm_at: WallTime,
+        expiring_at: WallTime,
+    }
+
+    fn schedule(validity: Validity, policy: &Policy, spread: Spread) -> Schedule {
+        let times = instants(validity, policy, spread);
+        Schedule {
+            renew_at: WallTime::from_micros(times.renew_at),
+            alarm_at: WallTime::from_micros(times.alarm_at),
+            expiring_at: WallTime::from_micros(times.expiring_at),
+        }
+    }
 
     #[test]
     fn standing_transitions_across_schedule_boundaries_in_wall_time() {

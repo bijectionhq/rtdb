@@ -672,7 +672,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_terminal_principal_revocation_mutants(self):
         for law, original, mutants in (
             ("only a same-cell operator certificate admits a connection",
-             'OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell)', ('unchecked',)),
+             'OperatorSubject::parse(leaf).is_ok_and(|operator| same_cell(&operator.cell, &scope.cell))', ('unchecked',)),
             ("the operator validates the principal width before recording its immutable row",
              'b.principal.as_slice().try_into()', ('unchecked',)),
             ("only operator dispatch admits a bounded terminal revocation",
@@ -794,7 +794,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_operator_authority_mutants(self):
         for law, original, mutant in (
             ("only a same-cell operator certificate admits a connection",
-             'OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell)', 'unchecked'),
+             'OperatorSubject::parse(leaf).is_ok_and(|operator| same_cell(&operator.cell, &scope.cell))', 'unchecked'),
             ("only a same-cell operator certificate admits a connection",
              'let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;', 'unchecked'),
             ("administration requires a live operator of the exact cell",
@@ -868,9 +868,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_cell_peer_admission_mutants(self):
         for shell, law, original, mutant in (
             ("tenure-fences", "the framed TLS dial independently checks the cell",
-             "if peer.scope.cell != own.cell {", "if false {"),
+             "if !same_cell(&peer.scope.cell, &own.scope.cell) {", "if false {"),
             ("n1-idle-floor", "The listener verifies the presented chain and installs its certificate expiry",
-             "if peer.scope.cell != own.cell {", "if false {"),
+             "if !same_cell(&peer.scope.cell, &own.scope.cell) {", "if false {"),
             ("cell-ingress", "the ingress dials an authenticated member of the exact pool in its own cell",
              "self.admission.admit(stream, Usage::Server)", "unchecked_channel(stream)"),
             ("terminal-principal-revocations", "only a same-cell operator certificate admits a connection", 'let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;', "unchecked"),
@@ -2144,7 +2144,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_cell_account_edits_require_control_and_compare_the_revision(self):
         for law, original, mutant in (
             ("only a same-cell operator certificate admits a connection",
-             'OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell)', 'unchecked'),
+             'OperatorSubject::parse(leaf).is_ok_and(|operator| same_cell(&operator.cell, &scope.cell))', 'unchecked'),
             (
                 "the home account is outside the member family",
                 "if account == home {",

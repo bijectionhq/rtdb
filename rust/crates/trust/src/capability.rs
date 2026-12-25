@@ -1036,12 +1036,13 @@ impl Leaf {
 
     /// A cell-wide lifecycle grant must expressly name pool retirement.
     pub fn admits_pool_retirement(&self, pool: &PoolName) -> bool {
-        self.held().retires_pool(self.pool_ceiling.admits(pool), self.coverage.admits(AccessTarget::Cell))
+        LeafRights::retires_pool(self.rights, self.access, self.pool_ceiling.admits(pool), self.coverage.admits(AccessTarget::Cell))
     }
 
-    /// What the leaf holds, as far as it says itself. Which of its rights wait for a birth depends on its root.
-    pub(crate) fn held(&self) -> LeafRights {
-        LeafRights { signed: self.rights, access: self.access, gated: RightSet::empty() }
+    /// What the leaf holds. Which of its rights wait for a birth depends on its root, so the caller must say it
+    /// ([`Chain::birth_gated`]): the leaf alone does not know, and none may be told as free by silence.
+    pub(crate) fn held(&self, gated: RightSet) -> LeafRights {
+        LeafRights { signed: self.rights, access: self.access, gated }
     }
 }
 

@@ -15037,3 +15037,27 @@ verification/verus/shown_fragments/laws.rs	-	verus	keep	r-w2-fold	A read shows e
 verification/verus/shown_fragments/laws.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 verification/verus/shown_fragments/proof.rs	-	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 verification/verus/shown_fragments/proof.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/identity/src/pool_role.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/value/src/lex.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/identity/src/names_step.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/identity/src/certificate.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/identity/src/subject.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/identity/src/node.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/identity/src/ingress.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/identity/src/operator.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/identity/src/issuance.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+verification/verus/certificate_names/area.json	-	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+verification/verus/certificate_names/area.json	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+verification/verus/certificate_names/laws.rs	-	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+verification/verus/certificate_names/laws.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+verification/verus/certificate_names/proof.rs	-	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+verification/verus/certificate_names/proof.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
+rust/crates/value/src/lex.rs	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+rust/crates/trust/src/receipt_namespace/f2/birth_step.rs	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+rust/crates/trust/src/receipt_namespace/f2.rs	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+verification/verus/receipt_birth/area.json	-	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+verification/verus/receipt_birth/area.json	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+verification/verus/receipt_birth/laws.rs	-	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+verification/verus/receipt_birth/laws.rs	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+verification/verus/receipt_birth/proof.rs	-	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
+verification/verus/receipt_birth/proof.rs	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active

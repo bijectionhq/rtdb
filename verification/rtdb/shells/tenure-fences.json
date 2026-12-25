@@ -372,7 +372,7 @@
         "rust/crates/identity/src/network_caps/cell.rs"
       ],
       "require": {
-        "the framed TLS dial independently checks the cell": "if peer\\.scope\\.cell != own\\.cell \\{\\s*return Err\\(invalid\\(\\\"The Cell peer certificate names another cell\\\"\\)\\);"
+        "the framed TLS dial independently checks the cell": "if !same_cell\\(&peer\\.scope\\.cell, &own\\.scope\\.cell\\) \\{\\s*return Err\\(invalid\\(\\\"The Cell peer certificate names another cell\\\"\\)\\);"
       }
     },
     {
