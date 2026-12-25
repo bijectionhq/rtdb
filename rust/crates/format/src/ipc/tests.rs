@@ -104,6 +104,49 @@ fn arrow_stream_retries_interrupted_message_prefix_reads() {
     }
 }
 
+/// A stream may state any length. What it doesn't have is refused, and no memory is taken for it.
+#[test]
+fn an_arrow_stream_with_a_false_length_is_refused_before_its_memory_is_taken() {
+    use arrow_array::Int64Array;
+
+    struct Short<'a> { bytes: &'a [u8], asked: &'a std::cell::Cell<usize> }
+    impl Read for Short<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            self.asked.set(self.asked.get().max(out.len()));
+            self.bytes.read(out)
+        }
+    }
+
+    let page = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from_iter_values(0..40_001)) as ArrayRef)]).unwrap();
+    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap();
+    let mut whole = ArrowStream::from_reader(bytes.as_slice(), None).unwrap();
+    assert_eq!(whole.next().unwrap().unwrap(), page, "a body in several parts");
+    assert!(whole.next().is_none());
+
+    let asked = std::cell::Cell::new(0);
+    let stated = [&[255; 4][..], &i32::MAX.to_le_bytes(), &[0; 100]].concat();
+    assert!(ArrowStream::from_reader(Short { bytes: &stated, asked: &asked }, None).is_err());
+    assert_eq!(asked.get(), 64 * 1024);
+
+    let schema = bytes.len() - {
+        let mut rest = bytes.as_slice();
+        ArrowStream::from_reader(&mut rest, None).unwrap();
+        rest.len()
+    };
+    // The body is cut in the message: its buffers pass the end of the body that it states.
+    let (header, metadata_end) = {
+        let length = i32::from_le_bytes(bytes[schema + 4..schema + 8].try_into().unwrap()) as usize;
+        (schema + 8..schema + 8 + length, schema + 8 + length)
+    };
+    let mut cut = bytes[..metadata_end + 64].to_vec();
+    let body = (arrow_ipc::root_as_message(&bytes[header.clone()]).unwrap().bodyLength()).to_le_bytes();
+    let place = cut[header.clone()].windows(8).position(|window| window == body).unwrap() + header.start;
+    cut[place..place + 8].copy_from_slice(&64i64.to_le_bytes());
+    let retained = ArrowStream::from_bytes(Bytes::from(cut.clone()), None).unwrap().next().unwrap();
+    let copied = ArrowStream::from_reader(cut.as_slice(), None).unwrap().next().unwrap();
+    assert!(retained.is_err() && copied.is_err());
+}
+
 #[test]
 fn native_stream_normalization_rebases_sliced_list_runs_without_copying_values() {
     use arrow_array::{Array, Int16Array, Int64Array, ListArray, RunArray, TimestampMicrosecondArray, cast::AsArray, types::Int16Type};

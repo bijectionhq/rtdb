@@ -22,6 +22,7 @@
     "proof::message_place::stated_metadata": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::metadata_place": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::body_place": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::next_room": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::block_cut": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::refilled_metadata": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::lead": "rust/crates/columnar/src/ipc/message_place.rs",
@@ -269,6 +270,40 @@
         {
           "file": "rust/crates/columnar/src/ipc/message_place.rs",
           "function": "metadata_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_stated_length_is_believed": {
+      "defect": "Room is made for all that a stream states before any of it has arrived.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if room < stated - held { room } else { stated - held }",
+          "replace": "stated - held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "next_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_reads_past_its_length": {
+      "defect": "The last room is as large as the one before it, and takes bytes of the next message.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if room < stated - held { room } else { stated - held }",
+          "replace": "room"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "next_room",
           "category": "postcondition not satisfied"
         }
       ]

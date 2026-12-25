@@ -244,6 +244,17 @@ pub fn body_place(metadata_end: usize, stated: i64, held: usize) -> Result<Range
     }
 }
 
+/// How many bytes to make room for next, where a stream states a part of `stated` bytes and `held` of them have arrived.
+/// The room at most doubles what arrived, or is `first` bytes, so a stream that states more than it has gets no more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires held < stated, first > 0,
+    ensures 0 < out, held + out <= stated, out <= held || out <= first,
+))]
+pub fn next_room(held: usize, stated: usize, first: usize) -> usize {
+    let room = if held < first { first } else { held };
+    if room < stated - held { room } else { stated - held }
+}
+
 /// Where the body begins in a block of `held` bytes, once the footer's two lengths are all of the block.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> 0 <= metadata && 0 <= body && metadata + body == held,
@@ -386,6 +397,7 @@ mod tests {
         assert_eq!((body_place(8, 5, 12), body_place(8, -1, 12)), (Err(MessageFault::Outside), Err(MessageFault::Negative)));
         assert_eq!((block_cut(8, 4, 12), block_cut(8, 5, 12), block_cut(-8, 20, 12)), (Some(8), None, None));
         assert_eq!((refilled_metadata(8, 16), refilled_metadata(9, 16), refilled_metadata(1, 12)), (Some(8), None, None));
+        assert_eq!((next_room(0, 9, 4), next_room(4, 9, 4), next_room(8, 9, 4), next_room(6, 90, 4)), (4, 4, 1, 6));
         assert_eq!((lead(0, 64), lead(1, 64), lead(64, 64), lead(120, 64)), (0, 63, 0, 8));
     }
 }

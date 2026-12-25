@@ -14,14 +14,14 @@ use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{
     FundedAllocation, FundedBatch, frame_digest::FRAME_DIGEST_LEN,
-    ipc::message_place::{MessageFault, block_cut, lead, metadata_place},
+    ipc::message_place::{MessageFault, block_cut, lead, metadata_place, next_room},
 };
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     admission::{
         FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
-        block_message_bound, compressed_buffer_length, inspect_file, stream_message,
+        block_message_bound, compressed_buffer_length, decoded_buffer_span, inspect_file, stream_message,
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
     allocation::BLOCK_ALIGNMENT, block_root, decoded_schema, event_projection, funded::sole_grant, invalid, nulls,
@@ -898,6 +898,7 @@ impl<R: Read> ArrowStream<R> {
     pub fn schema(&self) -> SchemaRef { Arc::clone(&self.projected) }
     fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
         while let Some((metadata, body)) = self.input.next_message(self.body_alignment)? {
+            check_stated_buffers(&metadata, &body)?;
             let input_columns = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
             if let Some(batch) = decode_stream_batch(metadata, align_ipc_body(body), &self.schema, &mut self.dictionaries, input_columns)? {
                 return restore_projected_columns(batch, self.projection.as_ref(), &self.projected).map(Some);
@@ -948,15 +949,40 @@ fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<
     let Some(prefix) = read_message_prefix(reader).map_err(invalid)? else { return Ok(None); };
     let length = prefix.metadata_length;
     if length == 0 { return Ok(None); }
-    let mut metadata = vec![0; usize::try_from(length).map_err(invalid)?]; reader.read_exact(&mut metadata).map_err(read_error)?;
+    let metadata = read_stated(reader, usize::try_from(length).map_err(invalid)?)?;
     let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
     let length = usize::try_from(message.bodyLength()).map_err(invalid)?;
     Ok(Some((metadata, length)))
 }
 
+/// The next bytes of a stream that states `length` of them. The caller may not have looked at the stream before, so the
+/// memory follows what arrives and not what is stated.
+fn read_stated(reader: &mut (impl Read + ?Sized), length: usize) -> Result<Vec<u8>> {
+    const FIRST_ROOM: usize = 64 * 1024;
+    let mut bytes = Vec::new();
+    while bytes.len() < length {
+        let held = bytes.len();
+        let room = next_room(held, length, FIRST_ROOM);
+        bytes.reserve_exact(room);
+        bytes.resize(held + room, 0);
+        reader.read_exact(bytes.get_mut(held..).unwrap_or_default()).map_err(read_error)?;
+    }
+    Ok(bytes)
+}
+
+/// Each buffer that a record or a dictionary states lies inside the body that came with it.
+fn check_stated_buffers(metadata: &[u8], body: &[u8]) -> Result<()> {
+    let message = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
+    let Some(batch) = stream_batch_header(&message) else { return Ok(()); };
+    let compressed = batch.compression().is_some();
+    for buffer in batch.buffers().into_iter().flatten() {
+        decoded_buffer_span(buffer, body.len(), compressed, |start| compressed_buffer_length(body, start))?;
+    }
+    Ok(())
+}
+
 fn read_message_body(reader: &mut (impl Read + ?Sized), length: usize) -> Result<Buffer> {
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(read_error)?;
+    let body = read_stated(reader, length)?;
     Ok(if body.is_empty() { Buffer::default() } else { Buffer::from(body) })
 }
 
