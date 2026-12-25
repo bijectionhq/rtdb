@@ -32,7 +32,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
-use crate::cast_table::{Cast, Kind, cast_of, is_total_for_rows};
+use crate::cast_table::{Cast, Kind, cast_of, is_total_for_rows, qualified_interval_of};
 use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::Operand;
@@ -102,7 +102,7 @@ impl CastPlan {
         for leg in source.legs() {
             match &leg {
                 LogicalType::Null => {}
-                LogicalType::Scalar(from) if cast_of(kind_of(from), to) != Cast::Missing => return Ok(()),
+                LogicalType::Scalar(from) if cast_to_target(kind_of(from), to, target) != Cast::Missing => return Ok(()),
                 _ => refused = Some(leg),
             }
         }
@@ -345,16 +345,23 @@ fn kind_of_target(target: &CastTarget) -> Option<Kind> {
         CastTarget::Timestamp { .. } => Kind::Timestamp,
         CastTarget::Time { .. } => Kind::Time,
         CastTarget::Duration { .. } => Kind::Duration,
-        CastTarget::IntervalDefault => Kind::Interval,
+        CastTarget::IntervalDefault | CastTarget::Interval(_) | CastTarget::DeferredInterval(_) => Kind::Interval,
         CastTarget::RegClass | CastTarget::RegProc | CastTarget::Oid => Kind::Object,
-        CastTarget::Logical(_) | CastTarget::ExplicitLogical(_) | CastTarget::Interval(_) | CastTarget::DeferredInterval(_)
-        | CastTarget::List(_) | CastTarget::WithTemporalPrecision { .. } | CastTarget::SqlTemporal { .. } => return None,
+        CastTarget::Logical(_) | CastTarget::ExplicitLogical(_) | CastTarget::List(_) | CastTarget::WithTemporalPrecision { .. } | CastTarget::SqlTemporal { .. } => return None,
     })
 }
 
-/// Refuses a value for which the table has no cast to `to`.
-fn check_cast(value: &Value, to: Kind) -> Result<()> {
-    match kind_of_value(value).map(|from| cast_of(from, to)) {
+/// The cast of a value of the kind `from` to `target`, whose kind is `to`.
+fn cast_to_target(from: Kind, to: Kind, target: &CastTarget) -> Cast {
+    match target {
+        CastTarget::Interval(_) | CastTarget::DeferredInterval(_) => qualified_interval_of(from),
+        _ => cast_of(from, to),
+    }
+}
+
+/// Refuses a value for which `table` has no cast to `to`.
+fn check_cast(value: &Value, to: Kind, table: impl Fn(Kind) -> Cast) -> Result<()> {
+    match kind_of_value(value).map(table) {
         Some(Cast::Checked | Cast::Total) => Ok(()),
         Some(Cast::Missing) | None => Err(no_cast(to)),
     }
@@ -474,7 +481,7 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         return Ok(Value::Null);
     }
     if let Some(to) = kind_of_target(target) {
-        check_cast(value, to)?;
+        check_cast(value, to, |from| cast_to_target(from, to, target))?;
     }
     match target {
         CastTarget::RegClass => cast_to_regclass(value, ctx),
@@ -615,7 +622,8 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
         LogicalType::Null | LogicalType::Nothing => Ok(Value::Null),
         LogicalType::Maybe(inner) => cast_to_logical(value, inner, ctx),
         LogicalType::Scalar(scalar) => {
-            check_cast(value, kind_of(scalar))?;
+            let to = kind_of(scalar);
+            check_cast(value, to, |from| cast_of(from, to))?;
             cast_to_scalar(value, scalar, ctx)
         }
         LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {

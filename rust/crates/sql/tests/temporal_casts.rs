@@ -201,6 +201,9 @@ fn an_operator_or_a_cast_that_nothing_computes_is_refused_where_it_is_written() 
         ("CASE WHEN false THEN DATE '2020-01-01' END * 2", "rtdb.lang/function-type-mismatch"),
         ("CAST(DATE '2020-01-01' AS INTEGER)", "rtdb.lang/cast-error"),
         ("CAST(CASE WHEN false THEN TIME '01:00:00' END AS DATE)", "rtdb.lang/cast-error"),
+        ("CAST(TRUE AS INTERVAL DAY)", "rtdb.lang/cast-error"),
+        ("CAST(CASE WHEN false THEN 1.5e0 END AS INTERVAL DAY TO SECOND)", "rtdb.lang/cast-error"),
+        ("CAST(DATE '2020-01-01' AS INTERVAL YEAR)", "rtdb.lang/cast-error"),
     ] {
         let error = prepare(&format!("SELECT {expression}"), &catalog, &PrepareOptions::default()).unwrap_err();
         assert_eq!(error.code.name, code, "{expression}");

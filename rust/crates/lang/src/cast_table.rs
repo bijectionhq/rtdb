@@ -238,6 +238,19 @@ pub fn cast_of(from: Kind, to: Kind) -> Cast {
     }
 }
 
+/// The cast to an interval with a qualifier, such as `DAY TO SECOND`. It also takes a whole number, which counts in the unit of
+/// the qualifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Missing <==> !(exists_cast(from, Kind::Interval) || from is Signed || from is Unsigned),
+    !(out is Total),
+))]
+pub fn qualified_interval_of(from: Kind) -> Cast {
+    match from {
+        Kind::Signed(_) | Kind::Unsigned(_) => Cast::Checked,
+        _ => cast_of(from, Kind::Interval),
+    }
+}
+
 /// Whether a cast to `to` has a value for every row of an expression that is planned as `planned`. The type of an integer
 /// does not bound its row, so a cast of one to INTEGER can refuse a row although the plan says INTEGER.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

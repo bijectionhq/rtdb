@@ -1,5 +1,5 @@
 {
-  "summary": "The table of casts between scalar types: whether a cast exists, and whether it can refuse a value (cast_of). Between whole numbers it is total exactly where the target holds the range of the source (CAST-TABLE-1 and CAST-TABLE-2), so no number is cut. A row can hold a longer integer than its plan says, up to BIGINT, so the planner counts a cast of an integer as total only where the target holds every BIGINT too (is_total_for_rows, read by CastPlan::is_total_for). The table is read by execution in check_cast, both in cast.rs. NULL has no kind and becomes NULL in every cast. Read, not proved: the kind of a type and of a value, and that the conversions to text, binary, keyword, UUID and URI that the table calls total refuse nothing. A cast to a float counts as checked, because an SQL cast to REAL refuses what is past its range. Intervals with a qualifier judge their source in interval_cast.rs.",
+  "summary": "The table of casts between scalar types: whether a cast exists, and whether it can refuse a value (cast_of). Between whole numbers it is total exactly where the target holds the range of the source (CAST-TABLE-1 and CAST-TABLE-2), so no number is cut. A row can hold a longer integer than its plan says, up to BIGINT, so the planner counts a cast of an integer as total only where the target holds every BIGINT too (is_total_for_rows, read by CastPlan::is_total_for). The table is read by execution in check_cast, both in cast.rs. NULL has no kind and becomes NULL in every cast. Read, not proved: the kind of a type and of a value, and that the conversions to text, binary, keyword, UUID and URI that the table calls total refuse nothing. A cast to a float counts as checked, because an SQL cast to REAL refuses what is past its range. An interval with a qualifier takes a whole number too (qualified_interval_of), and interval_cast.rs judges the units.",
   "caller_sources": [
     "rust/crates/lang/src/cast.rs"
   ],
@@ -12,7 +12,8 @@
     "proof::cast_table::cast_of": "rust/crates/lang/src/cast_table.rs",
     "proof::cast_table::to_signed": "rust/crates/lang/src/cast_table.rs",
     "proof::cast_table::is_total_for_rows": "rust/crates/lang/src/cast_table.rs",
-    "proof::cast_table::is_total": "rust/crates/lang/src/cast_table.rs"
+    "proof::cast_table::is_total": "rust/crates/lang/src/cast_table.rs",
+    "proof::cast_table::qualified_interval_of": "rust/crates/lang/src/cast_table.rs"
   },
   "controls": {
     "a_number_of_the_same_width_loses_its_sign": {
@@ -203,6 +204,40 @@
         {
           "file": "rust/crates/lang/src/cast_table.rs",
           "function": "is_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_has_no_unit": {
+      "defect": "CAST(5 AS INTERVAL DAY) is refused when the statement is bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "        Kind::Signed(_) | Kind::Unsigned(_) => Cast::Checked,\n        _ => cast_of(from, Kind::Interval),",
+          "replace": "        _ => cast_of(from, Kind::Interval),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "qualified_interval_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_truth_value_is_an_interval": {
+      "defect": "CAST(TRUE AS INTERVAL DAY) is bound, and each row fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "        Kind::Signed(_) | Kind::Unsigned(_) => Cast::Checked,\n        _ => cast_of(from, Kind::Interval),",
+          "replace": "        Kind::Bool | Kind::Signed(_) | Kind::Unsigned(_) => Cast::Checked,\n        _ => cast_of(from, Kind::Interval),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "qualified_interval_of",
           "category": "postcondition not satisfied"
         }
       ]
