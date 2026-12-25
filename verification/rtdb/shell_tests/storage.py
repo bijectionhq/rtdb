@@ -258,6 +258,22 @@ class StorageShellTests(ShellCase):
             "keyring-lease", "each synchronous opening rechecks at release", "keyring.current(object)?;", ("",), occurrences=3,
         )
 
+    def test_a_copy_is_never_the_last_word(self):
+        for law, original, mutant in (
+            ("a read over the tiers believes a copy only as the proved step says",
+             "Err(error) if !stands(from_copy(&error)) => {", "Err(Error::CorruptUnit { .. }) => {"),
+            ("a local copy that is not believed gives way to the next tier",
+             "Ok(Opened::Mismatched) | Err(_) => tiers.forget(key).await,", "Ok(Opened::Mismatched) => {} Err(error) => return Err(error),"),
+            ("a scan window that is not believed is forgotten and read again",
+             "Err(_) => if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; },", "Err(_) => {}"),
+            ("a key that a copy names and that does not serve is the copy's word",
+             "Error::UnitKeyMissing { .. } | Error::ForeignKeyring { .. } | Error::PermissionDenied { .. }", "Error::UnitKeyMissing { .. }"),
+            ("a view that no base page proved is placed by the provider's header",
+             "Some(placed_by))) => if self.header_of_source(UnitSource::View(view)).await? == placed_by { return Ok(bytes) },",
+             "Some(_))) => return Ok(bytes),"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_chunk_sealers_cannot_cache_an_earlier_lease_check(self):
         guard = "let Some(ring) = lease.current() else { return Ok(None) };"
         self.check_rejected_replacements(

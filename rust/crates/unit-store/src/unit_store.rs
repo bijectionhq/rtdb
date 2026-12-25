@@ -36,6 +36,7 @@ use rtdb_blob::{
 };
 use crate::unit_name::{KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
+use crate::copy_trust::{FromCopy, stands};
 use crate::digest_step::digest_is;
 use crate::damaged::StoredKind;
 use crate::recovery_point::{Reached, Recorded, Shipment};
@@ -203,6 +204,20 @@ fn unlike_record(error: &Error) -> bool {
     // A damaged header can also name a keyring that does not exist or is another lineage's.
     matches!(error, Error::CorruptUnit { .. } | Error::InvalidRange { .. } | Error::KeyPunctured { .. }
         | Error::UnitKeyMissing { .. } | Error::ForeignKeyring { .. })
+}
+
+/// What `error`, from a read over a copy, says of the copy. What the storage below did not say itself is the copy's.
+fn from_copy(error: &Error) -> FromCopy {
+    match error {
+        Error::MissingObject(_) | Error::Io { .. } | Error::Closed(_) | Error::MemoryLimit { .. } | Error::MessageTooLarge { .. }
+        | Error::ReadQueueFull | Error::ReadTransferLimit { .. } | Error::IoLaneFull | Error::Remote { .. }
+        | Error::KeyLeaseExpired { .. } | Error::ErasedUnderView | Error::ReadLeaseExpired { .. } | Error::KeyHomeBusy { .. }
+        | Error::KeyHomeUnsettled { .. } | Error::KeyHomeConflict { .. } => FromCopy::Refused,
+        // The key home can deny a name that no keyring has, and a damaged header can give such a name.
+        Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } | Error::ForeignKeyring { .. } | Error::PermissionDenied { .. }
+        | Error::KeyHomeDamaged { .. } | Error::KeyHomeInvalid { .. } | Error::KeyHomeRefused { .. } => FromCopy::NoKey,
+        _ => FromCopy::Broken,
+    }
 }
 
 /// What a cached or peer-served copy opened to.
@@ -568,19 +583,17 @@ impl UnitStore {
     }
 
     /// `read` of a unit through its tiers, then from the provider alone, with the copy forgotten, when what the tiers
-    /// served does not open. A copy that says the page is punctured is not believed either: which key a page opens under
-    /// is read from its header, which nothing authenticates before the page opens.
+    /// served is not to be believed: [`stands`].
     async fn tiered<'a, T, F, R>(&'a self, key: &'a ObjectKey, read: F) -> Result<T>
     where F: Fn(ByteSource<'a>) -> R, R: std::future::Future<Output = Result<T>> {
         let Some(tiers) = self.tiers(key) else {
             return read(ByteSource::Direct(&self.inner, &self.read_ctx)).await;
         };
         match read(ByteSource::Tiered(tiers, &self.read_ctx)).await {
-            Err(Error::CorruptUnit { .. }) => {
+            Err(error) if !stands(from_copy(&error)) => {
                 tiers.forget(key).await;
                 read(ByteSource::Direct(&self.inner, &self.read_ctx)).await
             }
-            Err(Error::KeyPunctured { .. }) => read(ByteSource::Direct(&self.inner, &self.read_ctx)).await,
             result => result,
         }
     }
@@ -831,7 +844,25 @@ impl UnitStore {
     }
 
     async fn read_view_prepared(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<Bytes> {
+        let tiers = self.tiers(view.base()).filter(|_| !fresh);
+        if let Some(tiers) = tiers {
+            match self.compose_view(view, range.clone(), false).await {
+                Ok((bytes, None)) => return Ok(bytes),
+                // Only patches opened, and the header that placed them is the copy's.
+                Ok((bytes, Some(placed_by))) => if self.header_of_source(UnitSource::View(view)).await? == placed_by { return Ok(bytes) },
+                Err(error) if stands(from_copy(&error)) => return Err(error),
+                Err(_) => {}
+            }
+            tiers.forget(view.base()).await;
+            for patch in view.pages().values() { tiers.forget(&patch.patch).await; }
+        }
+        Ok(self.compose_view(view, range, true).await?.0)
+    }
+
+    /// `range` of `view`, and the header of its base where no page of the base opened under it.
+    async fn compose_view(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<(Bytes, Option<UnitHeader>)> {
         let base = self.prepare_unit(view.base(), fresh).await?;
+        let mut base_opened = false;
         let length = base.header.plaintext_length();
         let range = range.unwrap_or(0..length);
         let invalid = || Error::InvalidRange { key: view.base().to_string(), start: range.start, end: range.end, length };
@@ -852,6 +883,7 @@ impl UnitStore {
                         next += 1;
                     }
                     bytes.extend_from_slice(&base.read(at..end).await?);
+                    base_opened = true;
                     at = end;
                 }
                 Some(patch) => {
@@ -870,7 +902,7 @@ impl UnitStore {
                 }
             }
         }
-        Ok(Bytes::from_owner(bytes))
+        Ok((Bytes::from_owner(bytes), (!base_opened).then_some(base.header)))
     }
 
     pub async fn view_length(&self, view: &PageView) -> Result<u64> {
@@ -881,9 +913,10 @@ impl UnitStore {
         self.read_view_prepared(view, None, false).await
     }
 
-    /// Prepares authenticated range reads over one concrete unit with one shared header.
+    /// Prepares authenticated range reads over one concrete unit with one shared header. The header is the provider's:
+    /// a reader uses its lengths before any page has opened under it.
     pub async fn unit_reader<'a>(&'a self, key: &'a ObjectKey) -> Result<UnitReader<'a>> {
-        self.prepare_unit(key, false).await
+        Ok(UnitReader { fresh: false, ..self.prepare_unit(key, true).await? })
     }
 
     async fn prepare_unit<'a>(&'a self, key: &'a ObjectKey, fresh: bool) -> Result<UnitReader<'a>> {
@@ -912,9 +945,10 @@ impl UnitStore {
         let tiers = self.tiers(key);
         if let Some(tiers) = tiers {
             if let Some(sealed) = tiers.local(key).await {
-                match self.opened(key, &sealed, expected).await? {
-                    Opened::Verified(plaintext) => return Ok(plaintext),
-                    Opened::Mismatched => tiers.forget(key).await,
+                match self.opened(key, &sealed, expected).await {
+                    Ok(Opened::Verified(plaintext)) => return Ok(plaintext),
+                    Err(error) if stands(from_copy(&error)) => return Err(error),
+                    Ok(Opened::Mismatched) | Err(_) => tiers.forget(key).await,
                 }
             }
             if let Some(sealed) = tiers.peer(key).await {
@@ -1143,7 +1177,7 @@ impl UnitStore {
     pub async fn published_stream<'a>(&'a self, key: &'a ObjectKey, expected: &ExpectedObject) -> Result<PublishedStream<'a>> {
         if !sealed_family(key)? || PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())); }
         let published = self.stored_digest(key, expected)?;
-        let (header, bytes) = self.tiered(key, move |source| Self::read_header(source, key)).await?;
+        let (header, bytes) = Self::read_header(ByteSource::Direct(&self.inner, &self.read_ctx), key).await?;
         Ok(PublishedStream { store: self, key, published, header, hashed: Sha256::new_with_prefix(bytes), next: 0 })
     }
 
@@ -1560,12 +1594,8 @@ impl UnitStore {
                         reservation.check_range(&range)?;
                         match window.open(&store, &key, range.clone()).await {
                             Ok((bytes, lease)) => return Ok((reservation.finish(bytes)?, Some(lease))),
-                            Err(Error::CorruptUnit { .. }) => {
-                                if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; }
-                            }
-                            // The provider decides that a page is punctured, as in `tiered`.
-                            Err(Error::KeyPunctured { .. }) => {}
-                            Err(error) => return Err(error),
+                            Err(error) if stands(from_copy(&error)) => return Err(error),
+                            Err(_) => if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; },
                         }
                     }
                     store.get_reserved_scan_range_with_length(&key, read.length, range, reservation).await

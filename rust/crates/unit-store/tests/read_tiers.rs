@@ -114,6 +114,23 @@ impl PeerTransport for Corrupting {
     }
 }
 
+/// A peer whose copy names another keyring in its header, which nothing authenticates before a page opens.
+struct Misnamed(Bytes);
+impl Misnamed {
+    fn new(stored: &Bytes) -> Arc<Self> {
+        Arc::new(Self(stored.iter().enumerate().map(|(at, byte)| if (16..32).contains(&at) { !byte } else { *byte }).collect()))
+    }
+}
+#[async_trait]
+impl PeerTransport for Misnamed {
+    async fn fetch(&self, _peer: NodeId, _key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
+        Ok(Some(self.0.slice(range.start as usize..range.end as usize)))
+    }
+    async fn fetch_object(&self, _peer: NodeId, _key: &ObjectKey, maximum_bytes: usize) -> Result<Option<Bytes>> {
+        Ok((self.0.len() <= maximum_bytes).then(|| self.0.clone()))
+    }
+}
+
 /// One node or worker of the zone: its disk cache, and the domain's units read through it.
 struct Node { _directory: tempfile::TempDir, cache: Arc<DiskCache>, units: UnitStore }
 
@@ -266,6 +283,19 @@ async fn a_corrupt_peer_copy_of_a_data_file_is_discarded_and_the_file_read_from_
     let refused = node.units.read_object(&key, ObjectRead::Sealed(&ExpectedObject { sha256: [0; 32], ..sealed })).await.unwrap_err();
     assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused:?}");
     assert_eq!(node.local(&key).await, None, "a copy that does not match the catalog digest is dropped");
+}
+
+#[tokio::test]
+async fn a_copy_that_names_a_missing_keyring_is_forgotten_and_the_provider_answers() {
+    let domain = Domain::new().await;
+    let node = domain.node().await;
+    let (key, body, _) = data_file(&domain, &node, 6000).await;
+    domain.consult(&node, Misnamed::new(&domain.provider.at_rest(&key).await));
+
+    assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
+    assert_eq!(node.local(&key).await, None, "the peer's copy, kept before it was opened, is dropped");
+    assert_eq!(node.units.read_object(&key, ObjectRead::Range(4000..4100)).await.unwrap(), body.slice(4000..4100));
+    assert_eq!(node.units.read_object(&key, ObjectRead::Expecting(&sha256(&body))).await.unwrap(), body);
 }
 
 #[tokio::test]

@@ -1,0 +1,70 @@
+{
+  "summary": "What a read believes of a copy of a unit. A copy whose bytes don't open, or that names a key that doesn't serve, is never the last word: the provider's answer stands and the copy is forgotten. That a copy which opens says what the provider's object says is the law of sealed_place.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/unit_store.rs"
+  ],
+  "required_functions": {
+    "proof::copy_trust::stands": "rust/crates/unit-store/src/copy_trust.rs",
+    "proof::laws::a_copy_is_never_the_last_word": "verification/verus/copy_trust/laws.rs"
+  },
+  "controls": {
+    "a_missing_key_is_believed": {
+      "defect": "A copy whose header names no keyring tells the reader that the unit has no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/copy_trust.rs",
+          "find": "FromCopy::Opened | FromCopy::Refused => true,\n        FromCopy::Broken | FromCopy::NoKey => false,",
+          "replace": "FromCopy::Opened | FromCopy::Refused | FromCopy::NoKey => true,\n        FromCopy::Broken => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/copy_trust.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "broken_bytes_are_believed": {
+      "defect": "A damaged copy tells the reader that the unit is damaged.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/copy_trust.rs",
+          "find": "FromCopy::Opened | FromCopy::Refused => true,\n        FromCopy::Broken | FromCopy::NoKey => false,",
+          "replace": "FromCopy::Opened | FromCopy::Refused | FromCopy::Broken => true,\n        FromCopy::NoKey => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/copy_trust.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_opened_copy_is_not_believed": {
+      "defect": "Each read goes to the provider although the copy opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/copy_trust.rs",
+          "find": "FromCopy::Opened | FromCopy::Refused => true,\n        FromCopy::Broken | FromCopy::NoKey => false,",
+          "replace": "FromCopy::Refused => true,\n        FromCopy::Opened | FromCopy::Broken | FromCopy::NoKey => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/copy_trust.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

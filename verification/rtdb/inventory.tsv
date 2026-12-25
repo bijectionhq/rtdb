@@ -13995,3 +13995,11 @@ verification/verus/written_order/laws.rs	-	verus	keep	r-w1-core	WRITTEN-ORDER-1.
 verification/verus/written_order/laws.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 verification/verus/written_order/proof.rs	-	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 verification/verus/written_order/proof.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
+rust/crates/unit-store/src/copy_trust.rs	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+rust/crates/unit-store/src/unit_store.rs	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+verification/verus/copy_trust/area.json	-	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+verification/verus/copy_trust/area.json	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+verification/verus/copy_trust/laws.rs	-	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+verification/verus/copy_trust/laws.rs	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+verification/verus/copy_trust/proof.rs	-	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
+verification/verus/copy_trust/proof.rs	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
