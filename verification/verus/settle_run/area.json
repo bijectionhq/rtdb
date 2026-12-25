@@ -221,6 +221,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_unshown_restore_gets_timers": {
+      "defect": "The writer showed no restored head, and the run brings its timers in step.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
+          "find": "Job::New { .. } => Next::Ask(Ask::Outcome, SettleRun { job, stage: Stage::Outcome }),",
+          "replace": "Job::New { .. } => Next::Ask(Ask::Timers, SettleRun { job, stage: Stage::Timers }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
+          "function": "close",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

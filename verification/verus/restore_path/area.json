@@ -258,6 +258,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_stamp_is_said_to_be_given_up": {
+      "defect": "The law asks the word of a stamp, which decides nothing alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_path/laws.rs",
+          "find": "(decided(KeyWord::GivenUp), left",
+          "replace": "(decided(KeyWord::Stamp), left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_path/laws.rs",
+          "function": "a_given_up_restore_is_only_released",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
