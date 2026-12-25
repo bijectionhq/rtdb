@@ -1223,6 +1223,7 @@ The table says what is registered. A run record says what passed.
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 4 | `rust/crates/format/src/run_index/one_parent.rs` |
 | [`one_step`](../verus/one_step/area.json) | 7 | 4 | `rust/crates/tx/src/transact/one_step.rs` |
 | [`one_table`](../verus/one_table/area.json) | 2 | 3 | `rust/crates/fold-persisted/src/keyed.rs` |
+| [`one_type`](../verus/one_type/area.json) | 4 | 8 | `rust/crates/columnar/src/one_type.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed/src/erase/open_units.rs` |
 | [`order_form`](../verus/order_form/area.json) | 11 | 12 | `rust/crates/adapter-server/src/protocol/decode/order_step.rs` |
 | [`order_key`](../verus/order_key/area.json) | 9 | 9 | `rust/crates/value/src/order/key.rs` |
@@ -1396,6 +1397,7 @@ The table says what is registered. A run record says what passed.
 | [`row_slice`](../verus/row_slice/area.json) | 8 | 6 | `rust/crates/query-operators/src/row_slice.rs` |
 | [`row_span`](../verus/row_span/area.json) | 5 | 6 | `rust/crates/tx/src/valid_time/span.rs` |
 | [`row_tiles`](../verus/row_tiles/area.json) | 14 | 14 | `rust/crates/query-operators/src/morsel/config.rs`, `rust/crates/query-operators/src/row_tiles.rs` |
+| [`row_window`](../verus/row_window/area.json) | 5 | 8 | `rust/crates/columnar/src/row_window.rs` |
 | [`rule_shapes`](../verus/rule_shapes/area.json) | 23 | 28 | `rust/crates/plan/src/rule_shapes.rs` |
 | [`run_claim`](../verus/run_claim/area.json) | 4 | 2 | `rust/crates/index/src/derive/claim.rs` |
 | [`run_container`](../verus/run_container/area.json) | 14 | 16 | `rust/crates/format/src/bloom/low_values.rs`, `rust/crates/format/src/bloom/place_walk.rs`, `rust/crates/format/src/bloom/run_step.rs` |

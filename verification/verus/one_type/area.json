@@ -1,0 +1,153 @@
+{
+  "summary": "Whether the cells of a new column of scalars have one type, and which: all that are no null agree, a null makes the column nullable, and the bytes of all texts together have an offset. A column is refused exactly where one of this fails.",
+  "caller_sources": [
+    "rust/crates/columnar/src/batch.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::one_type::OneType::new": "rust/crates/columnar/src/one_type.rs",
+    "proof::one_type::OneType::take": "rust/crates/columnar/src/one_type.rs",
+    "proof::one_type::OneType::told": "rust/crates/columnar/src/one_type.rs",
+    "proof::laws::a_column_holds_its_cells_or_is_refused": "verification/verus/one_type/laws.rs"
+  },
+  "controls": {
+    "new_cells_are_nullable": {
+      "defect": "A column without cells is nullable.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "ty: None, nullable: false,",
+          "replace": "ty: None, nullable: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_type_wins": {
+      "defect": "A cell of another type is taken, and the column has its type.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "(Some(ty), Some(own)) => same(ty, own), _ => true",
+          "replace": "(Some(_), Some(_)) => true, _ => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_null_is_forgotten": {
+      "defect": "A null does not make the column nullable.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "None => { self.nullable = true; }",
+          "replace": "None => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_null_ends_the_column": {
+      "defect": "A null is refused behind a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "(Some(ty), Some(own)) => same(ty, own), _ => true",
+          "replace": "(Some(ty), Some(own)) => same(ty, own), (Some(_), None) => false, _ => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bytes_are_not_summed": {
+      "defect": "Each text is judged alone, and together they pass every offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "        self.room = self.room - bytes;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_byte_too_few": {
+      "defect": "A text that reaches exactly the last offset is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "if bytes > self.room {",
+          "replace": "if bytes >= self.room {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nulls_are_not_told": {
+      "defect": "A column is told to have no null.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "(self.ty, self.nullable) }",
+          "replace": "(self.ty, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_cell_is_judged_as_the_first": {
+      "defect": "Every cell is judged as the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_type/laws.rs",
+          "find": "let (cell, bytes) = cells[at];",
+          "replace": "let (cell, bytes) = cells[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_type/laws.rs",
+          "function": "a_column_holds_its_cells_or_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

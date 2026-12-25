@@ -1,0 +1,154 @@
+{
+  "summary": "Rows seen through windows: a row or a slice of a window is found as many places behind its start, none outside of it, and a page that is repeated without end is lent as a slice only inside one repetition.",
+  "caller_sources": [
+    "rust/crates/columnar/src/batch.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_window::row_below": "rust/crates/columnar/src/row_window.rs",
+    "proof::row_window::rows_below": "rust/crates/columnar/src/row_window.rs",
+    "proof::row_window::repeated_rows": "rust/crates/columnar/src/row_window.rs",
+    "proof::laws::a_window_on_a_window_reads_its_rows": "verification/verus/row_window/laws.rs",
+    "proof::laws::a_lent_slice_reads_as_the_repetition": "verification/verus/row_window/laws.rs"
+  },
+  "controls": {
+    "the_row_behind_the_window_is_read": {
+      "defect": "The first row behind a window is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "row >= span.end - span.start",
+          "replace": "row > span.end - span.start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "function": "row_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_counts_from_the_page": {
+      "defect": "A row of a window counts from the start of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "Some(span.start + row)",
+          "replace": "Some(row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "function": "row_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_leave_the_window": {
+      "defect": "Rows that leave the window are taken for all rows of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "rows.end > span.end - span.start { return None; }",
+          "replace": "rows.end > span.end - span.start { return Some(span.start..span.end); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "function": "rows_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_start_where_the_window_starts": {
+      "defect": "A slice of a window starts where the window starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "Some(span.start + rows.start..",
+          "replace": "Some(span.start.."
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "function": "rows_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_repetitions_are_lent": {
+      "defect": "Rows that reach into the next repetition are lent as the whole page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "if count > width - start { return None; }",
+          "replace": "if count > width - start { return Some(0..width); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "function": "repeated_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repetition_starts_anew": {
+      "defect": "Each slice of a repeated page starts at the first row of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "Some(start..start + count)",
+          "replace": "Some(0..count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "function": "repeated_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_inner_window_is_left_out": {
+      "defect": "A window on a window reads from the outer one.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_window/laws.rs",
+          "find": "Some(inner) => row_below(&inner, row),",
+          "replace": "Some(_) => row_below(span, row),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_window/laws.rs",
+          "function": "a_window_on_a_window_reads_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_row_is_lent_for_any": {
+      "defect": "The first row is lent whatever rows are asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_window/laws.rs",
+          "find": "repeated_rows(page.len(), rows)",
+          "replace": "repeated_rows(page.len(), &(0..1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_window/laws.rs",
+          "function": "a_lent_slice_reads_as_the_repetition",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

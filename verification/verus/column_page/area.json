@@ -116,12 +116,12 @@
       ]
     },
     "a_window_keeps_the_nulls_of_the_whole": {
-      "defect": "A window of rows without the window of its nulls.",
+      "defect": "A window of rows has the nulls of the first rows of the whole.",
       "mutate": [
         {
           "file": "rust/crates/columnar/src/page.rs",
           "find": "Some(valid) => valid.slice(from, to), None => None }",
-          "replace": "Some(valid) => Some(valid), None => None }"
+          "replace": "Some(valid) => valid.slice(0, to - from), None => None }"
         }
       ],
       "expect": [
@@ -451,7 +451,7 @@
         {
           "file": "verification/verus/column_page/laws.rs",
           "function": "a_text_ends_where_the_next_begins",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

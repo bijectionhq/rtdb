@@ -4172,6 +4172,22 @@ verification/verus/column_page/laws.rs	-	verus	keep	r-w4-query	A column is a seq
 verification/verus/column_page/laws.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
 verification/verus/column_page/proof.rs	-	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
 verification/verus/column_page/proof.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
+rust/crates/columnar/src/one_type.rs	one_type	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
+rust/crates/columnar/src/batch.rs	one_type	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	inferred	active
+verification/verus/one_type/area.json	-	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
+verification/verus/one_type/area.json	one_type	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
+verification/verus/one_type/laws.rs	-	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
+verification/verus/one_type/laws.rs	one_type	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
+verification/verus/one_type/proof.rs	-	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
+verification/verus/one_type/proof.rs	one_type	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
+rust/crates/columnar/src/row_window.rs	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
+rust/crates/columnar/src/batch.rs	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	inferred	active
+verification/verus/row_window/area.json	-	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
+verification/verus/row_window/area.json	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
+verification/verus/row_window/laws.rs	-	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
+verification/verus/row_window/laws.rs	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
+verification/verus/row_window/proof.rs	-	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
+verification/verus/row_window/proof.rs	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
 rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/batch.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active

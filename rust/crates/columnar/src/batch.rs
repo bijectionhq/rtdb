@@ -8,6 +8,7 @@ use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execu
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
+use crate::row_window::{repeated_rows, row_below, rows_below};
 use crate::unnest_runs::{UnnestPiece, UnnestRuns};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
@@ -122,7 +123,7 @@ impl RowExpansion {
         match self {
             Self::ApplyOuter(spans) => return spans.outer_range(rows).map(|rows| (0, rows)),
             Self::RepeatEach(1) => {}
-            Self::RepeatPage(width) if rows.len() <= width - start => {}
+            Self::RepeatPage(width) => return repeated_rows(*width, &rows).map(|rows| (0, rows)),
             Self::JoinProbe(runs) if runs.contiguous(&rows) => {}
             Self::PageSpans(spans) if spans.pages.reaches(source, rows.end) => {}
             Self::NullableSpans(spans) if spans.contains(source, rows.end) => {}
@@ -278,11 +279,10 @@ impl SelectedRows {
     pub fn get(&self, row: usize) -> Option<(usize, usize)> {
         match self {
             Self::Picks(cells) => cells.get(row).copied(),
-            Self::Span(rows) => (row < rows.len()).then(|| (0, rows.start + row)),
+            Self::Span(rows) => row_below(rows, row).map(|row| (0, row)),
             Self::Apply(selection) => selection.get(row),
             Self::Expanded { expansion, rows, input } => {
-                if row >= rows.len() { return None; }
-                let cell = expansion.get(rows.start + row);
+                let cell = expansion.get(row_below(rows, row)?);
                 input.as_ref().map_or(Some(cell), |input| input.rows.get(cell.1))
             }
         }
@@ -335,13 +335,13 @@ impl SelectedRows {
     pub fn contiguous(&self, rows: Range<usize>) -> Option<(usize, Range<usize>)> {
         if rows.is_empty() || rows.end > self.len() { return None; }
         match self {
-            Self::Span(span) => Some((0, span.start + rows.start..span.start + rows.end)),
+            Self::Span(span) => rows_below(span, &rows).map(|rows| (0, rows)),
             Self::Picks(cells) => {
                 crate::picks::run_of(cells.get(rows)?)
             }
             Self::Apply(selection) => selection.contiguous(rows),
             Self::Expanded { expansion, rows: span, input } => {
-                let (source, rows) = expansion.contiguous(span.start + rows.start..span.start + rows.end)?;
+                let (source, rows) = expansion.contiguous(rows_below(span, &rows)?)?;
                 match input { Some(input) => input.rows.contiguous(rows), None => Some((source, rows)) }
             }
         }
@@ -1801,16 +1801,17 @@ pub fn readable_list_type(logical: &LogicalType, field: &ArrowField, numeric_uni
     }
 }
 
+/// Scalars whose cells read back as they were written.
+fn stable_scalar(scalar: &ScalarType) -> bool {
+    use ScalarType as S;
+    copyable(scalar) || matches!(scalar, S::F16 | S::DateDay | S::DateMilli | S::Decimal { .. } | S::Time { .. } | S::Duration(_)
+        | S::Interval(_) | S::IntervalMonthDayMicro | S::Keyword | S::Oid | S::RegClass | S::RegProc)
+}
+
 fn stable_values(logical: &LogicalType) -> bool {
     match logical {
         LogicalType::Null | LogicalType::Nothing => true,
-        LogicalType::Scalar(scalar) => copyable(scalar) || matches!(scalar,
-            rtdb_value::logical::ScalarType::F16 | rtdb_value::logical::ScalarType::DateDay | rtdb_value::logical::ScalarType::DateMilli
-            | rtdb_value::logical::ScalarType::Decimal { .. } | rtdb_value::logical::ScalarType::Time { .. }
-            | rtdb_value::logical::ScalarType::Duration(_) | rtdb_value::logical::ScalarType::Interval(_)
-            | rtdb_value::logical::ScalarType::IntervalMonthDayMicro | rtdb_value::logical::ScalarType::Keyword
-            | rtdb_value::logical::ScalarType::Oid
-            | rtdb_value::logical::ScalarType::RegClass | rtdb_value::logical::ScalarType::RegProc),
+        LogicalType::Scalar(scalar) => stable_scalar(scalar),
         LogicalType::Maybe(ty) => stable_values(ty),
         LogicalType::Struct(fields) => fields.values().all(stable_values),
         LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set | ListKind::Map { .. }, element } => {
@@ -1833,13 +1834,7 @@ fn conform_array(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, 
         }
         (LogicalType::Union(legs), LogicalType::Union(expected)) => {
             let kept = legs.iter().all(|leg| match leg {
-                LogicalType::Scalar(scalar) => copyable(scalar) || matches!(scalar,
-            rtdb_value::logical::ScalarType::F16 | rtdb_value::logical::ScalarType::DateDay | rtdb_value::logical::ScalarType::DateMilli
-            | rtdb_value::logical::ScalarType::Decimal { .. } | rtdb_value::logical::ScalarType::Time { .. }
-            | rtdb_value::logical::ScalarType::Duration(_) | rtdb_value::logical::ScalarType::Interval(_)
-            | rtdb_value::logical::ScalarType::IntervalMonthDayMicro | rtdb_value::logical::ScalarType::Keyword
-            | rtdb_value::logical::ScalarType::Oid
-            | rtdb_value::logical::ScalarType::RegClass | rtdb_value::logical::ScalarType::RegProc),
+                LogicalType::Scalar(scalar) => stable_scalar(scalar),
                 LogicalType::Null => true,
                 _ => stable_values(leg) && crate::execution_type(leg) == *leg,
             });
@@ -2173,33 +2168,27 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
 }
 
 pub fn scalar_result_type<'a>(values: impl Iterator<Item = &'a Value>) -> Option<LogicalType> {
-    let mut ty = None;
-    let mut nullable = false;
-    let mut remaining_variable_bytes = i32::MAX as usize;
+    let mut one = crate::one_type::OneType::new();
     for value in values {
-        match value {
-            Value::Utf8(value) => remaining_variable_bytes = remaining_variable_bytes.checked_sub(value.len())?,
-            Value::Keyword(value) => remaining_variable_bytes = remaining_variable_bytes.checked_sub(value.as_str().len())?,
-            Value::Binary(value) => remaining_variable_bytes = remaining_variable_bytes.checked_sub(value.len())?,
-            _ => {}
-        }
-        match value {
-            Value::Null => nullable = true,
+        let bytes = match value {
+            Value::Utf8(value) => value.len(),
+            Value::Keyword(value) => value.as_str().len(),
+            Value::Binary(value) => value.len(),
+            _ => 0,
+        };
+        let cell = match value {
+            Value::Null => None,
             Value::Bool(_) | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_)
             | Value::F16(_) | Value::F32(_) | Value::F64(_) | Value::Utf8(_) | Value::Keyword(_) | Value::Binary(_)
             | Value::Uuid(_) | Value::FixedSizeBinary(_) | Value::Timestamp { .. }
             | Value::DateDay(_) | Value::DateMilli(_) | Value::Duration { .. }
-            | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) | Value::Decimal(_) if packable_decimal(value) => {
-                let next = value.logical_type();
-                match &ty {
-                    Some(ty) if *ty != next => return None,
-                    None => ty = Some(next),
-                    _ => {}
-                }
-            }
+            | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) | Value::Decimal(_) if packable_decimal(value) =>
+                Some(value.logical_type()),
             _ => return None,
-        }
+        };
+        if !one.take(cell, bytes, |a, b| a == b) { return None; }
     }
+    let (ty, nullable) = one.told();
     Some(ty.map_or(LogicalType::Null, |ty: LogicalType| if nullable { ty.maybe() } else { ty }))
 }
 
