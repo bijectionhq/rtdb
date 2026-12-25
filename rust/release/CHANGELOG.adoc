@@ -1090,6 +1090,10 @@ It used to stay in the failed transaction.
 They used to be null.
 After a transaction whose outcome is not known, it gives no row. It used to give the decision of the transaction before that one, which a client could take for the answer that it was missing.
 
+=== A time zone that a node does not know is refused
+
+A statement whose time zone the node cannot read is refused. It used to be answered in UTC without a word, for example by a node that took part of a query from another one with newer time-zone rules.
+
 === A `BEGIN` closes the portals that read before it
 
 Over the PostgreSQL protocol, a portal that was bound to a query outside a transaction could be executed inside a later one.

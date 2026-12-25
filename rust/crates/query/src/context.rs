@@ -178,8 +178,7 @@ pub struct QueryContext {
 }
 
 fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_lang::SessionEnv>> {
-    let zone = rtdb_value::zone::ZoneId::parse(timezone)
-        .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
+    let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
     let session_memory = MemoryBudget::new(32 << 20);
     rtdb_lang::SessionEnv::new(
         zone,

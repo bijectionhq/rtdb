@@ -616,8 +616,7 @@ fn asks(statement: &ControlStatement, options: ControlExecutionOptions) -> Asks 
 }
 
 fn control_session_env(timezone: &str, database: &str, principal: &str) -> Result<Arc<SessionEnv>> {
-    let zone = rtdb_value::zone::ZoneId::parse(timezone)
-        .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
+    let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
     let session_memory = MemoryBudget::new(32 << 20);
     SessionEnv::new(
         zone,
