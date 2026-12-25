@@ -12782,3 +12782,12 @@ verification/verus/date_shift/area.json	-	verus	keep	r-w4-query	A date moved by 
 verification/verus/date_shift/area.json	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
 verification/verus/date_shift/proof.rs	-	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
 verification/verus/date_shift/proof.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
+rust/crates/plan/src/equal_columns.rs	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+rust/crates/plan/src/implied_constants.rs	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+rust/crates/plan/src/rules/equalities.rs	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+verification/verus/implied_constants/area.json	-	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+verification/verus/implied_constants/area.json	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+verification/verus/implied_constants/laws.rs	-	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+verification/verus/implied_constants/laws.rs	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+verification/verus/implied_constants/proof.rs	-	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+verification/verus/implied_constants/proof.rs	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active

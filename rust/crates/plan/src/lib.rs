@@ -53,6 +53,7 @@ mod constants;
 mod equal_columns;
 mod failure_step;
 mod group_filter;
+mod implied_constants;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod join_order;
 mod join_push;

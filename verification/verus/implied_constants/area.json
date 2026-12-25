@@ -1,0 +1,83 @@
+{
+  "summary": "A constant that a column is equal to holds for each other column of its class, so a filter that the planner adds by it leaves out no row.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules/equalities.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::implied_constants::implied": "rust/crates/plan/src/implied_constants.rs",
+    "proof::laws::an_implied_constant_holds": "verification/verus/implied_constants/laws.rs"
+  },
+  "controls": {
+    "a_constant_holds_for_every_column": {
+      "defect": "a = b AND a = 1 also filters c = 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "find": "if at != column && labels[at] == labels[column] {",
+          "replace": "if at != column {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "function": "implied",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_constant_is_that_of_another_equality": {
+      "defect": "a = b AND a = 1 AND c = 2 filters b = 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "find": "found.push((at, by));",
+          "replace": "found.push((at, 0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "function": "implied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_column_is_left_out": {
+      "defect": "A column of the class gains no filter, and the scan reads pages that it could skip.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "find": "while at < labels.len() {\n            if",
+          "replace": "while at + 1 < labels.len() {\n            if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "function": "implied",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_column_of_no_class_has_the_constant": {
+      "defect": "The law holds for a column that has another label.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "find": "    &&& labels[of.0 as int] == labels[known[of.1 as int] as int]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/implied_constants/laws.rs",
+          "function": "an_implied_constant_holds",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

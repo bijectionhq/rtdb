@@ -1,10 +1,10 @@
 //! What the equalities of a condition imply: columns that are equal are equal to the same constants.
 //!
-//! Verus area `equal_columns` proves the classes.
+//! Verus area `equal_columns` proves the classes, and `implied_constants` which columns a constant then holds for.
 
 use std::collections::BTreeMap;
 use rtdb_value::logical::{LogicalType, ScalarType};
-use crate::{BinaryOp, ColumnId, Expr, JoinKind, Relation, RelationNode, Schema, equal_columns};
+use crate::{BinaryOp, ColumnId, Expr, JoinKind, Relation, RelationNode, Schema, equal_columns, implied_constants::implied};
 
 fn exact_equality_type(ty: &LogicalType) -> Option<ScalarType> {
     let ty = match ty { LogicalType::Maybe(inner) => inner, ty => ty };
@@ -73,23 +73,21 @@ impl EqualityClasses {
     }
 }
 
+/// The equalities with a constant that follow from `atoms` and are none of them.
 pub(super) fn equality_constants(atoms: &[Expr], schema: &Schema) -> Vec<Expr> {
     let classes = EqualityClasses::new(atoms, schema);
-    if classes.0.is_empty() { return Vec::new(); }
-    let mut members = BTreeMap::<usize, Vec<_>>::new();
-    for field in schema.fields() {
-        if let Some(class) = classes.class(field.id) { members.entry(class).or_default().push(field); }
-    }
+    let labels: Option<Vec<_>> = schema.fields().iter().map(|field| classes.class(field.id)).collect();
+    // Without an equation no column has a class.
+    let Some(labels) = labels else { return Vec::new() };
+    let known: Vec<_> = atoms.iter().filter_map(constant_equality)
+        .filter_map(|(id, constant)| Some((schema.position(id)?, constant))).collect();
+    let columns: Vec<_> = known.iter().map(|(column, _)| *column).collect();
     let mut derived = Vec::new();
-    let known: Vec<_> = atoms.iter().filter_map(constant_equality).collect();
-    for &(id, constant) in &known {
-        if let Some(class) = classes.class(id).and_then(|class| members.get(&class)) {
-            for field in class {
-                if known.contains(&(field.id, constant)) { continue; }
-                let predicate = Expr::binary(BinaryOp::Eq, field.expression(), constant.clone());
-                if !derived.contains(&predicate) { derived.push(predicate); }
-            }
-        }
+    for (column, by) in implied(&labels, &columns) {
+        let (Some(field), Some((_, constant))) = (schema.fields().get(column), known.get(by)) else { continue };
+        if known.contains(&(column, *constant)) { continue; }
+        let predicate = Expr::binary(BinaryOp::Eq, field.expression(), (*constant).clone());
+        if !derived.contains(&predicate) { derived.push(predicate); }
     }
     derived
 }
