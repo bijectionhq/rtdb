@@ -1411,6 +1411,41 @@ fn numeric_winner_keeps_nan_bits_and_signed_zero_across_input_routes() {
 }
 
 #[test]
+fn an_extremum_over_zeros_and_mixed_numbers_reads_no_row_order() {
+    let execution = execution(8);
+    let extremum = |output: ScalarType, values: &[Value], minimum: bool| {
+        let output = LogicalType::Scalar(output).maybe();
+        let mut state = ScalarAccumulator::default();
+        for value in values {
+            state.scalar_extremum(value, &output, minimum, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
+        }
+        match state.accumulator {
+            ScalarState::F64(value) => value.to_bits(),
+            ScalarState::F32(value) => u64::from(value.to_bits()),
+            ScalarState::Retained(Value::F16(bits), _) => u64::from(bits),
+            _ => panic!("Expected a float"),
+        }
+    };
+    const PAST: i64 = (1 << 53) + 1;
+    for (output, values, minimum, expected) in [
+        // A half float is no numeric cell, so it takes the path of the other values.
+        (ScalarType::F16, [Value::F16(1 << 15), Value::F16(0)], true, 1 << 15),
+        (ScalarType::F16, [Value::F16(1 << 15), Value::F16(0)], false, 0),
+        (ScalarType::F32, [Value::F32(-0.0), Value::F32(0.0)], true, 1 << 31),
+        (ScalarType::F64, [Value::I64(0), Value::F64(-0.0)], true, (-0.0_f64).to_bits()),
+        (ScalarType::F64, [Value::I64(0), Value::F64(-0.0)], false, 0.0_f64.to_bits()),
+        (ScalarType::F64, [Value::I64(PAST), Value::F64((PAST - 1) as f64)], false, (PAST as f64).to_bits()),
+        (ScalarType::F64, [Value::I64(PAST), Value::F64((PAST + 1) as f64)], true, (PAST as f64).to_bits()),
+    ] {
+        let mut values = values.to_vec();
+        for _ in 0..2 {
+            assert_eq!(extremum(output.clone(), &values, minimum), expected, "{values:?}, minimum {minimum}");
+            values.reverse();
+        }
+    }
+}
+
+#[test]
 fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
     use rtdb_columnar::SelectedColumn;
 

@@ -206,6 +206,7 @@
 -- `<`, `<=`, `>`, `>=`, BETWEEN, MIN, MAX, GREATEST, LEAST and a percentile would say it, so they refuse two intervals of which one has months, as they refuse two day-time intervals and two of different types. No plan answers one of them from a sort.
 -- 0.0 and -0.0 are one number: filters, joins, membership tests, groups, set operations and sorts find them equal.
 -- MIN, MAX, LEAST and GREATEST return one of the two: among floats -0.0 is the smaller for all four, whichever came first.
+-- An integer 0 beside floats counts as 0.0 there, so it stands after -0.0.
 -- An ORDER BY of a query and of a window use one order, so both zeros are peers in it, and later keys or the input order decide between them.
 -- Every table of keys is hashed so that two values its equality puts together share a hash.
 -- A group is found by that hash and equality, never by adjacency in a sort order: a text and a keyword of the same bytes are one group and sort apart.

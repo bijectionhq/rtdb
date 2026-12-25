@@ -1,5 +1,5 @@
 use crate::invalid;
-use std::{cmp::Ordering, sync::Arc};
+use std::sync::Arc;
 
 use arrow_array::{cast::AsArray, types::*};
 use arrow_schema::DataType;
@@ -21,8 +21,9 @@ use rtdb_value::{
     junction,
     sum_total,
     logical::{LogicalType, ScalarType, TimeUnit},
-    order::{Direction, compare_values},
+    order::compare_extremum_values,
     percentile,
+    scalar_order,
     value::Value,
     zone::ZoneId,
 };
@@ -106,21 +107,6 @@ impl NumericCell {
             Self::Integer(value) => value as f64,
             Self::Float32(value) => f64::from(value),
             Self::Float64(value) => value,
-        }
-    }
-
-    /// The order MIN and MAX read: integers by value, an integer against a double exactly (verified
-    /// `scalar_order::int_float`, never through a rounded integer), doubles by the key relation.
-    pub fn ordered_compare(self, other: Self) -> Ordering {
-        match (self, other) {
-            (Self::Integer(left), Self::Integer(right)) => left.cmp(&right),
-            (Self::Integer(left), right) => {
-                rtdb_value::scalar_order::int_float(i128::from(left), right.as_f64().to_bits()).into()
-            },
-            (left, Self::Integer(right)) => {
-                Ordering::from(rtdb_value::scalar_order::int_float(i128::from(right), left.as_f64().to_bits())).reverse()
-            },
-            (left, right) => rtdb_value::value::float_order(left.as_f64(), right.as_f64()),
         }
     }
 }
@@ -399,14 +385,17 @@ impl ScalarAccumulator {
 
     pub fn numeric_extremum(&mut self, value: NumericCell, output: &LogicalType, minimum: bool) -> Result<()> {
         use ScalarState as S;
-        let previous = match self.accumulator {
-            S::Empty => None,
-            S::Integer(value) => Some(NumericCell::Integer(value)),
-            S::F32(value) => Some(NumericCell::Float32(value)),
-            S::F64(value) => Some(NumericCell::Float64(value)),
-            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a numeric extremum")),
+        // A column of integers and floats has one type, and each value is cast to it before: an integer 0 is 0.0 there. The
+        // order of floats has -0.0 below 0.0.
+        let order = match (&self.accumulator, value) {
+            (S::Empty, _) => None,
+            (S::Integer(previous), NumericCell::Integer(value)) => Some(scalar_order::integers(value.into(), (*previous).into())),
+            (S::F32(previous), NumericCell::Float32(value)) =>
+                Some(scalar_order::floats(f64::from(value).to_bits(), f64::from(*previous).to_bits())),
+            (S::F64(previous), NumericCell::Float64(value)) => Some(scalar_order::floats(value.to_bits(), previous.to_bits())),
+            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a numeric extremum of the type of its input")),
         };
-        if !replaces(previous.map(|previous| value.ordered_compare(previous).into()), minimum) {
+        if !replaces(order, minimum) {
             return Ok(());
         }
         self.accumulator = match (without_nullability(output), value) {
@@ -479,7 +468,7 @@ impl ScalarAccumulator {
             self.accumulator.retained()
         };
         let order = match previous {
-            Some(previous) => Some(compare_values(&value, previous, Direction::ASC_NULLS_LAST, ZoneId::parse(timezone)?)?.into()),
+            Some(previous) => Some(compare_extremum_values(&value, previous, ZoneId::parse(timezone)?)?.into()),
             None => None,
         };
         if !replaces(order, minimum) { return Ok(()); }

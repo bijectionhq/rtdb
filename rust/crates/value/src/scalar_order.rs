@@ -18,7 +18,7 @@
 //! An integer meets a binary64 value exactly (`int_float`): a NaN is above every integer, the infinities beyond every
 //! integer, and a finite value compares by its exact value, `float_bits::scaled_of` over `2^1074`, so an integer is
 //! never rounded through binary64 (above `2^53`, `2^53 + 1` would round to the double `2^53` and tie with it). Every
-//! mixed integer and double comparison (`OrderKey`, series buckets, the reduction order) decides through it. Lean
+//! mixed integer and double comparison (`OrderKey`, series buckets, a join without keys) decides through it. Lean
 //! `RTDB.Query.Binary64.intFloat` states the same over the decoded bits (`intFloat_decode`, `intFloat_eq_iff`,
 //! `exact_above_2_53`), and link area `scalar_order` proves the spec equal to it.
 //!

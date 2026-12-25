@@ -14,9 +14,45 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::replaces": "rust/crates/value/src/extremum.rs"
+    "proof::production::by_zero": "rust/crates/value/src/extremum.rs",
+    "proof::production::replaces": "rust/crates/value/src/extremum.rs",
+    "proof::production::zeros_are_transitive": "rust/crates/value/src/extremum.rs"
   },
   "controls": {
+    "the_zeros_tie": {
+      "defect": "MIN over 0.0 and -0.0 is the one that comes first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/extremum.rs",
+          "find": "        (Order::Equal, true, false) => Order::Less,",
+          "replace": "        (Order::Equal, true, false) => Order::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/extremum.rs",
+          "function": "by_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_zero_without_a_sign_is_the_smaller": {
+      "defect": "The integer 0 stands before 0.0 and beside -0.0, so the smallest of three depends on their order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/extremum.rs",
+          "find": "    if order != Order::Equal || left_negative == right_negative { order }",
+          "replace": "    if order != Order::Equal || left_negative { order }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/extremum.rs",
+          "function": "by_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tie_replaces": {
       "defect": "A value the order ties with the candidate replaces it.",
       "mutate": [
