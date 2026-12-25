@@ -3,6 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_format::event::Operation;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -124,6 +125,91 @@ pub fn is_closed<E>(ledgers: Result<bool, E>, marked: bool) -> Result<bool, E> {
     if marked { Ok(true) } else { ledgers }
 }
 
+/// What an event of a unit's marker row says, for a reader that goes from the newest one back. A marker closes the unit, and an
+/// erase of the row takes every older event with it. None says that an older event has to tell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    event is Put ==> out == Some(true),
+    event is Erase ==> out == Some(false),
+    out is None <==> event is Delete || event is Redacted,
+))]
+pub fn marker_told<Body, Units>(event: &Operation<Body, Units>) -> Option<bool> {
+    if event.erases_history() { return Some(false); }
+    match event.document() {
+        Some(_) => Some(true),
+        None => None,
+    }
+}
+
+/// Whether an erase closed a unit. The marker row is read only where the ledgers do not name the unit, and an answer of an open
+/// unit needs both: the ledgers say that they do not have it, and the row has no marker that stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(marker, ()),
+    ensures
+        ledgers == Ok::<bool, E>(true) ==> out == Ok::<bool, E>(true),
+        ledgers != Ok::<bool, E>(true) ==> exists|read: Result<Option<bool>, E>| #[trigger] call_ensures(marker, (), read) && match read {
+            Err(error) => out == Err::<bool, E>(error),
+            Ok(told) => out == if told == Some(true) { Ok::<bool, E>(true) } else { ledgers },
+        },
+))]
+pub fn closed_unit<E, F: FnOnce() -> Result<Option<bool>, E>>(ledgers: Result<bool, E>, marker: F) -> Result<bool, E> {
+    if let Ok(true) = ledgers { return ledgers; }
+    let read = marker();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(call_ensures(marker, (), read)); }
+    match read {
+        Err(error) => Err(error),
+        Ok(told) => is_closed(ledgers, match told { Some(marked) => marked, None => false }),
+    }
+}
+
+/// `read`, and None where its refusal says that the answer waits for a look-up. Every other refusal stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|error: &E| #[trigger] call_requires(waits, (error,)),
+    ensures match read {
+        Ok(held) => out == Ok::<Option<T>, E>(Some(held)),
+        Err(error) => match out {
+            Ok(none) => none is None && call_ensures(waits, (&error,), true),
+            Err(same) => same == error && call_ensures(waits, (&error,), false),
+        },
+    },
+))]
+pub fn unless_it_waits<T, E, F: FnOnce(&E) -> bool>(read: Result<T, E>, waits: F) -> Result<Option<T>, E> {
+    match read {
+        Ok(held) => Ok(Some(held)),
+        Err(error) => if waits(&error) { Ok(None) } else { Err(error) },
+    }
+}
+
+/// How an `absent` guard that pins no `_id` seeks its rows.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum GuardSeek {
+    /// The `units` entries of the unit its filter requires, at every place.
+    Units(Vec<u8>),
+    /// The expiry index, at each place and family, where its filter bounds `_expires` above.
+    Expires(Option<i64>, i64),
+    /// The rows at its places ([`rtdb_typed::seek`]), the whole table where it selects every place.
+    Places,
+}
+
+/// The seek of a guard whose filter requires the unit `unit` and bounds the expiry to `ends`, where it does. A seek by unit or
+/// by expiry leaves rows out that only their labels hide, and the judge has to refuse for those. So a `governed` table is sought
+/// by its places.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        GuardSeek::Units(sought) => !governed && unit == Some(sought),
+        GuardSeek::Expires(from, to) => !governed && unit is None && ends == Some((from, to)) && !every_place,
+        GuardSeek::Places => governed || (unit is None && (ends is None || every_place)),
+    },
+))]
+pub fn seek_of(governed: bool, unit: Option<Vec<u8>>, ends: Option<(Option<i64>, i64)>, every_place: bool) -> GuardSeek {
+    if governed { return GuardSeek::Places; }
+    if let Some(unit) = unit { return GuardSeek::Units(unit); }
+    match ends {
+        Some((from, to)) => if every_place { GuardSeek::Places } else { GuardSeek::Expires(from, to) },
+        None => GuardSeek::Places,
+    }
+}
+
 /// What a hold does with one version that carries its unit.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub enum Copied {
@@ -176,6 +262,29 @@ mod tests {
         assert_eq!(copied(None, None, true), Copied::Taken { local: false });
         assert_eq!((copied(None, Some(true), true), copied(None, Some(false), true)), (Copied::Held, Copied::Contradicted));
         assert_eq!(copied(Some(false), None, true), Copied::Contradicted);
+    }
+
+    #[test]
+    fn the_newest_word_on_a_marker_row_counts() {
+        let told = |events: &[Operation<(), ()>]| rtdb_value::walks::find(events.iter(), marker_told);
+        assert_eq!(told(&[Operation::Delete(()), Operation::Put(()), Operation::Erase]), Some(true));
+        assert_eq!(told(&[Operation::Redacted, Operation::Erase, Operation::Put(())]), Some(false));
+        assert_eq!(told(&[Operation::Delete(())]), None);
+    }
+
+    #[test]
+    fn a_marker_row_is_read_only_where_the_ledgers_do_not_name_the_unit() {
+        assert_eq!(closed_unit::<(), _>(Ok(true), || panic!("the row is not needed")), Ok(true));
+        assert_eq!((closed_unit(Err(1), || Ok(Some(true))), closed_unit(Err(1), || Ok(None))), (Ok(true), Err(1)));
+        assert_eq!((closed_unit(Ok(false), || Err(2)), closed_unit(Ok(false), || Ok::<_, i32>(Some(false)))), (Err(2), Ok(false)));
+    }
+
+    #[test]
+    fn a_governed_table_is_sought_by_its_places() {
+        let (unit, ends) = (Some(vec![7]), Some((None, 9)));
+        assert_eq!(seek_of(true, unit.clone(), ends, false), GuardSeek::Places);
+        assert_eq!(seek_of(false, unit, ends, false), GuardSeek::Units(vec![7]));
+        assert_eq!((seek_of(false, None, ends, false), seek_of(false, None, ends, true)), (GuardSeek::Expires(None, 9), GuardSeek::Places));
     }
 
     #[test]

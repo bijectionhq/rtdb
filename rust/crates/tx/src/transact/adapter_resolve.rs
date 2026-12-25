@@ -82,7 +82,8 @@ pub(super) use judgment::recorded_refusal;
 use lowering::reclaim_effects;
 pub(super) use predecessor::Piece;
 pub(super) use predecessor_step::is_closed;
-use predecessor::{GuardSeek, ViewPredecessor, definitions_at};
+use predecessor::{ViewPredecessor, definitions_at};
+use predecessor_step::GuardSeek;
 
 #[cfg(test)]
 use {predecessor::change_keys, replay::check_bound_put};

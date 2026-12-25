@@ -1,5 +1,5 @@
 {
-  "summary": "The steps by which the predecessor of a submission is read. A seek of the expiry index covers every row that ended in the window of a guard, and its filter keeps no other. An edit after the basis of a guard is told or refused, also where it states no position. A unit is closed by its marker or by the ledgers, and a question that the ledgers cannot answer is never taken for an open unit. A hold takes one copy of a version, and none where two readings of it differ.",
+  "summary": "The steps by which the predecessor of a submission is read. A seek of the expiry index covers every row that ended in the window of a guard, and its filter keeps no other. An edit after the basis of a guard is told or refused, also where it states no position. A unit is closed by its marker or by the ledgers, and a question that the ledgers cannot answer is never taken for an open unit. A hold takes one copy of a version, and none where two readings of it differ. An open unit was asked of both the ledgers and the marker row, whose newest word counts. A guard on a table with labels seeks every row at its places.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
@@ -19,7 +19,13 @@
     "proof::laws::a_row_that_ends_in_the_window_is_read": "verification/verus/predecessor_step/laws.rs",
     "proof::laws::a_later_edit_is_told_or_refused": "verification/verus/predecessor_step/laws.rs",
     "proof::laws::a_marked_unit_is_closed_whatever_the_ledgers_answer": "verification/verus/predecessor_step/laws.rs",
-    "proof::laws::a_version_that_was_named_is_not_copied_again": "verification/verus/predecessor_step/laws.rs"
+    "proof::laws::a_version_that_was_named_is_not_copied_again": "verification/verus/predecessor_step/laws.rs",
+    "proof::predecessor_step::marker_told": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::closed_unit": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::unless_it_waits": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::seek_of": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::laws::an_open_unit_was_asked_of_both": "verification/verus/predecessor_step/laws.rs",
+    "proof::laws::a_governed_guard_seeks_every_row_of_its_places": "verification/verus/predecessor_step/laws.rs"
   },
   "controls": {
     "a_seek_stops_before_the_commit": {
@@ -273,6 +279,108 @@
         {
           "file": "verification/verus/predecessor_step/laws.rs",
           "function": "a_version_that_was_named_is_not_copied_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_marker_still_closes": {
+      "defect": "A marker that was erased still closes its unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if event.erases_history() { return Some(false); }",
+          "replace": "if event.erases_history() { return Some(true); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "marker_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_marker_leaves_the_unit_open": {
+      "defect": "A unit is told by the ledgers alone when its marker row cannot be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "        Err(error) => Err(error),\n        Ok(told) => is_closed(",
+          "replace": "        Err(_) => ledgers,\n        Ok(told) => is_closed("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "closed_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_refusal_is_put_off": {
+      "defect": "A refusal that no look-up answers is put off as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if waits(&error) { Ok(None) } else { Err(error) }",
+          "replace": "if waits(&error) { Ok(None) } else { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "unless_it_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_governed_table_is_sought_by_unit": {
+      "defect": "A guard on a table with labels seeks by the unit of its filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "    if governed { return GuardSeek::Places; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "seek_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_question_opens_the_unit": {
+      "defect": "A unit counts as open when the question about it is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "find": "        Ok(closed) => !closed,\n        Err(_) => false,",
+          "replace": "        Ok(closed) => !closed,\n        Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "function": "an_open_unit_was_asked_of_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_governed_guard_is_sought_as_a_free_one": {
+      "defect": "A guard on a table with labels is sought as one on a table without.",
+      "mutate": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "find": "    seek_of(true, unit, ends, every_place)",
+          "replace": "    seek_of(false, unit, ends, every_place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "function": "a_governed_guard_seeks_every_row_of_its_places",
           "category": "postcondition not satisfied"
         }
       ]

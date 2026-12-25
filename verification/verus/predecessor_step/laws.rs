@@ -45,4 +45,23 @@ pub(crate) fn a_version_that_was_named_is_not_copied_again(own: Option<bool>, ab
     copied(own, Some(true), absent)
 }
 
+/// A write takes a unit for open only where the ledgers said that they do not have it and the marker row was read without a marker.
+pub(crate) fn an_open_unit_was_asked_of_both(ledgers: Result<bool, u8>, marker: Result<Option<bool>, u8>) -> (open: bool)
+    ensures open ==> ledgers == Ok::<bool, u8>(false) && (marker matches Ok(told) && told != Some(true)),
+{
+    let out = closed_unit(ledgers, || -> (read: Result<Option<bool>, u8>) ensures read == marker { marker });
+    match out {
+        Ok(closed) => !closed,
+        Err(_) => false,
+    }
+}
+
+/// A row that its label hides is found by the seek of its table, so the judge can refuse the guard for it.
+pub(crate) fn a_governed_guard_seeks_every_row_of_its_places(unit: Option<Vec<u8>>, ends: Option<(Option<i64>, i64)>, every_place: bool)
+    -> (out: GuardSeek)
+    ensures out is Places,
+{
+    seek_of(true, unit, ends, every_place)
+}
+
 }

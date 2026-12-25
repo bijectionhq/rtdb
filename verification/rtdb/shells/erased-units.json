@@ -210,7 +210,7 @@
       ],
       "require": {
         "the rights and the guards of a write are judged before it is told that a unit has to be looked up": "(?s)if_known\\(erased_unit\\(view, &unit\\)\\)\\?.*?None => \\{ predecessor\\.not_known\\.insert\\(unit\\); \\}.*?if_known\\(self\\.load_unit_binding\\(binding, locator, time\\)\\)\\?.*?read_pieces::closed\\(&self\\.erased, &self\\.not_known, &unit\\.to_vec\\(\\), \\|\\| self\\.awaits\\(\\), super::super::db_writer::need_reads\\).*?fn awaits\\(&self\\) -> Anomaly \\{\\s*self\\.awaited\\.get_or_init",
-        "The judge checks the committed family mask before the local marker": "(?s)fn erased_unit\\(view: &View.*?let digest = .*?let in_family = view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if matches!\\(in_family, Ok\\(true\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}.*?is_closed\\(in_family, marked\\)"
+        "The judge checks the committed family mask before the local marker": "(?s)fn erased_unit\\(view: &View.*?let digest = .*?let in_family = view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*closed_unit\\(in_family, \\|\\| \\{\\s*let events = view\\.reads\\.events\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?;"
       }
     },
     {

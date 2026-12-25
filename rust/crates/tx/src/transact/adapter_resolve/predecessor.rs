@@ -1,6 +1,6 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
-use super::{*, predecessor_step::{Copied, copied}, read_pieces};
+use super::{*, predecessor_step::{Copied, GuardSeek, closed_unit, copied, marker_told, seek_of, unless_it_waits}, read_pieces};
 use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
 use rtdb_value::{lookup, walks};
 use crate::transact::left_counts::LeftCounts;
@@ -94,29 +94,10 @@ fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
     ReadKey::Seek { table: table.clone(), lo, hi }
 }
 
-/// How an `absent` guard that pins no `_id` seeks its rows.
-pub(super) enum GuardSeek {
-    /// The `units` entries of the unit its filter requires, at every place.
-    Units(Vec<u8>),
-    /// The expiry index, at each place and family, where its filter bounds `_expires` above.
-    Expires(Option<i64>, i64),
-    /// The rows at its places ([`PlaceSeeks`]), the whole table where it selects every place.
-    Places,
-}
-
 impl GuardSeek {
     pub(super) fn of(predicate: &Predicate, visibility: Option<&Visibility>) -> Self {
-        // A unit or expiry seek would discard governed candidates before the judge
-        // could require visibility. Pinned guards already read their exact keys.
-        if visibility.is_some() { return Self::Places; }
         let filter = predicate.filter.as_ref();
-        if let Some(unit) = filter.and_then(index::sought_unit) {
-            return Self::Units(unit);
-        }
-        match filter.and_then(index::expiry_range) {
-            Some((from, to)) if !predicate.every_place() => Self::Expires(from, to),
-            _ => Self::Places,
-        }
+        seek_of(visibility.is_some(), filter.and_then(index::sought_unit), filter.and_then(index::expiry_range), predicate.every_place())
     }
 }
 
@@ -252,10 +233,7 @@ mod read_tests {
 
 /// `None` where the answer needs a unit that only a page of the closed units knows.
 fn if_known<T>(read: Result<T>) -> Result<Option<T>> {
-    match read {
-        Err(error) if error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => Ok(None),
-        read => read.map(Some),
-    }
+    unless_it_waits(read, |error: &Anomaly| error.code.is(&rtdb_erase_ledger::errors::ERASES_NOT_KNOWN))
 }
 
 /// Where the versions stand that the erases of a batch copy into their holds.
@@ -724,13 +702,10 @@ pub(super) fn read_bound_rows(
 pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
     let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
     let in_family = view.head.snapshot().closes_one([digest]);
-    if matches!(in_family, Ok(true)) {
-        return Ok(true);
-    }
-    let marked = view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter()
-        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .any(|event| matches!(event.operation, StoredOperation::Put(_)));
-    is_closed(in_family, marked)
+    closed_unit(in_family, || {
+        let events = view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?;
+        Ok(walks::find(events.iter(), |event: &StoredEvent| marker_told(&event.operation)))
+    })
 }
 
 impl ViewPredecessor<'_, '_> {
