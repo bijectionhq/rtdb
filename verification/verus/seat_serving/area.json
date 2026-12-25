@@ -9,12 +9,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::serving::Occupant::serves": "rust/crates/writer/src/pipeline/seat/serving.rs",
-    "proof::serving::Phase::writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
-    "proof::serving::Phase::serving_writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
-    "proof::serving::Phase::recovery_cause": "rust/crates/writer/src/pipeline/seat/serving.rs",
-    "proof::serving::Phase::recovering": "rust/crates/writer/src/pipeline/seat/serving.rs",
-    "proof::serving::Phase::recover": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::phase::Occupant::serves": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::phase::Phase::writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::phase::Phase::serving_writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::phase::Phase::recovery_cause": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::phase::Phase::recovering": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::phase::Phase::recover": "rust/crates/writer/src/pipeline/seat/serving.rs",
     "proof::laws::a_failed_writer_keeps_its_seat_and_decides_nothing": "verification/verus/seat_serving/laws.rs",
     "proof::laws::a_later_failure_never_hides_a_reservation": "verification/verus/seat_serving/laws.rs"
   },
