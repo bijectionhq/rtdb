@@ -39,6 +39,10 @@ use super::{OwnWrite, own_write, acts::{DropEvidence, SealOutcome, Unsealed}};
 use super::incident::excludes_dispute;
 use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
+use super::drop_judge_step::{
+    Hidden, Incident, LedgerWord, Ledgers, Ordered, UnderRestore, Unparkable, fits_incident, is_of_ledger, ledger_word, may_precede_commits,
+    names_no_freeze, takes_no_suspension, under_restore,
+};
 use super::end_run::{self, Settlement};
 use super::move_fence::{MoveFence, move_id};
 use super::node_heads::waits_for_counters;
@@ -248,18 +252,16 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
         (PreparedTerminal::HotDrop { predecessor, database, cut, held, incident, evidence }, None, Some(last))
             if database == db && follows(head.version.0, predecessor) && cut == end.0 =>
         {
-            let selected_incident = match (&evidence, incident) {
-                (DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. }, Some(incident)) => {
-                    *version == predecessor && incident.database == db && incident.digest() == *evidence_digest
-                }
-                (DropEvidence::Named { scope: DropScope::Quarantined { .. }, .. }, None) => false,
-                (DropEvidence::Named { scope: DropScope::Ordinary, .. }, incident) => incident.is_none(),
-                // The end of a database no tenant can name carries no operator order to compare.
-                (DropEvidence::Unbound { .. } | DropEvidence::ForkDiscard { .. }, incident) => {
-                    incident.is_none_or(|incident| incident.database == db)
-                }
+            let (ordered, named) = match &evidence {
+                DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. } =>
+                    (Ordered::Quarantine { replaced: *version == predecessor }, Some(evidence_digest)),
+                DropEvidence::Named { scope: DropScope::Ordinary, .. } => (Ordered::Ordinary, None),
+                DropEvidence::Unbound { .. } | DropEvidence::ForkDiscard { .. } => (Ordered::ByNobody, None),
             };
-            if !selected_incident { return Err(terminal_unsettled()); }
+            let kept = incident.map_or(Incident::None, |incident| Incident::Kept {
+                of_this: incident.database == db, named: named == Some(&incident.digest()),
+            });
+            if !fits_incident(ordered, kept) { return Err(terminal_unsettled()); }
             let Some(held) = held else {
                 return if selected.is_none() && last.db == *address && *end == last.predecessor_end() {
                     Ok((evidence, None))
@@ -349,21 +351,9 @@ pub(super) enum ResumeWrite {
     Withdraw,
 }
 
-/// Why no writer can park a `Hot` head, so that a Drop has to end it directly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Unparkable {
-    /// [`only_ends`].
-    LastVersions,
-    /// An erase ledger that every writer of the database reads lost an entry ([`LedgerReads::lost_entry`]).
-    LostEntry,
-    /// Such a ledger lists an entry that cannot be read under a mark at no position ([`LedgerReads::unread_entry`]). It is
-    /// damaged for good, or the order gives up what only a writer could still tell.
-    UnreadEntry,
-}
-
-impl Unparkable {
-    /// Whether an erase ledger keeps every writer from opening. Then the head takes no suspension either.
-    fn is_of_ledger(self) -> bool { matches!(self, Self::LostEntry | Self::UnreadEntry) }
+/// What a reading of [`LedgerReads::unread_entry`] says of the ledgers, once no entry is known to be lost.
+fn unread_ledgers(refused: Option<&Anomaly>) -> Ledgers {
+    refused.map_or(Ledgers::Whole, |refused| Ledgers::Unread { for_good: FailedRead::of(refused).is_final() })
 }
 
 /// Refuses where the ledgers cannot be judged: an outage does not end a head that a writer could still park. An entry that is
@@ -373,10 +363,12 @@ async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>, evi
     if !matches!(&committed.head.value, Head::Hot { .. }) || committed.standing.is_quarantined() { return Ok(None); }
     if only_ends(&committed.head) { return Ok(Some(Unparkable::LastVersions)); }
     if ledgers.lost_entry(db, &committed.head.value).await?.is_some() { return Ok(Some(Unparkable::LostEntry)); }
-    match ledgers.unread_entry(db, &committed.head.value).await? {
-        None => Ok(None),
-        Some(refused) if FailedRead::of(&refused).is_final() || !waits_for_counters(evidence) => Ok(Some(Unparkable::UnreadEntry)),
-        Some(refused) => Err(super::seats::counters_unread(db, refused)),
+    let unread = ledgers.unread_entry(db, &committed.head.value).await?;
+    match (ledger_word(unread_ledgers(unread.as_ref()), !waits_for_counters(evidence)), unread) {
+        (LedgerWord::Opens, _) => Ok(None),
+        (LedgerWord::Never(why), _) => Ok(Some(why)),
+        (LedgerWord::NotNow, Some(refused)) => Err(super::seats::counters_unread(db, refused)),
+        (LedgerWord::NotNow, None) => Err(terminal_unsettled()),
     }
 }
 
@@ -388,9 +380,8 @@ fn order_may_precede_commits(
 ) -> bool {
     let DropEvidence::Named { record, .. } = evidence else { return false };
     let read_holds = record.origin.scope_epoch.is_some() || record.holds.fence_told().is_some();
-    unparkable.is_some_and(Unparkable::is_of_ledger) && read_holds
-        && matches!(committed.standing.writer_admission(), WriterAdmission::Serving { .. })
-        && (tail.is_some() || committed.sealed_at != committed.writer_epoch)
+    let suspended = matches!(committed.standing.writer_admission(), WriterAdmission::Suspended { .. });
+    may_precede_commits(unparkable, suspended, read_holds, tail.is_some(), committed.sealed_at != committed.writer_epoch)
 }
 
 /// A Drop that was judged over the head in `committed`, for the acts that end it there.
@@ -761,9 +752,8 @@ impl PoolHeads {
     ) -> Result<bool> {
         if self.never_opens(db, version, ledgers).await? { return Ok(true); }
         let Some(committed) = self.read(db).await?.filter(|committed| committed.version() == version) else { return Ok(false) };
-        Ok(ledgers.unread_entry(db, &committed.head.value).await?.is_some_and(|unread| {
-            FailedRead::of(&unread).is_final() || !waits_for_counters(evidence)
-        }))
+        let unread = ledgers.unread_entry(db, &committed.head.value).await?;
+        Ok(matches!(ledger_word(unread_ledgers(unread.as_ref()), !waits_for_counters(evidence)), LedgerWord::Never(_)))
     }
 
     /// Judges a Drop of `db` over the head at `version`, and marks the suspension it was judged over as relied on. From then
@@ -806,16 +796,11 @@ impl PoolHeads {
             WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.version)),
             WriterAdmission::Serving { .. } => (None, None),
         };
-        // A suspension that stands over a lost entry keeps its own epoch and fence, and an order names those.
-        let barred = committed.standing.is_quarantined() || match unparkable {
-            Some(Unparkable::LastVersions) => true,
-            Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => suspended.is_none(),
-            None => false,
-        };
-        if unparkable.is_some_and(Unparkable::is_of_ledger) && suspended.is_none()
-            && (record.origin.scope_epoch.is_some_and(|named| named != committed.writer_epoch)
-                || record.holds.fence_told().is_some_and(|told| told.fence.is_some()))
-        {
+        let barred = takes_no_suspension(committed.standing.is_quarantined(), unparkable, suspended.is_some());
+        if names_no_freeze(
+            unparkable, suspended.is_some(), record.origin.scope_epoch.is_some_and(|named| named != committed.writer_epoch),
+            record.holds.fence_told().is_some_and(|told| told.fence.is_some()),
+        ) {
             return Err(self.order_precedes_commits(db, committed.writer_epoch));
         }
         // Nothing reads or suspends a head that a restore hides. So only a refusal tells the suspension that an order over it names.
@@ -864,27 +849,35 @@ impl PoolHeads {
             Unfinishable::LostEraseEntry
         } else {
             let unread = ledgers.unread_entry(db, &base.head.value).await?;
-            if unread.as_ref().is_some_and(|unread| gives_up_counters || FailedRead::of(unread).is_final()) {
+            if matches!(ledger_word(unread_ledgers(unread.as_ref()), gives_up_counters), LedgerWord::Never(_)) {
                 Unfinishable::UnreadEraseEntry
             } else {
-                match (rtdb_writer::HiddenReceipt::read(ledgers.store, ledgers.domain, &hidden).await, lost) {
-                    (Err(_), _) if gives_up_counters => Unfinishable::UnreadReceipt { retry: hidden.retry },
-                    (Err(error), _) => return Err(super::seats::counters_unread(db, error)),
-                    (Ok(rtdb_writer::HiddenReceipt::Unreadable), _) => Unfinishable::UnreadableReceipt { retry: hidden.retry },
-                    (Ok(rtdb_writer::HiddenReceipt::Stamp), Some(evidence)) => {
+                let receipt = rtdb_writer::HiddenReceipt::read(ledgers.store, ledgers.domain, &hidden).await;
+                let read = match &receipt {
+                    Err(_) => Hidden::Unread,
+                    Ok(rtdb_writer::HiddenReceipt::Unreadable) => Hidden::Unreadable,
+                    Ok(rtdb_writer::HiddenReceipt::Stamp) => Hidden::Stamp { lost: lost.is_some() },
+                    Ok(rtdb_writer::HiddenReceipt::Settles) => Hidden::Settles,
+                };
+                let retry = hidden.retry;
+                match (under_restore(read, unread.is_none(), damaged.is_some(), gives_up_counters), receipt, lost, unread, damaged) {
+                    (UnderRestore::Finishable, ..) => return Ok(None),
+                    (UnderRestore::UnreadReceipt, ..) => Unfinishable::UnreadReceipt { retry },
+                    (UnderRestore::UnreadableReceipt, ..) => Unfinishable::UnreadableReceipt { retry },
+                    (UnderRestore::LostStamp, _, Some(evidence), ..) => {
                         self.require_lost_stamp(db, &hidden, evidence).await?;
                         Unfinishable::LostStamp { evidence: evidence.clone() }
                     }
-                    (Ok(rtdb_writer::HiddenReceipt::Stamp), None) | (Ok(rtdb_writer::HiddenReceipt::Settles), _) => match (unread, damaged) {
-                        (Some(unread), _) => return Err(super::seats::counters_unread(db, unread)),
-                        (None, Some(code)) if gives_up_counters =>
-                            Unfinishable::DamagedBase { retry: hidden.retry, code: code.to_owned() },
-                        (None, Some(code)) => return Err(super::seats::counters_unread(db, Anomaly::from_code(
-                            rtdb_writer::errors::RESTORE_EVIDENCE,
-                            format!("a restore hides its head, and what the restore has to be finished from is damaged or gone ({code})"),
-                        ))),
-                        (None, None) => return Ok(None),
-                    },
+                    (UnderRestore::DamagedBase, _, _, _, Some(code)) => Unfinishable::DamagedBase { retry, code: code.to_owned() },
+                    (UnderRestore::AskReceipt, Err(unread), ..) | (UnderRestore::AskLedgers, _, _, Some(unread), _) =>
+                        return Err(super::seats::counters_unread(db, unread)),
+                    (UnderRestore::AskOwner, _, _, _, Some(code)) => return Err(super::seats::counters_unread(db, Anomaly::from_code(
+                        rtdb_writer::errors::RESTORE_EVIDENCE,
+                        format!("a restore hides its head, and what the restore has to be finished from is damaged or gone ({code})"),
+                    ))),
+                    // The contract of the step leaves none of these.
+                    (UnderRestore::LostStamp | UnderRestore::DamagedBase | UnderRestore::AskReceipt | UnderRestore::AskLedgers
+                        | UnderRestore::AskOwner, ..) => return Err(terminal_unsettled()),
                 }
             }
         };
@@ -960,7 +953,7 @@ impl PoolHeads {
         let committed = self.expect(db, version).await?;
         let Head::Hot { genesis, .. } = &committed.head.value else { return Ok(false) };
         let unparkable = unparkable(db, &committed, ledgers, evidence).await?;
-        if !unparkable.is_some_and(Unparkable::is_of_ledger) { return Ok(false); }
+        if !is_of_ledger(unparkable) { return Ok(false); }
         let (_, tail) = fenced_tail(&self.log(db), db, &SegmentRef::new(genesis.clone())).await?;
         Ok(order_may_precede_commits(&committed, unparkable, evidence, tail.as_ref()))
     }

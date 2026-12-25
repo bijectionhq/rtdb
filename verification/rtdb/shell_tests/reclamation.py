@@ -1938,7 +1938,8 @@ class ReclamationShellTests(ShellCase):
             ("a drop is refused by the verified step unless its hold decision carries the fence of the suspension",
              "!drop_fence_step(told.fence.map(|at| at.0), told.read.map(|at| at.0), fence.map(|at| at.0), barred)", "false"),
             ("a drop is refused by the verified step unless it names the writer that the suspension froze",
-             "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => suspended.is_none(),", "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => true,"),
+             "takes_no_suspension(committed.standing.is_quarantined(), unparkable, suspended.is_some())",
+             "takes_no_suspension(committed.standing.is_quarantined(), unparkable, false)"),
             ("an ordered drop without a writer epoch is refused before its receipt", "            record.require_writer()?;\n", ""),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))

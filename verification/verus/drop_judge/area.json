@@ -1,0 +1,178 @@
+{
+  "summary": "When a Drop may end a head that no writer can park. An erase ledger that only fails now is no reason, unless the owner's statement gives up what a writer could still tell. Over a head that nobody can suspend, an order names the epoch of the head and no fence, and it is void as soon as that epoch may have committed. A restore that somebody may still finish keeps its database. The record of an End over the last segment is read only with the order for the very incident that it carries.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/pool_heads.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::drop_judge_step::ledger_word": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::drop_judge_step::is_of_ledger": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::drop_judge_step::takes_no_suspension": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::drop_judge_step::names_no_freeze": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::drop_judge_step::may_precede_commits": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::drop_judge_step::under_restore": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::drop_judge_step::fits_incident": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::laws::an_outage_ends_nothing": "verification/verus/drop_judge/laws.rs",
+    "proof::laws::an_order_without_a_freeze_misses_no_commit": "verification/verus/drop_judge/laws.rs",
+    "proof::laws::a_suspension_is_named_where_one_stands": "verification/verus/drop_judge/laws.rs",
+    "proof::laws::a_restore_that_can_be_finished_keeps_its_database": "verification/verus/drop_judge/laws.rs",
+    "proof::laws::another_incident_is_refused": "verification/verus/drop_judge/laws.rs"
+  },
+  "controls": {
+    "an_outage_ends_a_head": {
+      "defect": "An outage of the key home ends a database that a writer could still park.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "if for_good || gives_up { LedgerWord::Never(Unparkable::UnreadEntry) } else { LedgerWord::NotNow }",
+          "replace": "LedgerWord::Never(Unparkable::UnreadEntry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "ledger_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_ledger_bars_nobody": {
+      "defect": "An entry that cannot be read does not count as a ledger that keeps every writer out.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "    matches!(unparkable, Some(Unparkable::LostEntry | Unparkable::UnreadEntry))",
+          "replace": "    matches!(unparkable, Some(Unparkable::LostEntry))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "is_of_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspension_is_passed_over": {
+      "defect": "An order that names the epoch of the head passes although a suspension stands with another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => !suspended,",
+          "replace": "Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "takes_no_suspension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_order_with_a_lost_fence_passes": {
+      "defect": "An order that carries the fence of an ended suspension passes over a head that nobody froze.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "!suspended && (names_other_epoch || names_fence)\n}",
+          "replace": "!suspended && names_other_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "names_no_freeze",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_segment_is_forgotten": {
+      "defect": "The epoch committed in a segment before this one, and the order that may precede those commits passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "read_holds && !suspended && (tail || rolled)\n}",
+          "replace": "read_holds && !suspended && tail\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "may_precede_commits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_receipt_ends_the_database": {
+      "defect": "A receipt that is only not read now ends the database under its restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "if gives_up { UnderRestore::UnreadReceipt } else { UnderRestore::AskReceipt }",
+          "replace": "UnderRestore::UnreadReceipt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "under_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "damage_needs_no_statement": {
+      "defect": "A failed try to finish a restore ends the database, and nobody gave up what is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "            } else if gives_up {\n                UnderRestore::DamagedBase\n            } else {\n                UnderRestore::AskOwner\n            }",
+          "replace": "            } else {\n                UnderRestore::DamagedBase\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "under_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantine_ends_without_its_incident": {
+      "defect": "An End over a quarantined head is read although its record carries no incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "(Ordered::Quarantine { .. }, Incident::None) => false,",
+          "replace": "(Ordered::Quarantine { .. }, Incident::None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "fits_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_incident_of_another_database_fits": {
+      "defect": "The record of an End carries the incident of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "(Ordered::ByNobody, Incident::Kept { of_this, .. }) => of_this,",
+          "replace": "(Ordered::ByNobody, Incident::Kept { .. }) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "fits_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

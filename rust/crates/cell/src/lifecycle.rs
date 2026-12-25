@@ -15,6 +15,7 @@ pub mod copy_export;
 pub mod desk;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod dispute;
+mod drop_judge_step;
 mod drop_park_step;
 mod end_run;
 pub mod equivocation;
