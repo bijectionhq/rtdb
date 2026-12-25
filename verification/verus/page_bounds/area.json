@@ -101,6 +101,11 @@
         {
           "file": "rust/crates/format/src/page_bounds.rs",
           "function": "number_bounds",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "number_bounds",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -152,6 +157,11 @@
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "with",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "with",
           "category": "precondition not satisfied"
         }
       ]
@@ -169,7 +179,7 @@
         {
           "file": "rust/crates/format/src/page_bounds.rs",
           "function": "count_present",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -186,7 +196,7 @@
         {
           "file": "rust/crates/format/src/page_bounds.rs",
           "function": "count_present",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

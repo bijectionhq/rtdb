@@ -453,7 +453,7 @@
         {
           "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
           "function": "paired",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -1236,6 +1236,11 @@
           "file": "rust/crates/geometry/src/predicates/places.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "reaches",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -1253,6 +1258,11 @@
           "file": "rust/crates/geometry/src/float.rs",
           "function": "may_be_nearer",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "may_be_nearer",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -1303,7 +1313,17 @@
         {
           "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
           "function": "add",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "add",
+          "category": "loop invariant not satisfied"
+        },
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "add",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -1398,7 +1418,7 @@
         {
           "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
           "find": "    while at < run.len() {\n        ids[from + at] = run[at];",
-          "replace": "    while at + 1 < run.len() {\n        ids[from + at] = run[at];"
+          "replace": "    while at < run.len().saturating_sub(1) {\n        ids[from + at] = run[at];"
         }
       ],
       "expect": [
@@ -1483,7 +1503,7 @@
         {
           "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
           "find": "impl<S> Search<S> {\n    /// Nothing was given and nothing passed over yet.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures forall|item: usize| !(#[trigger] out.seen(item)), forall|id: usize| !(#[trigger] out.refused(id)),\n    ))]\n    pub(crate) fn new(steer: S) -> Self {\n        Search {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty())),",
-          "replace": "impl<S> Search<S> {\n    /// Nothing was given and nothing passed over yet.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures forall|item: usize| !(#[trigger] out.seen(item)), forall|id: usize| !(#[trigger] out.refused(id)),\n    ))]\n    pub(crate) fn new(steer: S) -> Self {\n        Search {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::full())),"
+          "replace": "impl<S> Search<S> {\n    /// Nothing was given and nothing passed over yet.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures forall|item: usize| !(#[trigger] out.seen(item)), forall|id: usize| !(#[trigger] out.refused(id)),\n    ))]\n    pub(crate) fn new(steer: S) -> Self {\n        Search {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty().insert(0))),"
         }
       ],
       "expect": [
@@ -1500,7 +1520,7 @@
         {
           "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
           "find": "        Pairs {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty())),",
-          "replace": "        Pairs {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::full())),"
+          "replace": "        Pairs {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty().insert((0, 0)))),"
         }
       ],
       "expect": [
@@ -1593,6 +1613,11 @@
           "file": "verification/verus/box_tree/laws.rs",
           "function": "an_accepted_boundary_is_sought",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "an_accepted_boundary_is_sought",
+          "category": "precondition not satisfied"
         }
       ]
     },

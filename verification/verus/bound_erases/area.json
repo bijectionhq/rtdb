@@ -12,9 +12,9 @@
   ],
   "required_functions": {
     "proof::mark_compare::marks_are_ordered": "rust/crates/fold-core/src/erasure/mark_compare.rs",
-    "proof::mark_compare::EraseMark::eq": "rust/crates/fold-core/src/erasure/mark_compare.rs",
-    "proof::mark_compare::EraseMark::partial_cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
-    "proof::mark_compare::EraseMark::cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::mark_step::EraseMark::eq": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::mark_step::EraseMark::partial_cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::mark_step::EraseMark::cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
     "proof::bind_step::lies_in": "rust/crates/fold-core/src/erasure/bind_step.rs",
     "proof::bind_step::name_shared": "rust/crates/fold-core/src/erasure/bind_step.rs",
     "proof::bind_step::Binding::one_more_entry": "rust/crates/fold-core/src/erasure/bind_step.rs",
@@ -336,7 +336,7 @@
         {
           "file": "verification/verus/bound_erases/laws.rs",
           "function": "an_inherited_entry_does_not_outlive_its_erase",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },

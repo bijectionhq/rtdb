@@ -12,6 +12,7 @@ use rtdb_value::{lex_native, truth::Relation};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const BYTE_BOUND_PREFIX: usize = 64;
 
 #[cfg(verus_keep_ghost)]

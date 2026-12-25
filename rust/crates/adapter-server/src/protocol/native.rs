@@ -771,13 +771,16 @@ fn lower_mutations(
                 }))
             }
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
-            Some(Op::Erase(erase)) => erase.whole().map_err(field_refused).and_then(|()| Ok(tx::Mutation::Erase(tx::EraseUnits {
-                units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
-                    .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
-                permit: permit(&erase.permit_digest)?,
-                hold: limit_of("erase.spared", carried::erase_hold(erase)).map_err(field_refused)?.map(lower_hold).transpose()?,
-                requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
-            }))),
+            Some(Op::Erase(erase)) => {
+                erase.whole().map_err(field_refused)?;
+                Ok(tx::Mutation::Erase(tx::EraseUnits {
+                    units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
+                        .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
+                    permit: permit(&erase.permit_digest)?,
+                    hold: limit_of("erase.spared", carried::erase_hold(erase)).map_err(field_refused)?.map(lower_hold).transpose()?,
+                    requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
+                }))
+            }
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
             Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),

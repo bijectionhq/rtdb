@@ -24,14 +24,14 @@
     "proof::laws::one_bound_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::laws::the_judge_asks_with_lawful_keys": "verification/verus/named_keys/laws.rs",
     "proof::at_order::instants_are_ordered": "rust/crates/typed/src/bound/timeline/at_order.rs",
-    "proof::at_order::At::eq": "rust/crates/typed/src/bound/timeline/at_order.rs",
-    "proof::at_order::At::partial_cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
-    "proof::at_order::At::cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
+    "proof::scan::At::eq": "rust/crates/typed/src/bound/timeline/at_order.rs",
+    "proof::scan::At::partial_cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
+    "proof::scan::At::cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
     "proof::laws::one_instant_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::timestamp_order::times_are_ordered": "rust/crates/value/src/timestamp_order.rs",
-    "proof::timestamp_order::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
-    "proof::timestamp_order::Timestamp::partial_cmp": "rust/crates/value/src/timestamp_order.rs",
-    "proof::timestamp_order::Timestamp::cmp": "rust/crates/value/src/timestamp_order.rs",
+    "proof::timestamp::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
+    "proof::timestamp::Timestamp::partial_cmp": "rust/crates/value/src/timestamp_order.rs",
+    "proof::timestamp::Timestamp::cmp": "rust/crates/value/src/timestamp_order.rs",
     "proof::laws::one_time_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::laws::the_earlier_of_two_caps_holds": "verification/verus/named_keys/laws.rs",
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
@@ -98,6 +98,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_table_is_found_and_no_other",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/named_keys/laws.rs",
           "function": "one_table_is_found_and_no_other",
@@ -200,6 +205,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "the_judge_asks_with_lawful_keys",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/named_keys/laws.rs",
           "function": "the_judge_asks_with_lawful_keys",
@@ -400,7 +410,7 @@
         {
           "file": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
           "find": "ensures N::obeys_eq_spec() ==> looks_up_node(",
-          "replace": "ensures !N::obeys_eq_spec() ==> looks_up_node("
+          "replace": "ensures false ==> looks_up_node("
         }
       ],
       "expect": [

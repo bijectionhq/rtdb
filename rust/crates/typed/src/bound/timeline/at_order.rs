@@ -19,7 +19,7 @@ use vstd::{
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn instant_order(a: At, b: At) -> Ordering {
+pub open spec fn instant_order(a: At, b: At) -> Ordering {
     if a.0 < b.0 { Ordering::Less } else if a.0 > b.0 { Ordering::Greater } else { Ordering::Equal }
 }
 

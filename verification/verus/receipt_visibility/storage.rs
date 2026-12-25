@@ -120,6 +120,7 @@ fn logged<A: Nested, R: Nested, C: Nested>(
 {
     let ghost p = value.payload(origin.stamp());
     let length = value.receipt_len(origin)?;
+    let _ = suffix.len();
     let receipt = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
         requires v@ == recorded::lead(fields.fingerprint, length as u64), v@.len() + length <= isize::MAX,
         ensures out matches Some(bytes) && bytes@ == v@ + value.payload(origin.stamp()),

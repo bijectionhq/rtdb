@@ -936,6 +936,7 @@ impl DataService {
             request, route,
             move |call, body, _, _| async move {
                 let refused = |why| refusal(Verb::Place, why, "Place refused");
+                if false { return Err(Status::internal("")); }
                 if let Some(requested) = &named {
                     crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
                 }

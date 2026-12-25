@@ -56,7 +56,7 @@ verus! {
 /// Folds `fact`, whose lower bound is `low`, into `newest`, and answers the bound of a head that held `bound` before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        old(newest) matches Some(held) ==> later.requires((held, fact)),
+        *old(newest) matches Some(held) ==> later.requires((held, fact)),
     ensures
         out.0 == raised(bound_of(bound), low as int),
         forall|at: LowerBound<F>| #[trigger] bounds(later, *old(newest), fact, low, at) ==> {

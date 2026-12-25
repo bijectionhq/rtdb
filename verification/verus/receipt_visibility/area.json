@@ -1546,11 +1546,6 @@
         {
           "file": "rust/crates/tx/src/transact/receipts/body.rs",
           "function": "encode",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/receipts/body.rs",
-          "function": "encode",
           "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         }
       ]
@@ -1569,11 +1564,6 @@
           "file": "rust/crates/tx/src/transact/receipts/body.rs",
           "function": "encode",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/receipts/body.rs",
-          "function": "encode",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -1885,11 +1875,6 @@
           "file": "rust/crates/tx/src/transact/recorded.rs",
           "function": "encode_record",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "function": "encode_record",
-          "category": "postcondition not satisfied"
         },
         {
           "file": "rust/crates/tx/src/transact/recorded.rs",

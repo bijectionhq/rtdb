@@ -2317,21 +2317,23 @@ impl<'a> CollectionRecords<'a> {
         end
     }
 
-    async fn update_key_leases(
-        &self, database: Uuid, update: impl Fn(&mut RetiredKeyLeases) -> Result<()>,
-    ) -> Result<()> {
-        let key = &CollectionKey::RetiredKeyLeases { database }.encode()?;
-        let mut backoff = self.store.cas_backoff();
-        for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
-            backoff.wait().await;
-            match self.run_lease_edit_once(database, key, &update).await {
-                Ok(()) => return Ok(()),
-                Err(lease_edit_run::Unfinished::Moved) => {}
-                Err(lease_edit_run::Unfinished::Sealed) => break,
-                Err(other) => return Err(lease_edit_error(other)),
+    fn update_key_leases<'b>(
+        &'b self, database: Uuid, update: impl Fn(&mut RetiredKeyLeases) -> Result<()> + Send + Sync + 'b,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'b>> {
+        Box::pin(async move {
+            let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
+            let mut backoff = self.store.cas_backoff();
+            for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
+                backoff.wait().await;
+                match self.run_lease_edit_once(database, &key, &update).await {
+                    Ok(()) => return Ok(()),
+                    Err(lease_edit_run::Unfinished::Moved) => {}
+                    Err(lease_edit_run::Unfinished::Sealed) => break,
+                    Err(other) => return Err(lease_edit_error(other)),
+                }
             }
-        }
-        Err(rtdb_log::log_error(Refusal::Busy))
+            Err(rtdb_log::log_error(Refusal::Busy))
+        })
     }
 
     /// Carries out one act of [`lease_edit_run`] on the row at `key`. An error says nothing of whether a write landed.

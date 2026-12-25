@@ -251,10 +251,10 @@ pub(crate) fn lineage_holds_present(
 
 /// Computes the next disposal pass timestamp from current wall time and pace without overflow.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    i64::MIN as int <= now_micros as int + pace_micros as int && now_micros as int + pace_micros as int <= i64::MAX as int
-        ==> out as int == now_micros as int + pace_micros as int,
-    now_micros as int + pace_micros as int > i64::MAX as int ==> out == i64::MAX,
-    now_micros as int + pace_micros as int < i64::MIN as int ==> out == i64::MIN,
+    i64::MIN <= now_micros + pace_micros && now_micros + pace_micros <= i64::MAX
+        ==> out == now_micros + pace_micros,
+    now_micros + pace_micros > i64::MAX ==> out == i64::MAX,
+    now_micros + pace_micros < i64::MIN ==> out == i64::MIN,
 ))]
 pub(crate) fn next_disposal_micros(now_micros: i64, pace_micros: i64) -> i64 {
     if pace_micros >= 0 {

@@ -171,6 +171,8 @@ pub(super) fn clip(west: f64, east: f64, from: f64, to: f64) -> Vec<(f64, f64)> 
                     let k = choose|k: int| 0 <= k < before.len() && (#[trigger] before[k]).0.ieee_le(x) && x.ieee_le(before[k].1);
                     assert(parts@[k] == before[k]);
                 } else {
+                    crate::float::ordered_are_numbers(west, x);
+                    crate::float::ordered_are_numbers(x, east);
                     in_order(low, x, high);
                     in_order(west, x, east);
                     assert(parts@[before.len() as int] == (low, high));

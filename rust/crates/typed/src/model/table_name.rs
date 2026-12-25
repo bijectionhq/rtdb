@@ -78,19 +78,27 @@ pub proof fn names_are_ordered()
     }
 }
 
+/// The equality and ordering specs of `TableName`.
+pub proof fn table_name_specs(x: TableName, y: TableName)
+    ensures
+        x.eq_spec(&y) == one_name(x, y),
+        x.partial_cmp_spec(&y) == Some(name_order(x, y)),
+        x.cmp_spec(&y) == name_order(x, y),
+{}
+
 impl orders::PartialEqSpecImpl for TableName {
     open spec fn obeys_eq_spec() -> bool { true }
-    open spec fn eq_spec(&self, other: &Self) -> bool { one_name(*self, *other) }
+    closed spec fn eq_spec(&self, other: &Self) -> bool { one_name(*self, *other) }
 }
 
 impl orders::PartialOrdSpecImpl for TableName {
     open spec fn obeys_partial_cmp_spec() -> bool { true }
-    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(name_order(*self, *other)) }
+    closed spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(name_order(*self, *other)) }
 }
 
 impl orders::OrdSpecImpl for TableName {
     open spec fn obeys_cmp_spec() -> bool { true }
-    open spec fn cmp_spec(&self, other: &Self) -> Ordering { name_order(*self, *other) }
+    closed spec fn cmp_spec(&self, other: &Self) -> Ordering { name_order(*self, *other) }
 }
 
 }

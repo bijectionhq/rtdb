@@ -73,7 +73,7 @@ impl DataService {
                 let held = run(
                     &admitted,
                     call.attachment().owner_counter_page(
-                        body.owner,
+                        owner,
                         body.writer_epoch,
                         due_through,
                         after.as_ref(),

@@ -465,7 +465,7 @@ mod tests {
             0.02,
             0.5,
         )];
-        for length in [1.0, 10.0, 100.0, 3_000.0, 100_000.0] {
+        for length in [1.0_f64, 10.0, 100.0, 3_000.0, 100_000.0] {
             let end = length * metre;
             let aside = (0.02 * length).min(0.4) * metre;
             let ahead = (0.1 * length).min(5.0) * metre;

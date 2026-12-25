@@ -20,13 +20,13 @@ pub struct Span {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn net(changes: Seq<int>) -> int
+    pub open spec fn net(changes: Seq<int>) -> int
         decreases changes.len()
     {
         if changes.len() == 0 { 0 } else { net(changes.drop_last()) + changes.last() }
     }
 
-    pub(crate) open spec fn high(changes: Seq<int>) -> int
+    pub open spec fn high(changes: Seq<int>) -> int
         decreases changes.len()
     {
         if changes.len() <= 1 { net(changes) } else {
@@ -36,7 +36,7 @@ verus! {
     }
 
     impl Span {
-        pub(crate) open spec fn of(self, changes: Seq<int>) -> bool {
+        pub open spec fn of(self, changes: Seq<int>) -> bool {
             &&& changes.len() > 0
             &&& self.points == changes.len()
             &&& self.net == net(changes)

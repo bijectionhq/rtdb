@@ -36,19 +36,24 @@ pub proof fn times_are_ordered()
     assert forall|a: Timestamp, b: Timestamp| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a == b by {}
 }
 
+/// The comparison spec of `Timestamp` is `time_order`.
+pub proof fn time_cmp_is_order(a: Timestamp, b: Timestamp)
+    ensures a.cmp_spec(&b) == time_order(a, b),
+{}
+
 impl orders::PartialEqSpecImpl for Timestamp {
     open spec fn obeys_eq_spec() -> bool { true }
-    open spec fn eq_spec(&self, other: &Self) -> bool { self.0 == other.0 }
+    closed spec fn eq_spec(&self, other: &Self) -> bool { self.0 == other.0 }
 }
 
 impl orders::PartialOrdSpecImpl for Timestamp {
     open spec fn obeys_partial_cmp_spec() -> bool { true }
-    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(time_order(*self, *other)) }
+    closed spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(time_order(*self, *other)) }
 }
 
 impl orders::OrdSpecImpl for Timestamp {
     open spec fn obeys_cmp_spec() -> bool { true }
-    open spec fn cmp_spec(&self, other: &Self) -> Ordering { time_order(*self, *other) }
+    closed spec fn cmp_spec(&self, other: &Self) -> Ordering { time_order(*self, *other) }
 }
 
 }

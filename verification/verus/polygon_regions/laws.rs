@@ -95,6 +95,7 @@ fn admitted_holes_are_apart<E>(
     let mut check = PolygonCheck::new(count);
     loop
         invariant
+            1 <= i < count, 1 <= j < count, i != j,
             check.valid(),
             check.count() == count,
             forall|h: int| #[trigger] check.shell_checked(h) ==> cuts_shell@(h),
@@ -114,7 +115,12 @@ fn admitted_holes_are_apart<E>(
             RingCheck::InShell(h) => match in_shell(h) { Ok(v) => v, Err(e) => return Err(e) },
             RingCheck::Near(h, g) => match near(h, g) { Ok(v) => v, Err(e) => return Err(e) },
             RingCheck::Apart(h, g) => match apart_check(h, g) { Ok(v) => v, Err(e) => return Err(e) },
-            RingCheck::Done(None) => return Ok(true),
+            RingCheck::Done(None) => {
+                proof {
+                    if j < i { assert(check.pair_checked(i, j)); } else { assert(check.pair_checked(j, i)); }
+                }
+                return Ok(true);
+            }
             RingCheck::Done(Some(_)) => return Ok(false),
         };
         check.advance(answer);
@@ -210,6 +216,7 @@ fn one_point_of_each_ring_tells_all<P>(touch: bool, first: Rel, other: Rel, insi
 }
 
 /// A place on a trajectory is in at most one of the merged spans.
+#[verifier::rlimit(15)]
 fn a_place_is_in_one_span(ranges: &[(usize, usize)], Ghost(place): Ghost<int>, Ghost(i): Ghost<int>, Ghost(j): Ghost<int>) -> (out: Vec<(usize, usize)>)
     requires
         forall|i: int| 0 <= i < ranges@.len() ==> (#[trigger] ranges@[i]).0 <= ranges@[i].1,
@@ -218,7 +225,13 @@ fn a_place_is_in_one_span(ranges: &[(usize, usize)], Ghost(place): Ghost<int>, G
         0 <= i < out@.len() && 0 <= j < out@.len() && out@[i].0 <= place <= out@[i].1 && out@[j].0 <= place <= out@[j].1 ==> i == j,
 {
     let out = merged(ranges);
-    assert(apart(out@));
+    proof {
+        assert(apart(out@));
+        if 0 <= i < out@.len() && 0 <= j < out@.len() {
+            if i < j { assert(out@[i].1 < out@[j].0); }
+            else if j < i { assert(out@[j].1 < out@[i].0); }
+        }
+    }
     out
 }
 

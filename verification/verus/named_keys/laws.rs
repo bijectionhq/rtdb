@@ -2,10 +2,11 @@ use crate::{
     bound_key::{BoundKey, bounds_are_ordered, one_bound}, byte_order_keys::byte_strings_are_ordered, lookup::at,
     at_order::instants_are_ordered, scan::At, table_name::{TableName, names_are_ordered, one_name}, text_order::texts_are_ordered,
     snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, live_by_node, lookup_by_node}, tighter_limit::tighter_limit, timestamp::Timestamp,
-    timestamp_order::times_are_ordered,
+    timestamp_order::{time_cmp_is_order, times_are_ordered},
 };
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use vstd::{laws_cmp::{group_laws_cmp, obeys_cmp, obeys_cmp_concrete_eq}, prelude::*};
+use vstd::{laws_cmp::{group_laws_cmp, obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::cmp::OrdSpec};
 
 verus! {
 
@@ -13,7 +14,12 @@ verus! {
 pub fn one_table_is_found_and_no_other(held: TableName, value: u64, key: &TableName) -> (out: Option<u64>)
     ensures out == if one_name(held, *key) { Some(value) } else { None::<u64> },
 {
-    proof { names_are_ordered(); }
+    proof {
+        names_are_ordered();
+        assert((held.cmp_spec(key) == Ordering::Equal) <==> one_name(held, *key)) by {
+            names_are_ordered();
+        }
+    }
     let ghost given = held;
     let mut map: BTreeMap<TableName, u64> = BTreeMap::new();
     let _replaced = map.insert(held, value);
@@ -74,6 +80,11 @@ pub open spec fn admits(cap: Option<Timestamp>, at: i64) -> bool { cap matches S
 pub fn the_earlier_of_two_caps_holds(left: Option<Timestamp>, right: Option<Timestamp>) -> (out: Option<Timestamp>)
     ensures forall|at: i64| #[trigger] admits(out, at) == (admits(left, at) && admits(right, at)),
 {
+    proof {
+        if let (Some(a), Some(b)) = (left, right) {
+            time_cmp_is_order(a, b);
+        }
+    }
     tighter_limit(left, right)
 }
 

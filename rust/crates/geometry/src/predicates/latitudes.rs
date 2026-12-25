@@ -111,7 +111,7 @@ pub(super) fn meridian_meets(abreast: bool, from: f64, to: f64, south: f64, nort
         ordered_are_numbers(south, north);
         if shared(from, to, south, north) {
             let y = choose|y: f64| #[trigger] between(from, to, y) && south.ieee_le(y) && y.ieee_le(north);
-            if from.ieee_le(y) { in_order(low, from, y); in_order(y, to, high); } else { in_order(low, to, y); in_order(y, from, high); }
+            if from.ieee_le(y) && y.ieee_le(to) { in_order(low, from, y); in_order(y, to, high); } else { in_order(low, to, y); in_order(y, from, high); }
             in_order(low, y, north);
             in_order(south, y, high);
         }

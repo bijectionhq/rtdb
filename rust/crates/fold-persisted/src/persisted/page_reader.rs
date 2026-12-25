@@ -2008,7 +2008,7 @@ async fn versions_where(
 pub async fn trie_events_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()> + Send,
 ) -> Result<()> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
     visit_routed(routed, memory, cancellation, selected, put_columns, None, visit).await
@@ -2018,7 +2018,7 @@ pub async fn trie_events_in(
 pub(super) async fn trie_rows_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>,
-    visit: impl FnMut(&EventBatch, usize) -> Result<()>,
+    visit: impl FnMut(&EventBatch, usize) -> Result<()> + Send,
 ) -> Result<()> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
     visit_routed_rows(routed, memory, cancellation, selected, None, None, None, None, PrefetchConfig::default(), visit).await
@@ -2093,7 +2093,7 @@ pub async fn trie_events_in_with_zone_map(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     filter: &ZoneMapFilter<'_>, stats: Option<&mut ZoneMapPruningStats>,
-    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()> + Send,
 ) -> Result<()> {
     trie_events_in_with_zone_map_prefetch(
         storage, memory, cancellation, slug, trie, selected, put_columns, filter, stats,
@@ -2109,7 +2109,7 @@ pub async fn trie_events_in_with_zone_map_prefetch(
     slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     filter: &ZoneMapFilter<'_>, stats: Option<&mut ZoneMapPruningStats>,
     prefetch: PrefetchConfig,
-    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()> + Send,
 ) -> Result<()> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
     visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, prefetch, visit).await
@@ -2118,7 +2118,7 @@ pub async fn trie_events_in_with_zone_map_prefetch(
 pub(super) async fn visit_routed(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    learning: Option<&mut super::point_routes::Learning>, visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    learning: Option<&mut super::point_routes::Learning>, visit: impl FnMut(super::StoredEvent) -> Result<()> + Send,
 ) -> Result<()> {
     visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, learning, None, None, PrefetchConfig::default(), visit).await
 }
@@ -2131,7 +2131,7 @@ pub(super) async fn visit_routed_with_zone_map_prefetch(
     zone_map_filter: Option<&ZoneMapFilter<'_>>,
     stats: Option<&mut ZoneMapPruningStats>,
     prefetch: PrefetchConfig,
-    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    mut visit: impl FnMut(super::StoredEvent) -> Result<()> + Send,
 ) -> Result<()> {
     visit_routed_rows(
         routed, memory, cancellation, selected, put_columns, learning, zone_map_filter, stats, prefetch,
@@ -2140,46 +2140,48 @@ pub(super) async fn visit_routed_with_zone_map_prefetch(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn visit_routed_rows(
-    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    mut learning: Option<&mut super::point_routes::Learning>,
-    zone_map_filter: Option<&ZoneMapFilter<'_>>,
-    mut stats: Option<&mut ZoneMapPruningStats>,
+pub(super) fn visit_routed_rows<'a>(
+    routed: RoutedPages, memory: &'a Arc<MemoryBudget>, cancellation: &'a tokio_util::sync::CancellationToken,
+    selected: super::read_set::EventSelection<'a>, put_columns: Option<&'a [String]>,
+    mut learning: Option<&'a mut super::point_routes::Learning>,
+    zone_map_filter: Option<&'a ZoneMapFilter<'a>>,
+    mut stats: Option<&'a mut ZoneMapPruningStats>,
     prefetch: PrefetchConfig,
-    mut visit: impl FnMut(&EventBatch, usize) -> Result<()>,
-) -> Result<()> {
-    use super::read_set::EventSelection;
-    let mut routed = routed;
-    if let Some(filter) = zone_map_filter {
-        routed.prune_by_zone_map(filter, stats.as_deref_mut());
-    }
-    let points = match selected {
-        EventSelection::Span(lo, hi) => lo == hi,
-        EventSelection::Selected(_) => true,
-        EventSelection::Intervals { iids, .. } => iids != [(Iid::MIN, Iid::MAX)],
-    };
-    if points && routed.membership.is_some() {
-        let mut evidence = learning.take();
-        let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
-        routed.retain_matching(memory, check, |block| {
-            if let Some(route) = &mut evidence { route.observe_block(block); }
-            match selected {
-                EventSelection::Span(lo, hi) => block.meets(lo, hi),
-                EventSelection::Selected(keys) => block.intersects(keys),
-                EventSelection::Intervals { iids, .. } => iids.iter().any(|&(lo, hi)| block.meets(lo, hi)),
-            }
-        }).await?;
-    }
-    visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |page, events| {
-        let iids = events.iids()?;
-        for row in 0..events.len() {
-            let iid = iids.get(row)?;
-            if let Some(route) = &mut learning { route.observe(iid); }
-            if selected.meets(iid, iid) { visit(events, row).map_err(|error| crate::unread_cell::on_page(error, page))?; }
+    mut visit: impl FnMut(&EventBatch, usize) -> Result<()> + Send + 'a,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+    Box::pin(async move {
+        use super::read_set::EventSelection;
+        let mut routed = routed;
+        if let Some(filter) = zone_map_filter {
+            routed.prune_by_zone_map(filter, stats.as_deref_mut());
         }
-        Ok(())
-    }).await
+        let points = match selected {
+            EventSelection::Span(lo, hi) => lo == hi,
+            EventSelection::Selected(_) => true,
+            EventSelection::Intervals { iids, .. } => iids != [(Iid::MIN, Iid::MAX)],
+        };
+        if points && routed.membership.is_some() {
+            let mut evidence = learning.take();
+            let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
+            routed.retain_matching(memory, check, |block| {
+                if let Some(route) = &mut evidence { route.observe_block(block); }
+                match selected {
+                    EventSelection::Span(lo, hi) => block.meets(lo, hi),
+                    EventSelection::Selected(keys) => block.intersects(keys),
+                    EventSelection::Intervals { iids, .. } => iids.iter().any(|&(lo, hi)| block.meets(lo, hi)),
+                }
+            }).await?;
+        }
+        visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |page, events| {
+            let iids = events.iids()?;
+            for row in 0..events.len() {
+                let iid = iids.get(row)?;
+                if let Some(route) = &mut learning { route.observe(iid); }
+                if selected.meets(iid, iid) { visit(events, row).map_err(|error| crate::unread_cell::on_page(error, page))?; }
+            }
+            Ok(())
+        }).await
+    })
 }
 
 /// Decodes the routed pages in their order, and reads ahead of `visit` where the file allows it.

@@ -108,13 +108,13 @@ pub(crate) fn way_in_parts(west: f64, east: f64) -> Vec<(f64, f64)> {
         },
 ))]
 pub(crate) fn box_has(area: Bounds, x: f64, y: f64) -> bool {
-    if !at_most(area[1], y) || !at_most(y, area[3]) {
-        return false;
-    }
     let south = lowered(0.0, POLE);
     let west = lowered(0.0, HALF_TURN);
     #[cfg(verus_keep_ghost)]
     proof! { assert(south_pole(south) && western_end(west)); }
+    if !at_most(area[1], y) || !at_most(y, area[3]) {
+        return false;
+    }
     spanned(area[0], area[2], x)
         || at_most(POLE, y)
         || at_most(y, south)

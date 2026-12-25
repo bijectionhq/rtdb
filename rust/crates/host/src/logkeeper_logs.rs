@@ -905,7 +905,8 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                     .await
                     .map_err(ReadRangeError::KeeperRefused)?;
                 for (source, seq) in local {
-                    delivered.entry(source).and_modify(|s| *s = (*s).max(seq)).or_insert(seq);
+                    let next = delivered.get(&source).copied().map_or(seq, |s| s.max(seq));
+                    delivered.insert(source, next);
                 }
             }
             RangePageEnd::More {

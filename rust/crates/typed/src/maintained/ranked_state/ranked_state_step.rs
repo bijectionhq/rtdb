@@ -10,7 +10,7 @@ use vstd::prelude::*;
 /// Decision on entering `MaintainedRankedState::step_page`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum PageGate {
+pub enum PageGate {
     Poisoned,
     Restored,
     Proceed,
@@ -19,7 +19,7 @@ pub(super) enum PageGate {
 /// Decision after stepping all commit groups and measuring retained bytes.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum FingerprintVerdict {
+pub enum FingerprintVerdict {
     Quiet,
     Changed,
 }
@@ -27,7 +27,7 @@ pub(super) enum FingerprintVerdict {
 /// Decision when tightening `RankedSeedSession::max_bytes`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum TightenVerdict {
+pub enum TightenVerdict {
     Keep(u64),
     ClearAndRefuse(u64),
 }
@@ -35,7 +35,7 @@ pub(super) enum TightenVerdict {
 /// Clearness verdict for a row entering a maintained ranked operator.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum ClearRowVerdict {
+pub enum ClearRowVerdict {
     Clear,
     ErasureInvalidated,
     IndexVersionChanged,
@@ -44,7 +44,7 @@ pub(super) enum ClearRowVerdict {
 /// Action for the next row in a ranked seed page once `items_len` hits `target`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum SeedItemAction {
+pub enum SeedItemAction {
     SetCutoffAndDone,
     Admit,
 }
@@ -52,7 +52,7 @@ pub(super) enum SeedItemAction {
 /// Continuation action at the end of a ranked seed page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum SeedContinuation {
+pub enum SeedContinuation {
     AlreadyDone,
     FetchNext,
     Exhausted,
@@ -61,7 +61,7 @@ pub(super) enum SeedContinuation {
 /// Partner row capacity decision during partner seeding.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum PartnerCapacity {
+pub enum PartnerCapacity {
     Admit,
     Degrade,
 }
@@ -69,7 +69,7 @@ pub(super) enum PartnerCapacity {
 /// Partner page continuation decision after ingesting a partner page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum PartnerResume {
+pub enum PartnerResume {
     Complete,
     Continue,
     Degrade,
@@ -78,7 +78,7 @@ pub(super) enum PartnerResume {
 /// Snapshot materialization mode for a joined ranked watch.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum JoinedSnapshotMode {
+pub enum JoinedSnapshotMode {
     Full,
     GuardLeftOnly,
 }
@@ -86,7 +86,7 @@ pub(super) enum JoinedSnapshotMode {
 /// Coarse join-key column category for compatibility checking.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum KeyColumnKind {
+pub enum KeyColumnKind {
     Id,
     Utf8Id,
     Place,
@@ -96,7 +96,7 @@ pub(super) enum KeyColumnKind {
 /// Version check result for a single-index spatial operator.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum VersionGate {
+pub enum VersionGate {
     Ok,
     Poisoned,
     Changed,
@@ -109,7 +109,7 @@ pub(super) enum VersionGate {
         !poisoned && restored ==> out is Restored,
         !poisoned && !restored ==> out is Proceed,
 ))]
-pub(super) fn decide_page_gate(poisoned: bool, restored: bool) -> PageGate {
+pub fn decide_page_gate(poisoned: bool, restored: bool) -> PageGate {
     if poisoned {
         PageGate::Poisoned
     } else if restored {
@@ -125,7 +125,7 @@ pub(super) fn decide_page_gate(poisoned: bool, restored: bool) -> PageGate {
         (!any_changed || same_fingerprint) ==> out is Quiet,
         (any_changed && !same_fingerprint) ==> out is Changed,
 ))]
-pub(super) fn decide_fingerprint_verdict(any_changed: bool, same_fingerprint: bool) -> FingerprintVerdict {
+pub fn decide_fingerprint_verdict(any_changed: bool, same_fingerprint: bool) -> FingerprintVerdict {
     if !any_changed || same_fingerprint {
         FingerprintVerdict::Quiet
     } else {
@@ -142,7 +142,7 @@ pub(super) fn decide_fingerprint_verdict(any_changed: bool, same_fingerprint: bo
             && (retained <= bound ==> out == TightenVerdict::Keep(bound))
         }),
 ))]
-pub(super) fn decide_tighten_ceiling(current_max: u64, next_max: u64, retained: u64) -> TightenVerdict {
+pub fn decide_tighten_ceiling(current_max: u64, next_max: u64, retained: u64) -> TightenVerdict {
     let bound = if current_max <= next_max { current_max } else { next_max };
     if retained > bound {
         TightenVerdict::ClearAndRefuse(bound)
@@ -158,7 +158,7 @@ pub(super) fn decide_tighten_ceiling(current_max: u64, next_max: u64, retained: 
         !has_units && (!is_always_valid || has_expiry) ==> out is IndexVersionChanged,
         !has_units && is_always_valid && !has_expiry ==> out is Clear,
 ))]
-pub(super) fn check_clear_row_verdict(
+pub fn check_clear_row_verdict(
     has_units: bool,
     is_always_valid: bool,
     has_expiry: bool,
@@ -176,7 +176,7 @@ pub(super) fn check_clear_row_verdict(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (pages_fetched < max_pages),
 ))]
-pub(super) fn admits_seed_page(pages_fetched: usize, max_pages: usize) -> bool {
+pub fn admits_seed_page(pages_fetched: usize, max_pages: usize) -> bool {
     pages_fetched < max_pages
 }
 
@@ -186,7 +186,7 @@ pub(super) fn admits_seed_page(pages_fetched: usize, max_pages: usize) -> bool {
         current_len == target ==> out is SetCutoffAndDone,
         current_len != target ==> out is Admit,
 ))]
-pub(super) fn seed_item_action(current_len: usize, target: usize) -> SeedItemAction {
+pub fn seed_item_action(current_len: usize, target: usize) -> SeedItemAction {
     if current_len == target {
         SeedItemAction::SetCutoffAndDone
     } else {
@@ -201,7 +201,7 @@ pub(super) fn seed_item_action(current_len: usize, target: usize) -> SeedItemAct
         !done && has_resume ==> out is FetchNext,
         !done && !has_resume ==> out is Exhausted,
 ))]
-pub(super) fn seed_continuation(done: bool, has_resume: bool) -> SeedContinuation {
+pub fn seed_continuation(done: bool, has_resume: bool) -> SeedContinuation {
     if done {
         SeedContinuation::AlreadyDone
     } else if has_resume {
@@ -217,7 +217,7 @@ pub(super) fn seed_continuation(done: bool, has_resume: bool) -> SeedContinuatio
         (total_rows >= max_total || fanout >= max_fanout) ==> out is Degrade,
         (total_rows < max_total && fanout < max_fanout) ==> out is Admit,
 ))]
-pub(super) fn partner_row_capacity(
+pub fn partner_row_capacity(
     total_rows: usize,
     max_total: usize,
     fanout: usize,
@@ -237,7 +237,7 @@ pub(super) fn partner_row_capacity(
         has_resume && total_rows >= max_total ==> out is Degrade,
         has_resume && total_rows < max_total ==> out is Continue,
 ))]
-pub(super) fn partner_resume_action(has_resume: bool, total_rows: usize, max_total: usize) -> PartnerResume {
+pub fn partner_resume_action(has_resume: bool, total_rows: usize, max_total: usize) -> PartnerResume {
     if !has_resume {
         PartnerResume::Complete
     } else if total_rows >= max_total {
@@ -252,7 +252,7 @@ pub(super) fn partner_resume_action(has_resume: bool, total_rows: usize, max_tot
     ensures out == (order_len > 0 && all_ascending && !is_place_key
         && pair_limit > 0 && max_fanout > 0 && max_total > 0),
 ))]
-pub(super) fn partner_repair_supported(
+pub fn partner_repair_supported(
     order_len: usize,
     all_ascending: bool,
     is_place_key: bool,
@@ -272,7 +272,7 @@ pub(super) fn partner_repair_supported(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (legs_len >= 2 && legs_len <= max_components && limit > 0 && limit <= max_limit),
 ))]
-pub(super) fn fused_bounds_valid(
+pub fn fused_bounds_valid(
     legs_len: usize,
     max_components: usize,
     limit: usize,
@@ -289,7 +289,7 @@ pub(super) fn fused_bounds_valid(
         || ((left is Id || left is Place) && right is Utf8Id)
     ),
 ))]
-pub(super) fn join_key_kinds_compatible(left: KeyColumnKind, right: KeyColumnKind) -> bool {
+pub fn join_key_kinds_compatible(left: KeyColumnKind, right: KeyColumnKind) -> bool {
     !matches!(
         (left, right),
         (KeyColumnKind::Utf8Id, KeyColumnKind::Id | KeyColumnKind::Place)
@@ -301,7 +301,7 @@ pub(super) fn join_key_kinds_compatible(left: KeyColumnKind, right: KeyColumnKin
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (exhausted && items_len <= limit),
 ))]
-pub(super) fn single_leg_join_eligible(exhausted: bool, items_len: usize, limit: usize) -> bool {
+pub fn single_leg_join_eligible(exhausted: bool, items_len: usize, limit: usize) -> bool {
     exhausted && items_len <= limit
 }
 
@@ -311,7 +311,7 @@ pub(super) fn single_leg_join_eligible(exhausted: bool, items_len: usize, limit:
         (partner_complete && left_complete && !left_truncated && has_output) ==> out is Full,
         !(partner_complete && left_complete && !left_truncated && has_output) ==> out is GuardLeftOnly,
 ))]
-pub(super) fn joined_snapshot_mode(
+pub fn joined_snapshot_mode(
     partner_complete: bool,
     left_complete: bool,
     left_truncated: bool,
@@ -331,7 +331,7 @@ pub(super) fn joined_snapshot_mode(
         !poisoned && versions_len == 1 && matches_first ==> out is Ok,
         !poisoned && !(versions_len == 1 && matches_first) ==> out is Changed,
 ))]
-pub(super) fn check_spatial_version(poisoned: bool, versions_len: usize, matches_first: bool) -> VersionGate {
+pub fn check_spatial_version(poisoned: bool, versions_len: usize, matches_first: bool) -> VersionGate {
     if poisoned {
         VersionGate::Poisoned
     } else if versions_len == 1 && matches_first {
@@ -348,7 +348,7 @@ pub(super) fn check_spatial_version(poisoned: bool, versions_len: usize, matches
         max_answer_rows > 0 ==> out >= 1,
         current < max_total && (max_total - current) < max_answer_rows ==> out as int == max_total as int - current as int + 1,
 ))]
-pub(super) fn remaining_partner_page_limit(
+pub fn remaining_partner_page_limit(
     max_total: usize,
     current: usize,
     max_answer_rows: usize,
@@ -365,7 +365,7 @@ pub(super) fn remaining_partner_page_limit(
         read_target > held_items ==> out as int == read_target as int - held_items as int,
         read_target <= held_items ==> out == 1,
 ))]
-pub(super) fn remaining_window_rows(read_target: usize, held_items: usize) -> usize {
+pub fn remaining_window_rows(read_target: usize, held_items: usize) -> usize {
     if read_target > held_items { read_target - held_items } else { 1 }
 }
 
@@ -373,7 +373,7 @@ pub(super) fn remaining_window_rows(read_target: usize, held_items: usize) -> us
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (target_scale == held_scale && held_prec <= target_prec),
 ))]
-pub(super) fn decimal_holds_all(
+pub fn decimal_holds_all(
     target_prec: u8,
     target_scale: u8,
     held_prec: u8,
@@ -386,7 +386,7 @@ pub(super) fn decimal_holds_all(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (same_table && !valid_time && !expires && all_fields_present),
 ))]
-pub(super) fn partner_describe_eligible(
+pub fn partner_describe_eligible(
     same_table: bool,
     valid_time: bool,
     expires: bool,
@@ -399,6 +399,6 @@ pub(super) fn partner_describe_eligible(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (!has_router && exact && requires_exact),
 ))]
-pub(super) fn vector_served_exact(has_router: bool, exact: bool, requires_exact: bool) -> bool {
+pub fn vector_served_exact(has_router: bool, exact: bool, requires_exact: bool) -> bool {
     !has_router && exact && requires_exact
 }

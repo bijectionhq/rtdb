@@ -174,7 +174,7 @@ impl Fields {
                 #[trigger] submessage::writer(write, prefix(length as u64), payload)
             implies
                 payload matches Some(p) && p.len() == length
-                && bytes@ == frame(p, self) && bytes@.len() == size(length as u64, self)
+                && bytes@ == frame(p, self) && bytes@.len() == self::size(length as u64, self)
             by {
                 assert(call_ensures(write, (before_write,), Some(written)));
                 assert(payload is Some);

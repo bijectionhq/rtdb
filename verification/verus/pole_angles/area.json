@@ -67,6 +67,11 @@
           "file": "rust/crates/geometry/src/topology/poles.rs",
           "function": "counted_once",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "function": "counted_once",
+          "category": "precondition not satisfied"
         }
       ]
     },

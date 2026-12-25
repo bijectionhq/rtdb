@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 
 use crate::model::TableName;
 #[cfg(verus_keep_ghost)]
-use crate::model::table_name::{name_order, names_are_ordered, one_name, two_names};
+use crate::model::table_name::{name_order, names_are_ordered, one_name, table_name_specs, two_names};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::{
     byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},
@@ -74,6 +74,7 @@ pub proof fn bounds_are_ordered()
     assert(obeys_cmp::<(TableName, String, Vec<u8>)>());
     let parts = |bound: BoundKey| (bound.table, bound.index, bound.scope);
     assert forall|x: BoundKey, y: BoundKey| #[trigger] x.eq_spec(&y) == parts(x).eq_spec(&parts(y)) by {
+        table_name_specs(x.table, y.table);
         assert(x.table.eq_spec(&y.table) == one_name(x.table, y.table));
         assert(x.index.eq_spec(&y.index) == (x.index@ == y.index@));
         assert(x.scope.eq_spec(&y.scope) == (x.scope@ == y.scope@)) by {
@@ -83,11 +84,13 @@ pub proof fn bounds_are_ordered()
         }
     }
     assert forall|x: BoundKey, y: BoundKey| #[trigger] x.partial_cmp_spec(&y) == parts(x).partial_cmp_spec(&parts(y)) by {
+        table_name_specs(x.table, y.table);
         assert(x.table.partial_cmp_spec(&y.table) == Some(name_order(x.table, y.table)));
         assert(x.index.partial_cmp_spec(&y.index) == Some(text_order(x.index@, y.index@)));
         assert(x.scope.partial_cmp_spec(&y.scope) == Some(byte_order(x.scope@, y.scope@)));
     }
     assert forall|x: BoundKey, y: BoundKey| #[trigger] x.cmp_spec(&y) == parts(x).cmp_spec(&parts(y)) by {
+        table_name_specs(x.table, y.table);
         assert(x.table.cmp_spec(&y.table) == name_order(x.table, y.table));
         assert(x.index.cmp_spec(&y.index) == text_order(x.index@, y.index@));
         assert(x.scope.cmp_spec(&y.scope) == byte_order(x.scope@, y.scope@));
@@ -100,17 +103,17 @@ pub proof fn bounds_are_ordered()
 
 impl orders::PartialEqSpecImpl for BoundKey {
     open spec fn obeys_eq_spec() -> bool { true }
-    open spec fn eq_spec(&self, other: &Self) -> bool { one_bound(*self, *other) }
+    closed spec fn eq_spec(&self, other: &Self) -> bool { one_bound(*self, *other) }
 }
 
 impl orders::PartialOrdSpecImpl for BoundKey {
     open spec fn obeys_partial_cmp_spec() -> bool { true }
-    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(bound_order(*self, *other)) }
+    closed spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(bound_order(*self, *other)) }
 }
 
 impl orders::OrdSpecImpl for BoundKey {
     open spec fn obeys_cmp_spec() -> bool { true }
-    open spec fn cmp_spec(&self, other: &Self) -> Ordering { bound_order(*self, *other) }
+    closed spec fn cmp_spec(&self, other: &Self) -> Ordering { bound_order(*self, *other) }
 }
 
 }

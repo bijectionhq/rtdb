@@ -256,6 +256,7 @@ fn an_arc_is_found_where_it_goes(
         }
         let (i, k) = choose|i: int, k: int| 0 <= i < p.len() && 0 <= k < tries@.len() && meet(#[trigger] p[i], #[trigger] tries@[k]);
         assert(p[i] == held@[from + i] && owners@[from + i] == a);
+        assert(meet((held, owners, tries).0@[from + i], (held, owners, tries).2@[k]));
     }
     (held, owners, tries)
 }

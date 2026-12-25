@@ -5,7 +5,7 @@ use rtdb_cell::head_access::fork_attachable::ForkAttachable;
 use rtdb_cell_records::records::fork_step::AttachTold;
 use rtdb_trust::authorization::DirectoryRead;
 
-use super::{BoundHeads, covers};
+use super::{BoundHeads, covers, reach_step::CellRead};
 use crate::protocol::{Outcome as Reply, decode::cell::DecodedForkAttachable, lifecycle::refusal};
 use crate::protocol::proto::{Empty, ForkAttachState, refusal::Reason};
 

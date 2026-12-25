@@ -379,29 +379,32 @@ impl UnitStore {
     /// Sends the original stored bytes of an object that a checked recovery image reaches, once they are the bytes that the
     /// object's name records. Bytes that are not are never sent, and only a whole copy of an earlier shipment then holds
     /// the object. A sealed family retains its existing unit header and ciphertext.
-    pub async fn ship_recovery_object(&self, reached: &Reached) -> Result<Shipment> {
-        let Reached { key, recorded } = reached;
-        let Some(history) = &self.recovery_history else {
-            return self.require_local_history(key).await.map(|()| Shipment::Held);
-        };
-        if !KeyFamily::of(key)?.ships_to_recovery() {
-            return Err(Error::InvalidKey(key.to_string()));
-        }
-        let Some(stored) = found(self.inner.read_object(key, ObjectRead::Fresh, &self.read_ctx.current()).await)? else {
-            return Ok(Shipment::Missing(Error::MissingObject(key.to_string()).into()));
-        };
-        match self.hold_to_record(key, recorded, &stored).await {
-            Ok(()) => {
-                let shipment = self.send_copy(history.as_ref(), key, stored).await?;
-                if matches!(shipment, Shipment::Held) { self.sent.add(reached); }
-                Ok(shipment)
+    pub fn ship_recovery_object<'a>(&'a self, reached: &'a Reached) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Shipment>> + Send + 'a>> {
+        Box::pin(async move {
+            let Reached { key, recorded } = reached;
+            let Some(history) = &self.recovery_history else {
+                return self.require_local_history(key).await.map(|()| Shipment::Held);
+            };
+            if !KeyFamily::of(key)?.ships_to_recovery() {
+                return Err(Error::InvalidKey(key.to_string()));
             }
-            Err(error) if unlike_record(&error) => {
-                let error = self.damaged.found(key, StoredKind::Object, error.into());
-                Ok(if self.copy_is_recorded(history.as_ref(), key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) })
+            let read_ctx = self.read_ctx.current();
+            let Some(stored) = found(self.inner.read_object(key, ObjectRead::Fresh, &read_ctx).await)? else {
+                return Ok(Shipment::Missing(Error::MissingObject(key.to_string()).into()));
+            };
+            match self.hold_to_record(key, recorded, &stored).await {
+                Ok(()) => {
+                    let shipment = self.send_copy(history.as_ref(), key, stored).await?;
+                    if matches!(shipment, Shipment::Held) { self.sent.add(reached); }
+                    Ok(shipment)
+                }
+                Err(error) if unlike_record(&error) => {
+                    let error = self.damaged.found(key, StoredKind::Object, error.into());
+                    Ok(if self.copy_is_recorded(history.as_ref(), key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) })
+                }
+                Err(error) => Err(error),
             }
-            Err(error) => Err(error),
-        }
+        })
     }
 
     /// Whether this process saw the copy of `reached` arrive whole. `false` says nothing: another process may have sent it.
@@ -480,12 +483,14 @@ impl UnitStore {
     /// something else.
     async fn open_what_is_left(&self, key: &ObjectKey, sealed: &[u8]) -> Result<()> {
         let header = UnitHeader::parse(key, sealed)?;
-        let truncated = || Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() };
-        if sealed.len() as u64 != header.sealed_length() { return Err(truncated()); }
+        if sealed.len() as u64 != header.sealed_length() {
+            return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
+        }
         let (keyring, lease) = match self.range_lease(key, header.seal).await {
             Err(Error::KeyPunctured { .. }) => return Ok(()),
             leased => leased?,
         };
+        let truncated = || Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() };
         for chunk in 0..header.chunk_count() {
             let chunks = chunk..chunk + 1;
             let physical = header.physical(&chunks);

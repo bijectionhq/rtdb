@@ -14,11 +14,14 @@ use crate::float::{ieee, less, margin, more, number, ordered_are_numbers, produc
 use vstd::prelude::*;
 
 /// The longest WGS84 geodesic: half a meridian, between antipodes.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const MAX_POINT_DISTANCE_METRES: f64 = 20_003_931.458_625_447;
 
 /// PREMISE of every answer by a distance, stated here alone: a computed distance is off by no more than [`distance_slack`] of
 /// itself. It rests on libm and on the series of the geodesic, and is tested, not proved.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const SLACK_METRES: f64 = 1e-3;
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const SLACK_RATIO: f64 = 1e-7;
 
 /// An indexable predicate as a candidate cover sees it. A cover keeps every row that the predicate can accept, and refinement

@@ -42,7 +42,10 @@ fn an_edge_in_reach_is_found(angle: f64, rounding: f64, reach: f64, radius: f64)
     match beyond(reach, radius) {
         Beyond::Nothing => false,
         Beyond::Everywhere => true,
-        Beyond::Within(limit) => may_be_within(angle, rounding, limit),
+        Beyond::Within(limit) => {
+            let limit = crate::float::least(limit, limit);
+            may_be_within(angle, rounding, limit)
+        }
     }
 }
 

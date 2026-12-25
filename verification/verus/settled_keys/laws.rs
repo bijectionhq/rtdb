@@ -33,7 +33,32 @@ pub proof fn an_exchange_reverses(left: OrderKey<'_>, right: OrderKey<'_>)
         settled_order(left, right) is Some
             ==> settled_order(right, left)->0 == reverse_order(settled_order(left, right)->0),
 {
-    if let (Some(a), Some(b)) = (buffer_of(left), buffer_of(right)) { two_byte_strings(a, b); }
+    if crate::key::rank_of(left) == crate::key::rank_of(right) {
+        if let (Some(a), Some(b)) = (buffer_of(left), buffer_of(right)) { two_byte_strings(a, b); }
+        match left {
+            OrderKey::Null => {}
+            OrderKey::Bool(_) => {}
+            OrderKey::Int(_) => {}
+            OrderKey::Day(_) => {}
+            OrderKey::Local(_) => {}
+            OrderKey::Instant(_) => {}
+            OrderKey::TimeNanos(_) => {}
+            OrderKey::DurationNanos(_) => {}
+            OrderKey::IntervalYearMonth(_) => {}
+            OrderKey::IntervalDayNanos(_) => {}
+            OrderKey::IntervalDayTime { .. } => {}
+            OrderKey::IntervalMonthDayNano { .. } => {}
+            OrderKey::Oid(_) => {}
+            OrderKey::RegClass(_) => {}
+            OrderKey::RegProc(_) => {}
+            OrderKey::Text(_) => {}
+            OrderKey::Keyword(_) => {}
+            OrderKey::Binary(_) => {}
+            OrderKey::Uuid(_) => {}
+            OrderKey::TimestampTzRange { .. } => {}
+            _ => {}
+        }
+    }
 }
 
 // LAW: two byte buffers of one family tie exactly when their bytes are the same.

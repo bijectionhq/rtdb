@@ -57,6 +57,11 @@
           "file": "rust/crates/geometry/src/predicates/reach.rs",
           "function": "within_slack",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "within_slack",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -74,6 +79,11 @@
           "file": "rust/crates/geometry/src/predicates/reach.rs",
           "function": "distance_reach",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "distance_reach",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -124,7 +134,7 @@
         {
           "file": "verification/verus/cover_reach/laws.rs",
           "function": "a_row_within_a_distance_is_in_reach",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },

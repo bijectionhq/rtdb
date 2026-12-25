@@ -53,24 +53,26 @@ impl Reclamation<'_> {
     /// Lets the erases go that are inside the margin of their deadline and wait only for superseded objects, after a pass
     /// found the newest point incomplete, where the custodian of the holds released them. `incomplete` is its refusal, which
     /// names the damaged objects. An operator is told for as long as the recovery history holds no complete point.
-    pub(super) async fn let_late_erases_go(&self, log: &DatabaseLog, head: &Versioned<Head>, incomplete: &Anomaly) -> Result<()> {
-        let db = log.database();
-        let store = self.storage.store();
-        let Some(register) = CollectionRecords::new(store.as_ref()).read_root_register(db).await? else { return Ok(()) };
-        let Some(newest) = register.root_published().max() else { return Ok(()) };
-        let inventory = RootInventory::read(store.as_ref(), db, &register).await?;
-        match self.take_for_late_erases(log, head, &inventory, newest).await {
-            // What a damaged page names is unknown, so nothing is taken against it.
-            Err(error) if is_damaged(&error) => tracing::warn!(database = %db, code = %error.code.name,
-                "An erase near its deadline waits, because a damaged page hides which objects are superseded"),
-            taken => taken?,
-        }
-        if self.recovery_claims(db).await?.complete.is_none() {
-            super::super::erasure::ErasureIncident::RecoveryPointLost {
-                database: db, objects: incomplete.context.get("objects").map(ToString::to_string).unwrap_or_default(),
-            }.raise(self.storage.incidents());
-        }
-        Ok(())
+    pub(super) fn let_late_erases_go<'a>(&'a self, log: &'a DatabaseLog, head: &'a Versioned<Head>, incomplete: &'a Anomaly) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async move {
+            let db = log.database();
+            let store = self.storage.store();
+            let Some(register) = CollectionRecords::new(store.as_ref()).read_root_register(db).await? else { return Ok(()) };
+            let Some(newest) = register.root_published().max() else { return Ok(()) };
+            let inventory = RootInventory::read(store.as_ref(), db, &register).await?;
+            match self.take_for_late_erases(log, head, &inventory, newest).await {
+                // What a damaged page names is unknown, so nothing is taken against it.
+                Err(error) if is_damaged(&error) => tracing::warn!(database = %db, code = %error.code.name,
+                    "An erase near its deadline waits, because a damaged page hides which objects are superseded"),
+                taken => taken?,
+            }
+            if self.recovery_claims(db).await?.complete.is_none() {
+                super::super::erasure::ErasureIncident::RecoveryPointLost {
+                    database: db, objects: incomplete.context.get("objects").map(ToString::to_string).unwrap_or_default(),
+                }.raise(self.storage.incidents());
+            }
+            Ok(())
+        })
     }
 
     async fn take_for_late_erases(

@@ -468,9 +468,10 @@ impl ByReachability {
     }
 
     /// Fires the database's retained collection work and audits that same database.
-    pub async fn collect_parked(
-        &self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, db: Uuid, destroyed: &dyn rtdb_log::unread::DestroyedStores,
-    ) -> Result<Collected> {
+    pub fn collect_parked<'a>(
+        &'a self, storage: &'a ErasureStorage, pool: &'a rtdb_log::PoolLog, db: Uuid, destroyed: &'a dyn rtdb_log::unread::DestroyedStores,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Collected>> + Send + 'a>> {
+        Box::pin(async move {
         let log = pool.database(db);
         let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref())
             .with_destroyed(destroyed);
@@ -499,19 +500,24 @@ impl ByReachability {
             Err(error) => return Err(error.into_anomaly(lost)),
         }
         Ok(collected)
+        })
     }
 
-    pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<bool> {
-        Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
+    pub fn close_fork_edge<'a>(&'a self, storage: &'a ErasureStorage, parent: &'a DatabaseLog, child: Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(async move {
+            Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
+        })
     }
 
-    pub async fn close_fork_edge_attempt(
-        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
-    ) -> Result<bool> {
-        Reclamation::over(storage, KeeperTime::new(parent))
-            .with_retirement_opt(self.retirement.as_ref())
-            .close_fork_edge_attempt(parent, child, attempt, lower)
-            .await
+    pub fn close_fork_edge_attempt<'a>(
+        &'a self, storage: &'a ErasureStorage, parent: &'a DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(async move {
+            Reclamation::over(storage, KeeperTime::new(parent))
+                .with_retirement_opt(self.retirement.as_ref())
+                .close_fork_edge_attempt(parent, child, attempt, lower)
+                .await
+        })
     }
 
     pub async fn page_unfinished_drop(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
@@ -1930,7 +1936,8 @@ impl Reclamation<'_> {
     }
 
     /// Looks for a lost entry of the erase ledger, and removes the held answers and the erases that are retired.
-    async fn tend_ledger(&self, log: &DatabaseLog, head: &Versioned<Head>, collected: &mut Collected) -> Result<()> {
+    fn tend_ledger<'b>(&'b self, log: &'b DatabaseLog, head: &'b Versioned<Head>, collected: &'b mut Collected) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'b>> {
+        Box::pin(async move {
         // A quiet database claims nothing, and no reader may open it. So each of its passes looks for a missing entry, also
         // after its end while relatives still read its ledger.
         self.storage.active_erases(log.database()).await?;
@@ -1947,6 +1954,7 @@ impl Reclamation<'_> {
             collected.pending += retired.pending;
         }
         Ok(())
+        })
     }
 
     /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches. `false` when the object
@@ -2046,9 +2054,10 @@ impl Reclamation<'_> {
         Ok((named, whole))
     }
 
-    pub(crate) async fn collect_after_head(
-        &self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>,
-    ) -> Result<Collected> {
+    pub(crate) fn collect_after_head<'b>(
+        &'b self, db: Uuid, lost: bool, head: Option<&'b Versioned<Head>>, log: Option<&'b DatabaseLog>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Collected>> + Send + 'b>> {
+        Box::pin(async move {
         let store = self.storage.store().as_ref();
         let disposal = disposal(store, db).await?;
         self.settle_birth_attempts(db).await?;
@@ -2058,6 +2067,7 @@ impl Reclamation<'_> {
         let mut collected = self.collect_after_children(db, lost, head, log, disposal).await?;
         collected.pending += children?;
         Ok(collected)
+        })
     }
 
     async fn collect_after_children(

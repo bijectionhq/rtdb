@@ -10,7 +10,7 @@ use vstd::prelude::*;
 /// Which branch a submission site names, if any.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum SiteKind {
+pub enum SiteKind {
     Condition,
     Primary,
     Alternative,
@@ -19,7 +19,7 @@ pub(super) enum SiteKind {
 /// Which execution arm a refusal or guard belongs to.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum ArmKind {
+pub enum ArmKind {
     Primary,
     Alternative,
 }
@@ -27,7 +27,7 @@ pub(super) enum ArmKind {
 /// Valid-time coverage of a whole-row delete.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum DeleteCoverage {
+pub enum DeleteCoverage {
     FromCommit,
     All,
 }
@@ -37,7 +37,7 @@ pub(super) enum DeleteCoverage {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (is_sys_schema && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes),
 ))]
-pub(super) fn valid_scoped_address(
+pub fn valid_scoped_address(
     is_sys_schema: bool,
     index_len: usize,
     scope_len: usize,
@@ -50,7 +50,7 @@ pub(super) fn valid_scoped_address(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (address_valid && held_through > 0 && tuples_len > 0),
 ))]
-pub(super) fn valid_scoped_header(address_valid: bool, held_through: u64, tuples_len: usize) -> bool {
+pub fn valid_scoped_header(address_valid: bool, held_through: u64, tuples_len: usize) -> bool {
     address_valid && held_through > 0 && tuples_len > 0
 }
 
@@ -58,7 +58,7 @@ pub(super) fn valid_scoped_header(address_valid: bool, held_through: u64, tuples
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (id_len > 0 && id_len <= max_key_bytes && position > 0),
 ))]
-pub(super) fn valid_scoped_holder(id_len: usize, max_key_bytes: usize, position: u64) -> bool {
+pub fn valid_scoped_holder(id_len: usize, max_key_bytes: usize, position: u64) -> bool {
     id_len > 0 && id_len <= max_key_bytes && position > 0
 }
 
@@ -66,7 +66,7 @@ pub(super) fn valid_scoped_holder(id_len: usize, max_key_bytes: usize, position:
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (id_len > 0 && id_len <= max_key_bytes),
 ))]
-pub(super) fn valid_scoped_final_holder(id_len: usize, max_key_bytes: usize) -> bool {
+pub fn valid_scoped_final_holder(id_len: usize, max_key_bytes: usize) -> bool {
     id_len > 0 && id_len <= max_key_bytes
 }
 
@@ -74,7 +74,7 @@ pub(super) fn valid_scoped_final_holder(id_len: usize, max_key_bytes: usize) -> 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (values_len > 0 && holders_ascend && holders_valid && finals_ascend && finals_valid),
 ))]
-pub(super) fn valid_scoped_tuple(
+pub fn valid_scoped_tuple(
     values_len: usize,
     holders_ascend: bool,
     holders_valid: bool,
@@ -88,7 +88,7 @@ pub(super) fn valid_scoped_tuple(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (place_len > 0 && place_len <= max_key_bytes && id_len > 0 && id_len <= max_key_bytes),
 ))]
-pub(super) fn valid_sweep_key_parts(place_len: usize, id_len: usize, max_key_bytes: usize) -> bool {
+pub fn valid_sweep_key_parts(place_len: usize, id_len: usize, max_key_bytes: usize) -> bool {
     place_len > 0 && place_len <= max_key_bytes && id_len > 0 && id_len <= max_key_bytes
 }
 
@@ -96,7 +96,7 @@ pub(super) fn valid_sweep_key_parts(place_len: usize, id_len: usize, max_key_byt
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (alone && filled && ascends && all_valid),
 ))]
-pub(super) fn admits_canonical_page(alone: bool, filled: bool, ascends: bool, all_valid: bool) -> bool {
+pub fn admits_canonical_page(alone: bool, filled: bool, ascends: bool, all_valid: bool) -> bool {
     alone && filled && ascends && all_valid
 }
 
@@ -104,7 +104,7 @@ pub(super) fn admits_canonical_page(alone: bool, filled: bool, ascends: bool, al
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (keys_len <= max_keys && bounds_non_empty && lies_between),
 ))]
-pub(super) fn valid_seed_page(keys_len: usize, max_keys: usize, bounds_non_empty: bool, lies_between: bool) -> bool {
+pub fn valid_seed_page(keys_len: usize, max_keys: usize, bounds_non_empty: bool, lies_between: bool) -> bool {
     keys_len <= max_keys && bounds_non_empty && lies_between
 }
 
@@ -112,7 +112,7 @@ pub(super) fn valid_seed_page(keys_len: usize, max_keys: usize, bounds_non_empty
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (has_lineage == has_fence_writes),
 ))]
-pub(super) fn fence_lineage_matches(has_lineage: bool, has_fence_writes: bool) -> bool {
+pub fn fence_lineage_matches(has_lineage: bool, has_fence_writes: bool) -> bool {
     has_lineage == has_fence_writes
 }
 
@@ -120,7 +120,7 @@ pub(super) fn fence_lineage_matches(has_lineage: bool, has_fence_writes: bool) -
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (guards_len == 0 && !has_alternative && ops_len > 0 && all_fence),
 ))]
-pub(super) fn is_fence_only(
+pub fn is_fence_only(
     guards_len: usize,
     has_alternative: bool,
     ops_len: usize,
@@ -140,7 +140,7 @@ pub(super) fn is_fence_only(
         guards as int + condition as int + ops as int > usize::MAX as int
             ==> out == usize::MAX,
 ))]
-pub(super) fn decision_record_total(guards: usize, condition: usize, ops: usize) -> usize {
+pub fn decision_record_total(guards: usize, condition: usize, ops: usize) -> usize {
     let first = if guards <= usize::MAX - condition { guards + condition } else { usize::MAX };
     if first <= usize::MAX - ops { first + ops } else { usize::MAX }
 }
@@ -152,7 +152,7 @@ pub(super) fn decision_record_total(guards: usize, condition: usize, ops: usize)
         site is Alternative ==> out == Some(ArmKind::Alternative),
         site is Condition ==> out is None,
 ))]
-pub(super) fn denial_branch(site: SiteKind) -> Option<ArmKind> {
+pub fn denial_branch(site: SiteKind) -> Option<ArmKind> {
     match site {
         SiteKind::Primary => Some(ArmKind::Primary),
         SiteKind::Alternative => Some(ArmKind::Alternative),
@@ -166,7 +166,7 @@ pub(super) fn denial_branch(site: SiteKind) -> Option<ArmKind> {
         valid_time ==> out is FromCommit,
         !valid_time ==> out is All,
 ))]
-pub(super) fn delete_coverage(valid_time: bool) -> DeleteCoverage {
+pub fn delete_coverage(valid_time: bool) -> DeleteCoverage {
     if valid_time { DeleteCoverage::FromCommit } else { DeleteCoverage::All }
 }
 
@@ -174,7 +174,7 @@ pub(super) fn delete_coverage(valid_time: bool) -> DeleteCoverage {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (has_fence_lineage || adds_owner_counters),
 ))]
-pub(super) fn requires_actor(has_fence_lineage: bool, adds_owner_counters: bool) -> bool {
+pub fn requires_actor(has_fence_lineage: bool, adds_owner_counters: bool) -> bool {
     has_fence_lineage || adds_owner_counters
 }
 
@@ -182,6 +182,6 @@ pub(super) fn requires_actor(has_fence_lineage: bool, adds_owner_counters: bool)
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (alone && stamp_matches),
 ))]
-pub(super) fn admits_stage_expiry(alone: bool, stamp_matches: bool) -> bool {
+pub fn admits_stage_expiry(alone: bool, stamp_matches: bool) -> bool {
     alone && stamp_matches
 }

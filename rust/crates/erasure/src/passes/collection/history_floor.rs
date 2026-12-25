@@ -117,9 +117,10 @@ impl ByReachability {
 impl Reclamation<'_> {
     /// Publishes a clean pass's evidence on the observed head.
     /// Returns whether collection still owes work on the explicit raise in that head's catalog.
-    pub(super) async fn certify_history_collection(
-        &self, log: &DatabaseLog, head: &Versioned<Head>, retirements_pending: usize,
-    ) -> Result<bool> {
+    pub(super) fn certify_history_collection<'b>(
+        &'b self, log: &'b DatabaseLog, head: &'b Versioned<Head>, retirements_pending: usize,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'b>> {
+        Box::pin(async move {
         if matches!(head.value, Head::End { .. }) { return Ok(false); }
         let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
         if history.in_force.position == history.collected_before { return Ok(false); }
@@ -183,6 +184,7 @@ impl Reclamation<'_> {
         if records.read_root_register(db).await?.as_ref() != Some(&register) { return Ok(true); }
         let settled = log.record_collection(head, candidate.0).await.map_err(rtdb_log::write_error)?;
         Ok(settled.collected_before < required)
+        })
     }
 
 

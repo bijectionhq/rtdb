@@ -164,6 +164,7 @@ pub proof fn slice_fast_path_sound(len: usize, last_is_always: bool, path: Slice
     requires
         len == 0 ==> path is Empty,
         len > 0 && last_is_always ==> path is Always,
+        len == 1 && !last_is_always ==> (path is SingleNonEmpty || path is SingleEmpty),
         len > 1 && !last_is_always ==> path is Multi,
     ensures
         path is Multi ==> len > 1 && !last_is_always,

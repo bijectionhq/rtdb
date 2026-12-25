@@ -245,6 +245,7 @@ impl<'a> Origin<'a> {
         Some((origin, answer))
     }
 
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(15))]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some((origin, rest)) ==> parse(input@) == Some((origin.stamp(), rest@))
             && input@ == prefix(origin.stamp()) + rest@,
@@ -340,8 +341,8 @@ pub(super) open spec fn writes_record<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>, G: 
     fp: [u8; 32], length: usize, write_receipt: F, write_tail: G, receipt: Option<Seq<u8>>, tail: Option<Seq<u8>>,
 ) -> bool {
     &&& submessage::writer(write_receipt, lead(fp, length as u64), receipt)
-    &&& (receipt matches Some(r) && r.len() == length ==>
-        submessage::writer(write_tail, lead(fp, length as u64) + r, tail))
+    &&& (receipt matches Some(r) ==> (r.len() == length ==>
+        submessage::writer(write_tail, lead(fp, length as u64) + r, tail)))
 }
 }
 

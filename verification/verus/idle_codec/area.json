@@ -98,8 +98,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/frame_header/idle/stored.rs",
-          "find": "        items[at].commit(out);\n",
-          "replace": ""
+          "find": "    while at < items.len() {\n",
+          "replace": "    while at < items.len().saturating_sub(1) {\n"
         }
       ],
       "expect": [
@@ -292,6 +292,11 @@
           "file": "rust/crates/history/src/frame_header/idle/stored.rs",
           "function": "commit",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -308,7 +313,7 @@
         {
           "file": "rust/crates/history/src/frame_header/idle/stored.rs",
           "function": "commit",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -322,6 +327,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "function": "restore",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/history/src/frame_header/idle/stored.rs",
           "function": "restore",

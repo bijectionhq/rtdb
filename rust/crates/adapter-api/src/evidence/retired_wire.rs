@@ -12,7 +12,8 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use rtdb_typed::model::MAX_QUERIES;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
-use rtdb_wire::fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES, Walked};
+pub use rtdb_wire::fields::Walked;
+use rtdb_wire::fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES};
 
 use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
 

@@ -38,14 +38,14 @@ pub(crate) trait Measures<E> {
 
 /// The least distance that was found, and what it rests on.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Found {
-    pub(crate) best: f64,
+pub struct Found {
+    pub best: f64,
     /// Pairs of nodes, each with its bound.
     #[cfg(verus_keep_ghost)]
-    bounds: Ghost<Set<Waiting>>,
+    pub bounds: Ghost<Set<Waiting>>,
     /// Pairs of items, each with its distance.
     #[cfg(verus_keep_ghost)]
-    distances: Ghost<Set<(usize, usize, f64)>>,
+    pub distances: Ghost<Set<(usize, usize, f64)>>,
 }
 
 #[cfg(verus_keep_ghost)]

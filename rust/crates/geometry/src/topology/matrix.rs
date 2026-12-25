@@ -47,7 +47,7 @@ pub(crate) enum Way {
 /// Whose edges are walked, and which of the two exteriors are read.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Walk {
+pub struct Walk {
     pub left: bool,
     pub right: bool,
     /// The left shape outside the right one.
@@ -357,9 +357,15 @@ pub(crate) fn way(predicate: Predicate, near: bool, left: (i8, bool), right: (i8
     let reads = predicate.reads(left.0, right.0);
     let walks = walked(reads, left.1, right.1);
     let walk = Walk { left: walks.0, right: walks.1, left_outside: reads.1, right_outside: reads.2 };
+    let out = Way::Walked(walk);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(walk.suffices(predicate, left, right, reads.0)); }
-    Way::Walked(walk)
+    proof! {
+        assert(walk.suffices(predicate, left, right, reads.0));
+        if let Way::Walked(w) = out {
+            assert(w.suffices(predicate, left, right, reads.0));
+        }
+    }
+    out
 }
 
 /// The matrix of a set of points and another shape before any point is located: what is outside every point has all of the
@@ -368,7 +374,7 @@ pub(crate) fn way(predicate: Predicate, near: bool, left: (i8, bool), right: (i8
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out@[2]@[0] == inside, out@[2]@[1] == boundary, out@[2]@[2] == outside,
-        forall|i: int, j: int| 0 <= i < 2 && 0 <= j < 3 ==> !#[trigger] held(out, i, j),
+        forall|i: int, j: int| 0 <= i < 2 && 0 <= j < 3 ==> !#[trigger] held(out, i, j) && out@[i]@[j] == -1,
 ))]
 pub(crate) fn beside_points(inside: i8, boundary: i8, outside: i8) -> Cells {
     let out = [[-1, -1, -1], [-1, -1, -1], [inside, boundary, outside]];

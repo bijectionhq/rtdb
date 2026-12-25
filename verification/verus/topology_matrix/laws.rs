@@ -154,6 +154,7 @@ fn where_points_lie_tells_all(full: Cells, dimension: i8, predicate: Predicate)
         forall|j: int| 0 <= j < 3 ==> !#[trigger] held(full, 1, j),
 {
     let mut seen = beside_points(dimension, -1, -1);
+    proof { cell_by_cell(seen); }
     if full[0][0] >= 0 { note(&mut seen, Rel::Inside, Rel::Inside, 0); }
     if full[0][1] >= 0 { note(&mut seen, Rel::Inside, Rel::Boundary, 0); }
     if full[0][2] >= 0 { note(&mut seen, Rel::Inside, Rel::Outside, 0); }
@@ -161,6 +162,7 @@ fn where_points_lie_tells_all(full: Cells, dimension: i8, predicate: Predicate)
         cell_by_cell(seen);
         cell_by_cell(full);
         assert(!held(full, 1, 0) && !held(full, 1, 1) && !held(full, 1, 2));
+        assert(!held(seen, 1, 0) && !held(seen, 1, 1) && !held(seen, 1, 2));
         assert(seen@[0]@[0] == full@[0]@[0] && seen@[0]@[1] == full@[0]@[1] && seen@[0]@[2] == full@[0]@[2]);
         assert(seen@[2]@[0] == dimension);
     }

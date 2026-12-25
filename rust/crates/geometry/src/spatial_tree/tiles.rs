@@ -278,7 +278,8 @@ fn in_order_of_middles(nodes: &Nodes, ids: &[usize], from: usize, to: usize, acr
         proof! {
             same_members(run@, part);
             assert forall|k: int| 0 <= k < n implies (#[trigger] run@[k]) < nodes.nodes().len() by {
-                assert(run@.contains(run@[k]) && part.contains(run@[k]));
+                assert(run@.contains(run@[k]));
+                assert(part.contains(run@[k]));
                 let i = choose|i: int| 0 <= i < part.len() && part[i] == run@[k];
                 assert(ids@[from + i] == run@[k]);
                 assert(ids@.contains(run@[k]));

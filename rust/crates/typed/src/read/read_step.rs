@@ -10,7 +10,7 @@ use vstd::prelude::*;
 /// Coarse severity of a staged index failure.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum FailureSeverity {
+pub enum FailureSeverity {
     None,
     Waits,
     Final,
@@ -19,7 +19,7 @@ pub(super) enum FailureSeverity {
 /// Choice reason derived from a costed seek winner's count and candidate count.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum SeekOutcomeKind {
+pub enum SeekOutcomeKind {
     CompleteZero,
     LeastCost,
     StaticOrder,
@@ -29,7 +29,7 @@ pub(super) enum SeekOutcomeKind {
 /// Action after evaluating one right-side spatial join probe.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum JoinProbeStep {
+pub enum JoinProbeStep {
     StopDense,
     StopExhausted,
     Continue,
@@ -38,7 +38,7 @@ pub(super) enum JoinProbeStep {
 /// Where a spatial join cursor resumes.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum JoinResumeMode {
+pub enum JoinResumeMode {
     WithinLeftPage(usize),
     AfterLeftPage,
 }
@@ -46,7 +46,7 @@ pub(super) enum JoinResumeMode {
 /// Validity of a membership table's temporal and expiry declarations.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-pub(super) enum MembershipTableCheck {
+pub enum MembershipTableCheck {
     Valid,
     HasExpiry,
     NoValidTime,
@@ -57,7 +57,7 @@ pub(super) enum MembershipTableCheck {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (!has_describe || is_unrestricted),
 ))]
-pub(super) fn admits_describe_scope(has_describe: bool, is_unrestricted: bool) -> bool {
+pub fn admits_describe_scope(has_describe: bool, is_unrestricted: bool) -> bool {
     !has_describe || is_unrestricted
 }
 
@@ -65,7 +65,7 @@ pub(super) fn admits_describe_scope(has_describe: bool, is_unrestricted: bool) -
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == match max_page_bytes { Some(cap) => cap > 0, None => true },
 ))]
-pub(super) fn admits_page_byte_cap(max_page_bytes: Option<u64>) -> bool {
+pub fn admits_page_byte_cap(max_page_bytes: Option<u64>) -> bool {
     match max_page_bytes {
         Some(cap) => cap > 0,
         None => true,
@@ -76,7 +76,7 @@ pub(super) fn admits_page_byte_cap(max_page_bytes: Option<u64>) -> bool {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (!needs_ordered || is_ordered),
 ))]
-pub(super) fn admits_ordered_operator(needs_ordered: bool, is_ordered: bool) -> bool {
+pub fn admits_ordered_operator(needs_ordered: bool, is_ordered: bool) -> bool {
     !needs_ordered || is_ordered
 }
 
@@ -84,7 +84,7 @@ pub(super) fn admits_ordered_operator(needs_ordered: bool, is_ordered: bool) -> 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (placed && !is_legal_hold && has_closed_places && is_row_shape),
 ))]
-pub(super) fn admits_point_key_query(
+pub fn admits_point_key_query(
     placed: bool,
     is_legal_hold: bool,
     has_closed_places: bool,
@@ -97,7 +97,7 @@ pub(super) fn admits_point_key_query(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (is_binding_table && !valid_time && places_len == 1 && families_empty),
 ))]
-pub(super) fn admits_binding_candidate_query(
+pub fn admits_binding_candidate_query(
     is_binding_table: bool,
     valid_time: bool,
     places_len: usize,
@@ -111,7 +111,7 @@ pub(super) fn admits_binding_candidate_query(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (held is None || (held is Waits && next is Final)),
 ))]
-pub(super) fn stage_failure_replaces(held: FailureSeverity, next: FailureSeverity) -> bool {
+pub fn stage_failure_replaces(held: FailureSeverity, next: FailureSeverity) -> bool {
     matches!(held, FailureSeverity::None)
         || (matches!(held, FailureSeverity::Waits) && matches!(next, FailureSeverity::Final))
 }
@@ -120,7 +120,7 @@ pub(super) fn stage_failure_replaces(held: FailureSeverity, next: FailureSeverit
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (width > max_prefixes),
 ))]
-pub(super) fn opens_candidate_directly(width: usize, max_prefixes: usize) -> bool {
+pub fn opens_candidate_directly(width: usize, max_prefixes: usize) -> bool {
     width > max_prefixes
 }
 
@@ -132,7 +132,7 @@ pub(super) fn opens_candidate_directly(width: usize, max_prefixes: usize) -> boo
         count matches Some(c) && c > 0 && costed <= 1 ==> out is StaticOrder,
         count is None ==> out is Unrepresentable,
 ))]
-pub(super) fn seek_outcome_kind(count: Option<u64>, costed: usize) -> SeekOutcomeKind {
+pub fn seek_outcome_kind(count: Option<u64>, costed: usize) -> SeekOutcomeKind {
     match count {
         Some(0) => SeekOutcomeKind::CompleteZero,
         Some(_) if costed > 1 => SeekOutcomeKind::LeastCost,
@@ -145,7 +145,7 @@ pub(super) fn seek_outcome_kind(count: Option<u64>, costed: usize) -> SeekOutcom
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (count is None || count == Some(0u64)),
 ))]
-pub(super) fn seek_stops_early(count: Option<u64>) -> bool {
+pub fn seek_stops_early(count: Option<u64>) -> bool {
     matches!(count, None | Some(0))
 }
 
@@ -153,7 +153,7 @@ pub(super) fn seek_stops_early(count: Option<u64>) -> bool {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (unrestricted && no_visibility && !valid_time && !expires && staged_empty && !has_membership),
 ))]
-pub(super) fn ranked_meta_admitted(
+pub fn ranked_meta_admitted(
     unrestricted: bool,
     no_visibility: bool,
     valid_time: bool,
@@ -168,7 +168,7 @@ pub(super) fn ranked_meta_admitted(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (base_admitted && all_access && !has_patterns),
 ))]
-pub(super) fn text_meta_admitted(base_admitted: bool, all_access: bool, has_patterns: bool) -> bool {
+pub fn text_meta_admitted(base_admitted: bool, all_access: bool, has_patterns: bool) -> bool {
     base_admitted && all_access && !has_patterns
 }
 
@@ -176,7 +176,7 @@ pub(super) fn text_meta_admitted(base_admitted: bool, all_access: bool, has_patt
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == ((skip == 0 && !has_right) || skip < total),
 ))]
-pub(super) fn join_cursor_in_bounds(skip: usize, has_right: bool, total: usize) -> bool {
+pub fn join_cursor_in_bounds(skip: usize, has_right: bool, total: usize) -> bool {
     (skip == 0 && !has_right) || skip < total
 }
 
@@ -187,7 +187,7 @@ pub(super) fn join_cursor_in_bounds(skip: usize, has_right: bool, total: usize) 
         !has_dense && remaining == 0 ==> out is StopExhausted,
         !has_dense && remaining > 0 ==> out is Continue,
 ))]
-pub(super) fn join_probe_step(has_dense: bool, remaining: usize) -> JoinProbeStep {
+pub fn join_probe_step(has_dense: bool, remaining: usize) -> JoinProbeStep {
     if has_dense {
         JoinProbeStep::StopDense
     } else if remaining == 0 {
@@ -200,10 +200,10 @@ pub(super) fn join_probe_step(has_dense: bool, remaining: usize) -> JoinProbeSte
 /// Determines whether a spatial join resumes inside the current left page or after it.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
-        (stopped_next matches Some(next) && next < total) ==> out == JoinResumeMode::WithinLeftPage(next),
+        stopped_next matches Some(next) ==> (next < total ==> out == JoinResumeMode::WithinLeftPage(next)),
         !(stopped_next matches Some(next) && next < total) ==> out is AfterLeftPage,
 ))]
-pub(super) fn join_resume_mode(stopped_next: Option<usize>, total: usize) -> JoinResumeMode {
+pub fn join_resume_mode(stopped_next: Option<usize>, total: usize) -> JoinResumeMode {
     match stopped_next {
         Some(next) if next < total => JoinResumeMode::WithinLeftPage(next),
         _ => JoinResumeMode::AfterLeftPage,
@@ -218,7 +218,7 @@ pub(super) fn join_resume_mode(stopped_next: Option<usize>, total: usize) -> Joi
         !expires && !(!valid_time && has_non_all_valid) && empty_window ==> out is EmptyWindow,
         !expires && !(!valid_time && has_non_all_valid) && !empty_window ==> out is Valid,
 ))]
-pub(super) fn check_membership_table(
+pub fn check_membership_table(
     expires: bool,
     valid_time: bool,
     has_non_all_valid: bool,
@@ -243,7 +243,7 @@ pub(super) fn check_membership_table(
         (requested as usize) <= max_work ==> out == requested as usize,
         (requested as usize) > max_work ==> out == max_work,
 ))]
-pub(super) fn bounded_subject_work(requested: u32, max_work: usize) -> usize {
+pub fn bounded_subject_work(requested: u32, max_work: usize) -> usize {
     let req = requested as usize;
     if req <= max_work { req } else { max_work }
 }
@@ -252,7 +252,7 @@ pub(super) fn bounded_subject_work(requested: u32, max_work: usize) -> usize {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (windows_empty || contains_all),
 ))]
-pub(super) fn coverage_is_unbounded(windows_empty: bool, contains_all: bool) -> bool {
+pub fn coverage_is_unbounded(windows_empty: bool, contains_all: bool) -> bool {
     windows_empty || contains_all
 }
 
@@ -260,6 +260,6 @@ pub(super) fn coverage_is_unbounded(windows_empty: bool, contains_all: bool) -> 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (next_bytes > byte_limit && !batch_empty),
 ))]
-pub(super) fn aggregate_batch_splits(next_bytes: usize, byte_limit: usize, batch_empty: bool) -> bool {
+pub fn aggregate_batch_splits(next_bytes: usize, byte_limit: usize, batch_empty: bool) -> bool {
     next_bytes > byte_limit && !batch_empty
 }

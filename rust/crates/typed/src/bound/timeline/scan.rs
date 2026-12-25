@@ -35,20 +35,20 @@ pub(super) struct Scan {
     pub(super) from: At,
     pub(super) to: Option<At>,
     /// The quantity after the points passed so far.
-    level: i128,
+    pub(super) level: i128,
     /// The greatest quantity in the range so far, once a point past its start is reached.
-    high: Option<i128>,
+    pub(super) high: Option<i128>,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn changes(run: Seq<Point>) -> Seq<int> {
+pub open spec fn changes(run: Seq<Point>) -> Seq<int> {
     run.map_values(|point: Point| point.change as int)
 }
 
 /// The quantity at the instant `t`: every change at or before it.
-pub(super) open spec fn quantity(run: Seq<Point>, t: u64) -> int
+pub open spec fn quantity(run: Seq<Point>, t: u64) -> int
     decreases run.len(),
 {
     if run.len() == 0 {
@@ -58,38 +58,38 @@ pub(super) open spec fn quantity(run: Seq<Point>, t: u64) -> int
     }
 }
 
-pub(super) open spec fn in_order(run: Seq<Point>) -> bool {
+pub open spec fn in_order(run: Seq<Point>) -> bool {
     forall|i: int, j: int| 0 <= i < j < run.len() ==> (#[trigger] run[i]).at.0 < (#[trigger] run[j]).at.0
 }
 
 /// Every change is a change, and each instant has one.
-pub(super) open spec fn canonical(run: Seq<Point>) -> bool {
+pub open spec fn canonical(run: Seq<Point>) -> bool {
     in_order(run) && forall|i: int| 0 <= i < run.len() ==> (#[trigger] run[i]).change != 0
 }
 
 /// `more` lies within `[first, last]`.
-pub(super) open spec fn within(more: Seq<Point>, first: At, last: At) -> bool {
+pub open spec fn within(more: Seq<Point>, first: At, last: At) -> bool {
     forall|i: int| 0 <= i < more.len() ==> first.0 <= (#[trigger] more[i]).at.0 <= last.0
 }
 
 /// The first `cut` points of `run`, and no other, lie at or before `t`.
-pub(super) open spec fn cuts(run: Seq<Point>, t: u64, cut: int) -> bool {
+pub open spec fn cuts(run: Seq<Point>, t: u64, cut: int) -> bool {
     &&& 0 <= cut <= run.len()
     &&& forall|i: int| 0 <= i < cut ==> (#[trigger] run[i]).at.0 <= t
     &&& forall|i: int| cut <= i < run.len() ==> (#[trigger] run[i]).at.0 > t
 }
 
 /// `peak` is the greatest quantity after at least `cut` points of `run`.
-pub(super) open spec fn peaks(run: Seq<Point>, cut: int, peak: int) -> bool {
+pub open spec fn peaks(run: Seq<Point>, cut: int, peak: int) -> bool {
     &&& forall|n: int| cut <= n <= run.len() ==> net(#[trigger] changes(run).take(n)) <= peak
     &&& exists|n: int| cut <= n <= run.len() && net(#[trigger] changes(run).take(n)) == peak
 }
 
 /// Whether `t` is an instant of `[from, to)`.
-pub(super) open spec fn inside(from: At, to: Option<At>, t: u64) -> bool { from.0 <= t && !(to matches Some(to) && to.0 <= t) }
+pub open spec fn inside(from: At, to: Option<At>, t: u64) -> bool { from.0 <= t && !(to matches Some(to) && to.0 <= t) }
 
 /// `high` is the greatest quantity at an instant of `[from, to)`.
-pub(super) open spec fn greatest(list: Seq<Point>, from: At, to: Option<At>, high: int) -> bool {
+pub open spec fn greatest(list: Seq<Point>, from: At, to: Option<At>, high: int) -> bool {
     &&& forall|t: u64| inside(from, to, t) ==> #[trigger] quantity(list, t) <= high
     &&& exists|t: u64| inside(from, to, t) && #[trigger] quantity(list, t) == high
 }
@@ -323,12 +323,14 @@ pub(super) proof fn an_instant_stands_as_high(scan: Scan, run: Seq<Point>) -> (t
 }
 
 /// A scan of a list answers the greatest quantity at an instant of its range.
+#[verifier::rlimit(15)]
 pub(super) proof fn scanned(scan: Scan, list: Seq<Point>)
     requires
         in_order(list), !scan.is_past(scan.from),
         exists|n: int| 0 <= n <= list.len() && #[trigger] scan.passed(Seq::<Point>::empty() + list.take(n)) && scan.stops(list, n),
     ensures greatest(list, scan.from, scan.to, scan.answers()),
 {
+    hide(peaks);
     let n = choose|n: int| 0 <= n <= list.len() && #[trigger] scan.passed(Seq::<Point>::empty() + list.take(n)) && scan.stops(list, n);
     let (run, rest) = (Seq::<Point>::empty() + list.take(n), list.skip(n));
     assert(run =~= list.take(n));
@@ -359,6 +361,32 @@ proof fn quantity_moved(left: Seq<Point>, held: Seq<Point>, kept: Seq<Point>, ri
         quantity_joined(left, held, t);
         quantity_of_one(point, t);
         assert(quantity(kept, t) == quantity(held, t) + quantity(seq![point], t));
+    }
+}
+
+proof fn within_after_merge(before: Seq<Point>, after: Seq<Point>, point: Point, at: int)
+    requires
+        0 <= at <= before.len(),
+        (after =~= before.take(at) + before.skip(at + 1) && at < before.len())
+            || (after =~= before.take(at) + seq![Point { at: point.at, change: after[at].change }] + before.skip(at + 1) && at < before.len())
+            || (after =~= before.take(at) + seq![point] + before.skip(at)),
+    ensures
+        forall|first: At, last: At| #[trigger] within(before, first, last) && first.0 <= point.at.0 <= last.0
+            ==> within(after, first, last),
+{
+    assert forall|first: At, last: At| #[trigger] within(before, first, last) && first.0 <= point.at.0 <= last.0
+        implies within(after, first, last) by {
+        assert forall|i: int| 0 <= i < after.len() implies first.0 <= (#[trigger] after[i]).at.0 <= last.0 by {
+            if i < at {
+                assert(after[i] == before[i]);
+            } else if after.len() < before.len() {
+                assert(after[i] == before[i + 1]);
+            } else if i > at {
+                assert(after[i] == before[i - (after.len() - before.len())]);
+            } else {
+                assert(after[i].at == point.at);
+            }
+        }
     }
 }
 
@@ -443,7 +471,7 @@ impl Scan {
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                at <= points@.len(), self.from == before.from, self.to == before.to,
+                at <= points@.len(), before == *old(self), self.from == before.from, self.to == before.to,
                 forall|run: Seq<Point>| #[trigger] before.passed(run) && in_order(run + points@) ==>
                     self.passed(run + points@.take(at as int)),
             decreases points@.len() - at,
@@ -510,6 +538,8 @@ impl Scan {
 }
 
 /// Adds a change to the points of a leaf. An instant whose changes cancel has no point.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(50))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires canonical(old(points)@), point.change != 0, old(points)@.len() < usize::MAX,
     ensures out is Ok ==> {
@@ -587,20 +617,7 @@ pub(super) fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflo
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|first: At, last: At| #[trigger] within(before, first, last) && first.0 <= point.at.0 <= last.0
-            implies within(points@, first, last) by {
-            assert forall|i: int| 0 <= i < points@.len() implies first.0 <= (#[trigger] points@[i]).at.0 <= last.0 by {
-                if i < at {
-                    assert(points@[i] == before[i]);
-                } else if points@.len() < before.len() {
-                    assert(points@[i] == before[i + 1]);
-                } else if i > at {
-                    assert(points@[i] == before[i - (points@.len() - before.len())]);
-                } else {
-                    assert(points@[i].at == point.at);
-                }
-            }
-        }
+        within_after_merge(before, points@, point, at as int);
     }
     Ok(())
 }

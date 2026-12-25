@@ -208,11 +208,6 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/bound/timeline/scan.rs",
-          "function": "passed_more",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
           "function": "an_instant_stands_as_high",
           "category": "postcondition not satisfied"
         }

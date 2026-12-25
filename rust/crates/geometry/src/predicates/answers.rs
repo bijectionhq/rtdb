@@ -19,10 +19,13 @@ use crate::{boxes::{south_pole, western_end}, float::{ieee, in_order, less, marg
 use vstd::prelude::*;
 
 /// The greatest finite number.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const GREATEST: f64 = 1.797_693_134_862_315_7e308;
 /// An eighth of a turn in radians. A reach beyond it is as good as everywhere.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const EIGHTH: f64 = 0.785_398_163_397_448_3;
 /// What is left of a computed angle after its relative rounding.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const KEPT: f64 = 0.999_999_999_999;
 
 /// What the accuracy of a position asks of a region.
@@ -183,6 +186,7 @@ pub(crate) fn widened(area: Bounds, pad: f64, spread: f64) -> Bounds {
     proof! {
         assert(180.0f64.ieee_le(1e308f64)) by (bit_vector);
         if some {
+            ordered_are_numbers(0.0f64, spread);
             ordered_are_numbers(HALF_TURN, 1e308f64);
             one_is_at_most(HALF_TURN, spread);
             in_order(spread, HALF_TURN, 1e308f64);

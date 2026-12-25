@@ -30,7 +30,7 @@ pub(crate) struct Nodes {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) trait Members: Sized {}
+pub trait Members: Sized {}
 #[cfg(not(verus_keep_ghost))]
 impl<T> Members for T {}
 
@@ -42,7 +42,7 @@ pub closed spec fn leads(nodes: Seq<Node>, id: int, leaf: int) -> bool
     decreases id,
 {
     0 <= id < nodes.len() && (id == leaf || exists|k: int| 0 <= k < nodes[id].children@.len()
-        && (nodes[id].children@[k] as int) < id && #[trigger] leads(nodes, nodes[id].children@[k] as int, leaf))
+        && ((#[trigger] nodes[id].children@[k]) as int) < id && leads(nodes, nodes[id].children@[k] as int, leaf))
 }
 
 /// Each node's box is around its children, which stand before it. An item has none, and every other node has one.
@@ -146,10 +146,11 @@ proof fn still_leads(before: Seq<Node>, after: Seq<Node>, id: int, leaf: int)
     decreases id,
 {
     if id != leaf {
-        let k = choose|k: int| 0 <= k < before[id].children@.len() && (before[id].children@[k] as int) < id
-            && #[trigger] leads(before, before[id].children@[k] as int, leaf);
+        let k = choose|k: int| 0 <= k < before[id].children@.len() && ((#[trigger] before[id].children@[k]) as int) < id
+            && leads(before, before[id].children@[k] as int, leaf);
         still_leads(before, after, before[id].children@[k] as int, leaf);
         assert(after[id] == before[id]);
+        assert(after[id].children@[k] == before[id].children@[k]);
         assert(leads(after, after[id].children@[k] as int, leaf));
     }
 }
@@ -169,8 +170,8 @@ proof fn around_all_below(nodes: Seq<Node>, id: int, leaf: int)
     decreases id,
 {
     if id != leaf {
-        let k = choose|k: int| 0 <= k < nodes[id].children@.len() && (nodes[id].children@[k] as int) < id
-            && #[trigger] leads(nodes, nodes[id].children@[k] as int, leaf);
+        let k = choose|k: int| 0 <= k < nodes[id].children@.len() && ((#[trigger] nodes[id].children@[k]) as int) < id
+            && leads(nodes, nodes[id].children@[k] as int, leaf);
         let child = nodes[id].children@[k] as int;
         around_all_below(nodes, child, leaf);
         around_through(nodes[id].bbox, nodes[child].bbox, nodes[leaf].bbox);
@@ -208,12 +209,12 @@ proof fn a_child_leads(nodes: Seq<Node>, id: int, leaf: int) -> (k: int)
     requires leads(nodes, id, leaf), id != leaf,
     ensures 0 <= k < nodes[id].children@.len(), leads(nodes, nodes[id].children@[k] as int, leaf),
 {
-    choose|k: int| 0 <= k < nodes[id].children@.len() && (nodes[id].children@[k] as int) < id
-        && #[trigger] leads(nodes, nodes[id].children@[k] as int, leaf)
+    choose|k: int| 0 <= k < nodes[id].children@.len() && ((#[trigger] nodes[id].children@[k]) as int) < id
+        && leads(nodes, nodes[id].children@[k] as int, leaf)
 }
 
 /// What a walk has given out, and what it was told to pass over.
-pub(crate) trait Members: Sized {
+pub trait Members: Sized {
     spec fn seen(&self, item: usize) -> bool;
     spec fn refused(&self, id: usize) -> bool;
     spec fn seen_pair(&self, a: usize, b: usize) -> bool;
@@ -714,6 +715,7 @@ impl Nodes {
         #[cfg(verus_keep_ghost)]
         proof! {
             let before = old(self).list@;
+            reveal_with_fuel(leads, 2);
             assert forall|j: int, leaf: int| from <= j < to && #[trigger] leads(before, level@[j] as int, leaf)
                 implies leads(self.list@, id as int, leaf) by {
                 assert(kids[j - from] == level@[j]);

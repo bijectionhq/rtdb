@@ -177,7 +177,7 @@ impl Reclamation<'_> {
                 retiring = Some(eligible);
             }
             *held = Some((position, HeldBy::Deadline));
-            let versions = subjects.versions.iter().flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid)));
+            let versions: Vec<_> = subjects.versions.iter().flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid))).collect();
             let named = rtdb_keys::lineage::ErasedRows::of(self.storage.lineage_keys(issuer).await?, versions);
             if !named.is_empty() {
                 let disposals = CollectionRecords::new(store);

@@ -67,12 +67,15 @@ fn an_accepted_shape_is_sought<E, T: Relates<E>>(
 {
     let stored = match refine(shape, 32) { Ok(stored) => stored, Err(error) => return Err(error) };
     let ranges = sought_ranges(exact, reaches, exact_reach, wider, false, 9, 0);
+    let out = Ok((stored, ranges));
     proof {
-        assert(covered(stored@, leaf@) && all_cells(stored@));
-        let i = choose|i: int| 0 <= i < stored@.len() && over((#[trigger] stored@[i]).id(), leaf@);
-        assert(sought(ranges@, place(9, stored@[i].id())));
+        if let Ok((s, r)) = &out {
+            assert(covered(s@, leaf@) && all_cells(s@));
+            let i = choose|i: int| 0 <= i < s@.len() && over((#[trigger] s@[i]).id(), leaf@);
+            assert(sought(r@, place(9, s@[i].id())));
+        }
     }
-    Ok((stored, ranges))
+    out
 }
 
 }

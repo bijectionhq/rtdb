@@ -21,7 +21,7 @@ pub enum Rel {
     Boundary,
 }
 
-pub(crate) struct RingInfo {
+pub struct RingInfo {
     pub polygon: usize,
     /// Whether the ring's left side contains each reference direction.
     pub left: [bool; 2],
@@ -53,7 +53,7 @@ pub open spec fn some(relations: Seq<Rel>, sought: Rel) -> bool {
 }
 
 /// The range is part of one of the others.
-pub open spec fn within_one(ranges: Seq<(usize, usize)>, range: (usize, usize)) -> bool {
+pub closed spec fn within_one(ranges: Seq<(usize, usize)>, range: (usize, usize)) -> bool {
     exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).0 <= range.0 && range.1 <= ranges[i].1
 }
 
@@ -63,10 +63,22 @@ pub open spec fn apart(ranges: Seq<(usize, usize)>) -> bool {
 }
 
 /// Some range that was given starts here, and some range ends there. Nothing is added at the ends.
-pub open spec fn ends_given(ranges: Seq<(usize, usize)>, merged: (usize, usize)) -> bool {
+pub closed spec fn ends_given(ranges: Seq<(usize, usize)>, merged: (usize, usize)) -> bool {
     &&& merged.0 <= merged.1
     &&& exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).0 == merged.0
     &&& exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).1 == merged.1
+}
+
+#[verifier::opaque]
+spec fn ranges_sorted(ranges: Seq<(usize, usize)>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < ranges.len() ==> (#[trigger] ranges[i]).0 <= (#[trigger] ranges[j]).0
+}
+
+proof fn ranges_sorted_at(ranges: Seq<(usize, usize)>, i: int, j: int)
+    requires ranges_sorted(ranges), 0 <= i < j < ranges.len(),
+    ensures ranges[i].0 <= ranges[j].0,
+{
+    reveal(ranges_sorted);
 }
 
 }
@@ -100,12 +112,15 @@ pub(crate) fn polygon_relation(rings: &[RingInfo], from: usize, to: usize, k: us
     let mut hole = from + 1;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            from < hole <= to <= rings@.len(), flips@.len() == rings@.len(), k < 2,
+            !on, from < hole <= to <= rings@.len(), flips@.len() == rings@.len(), k < 2,
+            bounds(rings@[from as int], k as int, flips@[from as int]),
             forall|h: int| from < h < hole ==> !bounds(#[trigger] rings@[h], k as int, flips@[h]),
         decreases to - hole,
     ))]
     while hole < to {
         if rings[hole].region(k, flips[hole]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bounds(rings@[hole as int], k as int, flips@[hole as int])); }
             return Rel::Outside;
         }
         hole += 1;
@@ -258,16 +273,17 @@ pub(crate) fn rising(fractions: &[f64], spans: &[(usize, usize)]) -> bool {
         forall|i: int| 0 <= i < out@.len() ==> ends_given(ranges@, #[trigger] out@[i]),
 ))]
 pub(crate) fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(ranges_sorted); }
     let mut out: Vec<(usize, usize)> = Vec::new();
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            next <= ranges@.len(), apart(out@),
+            next <= ranges@.len(), apart(out@), ranges_sorted(ranges@),
             forall|i: int| 0 <= i < ranges@.len() ==> (#[trigger] ranges@[i]).0 <= ranges@[i].1,
-            forall|i: int, j: int| 0 <= i < j < ranges@.len() ==> (#[trigger] ranges@[i]).0 <= (#[trigger] ranges@[j]).0,
             forall|i: int| 0 <= i < next ==> within_one(out@, #[trigger] ranges@[i]),
             forall|i: int| 0 <= i < out@.len() ==> ends_given(ranges@, #[trigger] out@[i]),
-            forall|i: int, j: int| 0 <= i < out@.len() && next <= j < ranges@.len() ==> (#[trigger] out@[i]).0 <= (#[trigger] ranges@[j]).0,
+            out@.len() > 0 && next < ranges@.len() ==> out@.last().0 <= ranges@[next as int].0,
         decreases ranges@.len() - next,
     ))]
     while next < ranges.len() {
@@ -285,9 +301,19 @@ pub(crate) fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
                 assert(out@.len() == before.len());
                 assert forall|i: int| 0 <= i < out@.len() - 1 implies #[trigger] out@[i] == before[i] by {}
                 assert(before[last - 1] == (start, end));
+                assert(out@[last - 1] == (start, longer));
                 assert(ends_given(ranges@, before[last - 1]));
                 assert(ranges@[next as int] == (from, to));
                 assert(ends_given(ranges@, out@[last - 1]));
+                if next + 1 < ranges@.len() {
+                    ranges_sorted_at(ranges@, next as int, next + 1);
+                }
+                assert forall|i: int, j: int| 0 <= i < j < out@.len() implies (#[trigger] out@[i]).1 < (#[trigger] out@[j]).0 by {
+                    assert(before[i].1 < before[j].0);
+                }
+                assert forall|i: int| 0 <= i < out@.len() implies ends_given(ranges@, #[trigger] out@[i]) by {
+                    if i < last - 1 { assert(ends_given(ranges@, before[i])); }
+                }
                 assert forall|i: int| 0 <= i <= next implies within_one(out@, #[trigger] ranges@[i]) by {
                     if i < next {
                         let k = choose|k: int| 0 <= k < before.len()
@@ -304,6 +330,9 @@ pub(crate) fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
             proof! {
                 assert(out@ =~= before.push((from, to)));
                 assert(ranges@[next as int] == (from, to));
+                if next + 1 < ranges@.len() {
+                    ranges_sorted_at(ranges@, next as int, next + 1);
+                }
                 assert forall|i: int, j: int| 0 <= i < j < out@.len() implies (#[trigger] out@[i]).1 < (#[trigger] out@[j]).0 by {
                     if j == before.len() && i < before.len() - 1 {
                         assert(before[i].1 < before[before.len() - 1].0);
@@ -521,21 +550,27 @@ impl PolygonCheck {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).valid(),
         ensures
-            self.valid(),
-            self.count() == old(self).count(),
-            !(old(self).ask() is Done) ==> self.remaining() < old(self).remaining(),
-            forall|h: int| #[trigger] old(self).shell_checked(h) ==> self.shell_checked(h),
-            forall|h: int, g: int| #[trigger] old(self).pair_checked(h, g) ==> self.pair_checked(h, g),
-            forall|k: int| #[trigger] self.shell_checked(k) ==> old(self).shell_checked(k)
-                || (answer && old(self).ask() matches RingCheck::InShell(h) && k == h as int),
-            forall|a: int, b: int| #[trigger] self.pair_checked(a, b) ==> old(self).pair_checked(a, b)
-                || (!answer && old(self).ask() matches RingCheck::Near(h, g) && a == h as int && b == g as int)
-                || (answer && old(self).ask() matches RingCheck::Apart(h, g) && a == h as int && b == g as int),
-            old(self).ask() matches RingCheck::InShell(_) && !answer ==> self.ask() == RingCheck::Done(Some(Defect::Shell)),
-            old(self).ask() matches RingCheck::Apart(_, _) && !answer ==> self.ask() == RingCheck::Done(Some(Defect::Holes)),
-            old(self).ask() matches RingCheck::Near(h, g) && answer ==> self.ask() == RingCheck::Apart(h, g),
+            final(self).valid(),
+            final(self).count() == old(self).count(),
+            !(old(self).ask() is Done) ==> final(self).remaining() < old(self).remaining(),
+            forall|h: int| #[trigger] old(self).shell_checked(h) ==> final(self).shell_checked(h),
+            forall|h: int, g: int| #[trigger] old(self).pair_checked(h, g) ==> final(self).pair_checked(h, g),
+            forall|k: int| #[trigger] final(self).shell_checked(k) ==> old(self).shell_checked(k)
+                || (answer && (old(self).ask() matches RingCheck::InShell(h) && k == h as int)),
+            forall|a: int, b: int| #[trigger] final(self).pair_checked(a, b) ==> old(self).pair_checked(a, b)
+                || (!answer && (old(self).ask() matches RingCheck::Near(h, g) && a == h as int && b == g as int))
+                || (answer && (old(self).ask() matches RingCheck::Apart(h, g) && a == h as int && b == g as int)),
+            old(self).ask() matches RingCheck::InShell(_) && !answer ==> final(self).ask() == RingCheck::Done(Some(Defect::Shell)),
+            old(self).ask() matches RingCheck::Apart(_, _) && !answer ==> final(self).ask() == RingCheck::Done(Some(Defect::Holes)),
+            match old(self).ask() { RingCheck::Near(h, g) => answer ==> final(self).ask() == RingCheck::Apart(h, g), _ => true },
     ))]
     pub(crate) fn advance(&mut self, answer: bool) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let c = self.count as int;
+            let i = self.i as int;
+            assert((c - 1 - i) * (2 * c + 1) - (c - 1 - (i + 1)) * (2 * c + 1) == 2 * c + 1) by (nonlinear_arith);
+        }
         match self.phase {
             CheckPhase::Shell => {
                 if !answer {

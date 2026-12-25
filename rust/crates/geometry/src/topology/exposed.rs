@@ -31,13 +31,13 @@ pub(super) struct Sides {
 verus! {
 
 /// An area lies on this side: the edge's own, or that of an edge beside it.
-pub open spec fn has_area(own: Option<bool>, seen: Seq<Beside>, left: bool) -> bool {
+pub(super) open spec fn has_area(own: Option<bool>, seen: Seq<Beside>, left: bool) -> bool {
     own == Some(left) || exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).inside_left == Some(left)
 }
 
-pub open spec fn drawn_before(seen: Seq<Beside>) -> bool { exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).drawn }
+pub(super) open spec fn drawn_before(seen: Seq<Beside>) -> bool { exists|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).drawn }
 
-pub open spec fn tells(sides: Sides, own: Option<bool>, seen: Seq<Beside>) -> bool {
+pub(super) open spec fn tells(sides: Sides, own: Option<bool>, seen: Seq<Beside>) -> bool {
     &&& sides.left == has_area(own, seen, true)
     &&& sides.right == has_area(own, seen, false)
     &&& sides.drawn == drawn_before(seen)
@@ -82,7 +82,7 @@ impl Sides {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|own: Option<bool>, seen: Seq<Beside>| #[trigger] tells(self, own, seen) ==> tells(out, own, seen.push(other)),
+        ensures forall|own: Option<bool>, seen: Seq<Beside>| tells(self, own, seen) ==> #[trigger] tells(out, own, seen.push(other)),
     ))]
     pub(super) fn with(self, other: Beside) -> Self {
         #[cfg(verus_keep_ghost)]

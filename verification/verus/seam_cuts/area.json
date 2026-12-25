@@ -192,15 +192,15 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/arcs/seam.rs",
-          "find": "        kept.push(first);\n        Some(kept)",
-          "replace": "        Some(kept)"
+          "find": "        kept.push(first);\n        let out = Some(kept);",
+          "replace": "        let out = Some(kept);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/geometry/src/arcs/seam.rs",
           "function": "uncut",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

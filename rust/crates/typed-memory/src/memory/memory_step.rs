@@ -10,7 +10,7 @@ use vstd::prelude::*;
 /// Access gate for `global_generations_at`.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum GlobalGenGate {
+pub enum GlobalGenGate {
     Allowed,
     Forbidden,
     WrongDatabase,
@@ -19,7 +19,7 @@ pub(super) enum GlobalGenGate {
 /// Bound validation verdict for a change-feed page request.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum FeedBoundsVerdict {
+pub enum FeedBoundsVerdict {
     Expired,
     Ahead,
     InvalidBound,
@@ -29,7 +29,7 @@ pub(super) enum FeedBoundsVerdict {
 /// Whether an instant-series change feed request is invalid (non-All valid select or keyed feed).
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum SeriesFeedCheck {
+pub enum SeriesFeedCheck {
     Allowed,
     Invalid,
 }
@@ -37,7 +37,7 @@ pub(super) enum SeriesFeedCheck {
 /// How a masked put is projected to a reader.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum MaskedPutAction {
+pub enum MaskedPutAction {
     ErasedClearBefore,
     DeleteKeepBefore,
 }
@@ -45,7 +45,7 @@ pub(super) enum MaskedPutAction {
 /// How a masked delete is projected to a reader.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum MaskedDeleteAction {
+pub enum MaskedDeleteAction {
     Unchanged,
     PlainDelete,
     ErasedClearBefore,
@@ -54,7 +54,7 @@ pub(super) enum MaskedDeleteAction {
 /// Coarse action category for visibility projection in `StoredChange::select`.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum ChangeVisKind {
+pub enum ChangeVisKind {
     DeleteOrErased,
     TouchedOrErasedAddress,
     Schema,
@@ -63,7 +63,7 @@ pub(super) enum ChangeVisKind {
 /// Coarse origin decision for a put event in a commit.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum PutOriginDecision {
+pub enum PutOriginDecision {
     Written { masked: bool },
     Again,
     Unstated,
@@ -72,7 +72,7 @@ pub(super) enum PutOriginDecision {
 /// Coarse event operation kind for in-place purge.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum EventOpKind {
+pub enum EventOpKind {
     Put,
     Delete,
     Erased,
@@ -81,7 +81,7 @@ pub(super) enum EventOpKind {
 /// Action taken when purging an event slot.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum PurgeSlotAction {
+pub enum PurgeSlotAction {
     ToErased,
     ClearDeleteUnits,
     NoOp,
@@ -90,7 +90,7 @@ pub(super) enum PurgeSlotAction {
 /// Fast-path classification for `visible_slices_of` and `Table::overlapping`.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum SliceFastPath {
+pub enum SliceFastPath {
     Empty,
     Always,
     SingleNonEmpty,
@@ -101,7 +101,7 @@ pub(super) enum SliceFastPath {
 /// Action for one grouped carry entry relative to `valid_until`.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum CarrySlotAction {
+pub enum CarrySlotAction {
     Accumulate,
     RecordNext,
 }
@@ -113,7 +113,7 @@ pub(super) enum CarrySlotAction {
         is_unrestricted && !same_database ==> out is WrongDatabase,
         is_unrestricted && same_database ==> out is Allowed,
 ))]
-pub(super) fn gate_global_generations(is_unrestricted: bool, same_database: bool) -> GlobalGenGate {
+pub fn gate_global_generations(is_unrestricted: bool, same_database: bool) -> GlobalGenGate {
     if !is_unrestricted {
         GlobalGenGate::Forbidden
     } else if !same_database {
@@ -138,7 +138,7 @@ pub(super) fn gate_global_generations(is_unrestricted: bool, same_database: bool
             && (after as int + window as int <= u64::MAX as int ==> w as int <= after as int + window as int)
         ),
 ))]
-pub(super) fn decide_feed_bounds(
+pub fn decide_feed_bounds(
     after: u64,
     head: u64,
     expired: bool,
@@ -168,7 +168,7 @@ pub(super) fn decide_feed_bounds(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (has_entry && ordinal <= feed_len as u64),
 ))]
-pub(super) fn valid_feed_ordinal(has_entry: bool, ordinal: u64, feed_len: usize) -> bool {
+pub fn valid_feed_ordinal(has_entry: bool, ordinal: u64, feed_len: usize) -> bool {
     has_entry && ordinal <= feed_len as u64
 }
 
@@ -178,7 +178,7 @@ pub(super) fn valid_feed_ordinal(has_entry: bool, ordinal: u64, feed_len: usize)
         (is_instant_series && (!valid_is_all || is_keyed)) ==> out is Invalid,
         !(is_instant_series && (!valid_is_all || is_keyed)) ==> out is Allowed,
 ))]
-pub(super) fn check_series_feed(
+pub fn check_series_feed(
     is_instant_series: bool,
     valid_is_all: bool,
     is_keyed: bool,
@@ -197,7 +197,7 @@ pub(super) fn check_series_feed(
         && !masks_image && !masked && units_empty && clear_point && sole_edit
     ),
 ))]
-pub(super) fn admits_feed_transition(
+pub fn admits_feed_transition(
     is_ordinary: bool,
     same_commit_with_ordinal: bool,
     all_access: bool,
@@ -221,7 +221,7 @@ pub(super) fn admits_feed_transition(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (has_ordinal && version == floor && floor_feed_empty),
 ))]
-pub(super) fn is_told_no_more(
+pub fn is_told_no_more(
     has_ordinal: bool,
     version: u64,
     floor: u64,
@@ -234,7 +234,7 @@ pub(super) fn is_told_no_more(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!(index > 0 && matches_prev) && !matches_next),
 ))]
-pub(super) fn is_sole_edit(index: usize, matches_prev: bool, matches_next: bool) -> bool {
+pub fn is_sole_edit(index: usize, matches_prev: bool, matches_next: bool) -> bool {
     !(index > 0 && matches_prev) && !matches_next
 }
 
@@ -245,7 +245,7 @@ pub(super) fn is_sole_edit(index: usize, matches_prev: bool, matches_next: bool)
         unrestricted ==> out is ErasedClearBefore,
         !unrestricted ==> out is DeleteKeepBefore,
 ))]
-pub(super) fn decide_masked_put(unrestricted: bool) -> MaskedPutAction {
+pub fn decide_masked_put(unrestricted: bool) -> MaskedPutAction {
     if unrestricted {
         MaskedPutAction::ErasedClearBefore
     } else {
@@ -260,7 +260,7 @@ pub(super) fn decide_masked_put(unrestricted: bool) -> MaskedPutAction {
         (masks_delete || masks_image) && (unrestricted || (masks_delete && ended)) ==> out is ErasedClearBefore,
         (masks_delete || masks_image) && !(unrestricted || (masks_delete && ended)) ==> out is PlainDelete,
 ))]
-pub(super) fn decide_masked_delete(
+pub fn decide_masked_delete(
     masks_delete: bool,
     masks_image: bool,
     unrestricted: bool,
@@ -286,7 +286,7 @@ pub(super) fn decide_masked_delete(
             || place_admitted
         ),
 ))]
-pub(super) fn decide_change_visible(
+pub fn decide_change_visible(
     kind: ChangeVisKind,
     unrestricted: bool,
     masked_put: bool,
@@ -310,7 +310,7 @@ pub(super) fn decide_change_visible(
         has_erased_in_commit && (newest_version matches Some(v) && v < at) ==> out is Again,
         has_erased_in_commit && !(newest_version matches Some(v) && v < at) ==> out is Unstated,
 ))]
-pub(super) fn decide_put_origin(
+pub fn decide_put_origin(
     has_erased_in_commit: bool,
     masks_image: bool,
     any_before_erased: bool,
@@ -334,7 +334,7 @@ pub(super) fn decide_put_origin(
         op is Delete ==> out is ClearDeleteUnits,
         op is Erased ==> out is NoOp,
 ))]
-pub(super) fn decide_purge_slot(op: EventOpKind) -> PurgeSlotAction {
+pub fn decide_purge_slot(op: EventOpKind) -> PurgeSlotAction {
     match op {
         EventOpKind::Put => PurgeSlotAction::ToErased,
         EventOpKind::Delete => PurgeSlotAction::ClearDeleteUnits,
@@ -346,7 +346,7 @@ pub(super) fn decide_purge_slot(op: EventOpKind) -> PurgeSlotAction {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (is_comparable && units_disjoint && !reached_since),
 ))]
-pub(super) fn receipt_stays_comparable(
+pub fn receipt_stays_comparable(
     is_comparable: bool,
     units_disjoint: bool,
     reached_since: bool,
@@ -358,7 +358,7 @@ pub(super) fn receipt_stays_comparable(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (position > cap),
 ))]
-pub(super) fn receipt_undone_by_restore(position: u64, cap: u64) -> bool {
+pub fn receipt_undone_by_restore(position: u64, cap: u64) -> bool {
     position > cap
 }
 
@@ -366,7 +366,7 @@ pub(super) fn receipt_undone_by_restore(position: u64, cap: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (boundary matches Some(b) && b <= now),
 ))]
-pub(super) fn witness_boundary_invalidated(boundary: Option<i64>, now: i64) -> bool {
+pub fn witness_boundary_invalidated(boundary: Option<i64>, now: i64) -> bool {
     match boundary {
         Some(b) => b <= now,
         None => false,
@@ -381,7 +381,7 @@ pub(super) fn witness_boundary_invalidated(boundary: Option<i64>, now: i64) -> b
         out.0 == (if has_rows && !stops && has_maintained_key { 1u64 } else { 0u64 }),
         out.1 == (if has_rows && (stops || !has_maintained_key) { 1u64 } else { 0u64 }),
 ))]
-pub(super) fn table_coverage_counts(
+pub fn table_coverage_counts(
     has_rows: bool,
     stops: bool,
     has_maintained_key: bool,
@@ -396,7 +396,7 @@ pub(super) fn table_coverage_counts(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!has_points && len >= threshold),
 ))]
-pub(super) fn should_build_points_index(has_points: bool, len: usize, threshold: usize) -> bool {
+pub fn should_build_points_index(has_points: bool, len: usize, threshold: usize) -> bool {
     !has_points && len >= threshold
 }
 
@@ -404,7 +404,7 @@ pub(super) fn should_build_points_index(has_points: bool, len: usize, threshold:
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (lane_start >= sel_start && lane_end <= sel_end),
 ))]
-pub(super) fn lane_within_selection(
+pub fn lane_within_selection(
     lane_start: u64,
     lane_end: u64,
     sel_start: u64,
@@ -422,7 +422,7 @@ pub(super) fn lane_within_selection(
         len == 1 && !last_is_always && last_from >= (match last_to { Some(t) => t, None => i64::MAX }) ==> out is SingleEmpty,
         len > 1 && !last_is_always ==> out is Multi,
 ))]
-pub(super) fn decide_slice_path(
+pub fn decide_slice_path(
     len: usize,
     last_is_always: bool,
     last_from: i64,
@@ -454,7 +454,7 @@ pub(super) fn decide_slice_path(
         at < valid_until ==> out is Accumulate,
         at >= valid_until ==> out is RecordNext,
 ))]
-pub(super) fn decide_carry_slot(at: i64, valid_until: i64) -> CarrySlotAction {
+pub fn decide_carry_slot(at: i64, valid_until: i64) -> CarrySlotAction {
     if at < valid_until {
         CarrySlotAction::Accumulate
     } else {
@@ -469,7 +469,7 @@ pub(super) fn decide_carry_slot(at: i64, valid_until: i64) -> CarrySlotAction {
         !has_ordinal && cursor_version < u64::MAX ==> out == cursor_version + 1,
         !has_ordinal && cursor_version == u64::MAX ==> out == u64::MAX,
 ))]
-pub(super) fn before_drop_first_version(cursor_version: u64, has_ordinal: bool) -> u64 {
+pub fn before_drop_first_version(cursor_version: u64, has_ordinal: bool) -> u64 {
     if has_ordinal || cursor_version == u64::MAX {
         cursor_version
     } else {

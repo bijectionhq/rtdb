@@ -8,7 +8,7 @@ use rtdb_cell_records::{errors::TERMINAL_EVIDENCE_UNSETTLED, records::DatabaseEn
 use rtdb_trust::authorization::DirectoryRead;
 use rtdb_value::timestamp::Timestamp;
 
-use super::{BoundHeads, covers};
+use super::{BoundHeads, covers, reach_step::CellRead};
 use crate::protocol::{Outcome as Reply, decode::cell::DecodedDatabaseEnd, gone, lifecycle::refusal};
 use crate::protocol::proto::{Empty, refusal::{GoneCause, Reason}};
 

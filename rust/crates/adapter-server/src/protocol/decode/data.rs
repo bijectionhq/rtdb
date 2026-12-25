@@ -287,7 +287,7 @@ fn decode_checked_request<M: Name + Default>(frame: Bytes, memory: &DecodeMemory
 
 /// The refusal of a frame that its table does not admit. The one that names a field passes as it is.
 fn refused_frame(status: Status) -> Status {
-    let named = decode_status_refusal(&status).is_some_and(|refusal| refusal.effect() == RefusalEffect::NotApplied);
+    let named = decode_status_refusal(&status).is_some_and(|refusal| refusal.effect() == RefusalEffect::NotApplied.into());
     if named { status } else { invalid_request_status(status.message()) }
 }
 

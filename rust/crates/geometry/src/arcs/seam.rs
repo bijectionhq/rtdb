@@ -258,6 +258,7 @@ impl Ends {
     }
 
     /// The ring without its cuts, or `None` where it has none. It starts at its first position off the seam.
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires ieee(), true_ends(*self),
         ensures
@@ -298,6 +299,7 @@ impl Ends {
                 i <= n, !on_seam_of(*self, open[0]),
                 off_seam(*self, kept@) == off_seam(*self, open.take(i as int)),
                 0 < i < n ==> !on_seam_of(*self, open[i - 1]) || !on_seam_of(*self, open[i as int]),
+                i == 0 ==> kept@.len() == 0,
                 i > 0 ==> kept@.len() > 0 && kept@[0] == open[0],
                 !changed ==> no_cut(*self, open, i as int),
             decreases n - i,
@@ -381,11 +383,16 @@ impl Ends {
         let first = kept[0];
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(open[0] == ring@[start as int]);
             assert(kept@.push(first).drop_last() =~= kept@);
-            assert(joined_on(*self, ring@, start as int, kept@.push(first)));
         }
         kept.push(first);
-        Some(kept)
+        let out = Some(kept);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(out matches Some(k) && joined_on(*self, ring@, start as int, k@));
+        }
+        out
     }
 }
 
