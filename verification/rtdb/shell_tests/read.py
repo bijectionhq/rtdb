@@ -1096,6 +1096,8 @@ class ReadShellTests(ShellCase):
             ("a group is SQL equality among values of one kind",
              "matching::of_one_kind(&KeyNode::Key(self), &KeyNode::Key(other), nodes_tie, node::kinds)",
              ("matching::of_one_kind(&KeyNode::Key(self), &KeyNode::Key(other), |_, _| true, node::kinds)",)),
+            ("two members of a set tie where they stand at one place", "matches!(order, truth::Order::Equal)",
+             ("{ let _ = order; true }", "!matches!(order, truth::Order::Greater)")),
             ("a vector filter compares floats as SQL equality does", "double_admitted(admits, cell.to_bits(), literal)",
              ("cell.to_bits() == literal", "double_admitted(admits, literal, cell.to_bits())")),
             ("a vector filter compares floats as SQL equality does", "double_admitted(admits, left.to_bits(), right.to_bits())",

@@ -27,6 +27,9 @@ mod compared;
 mod interval;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_word;
+#[cfg(verus_keep_ghost)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod date_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -129,13 +132,9 @@ impl<'a> DecimalCoeff<'a> {
     }
 }
 
-/// Where `zone` resolves a reading of its clocks, and the transition that skipped it.
+/// Where `zone` resolves a reading of its clocks.
 fn found(reading: Instant, zone: ZoneId) -> Result<placed::Found> {
-    let (offset, skipped_at) = zone.locate(reading.seconds())?;
-    Ok((
-        Instant::new(reading.seconds().saturating_sub(i64::from(offset.seconds())), reading.nanos())?,
-        skipped_at.map(|transition| Instant::new(transition, 0)).transpose()?,
-    ))
+    zone.locate(reading.seconds()).map(|(offset, skipped)| (offset.seconds(), skipped))
 }
 
 /// An owned [`OrderKey`] that can outlive the batch or value it was constructed from.

@@ -11,12 +11,12 @@
 use super::{key::{OrderKey, text_of}, local_time::TimePlace};
 #[cfg(verus_keep_ghost)]
 use super::{
-    key::{buffer_of, is_number, place_of},
-    node::{KeyHead, Rest, has_members, head_equality}, placed::{Zone, placed_by},
+    date_order::dates_that_tie_have_one_place, key::{buffer_of, is_date, is_number, place_of},
+    node::{KeyHead, Rest, has_members, head_equality}, placed::placed_by,
     settled::settled_order,
 };
 #[cfg(verus_keep_ghost)]
-use crate::truth::{NullEquality, Order};
+use crate::{truth::{NullEquality, Order}, zone::{Zone, steady}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -105,7 +105,7 @@ pub open spec fn follows_settled<'a>(place: Rest<'a>) -> bool {
 // URIs may differ in how they are written.
 pub proof fn equal_heads_have_one_word<'a>(nulls: NullEquality, place: Rest<'a>, zone: Zone, a: OrderKey<'a>, b: OrderKey<'a>)
     requires
-        follows_settled(place), placed_by(zone, a), placed_by(zone, b), !has_members(a), !has_members(b),
+        follows_settled(place), steady(zone), placed_by(zone, a), placed_by(zone, b), !has_members(a), !has_members(b),
         head_equality(nulls, place, KeyHead::Key(a), KeyHead::Key(b)) == Some(Some(true)),
     ensures
         read_of(a) == read_of(b) || (a is Uri && b is Uri),
@@ -118,6 +118,7 @@ pub proof fn equal_heads_have_one_word<'a>(nulls: NullEquality, place: Rest<'a>,
     } else {
         assert(place(a, b) == Order::Equal);
         assert(settled_order(a, b) is None || settled_order(a, b) == Some(Order::Equal));
+        if is_date(a) && is_date(b) { dates_that_tie_have_one_place(zone, a, b); }
     }
 }
 

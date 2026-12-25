@@ -160,6 +160,7 @@
         "SQL equality treats only NULL apart": "pub\\ fn\\ sql_eq\\(\\&self,\\ other:\\ \\&OrderKey<'a>\\)\\ \\->\\ Option<bool>\\ \\{\\s*self\\.equality\\(other,\\ truth::NullEquality::Unknown\\)\\s*\\}(?s:.*?)node::equal\\(left,\\ right,\\ nulls,\\ \\|left,\\ right\\|\\ left\\.place\\(right\\)\\.into\\(\\)\\)",
         "a list or struct compares its members by the null rule of the whole": "tree::agree\\(\\&KeyNode::Key\\(self\\),\\ \\&KeyNode::Key\\(other\\),\\ \\|left,\\ right\\|\\ \\{\\s*node::equal\\(left,\\ right,\\ nulls,",
         "a group is SQL equality among values of one kind": "self\\.not_distinct\\(other\\)\\ \\&\\&\\ self\\.same_kind\\(other\\)(?s:.*?)self\\.equality\\(other,\\ truth::NullEquality::Grouped\\)\\ ==\\ Some\\(true\\)(?s:.*?)matching::of_one_kind\\(\\&KeyNode::Key\\(self\\),\\ \\&KeyNode::Key\\(other\\),\\ nodes_tie,\\ node::kinds\\)",
+        "two members of a set tie where they stand at one place": "let\\ Ok\\(order\\)\\ =\\ tree::walk\\(left,\\ right,\\ \\|left,\\ right\\|\\ node::decide\\(left,\\ right,\\ \\|_,\\ _\\|\\ Ok::<_,\\ Infallible>\\(None\\),\\ unsettled\\)\\);\\s*matches!\\(order,\\ truth::Order::Equal\\)",
         "a predicate and the total order ask the settled order first": "tree::walk\\(\\&KeyNode::Key\\(self\\),\\ \\&KeyNode::Key\\(other\\),\\ \\|left,\\ right\\|\\ \\{\\s*node::decide\\(left,\\ right,\\ \\|left,\\ right\\|\\ Ok\\(first\\(left,\\ right\\)\\?\\.map\\(truth::Order::from\\)\\),\\ unsettled\\)"
       }
     },

@@ -8,6 +8,8 @@ use crate::tzdb::{self, Database, Rule, Rules};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod offsets;
+#[cfg(verus_keep_ghost)]
+pub use offsets::{Zone, a_later_reading_never_resolves_earlier, changes, in_gap, resolves, steady, unchanged, whole};
 
 const MIN_INSTANT_SECOND: i64 = -31_557_014_167_219_200;
 const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
@@ -15,7 +17,7 @@ const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_TIMEZONE)))]
 fn invalid(message: impl crate::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TIMEZONE, message) }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::ZONE_TIME_OVERFLOW)))]
-fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ZONE_TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
+pub(crate) fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ZONE_TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
 
 /// An integral UTC offset in the inclusive range −18 through +18 hours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -219,12 +221,9 @@ impl ZoneId {
 
     /// The offset at which a local-clock second resolves and, if no clock in the zone showed it, the transition that skipped it.
     pub(crate) fn locate(self, local_second: i64) -> Result<(FixedOffset, Option<i64>)> {
-        let offset = self.offset_for_local(local_second, None)?;
-        let ZoneKind::Region(Region { rules, .. }) = self.kind else { return Ok((offset, None)); };
-        let resolved = local_second.checked_sub(i64::from(offset.0)).ok_or_else(overflow)?;
-        if self.offset_at(resolved)? == offset { return Ok((offset, None)); }
-        let year = CivilDate::from_epoch_day(local_second.div_euclid(86_400))?.year();
-        Ok((offset, rules.gap_transition(local_second, year)?))
+        if let Some(offset) = self.fixed_offset() { return Ok((offset, None)); }
+        let (offset, skipped) = offsets::located(|second| self.seconds_at(second), local_second)?;
+        Ok((FixedOffset(offset), skipped))
     }
 
     /// Resolves the first valid instant of a calendar day.
@@ -278,18 +277,6 @@ impl Rules {
         }
         Ok(offsets::in_force(&self.transitions, second).unwrap_or(self.initial))
     }
-    fn gap_transition(&self, local: i64, year: i32) -> Result<Option<i64>> {
-        let mut before = self.initial;
-        for &(second, after) in &self.transitions {
-            if offsets::skips(second, before, after, local) { return Ok(Some(second)); }
-            before = after;
-        }
-        for rule in &self.recurring {
-            let second = rule.epoch_second(year)?;
-            if offsets::skips(second, rule.before, rule.after, local) { return Ok(Some(second)); }
-        }
-        Ok(None)
-    }
 }
 
 impl Rule {
@@ -325,5 +312,21 @@ mod tests {
     fn the_bundled_tzdb_is_the_one_the_build_selected() {
         assert!(database().unwrap().zones.iter().any(|zone| zone.name == "Europe/Paris"));
         assert_eq!(tzdb_version().unwrap(), TZDB_VERSION);
+    }
+
+    /// The premise `offsets::steady` for the zones that ship, through one whole cycle of the calendar.
+    #[test]
+    fn no_zone_changes_twice_within_three_days() {
+        let database = database().unwrap();
+        for zone in &database.zones {
+            let rules = &database.rules[zone.rules];
+            let mut changes: Vec<i64> = rules.transitions.iter().map(|(second, _)| *second).collect();
+            if let Some(&last) = changes.last() {
+                let year = CivilDate::from_epoch_day(last.div_euclid(86_400)).unwrap().year();
+                changes.extend((year..=year + 400).flat_map(|year| rules.recurring.iter().map(move |rule| rule.epoch_second(year).unwrap()))
+                    .filter(|second| *second > last));
+            }
+            assert!(changes.is_sorted_by(|one, next| next - one >= 259_200), "{}", zone.name);
+        }
     }
 }

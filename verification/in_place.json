@@ -609,9 +609,11 @@
         "rtdb_value::index_key::value::append_field": "rust/crates/value/src/index_key/value.rs",
         "rtdb_value::index_key::value::scalar": "rust/crates/value/src/index_key/value.rs",
         "rtdb_value::instant_text::instant::Instant::at_or_before": "rust/crates/value/src/instant_text/instant.rs",
+        "rtdb_value::instant_text::instant::Instant::at_second": "rust/crates/value/src/instant_text/instant.rs",
         "rtdb_value::instant_text::instant::Instant::counts_its_nanoseconds": "rust/crates/value/src/instant_text/instant.rs",
         "rtdb_value::instant_text::instant::Instant::nanos": "rust/crates/value/src/instant_text/instant.rs",
         "rtdb_value::instant_text::instant::Instant::seconds": "rust/crates/value/src/instant_text/instant.rs",
+        "rtdb_value::instant_text::instant::Instant::whole": "rust/crates/value/src/instant_text/instant.rs",
         "rtdb_value::interval_step::admit_fragment": "rust/crates/value/src/interval_step.rs",
         "rtdb_value::interval_step::intersect": "rust/crates/value/src/interval_step.rs",
         "rtdb_value::junction::joins": "rust/crates/value/src/junction.rs",
@@ -699,6 +701,11 @@
         "rtdb_value::order::compared::is_interval": "rust/crates/value/src/order/compared.rs",
         "rtdb_value::order::compared::month_day_key": "rust/crates/value/src/order/compared.rs",
         "rtdb_value::order::compared::refused": "rust/crates/value/src/order/compared.rs",
+        "rtdb_value::order::date_order::dates_follow_their_rungs": "rust/crates/value/src/order/date_order.rs",
+        "rtdb_value::order::date_order::dates_of_one_zone_stand": "rust/crates/value/src/order/date_order.rs",
+        "rtdb_value::order::date_order::dates_that_tie_have_one_place": "rust/crates/value/src/order/date_order.rs",
+        "rtdb_value::order::date_order::local_times_follow_their_rungs": "rust/crates/value/src/order/date_order.rs",
+        "rtdb_value::order::date_order::utc_shows_each_reading": "rust/crates/value/src/order/date_order.rs",
         "rtdb_value::order::interval::length_key": "rust/crates/value/src/order/interval.rs",
         "rtdb_value::order::interval::refused": "rust/crates/value/src/order/interval.rs",
         "rtdb_value::order::key::DecimalCoeff::as_borrowed": "rust/crates/value/src/order/key.rs",
@@ -1101,10 +1108,13 @@
         "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
+        "rtdb_value::zone::offsets::a_later_reading_never_resolves_earlier": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::beside_one_change": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::end_of": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::located": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::moved": "rust/crates/value/src/zone/offsets.rs",
-        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::overflow": "rust/crates/value/src/zone.rs"
       },
@@ -1925,12 +1935,6 @@
           "find": "from_code(crate::errors::ZONE_TIME_OVERFLOW,",
           "replace": "from_code(crate::errors::TIME_OVERFLOW,"
         },
-        "a_gap_holds_its_end": {
-          "function": "rtdb_value::zone::offsets::skips",
-          "file": "rust/crates/value/src/zone/offsets.rs",
-          "find": "passed < after as i128",
-          "replace": "passed <= after as i128"
-        },
         "a_product_loses_the_carry_of_its_middle": {
           "function": "rtdb_value::exact_sum::product::product",
           "file": "rust/crates/value/src/exact_sum/product.rs",
@@ -2255,35 +2259,11 @@
           "find": "== Order::Equal, shaped(a, left), shaped(b, right),",
           "replace": "== Order::Equal, shaped(a, left),"
         },
-        "a_reading_is_not_tied_to_its_zone": {
-          "function": "rtdb_value::order::key_word::equal_heads_have_one_word",
-          "file": "rust/crates/value/src/order/key_word.rs",
-          "find": "placed_by(zone, a), placed_by(zone, b),",
-          "replace": "placed_by(zone, a),"
-        },
-        "a_local_time_is_its_own_instant": {
-          "function": "rtdb_value::order::placed::local",
-          "file": "rust/crates/value/src/order/placed.rs",
-          "find": "LocalTime { reading, instant, skipped_at }",
-          "replace": "LocalTime { reading, instant: reading, skipped_at }"
-        },
-        "a_skipped_midnight_forgets_it": {
-          "function": "rtdb_value::order::placed::midnight",
-          "file": "rust/crates/value/src/order/placed.rs",
-          "find": "instant: first, skipped_at: local.skipped_at }",
-          "replace": "instant: first, skipped_at: None }"
-        },
         "a_local_timestamp_is_an_instant": {
           "function": "rtdb_value::order::placed::timestamp",
           "file": "rust/crates/value/src/order/placed.rs",
           "find": "    if zoned { return",
           "replace": "    if !zoned { return"
-        },
-        "a_day_is_the_next_one": {
-          "function": "rtdb_value::order::placed::utc_day",
-          "file": "rust/crates/value/src/order/placed.rs",
-          "find": "    OrderKey::Day(day)\n}",
-          "replace": "    OrderKey::Day(if day < i64::MAX { day + 1 } else { day })\n}"
         },
         "a_group_holds_what_its_first_member_does_not": {
           "function": "rtdb_value::order::node::keys_group_by_an_equivalence",
@@ -2296,6 +2276,66 @@
           "file": "rust/crates/value/src/order/matching.rs",
           "find": "    true\n}\n\n#[cfg(all(test",
           "replace": "    false\n}\n\n#[cfg(all(test"
+        },
+        "equal_uris_are_written_alike": {
+          "function": "rtdb_value::order::key_word::equal_heads_have_one_word",
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "read_of(a) == read_of(b) || (a is Uri && b is Uri),",
+          "replace": "read_of(a) == read_of(b),"
+        },
+        "a_skipped_reading_is_called_shown": {
+          "function": "rtdb_value::zone::offsets::located",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "    Ok((offset, Some(second as i64)))",
+          "replace": "    Ok((offset, None))"
+        },
+        "the_offset_ends_a_second_early": {
+          "function": "rtdb_value::zone::offsets::end_of",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "    Ok(ended)\n",
+          "replace": "    Ok(held)\n"
+        },
+        "two_skipped_readings_have_two_changes": {
+          "function": "rtdb_value::zone::offsets::a_later_reading_never_resolves_earlier",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "(Some(change), Some(other)) => change <= other,",
+          "replace": "(Some(change), Some(other)) => change < other,"
+        },
+        "a_skipped_reading_stands_at_its_change": {
+          "function": "rtdb_value::order::date_order::local_times_follow_their_rungs",
+          "file": "rust/crates/value/src/order/date_order.rs",
+          "find": "Some(change) => (change.second() as int, 0,",
+          "replace": "Some(change) => (change.second() as int, 1,"
+        },
+        "dates_of_two_zones_follow_one_ladder": {
+          "function": "rtdb_value::order::date_order::local_times_follow_their_rungs",
+          "file": "rust/crates/value/src/order/date_order.rs",
+          "find": "    requires steady(zone), placed_by(zone, OrderKey::Local(a)), placed_by(zone, OrderKey::Local(b)),",
+          "replace": "    requires steady(zone), placed_by(zone, OrderKey::Local(a)),"
+        },
+        "a_day_is_the_next_one": {
+          "function": "rtdb_value::order::placed::utc_day",
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "{ OrderKey::Day(day) }",
+          "replace": "{ OrderKey::Day(if day < i64::MAX { day + 1 } else { 0 }) }"
+        },
+        "a_reading_loses_its_nanoseconds": {
+          "function": "rtdb_value::order::placed::local",
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "LocalTime { reading, instant: reading.at_second(second), skipped_at }",
+          "replace": "LocalTime { reading: Instant::whole(second), instant: reading.at_second(second), skipped_at }"
+        },
+        "a_day_is_its_first_instant": {
+          "function": "rtdb_value::order::placed::midnight",
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "    Ok(OrderKey::Local(day))",
+          "replace": "    Ok(OrderKey::Instant(first))"
+        },
+        "another_second_starts_anew": {
+          "function": "rtdb_value::instant_text::instant::Instant::at_second",
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "find": "Self { seconds, nanos: self.nanos }",
+          "replace": "{ let _ = self; Self { seconds, nanos: 0 } }"
         }
       }
     },

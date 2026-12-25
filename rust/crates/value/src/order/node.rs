@@ -9,11 +9,11 @@
 use super::{key::{OrderKey, text_of}, matching::Kinds, settled::{bytes, settled}};
 use crate::{tree::Node, truth::{self, NullEquality, Order, Relation}};
 #[cfg(verus_keep_ghost)]
-use super::{key::{buffer_of, is_date, is_number, rank_of}, matching::{Ways, a_group_is_an_equivalence, carried, grouped, meets_back, meets_itself, meets_on, mutual, stand}, settled::{bytes_order, settled_order}};
+use super::{date_order::dates_of_one_zone_stand, placed::placed_by, key::{buffer_of, is_date, is_number, rank_of}, matching::{Ways, a_group_is_an_equivalence, carried, grouped, meets_back, meets_itself, meets_on, mutual, stand}, settled::{bytes_order, settled_order}};
 #[cfg(verus_keep_ghost)]
 use crate::{
     lex, scalar_order::reverse_order, tree::{Among, Rule, Shape, Tree, TruthRule, a_value_ties_with_itself, an_exchange_reverses, chains, every, exchanges, lawful, order, the_order_is_transitive},
-    truth::{absent_rule, comparison},
+    truth::{absent_rule, comparison}, zone::{Zone, steady},
 };
 use std::borrow::Cow;
 #[cfg(verus_keep_ghost)]
@@ -157,13 +157,14 @@ proof fn three_byte_strings(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     if !lex::before(b, a) && !lex::before(c, b) { lex::chained(a, b, c); }
 }
 
-/// The families whose order rests on more than the keys: on the arithmetic of numbers, on the normal form of a URI, and on
-/// the zone that placed the local times.
-pub open spec fn rests(key: OrderKey<'_>) -> bool { is_number(key) || is_date(key) || key is Uri }
+/// The families whose order rests on more than the keys: on the arithmetic of numbers and on the normal form of a URI.
+pub open spec fn rests(key: OrderKey<'_>) -> bool { is_number(key) || key is Uri }
 
-/// The numbers, the dates and the URIs among some heads stand each in an order of their own. Every law about keys needs
-/// this and nothing else of `rest`.
-pub open spec fn families_stand<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>) -> bool {
+/// One zone placed the dates among some heads, and the numbers and the URIs stand each in an order of their own. Every law
+/// about keys needs this and nothing else of `rest`.
+pub open spec fn families_stand<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>) -> bool {
+    &&& steady(zone)
+    &&& forall|key: OrderKey<'a>| #[trigger] among(KeyHead::Key(key)) && is_date(key) ==> placed_by(zone, key)
     &&& forall|a: OrderKey<'a>, b: OrderKey<'a>|
         among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && rests(a) && rank_of(a) == rank_of(b)
             ==> #[trigger] exchanges(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b))
@@ -173,15 +174,16 @@ pub open spec fn families_stand<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>) -
             ==> #[trigger] chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c))
 }
 
-// LAW: the heads of keys stand in one total order where numbers, dates and URIs do, each family among its own.
-pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>)
-    requires families_stand(rest, among),
+// LAW: the heads of keys stand in one total order where one zone placed the dates, and numbers and URIs stand each in one.
+pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>)
+    requires families_stand(rest, zone, among),
     ensures lawful(place_rule(rest), among),
 {
     let rule = place_rule(rest);
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] exchanges(rule, a, b) by {
         match (a, b) {
             (KeyHead::Key(x), KeyHead::Key(y)) => {
+                if is_date(x) && is_date(y) { dates_of_one_zone_stand(rest, zone, x, y, y); }
                 if let (Some(s), Some(t)) = (buffer_of(x), buffer_of(y)) { three_byte_strings(s, t, t); }
             }
             (KeyHead::Name(x), KeyHead::Name(y)) => { three_byte_strings(x, y, y); }
@@ -192,6 +194,7 @@ pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, among: Among<KeyHead<'
         implies #[trigger] chains(rule, a, b, c) by {
         match (a, b, c) {
             (KeyHead::Key(x), KeyHead::Key(y), KeyHead::Key(z)) => {
+                if is_date(x) && is_date(y) && is_date(z) { dates_of_one_zone_stand(rest, zone, x, y, z); }
                 if let (Some(s), Some(t), Some(u)) = (buffer_of(x), buffer_of(y), buffer_of(z)) { three_byte_strings(s, t, u); }
             }
             (KeyHead::Name(x), KeyHead::Name(y), KeyHead::Name(z)) => { three_byte_strings(x, y, z); }
@@ -206,12 +209,12 @@ pub open spec fn key_ways<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>) -> Ways
 }
 
 // LAW: keys that tie and are of one kind stand in an equivalence, which the matching of two sets needs.
-pub proof fn the_ways_of_keys_stand<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>)
-    requires families_stand(rest, among),
+pub proof fn the_ways_of_keys_stand<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>)
+    requires families_stand(rest, zone, among),
     ensures stand(key_ways(rest, among)),
 {
     let ways = key_ways(rest, among);
-    heads_stand_in_one_order(rest, among);
+    heads_stand_in_one_order(rest, zone, among);
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] mutual(ways, a, b) by {}
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>, c: KeyHead<'a>| among(a) && among(b) && among(c)
         implies #[trigger] carried(ways, a, b, c) by {}
@@ -276,10 +279,10 @@ proof fn keys_that_tie_are_of_one_family<'a>(rest: Rest<'a>, a: OrderKey<'a>, b:
 // LAW: GROUP BY puts keys together by an equivalence (`OrderKey::same_sql_group`): equality with NULL beside NULL, among
 // values of one kind.
 pub proof fn keys_group_by_an_equivalence<'a>(
-    rest: Rest<'a>, among: Among<KeyHead<'a>>, a: OrderKey<'a>, b: OrderKey<'a>, c: OrderKey<'a>,
+    rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>, a: OrderKey<'a>, b: OrderKey<'a>, c: OrderKey<'a>,
 )
     requires
-        families_stand(rest, among),
+        families_stand(rest, zone, among),
         every(among, key_tree(a)), every(among, key_tree(b)), every(among, key_tree(c)),
     ensures ({
         let one = |x: OrderKey<'a>, y: OrderKey<'a>| grouped(group_rule(rest), key_ways(rest, among), key_tree(x), key_tree(y));
@@ -290,7 +293,7 @@ pub proof fn keys_group_by_an_equivalence<'a>(
 {
     let (equals, ways, whole) = (group_rule(rest), key_ways(rest, among), whole(among));
     let (rule, place) = (place_rule(rest), key_place(rest));
-    the_ways_of_keys_stand(rest, among);
+    the_ways_of_keys_stand(rest, zone, among);
     assert forall|x: KeyHead<'a>| whole(x) implies #[trigger] meets_itself(equals, x) by {
         if let KeyHead::Key(k) = x { a_value_ties_with_itself(rule, among, key_tree(k)); }
     }

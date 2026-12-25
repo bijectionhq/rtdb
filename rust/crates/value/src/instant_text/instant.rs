@@ -41,6 +41,14 @@ impl Instant {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.nano()))]
     pub fn nanos(self) -> u32 { self.nanos }
 
+    /// The same part of a second, at the second `seconds`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.second() == seconds, out.nano() == self.nano()))]
+    pub(crate) fn at_second(self, seconds: i64) -> Self { Self { seconds, nanos: self.nanos } }
+
+    /// The start of a second.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.second() == seconds, out.nano() == 0))]
+    pub(crate) fn whole(seconds: i64) -> Self { Self { seconds, nanos: 0 } }
+
     /// Whether this instant is `time` or before it, to the nanosecond.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.since_epoch() <= time.0 * 1_000)))]
     pub fn at_or_before(self, time: Timestamp) -> bool {

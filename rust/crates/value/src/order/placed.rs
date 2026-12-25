@@ -1,46 +1,43 @@
 //! How the key of a date or a timestamp takes its place from the zone that answers.
 //!
-//! Two keys that show one reading stand at one place only where one zone placed both. So each constructor says from whose
-//! answers its key has its place ([`placed_by`]), and the law about the hash of two equal keys asks for one zone
-//! (`key_word::equal_heads_have_one_word`).
+//! Two keys that show one reading stand at one place only where one zone placed both, and a reading keeps its place among
+//! instants only then. So each constructor says from whose offsets its key has its place ([`placed_by`]). The laws in
+//! `date_order` rest on it.
 
 #![allow(unexpected_cfgs)]
 
 use super::{key::OrderKey, local_time::LocalTime};
-use crate::instant_text::Instant;
+use crate::{error::Result, instant_text::Instant, zone::overflow};
 #[cfg(verus_keep_ghost)]
-use super::{key::place_of, local_time::{TimePlace, place_at}};
+use crate::zone::{Zone, resolves, whole};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Where a zone resolves a reading, and the transition that skipped it.
-pub(super) type Found = (Instant, Option<Instant>);
+/// The offset at which a zone resolves a reading, and the change of the zone that skipped it.
+pub(super) type Found = (i32, Option<i64>);
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Where one zone puts the reading of a second and a nanosecond.
-pub type Zone = spec_fn(int, int) -> TimePlace;
-
-/// The place that an answer gives to a reading.
-pub open spec fn place_found(reading: Instant, found: Found) -> TimePlace {
-    match found.1 {
-        None => place_at(found.0),
-        Some(_) => TimePlace::Skipped { seconds: reading.second() as i128, nanos: reading.nano() },
+/// `local` stands where its reading resolves: at `offset`, or just before the change that skipped it.
+pub open spec fn shows(zone: Zone, local: LocalTime, offset: int, skipped: Option<int>) -> bool {
+    &&& resolves(zone, local.shown().second() as int, offset, skipped)
+    &&& match skipped {
+        None => local.skipped() is None && local.resolved().second() == local.shown().second() - offset
+            && local.resolved().nano() == local.shown().nano(),
+        Some(second) => local.skipped() matches Some(change) && change.second() == second && change.nano() == 0,
     }
 }
+
+/// The zone is UTC, or as good as it.
+pub open spec fn is_utc(zone: Zone) -> bool { forall|at: int| #[trigger] zone(at) == 0 }
 
 pub open spec fn placed_by(zone: Zone, key: OrderKey<'_>) -> bool {
     match key {
-        OrderKey::Local(local) => local.placed_at() == zone(local.shown().second() as int, local.shown().nano() as int),
-        OrderKey::Day(day) => place_of(key) == Some(zone(day * 86_400, 0)),
+        OrderKey::Local(local) => exists|offset: int, skipped: Option<int>| #[trigger] shows(zone, local, offset, skipped),
+        OrderKey::Day(_) => is_utc(zone),
         _ => true,
     }
-}
-
-/// The zone puts every day at its midnight in UTC.
-pub open spec fn is_utc(zone: Zone) -> bool {
-    forall|day: i64| Some(#[trigger] zone(day * 86_400, 0)) == place_of(OrderKey::Day(day))
 }
 
 } // verus!
@@ -51,21 +48,20 @@ pub open spec fn is_utc(zone: Zone) -> bool {
     requires
         call_requires(locate, (reading,)),
         forall|found: Found| #[trigger] call_ensures(locate, (reading,), Ok(found))
-            ==> place_found(reading, found) == zone(reading.second() as int, reading.nano() as int),
-    ensures
-        out matches Ok(local) ==> local.shown() == reading && placed_by(zone, OrderKey::Local(local)),
-        out matches Err(refusal) ==> call_ensures(locate, (reading,), Err(refusal)),
+            ==> resolves(zone, reading.second() as int, found.0 as int, whole(found.1)),
+    ensures out matches Ok(local) ==> local.shown() == reading && placed_by(zone, OrderKey::Local(local)),
 ))]
-fn local<E, F: FnOnce(Instant) -> Result<Found, E>>(reading: Instant, locate: F) -> Result<LocalTime, E> {
-    match locate(reading) {
-        Ok((instant, skipped_at)) => {
-            let local = LocalTime { reading, instant, skipped_at };
-            #[cfg(verus_keep_ghost)]
-            proof! { local.shows_its_parts(); }
-            Ok(local)
-        }
-        Err(refusal) => Err(refusal),
+fn local<F: FnOnce(Instant) -> Result<Found>>(reading: Instant, locate: F) -> Result<LocalTime> {
+    let (offset, skipped) = match locate(reading) { Ok(found) => found, Err(refusal) => return Err(refusal) };
+    let Some(second) = reading.seconds().checked_sub(offset as i64) else { return Err(overflow()); };
+    let skipped_at = match skipped { Some(change) => Some(Instant::whole(change)), None => None };
+    let local = LocalTime { reading, instant: reading.at_second(second), skipped_at };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        local.shows_its_parts();
+        assert(shows(zone, local, offset as int, whole(skipped)));
     }
+    Ok(local)
 }
 
 /// The key of a timestamp: an instant where it has a zone of its own, and else its reading in `zone`.
@@ -74,14 +70,12 @@ fn local<E, F: FnOnce(Instant) -> Result<Found, E>>(reading: Instant, locate: F)
     requires
         call_requires(locate, (reading,)),
         forall|found: Found| #[trigger] call_ensures(locate, (reading,), Ok(found))
-            ==> place_found(reading, found) == zone(reading.second() as int, reading.nano() as int),
+            ==> resolves(zone, reading.second() as int, found.0 as int, whole(found.1)),
     ensures
         out matches Ok(key) ==> placed_by(zone, key) && (key is Instant) == zoned && (key is Local) == !zoned,
-        out matches Err(refusal) ==> !zoned && call_ensures(locate, (reading,), Err(refusal)),
+        zoned ==> out is Ok,
 ))]
-pub(super) fn timestamp<E, F: FnOnce(Instant) -> Result<Found, E>>(
-    reading: Instant, zoned: bool, locate: F,
-) -> Result<OrderKey<'static>, E> {
+pub(super) fn timestamp<F: FnOnce(Instant) -> Result<Found>>(reading: Instant, zoned: bool, locate: F) -> Result<OrderKey<'static>> {
     if zoned { return Ok(OrderKey::Instant(reading)); }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(zone) }
@@ -93,34 +87,30 @@ pub(super) fn timestamp<E, F: FnOnce(Instant) -> Result<Found, E>>(
 }
 
 /// The key of a day outside UTC: the reading of its midnight. It resolves to the first instant of the day, which is the
-/// transition where the zone skipped the midnight.
+/// change where the zone skipped the midnight.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(zone): Ghost<Zone>
     requires
         call_requires(locate, (midnight,)),
         forall|found: Found| #[trigger] call_ensures(locate, (midnight,), Ok(found))
-            ==> place_found(midnight, found) == zone(midnight.second() as int, midnight.nano() as int),
-    ensures
-        out matches Ok(key) ==> placed_by(zone, key) && key is Local,
-        out matches Err(refusal) ==> call_ensures(locate, (midnight,), Err(refusal)),
+            ==> resolves(zone, midnight.second() as int, found.0 as int, whole(found.1)),
+    ensures out matches Ok(key) ==> placed_by(zone, key) && key is Local,
 ))]
-pub(super) fn midnight<E, F: FnOnce(Instant) -> Result<Found, E>>(midnight: Instant, locate: F) -> Result<OrderKey<'static>, E> {
+pub(super) fn midnight<F: FnOnce(Instant) -> Result<Found>>(midnight: Instant, locate: F) -> Result<OrderKey<'static>> {
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(zone) }
     let placed = local(midnight, locate);
-    match placed {
-        Ok(local) => {
-            let first = match local.skipped_at { Some(transition) => transition, None => local.instant };
-            let day = LocalTime { reading: local.reading, instant: first, skipped_at: local.skipped_at };
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                local.shows_its_parts();
-                day.shows_its_parts();
-            }
-            Ok(OrderKey::Local(day))
-        }
-        Err(refusal) => Err(refusal),
+    let local = match placed { Ok(local) => local, Err(refusal) => return Err(refusal) };
+    let first = match local.skipped_at { Some(change) => change, None => local.instant };
+    let day = LocalTime { reading: local.reading, instant: first, skipped_at: local.skipped_at };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        local.shows_its_parts();
+        day.shows_its_parts();
+        let (offset, skipped) = choose|offset: int, skipped: Option<int>| #[trigger] shows(zone, local, offset, skipped);
+        assert(shows(zone, day, offset, skipped));
     }
+    Ok(OrderKey::Local(day))
 }
 
 /// The key of a day in UTC.
@@ -129,8 +119,4 @@ pub(super) fn midnight<E, F: FnOnce(Instant) -> Result<Found, E>>(midnight: Inst
     requires is_utc(zone),
     ensures placed_by(zone, out), out == OrderKey::Day(day),
 ))]
-pub(super) fn utc_day(day: i64) -> OrderKey<'static> {
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(Some(zone(day * 86_400, 0)) == place_of(OrderKey::Day(day))); }
-    OrderKey::Day(day)
-}
+pub(super) fn utc_day(day: i64) -> OrderKey<'static> { OrderKey::Day(day) }
