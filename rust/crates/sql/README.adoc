@@ -527,7 +527,8 @@ Materialized common-table expressions use `WITH MATERIALIZED name AS (...)`; a m
 
 `EXPLAIN` and `EXPLAIN ANALYZE` are query statements and carry query-level settings through the shared prepared-query path.
 The binder retains immutable rename descriptors and lexical materialized relation definitions.
-`WITH MATERIALIZED name AS (...)` follows the pinned grammar; ordinary CTEs remain inline definitions.
+`WITH MATERIALIZED name AS (...)` follows the pinned grammar; an ordinary CTE remains an inline definition, unless it calls a volatile function.
+Such a CTE is materialized if anything reads it, as in PostgreSQL, so every reference sees the values that were drawn once.
 Entering a materialized binding opens its definition once per execution.
 The first reference pulls pages from that cursor, and later references can replay those pages.
 Recursive CTEs and CTE column alias lists retain the reference's unsupported behavior.

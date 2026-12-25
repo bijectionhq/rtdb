@@ -50,7 +50,6 @@ A deployment outside Terraform applies the output of `rtdb iam-policy cell` and 
 
 A process of an earlier build refuses these records with an error, and it deletes nothing because of them:
 
-* the record of a put of a typed row that holds a NaN. Write none until every process runs this release.
 * the record of a drop that says when it was admitted. An earlier node refuses such a drop, and its due items wait.
 * what is kept of a disposed database (`EndedDatabase`) with the place, the time and the kind of its drop, and with who may hear of it. An earlier node answers a question about that database with an error.
 * the receipt of an ended census member that says how it had ended. An earlier Control process refuses the page of the census with it, and a repeat of the disposal.
@@ -1034,7 +1033,7 @@ It used to run on an unconfirmed head and, if it failed or changed nothing, a se
 === A typed row that holds a NaN
 
 A put of a typed row with a NaN in a `Float64` or a vector was refused with `rtdb.tx/unrecordable-decision`, because the writer compared its record with its own decision and a NaN equals nothing.
-It is written now.
+It is written now, and an earlier build refuses the record of such a put.
 An erase of such a row was refused with `rtdb.shard/kept-event-forged` where a count keeps erased rows. It goes through now too.
 
 === An UPDATE stores what it assigns
@@ -1043,6 +1042,12 @@ An erase of such a row was refused with `rtdb.shard/kept-event-forged` where a c
 It writes now.
 An `UPDATE` that assigns a NaN or a set to a field that holds the same one wrote a new version each time, and writes none now.
 `===` in XTQL is as it was.
+
+=== A common table expression that draws a value
+
+`WITH c AS (SELECT GEN_RANDOM_UUID() AS u) SELECT a.u = b.u FROM c AS a, c AS b` was false, because each reference drew for itself.
+It is true now, as in PostgreSQL: a `WITH` query that calls a volatile function is evaluated once.
+Other `WITH` queries are as they were.
 
 === Other SQL answers that change
 

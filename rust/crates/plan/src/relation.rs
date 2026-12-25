@@ -528,6 +528,9 @@ impl Relation {
         }
     }
 
+    /// Whether an evaluation of this relation draws a value, so that a second one can answer otherwise.
+    pub fn is_volatile(&self) -> bool { crate::rules::has_volatile_input(self) }
+
     pub fn expressions(&self) -> Vec<&Expr> {
         match &self.node {
             RelationNode::Values { rows } => rows.iter().flatten().collect(),

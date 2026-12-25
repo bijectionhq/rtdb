@@ -294,6 +294,7 @@
 -- So `x BETWEEN 1/0 AND 5` is false where x is greater than 5, and fails elsewhere, also where x is NULL.
 -- The operand of a BETWEEN or an IN is evaluated once for a row, and a subquery that fails to give its rows still fails.
 -- A volatile expression is drawn once for a row. A form that reads it twice, and a page that is evaluated again after a failure, get the value that was drawn, so a repeat never lets a failure go that the first draw had met.
+-- A common table expression that calls a volatile function is evaluated at most once for each evaluation of its WITH, and every reference reads the same rows. One that nothing reads draws nothing.
 -- An equality of an ON with a volatile side is no key of the join. It is asked for each pair.
 -- No operator evaluates a volatile expression a second time because an attempt failed: an input that runs again holds no volatile expression, or its rows were kept.
 -- A bound of a period (FOR VALID_TIME, FOR SYSTEM_TIME, FOR PORTION OF) calls no volatile function, because each partition and the write evaluate it for themselves.

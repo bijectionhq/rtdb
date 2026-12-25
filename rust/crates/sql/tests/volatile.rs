@@ -99,6 +99,32 @@ fn a_join_condition_that_fails_draws_once_for_a_pair() {
     });
 }
 
+/// (Unrun.)
+#[tokio::test]
+async fn a_common_table_expression_draws_once_for_all_who_read_it() {
+    for same in [
+        "WITH c AS (SELECT GEN_RANDOM_UUID() AS u) SELECT a.u = b.u FROM c AS a, c AS b",
+        "WITH c AS (SELECT GEN_RANDOM_UUID() AS u), d AS (SELECT u FROM c) SELECT c.u = d.u FROM c, d",
+        "WITH c AS (SELECT GEN_RANDOM_UUID() AS u) SELECT (SELECT u FROM c) = (SELECT u FROM c)",
+        "WITH c AS (SELECT GEN_RANDOM_UUID() AS u) SELECT COUNT(DISTINCT l.u) = 1 FROM (VALUES (1), (2)) AS t(x), LATERAL (SELECT u FROM c WHERE t.x > 0) AS l",
+    ] {
+        assert_eq!(query_with(same, None).await.unwrap(), [vec![Value::Bool(true)]], "{same}");
+    }
+    let kept = |source: &str| {
+        fn lets(relation: &rtdb_plan::Relation) -> usize {
+            usize::from(matches!(relation.node(), rtdb_plan::RelationNode::Let { .. }))
+                + relation.children().into_iter().map(|child| lets(child)).sum::<usize>()
+        }
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+        let rtdb_plan::Statement::Query(relation) = prepare(source, &catalog, &PrepareOptions::default()).unwrap().statement else { panic!("a query") };
+        lets(&relation)
+    };
+    assert_eq!(kept("WITH c AS (SELECT GEN_RANDOM_UUID() AS u) SELECT a.u FROM c AS a, c AS b"), 1);
+    assert_eq!(kept("WITH c AS (SELECT 1 AS u) SELECT a.u FROM c AS a, c AS b"), 0);
+    assert_eq!(kept("WITH c AS (SELECT GEN_RANDOM_UUID() AS u) SELECT 1"), 0);
+}
+
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

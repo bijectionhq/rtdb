@@ -88,11 +88,13 @@ pub(super) struct QueryBindings<'a> {
     input: BindInput<'a>,
     temporal_defaults: TemporalDefaults,
     ctes: BTreeMap<String, Cte>,
+    /// The materialized definitions that something bound so far reads.
+    referenced: BTreeSet<String>,
 }
 
 impl<'a> QueryBindings<'a> {
     pub(super) fn new(input: BindInput<'a>) -> Self {
-        Self { input, temporal_defaults: TemporalDefaults::default(), ctes: BTreeMap::new() }
+        Self { input, temporal_defaults: TemporalDefaults::default(), ctes: BTreeMap::new(), referenced: BTreeSet::new() }
     }
 
     pub(super) fn set_temporal_defaults(&mut self, defaults: TemporalDefaults) {
@@ -319,9 +321,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 let input = self.query(&cte.query)?;
                 let name = identifier(&cte.alias).normalized();
                 let symbol = self.expressions.ids.symbol(&name)?;
-                let cte = if cte.materialized == Some(true) {
+                // A definition that draws a value draws it once, however often it is read.
+                let asked = cte.materialized == Some(true);
+                let cte = if asked || input.is_volatile() {
                     let binding = Arc::new(MaterializedBinding { name: symbol, relation: input });
-                    bindings.push(Arc::clone(&binding));
+                    bindings.push((asked, Arc::clone(&binding)));
                     Cte::Materialized(binding)
                 } else {
                     Cte::Inline(input)
@@ -386,7 +390,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         if offset.is_some() || fetch.is_some() {
             input = Arc::new(input.limit(offset, fetch)?);
         }
-        for binding in bindings.into_iter().rev() {
+        for (asked, binding) in bindings.into_iter().rev() {
+            if !asked && !self.queries.referenced.contains(&binding.name) { continue; }
             input = Arc::new(Relation::new(input.schema().clone(), RelationNode::Let { binding, body: input })?);
         }
         self.queries.ctes = old_ctes;
@@ -1220,6 +1225,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         let input = match cte {
                             Cte::Inline(input) => input,
                             Cte::Materialized(binding) => {
+                                self.queries.referenced.insert(binding.name.clone());
                                 Arc::new(Relation::new(binding.relation.schema().clone(), RelationNode::Reference { binding })?)
                             }
                         };
