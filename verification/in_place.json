@@ -3588,7 +3588,10 @@
         "rtdb_history::row_deadline::slot_step::wakes_again": "rust/crates/history/src/row_deadline/slot_step.rs",
         "rtdb_history::row_deadline::slot_step::came_from": "rust/crates/history/src/row_deadline/slot_step.rs",
         "rtdb_history::row_deadline::slot_step::at_cut": "rust/crates/history/src/row_deadline/slot_step.rs",
-        "rtdb_history::row_deadline::slot_step::restored": "rust/crates/history/src/row_deadline/slot_step.rs"
+        "rtdb_history::row_deadline::slot_step::restored": "rust/crates/history/src/row_deadline/slot_step.rs",
+        "rtdb_history::merkle::opening::opens": "rust/crates/history/src/merkle/opening.rs",
+        "rtdb_history::merkle::opening::rebuild": "rust/crates/history/src/merkle/opening.rs",
+        "rtdb_history::audit::placed::contains_at": "rust/crates/history/src/audit/placed.rs"
       },
       "areas_only": [
         "rust/crates/history/src/frame_header/opening.rs",
@@ -4364,6 +4367,48 @@
           "file": "rust/crates/history/src/row_deadline/slot_step.rs",
           "find": "Some(at) => at <= cap, None => true };",
           "replace": "Some(_) => { let _ = cap; true }, None => true };"
+        },
+        "a_run_past_the_end_of_the_tree_opens": {
+          "function": "rtdb_history::merkle::opening::opens",
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "n == 0 || n as u64 > size - first",
+          "replace": "n == 0 || first > u64::MAX - n as u64"
+        },
+        "a_proof_of_another_root_opens": {
+          "function": "rtdb_history::merkle::opening::opens",
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "let same = computed == *root;",
+          "replace": "let same = computed == *root || size == 1;"
+        },
+        "a_leaf_is_taken_from_the_proof": {
+          "function": "rtdb_history::merkle::opening::rebuild",
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "    if lo >= first + run.len() as u64 {",
+          "replace": "    if lo >= first + run.len() as u64 - 1 {"
+        },
+        "a_leaf_is_read_at_another_place": {
+          "function": "rtdb_history::merkle::opening::rebuild",
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "run[(lo - first) as usize]",
+          "replace": "run[0]"
+        },
+        "the_two_subtrees_change_places": {
+          "function": "rtdb_history::merkle::opening::rebuild",
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "let hash = (*node)(l, r);",
+          "replace": "let hash = (*node)(r, l);"
+        },
+        "bytes_at_another_place_are_found": {
+          "function": "rtdb_history::audit::placed::contains_at",
+          "file": "rust/crates/history/src/audit/placed.rs",
+          "find": "haystack[start + at] != needle[at]",
+          "replace": "haystack[at] != needle[at]"
+        },
+        "half_a_commitment_is_found": {
+          "function": "rtdb_history::audit::placed::contains_at",
+          "file": "rust/crates/history/src/audit/placed.rs",
+          "find": "    while at < needle.len() {",
+          "replace": "    while at < needle.len() / 2 {"
         }
       }
     },

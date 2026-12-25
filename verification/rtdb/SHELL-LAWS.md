@@ -226,9 +226,8 @@ Every section after this one records what became of an earlier law at the commit
 | [`logkeeper-head-domains`](shells/logkeeper-head-domains.json) | 21 | 3 | - | `aws/terraform`, `cell-membership`, `cell-records`, `deploy`, `host` |
 | [`lost-regions`](shells/lost-regions.json) | 23 | 0 | - | `adapter-server`, `cell`, `erase-ledger`, `erasure`, `keys`, `lineage`, `writer` |
 | [`lost-roots`](shells/lost-roots.json) | 40 | 3 | - | `adapter-server`, `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
-| [`mark-compose-incremental-same-root`](shells/mark-compose-incremental-same-root.json) | 1 | 0 | - | `history` |
 | [`mark-fold-inputs`](shells/mark-fold-inputs.json) | 3 | 0 | - | `tx`, `writer` |
-| [`mark-fold`](shells/mark-fold.json) | 4 | 0 | - | `history` |
+| [`mark-fold`](shells/mark-fold.json) | 3 | 0 | - | `history` |
 | [`member-account-control`](shells/member-account-control.json) | 3 | 0 | - | `cell`, `identity` |
 | [`member-account-issuer`](shells/member-account-issuer.json) | 18 | 0 | - | `aws/terraform`, `deploy`, `identity-aws` |
 | [`member-account-readback`](shells/member-account-readback.json) | 9 | 1 | - | `adapter-server`, `cell`, `identity` |
@@ -3043,3 +3042,8 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `capacity-refusal`: class admission projects only the selected register members, account admission uses exactly the scoped id and the same count step | The contracts of `charges` and `is_paid_by`. That every member of the register is given is the new law `both placements are judged against every member of the register`. |
 | `change-feed`: folding a repeated pin keeps the later expiry | The contract of `history_pin::place`. |
 | `cursor-hold`: a supersession never carries the old deadline forward | `fold_cursor_pin` has one answer, the pin that was asked. `a durable cursor pin moves a live generation forward without changing its deadline` requires it. |
+
+| Prior law of `mark-fold` and `mark-compose-incremental-same-root` | What enforces it now |
+| --- | --- |
+| The part of `a range proof verifies only when ...` that names the size and the length of the run | The contract of `opens` in `history/src/merkle/opening.rs`. |
+| `the trail's peaks merge once per trailing set bit of its size` and `an edited left path keeps the untouched right branch` | Nothing: `Peaks` and `MerkleTree` had no caller and are gone. |

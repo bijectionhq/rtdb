@@ -5,9 +5,15 @@
         "rust/crates/history/src/merkle.rs"
       ],
       "require": {
-        "a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 \u00a73.3)": "if\\s+n\\s+==\\s+0\\s+\\|\\|\\s+end\\s+>\\s+tree\\.size\\s+\\|\\|\\s+tree\\.size\\s+>\\s+MAX_LEAVES\\s+\\{\\s*return\\s+false;\\s*\\}[\\s\\S]*?computed\\s+==\\s+Some\\(tree\\.root\\)\\s+\\&\\&\\s+left\\.next\\(\\)\\.is_none\\(\\)\\s+\\&\\&\\s+right\\.next\\(\\)\\.is_none\\(\\)",
-        "a leaf and a node hash under distinct prefixes (R79 \u00a73.1)": "hash\\.update\\(\\[0x00\\]\\);\\s*hash\\.update\\(domain\\);[\\s\\S]*?hash\\.update\\(\\[0x01\\]\\);\\s*hash\\.update\\(left\\);\\s*hash\\.update\\(right\\);",
-        "the trail's peaks merge once per trailing set bit of its size (R79 \u00a73.1)": "for\\s+_\\s+in\\s+0\\.\\.self\\.size\\.trailing_ones\\(\\)\\s+\\{"
+        "a leaf and a node hash under distinct prefixes (R79 \u00a73.1)": "hash\\.update\\(\\[0x00\\]\\);\\s*hash\\.update\\(domain\\);[\\s\\S]*?hash\\.update\\(\\[0x01\\]\\);\\s*hash\\.update\\(left\\);\\s*hash\\.update\\(right\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/merkle/opening.rs"
+      ],
+      "require": {
+        "a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 \u00a73.3)": "let same = computed == \\*root;[\\s\\S]*?same && taken\\.left == left\\.len\\(\\) && taken\\.right == right\\.len\\(\\)\\s*\\}"
       }
     },
     {

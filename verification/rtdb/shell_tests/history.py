@@ -225,14 +225,6 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_incremental_mark_mutants(self):
-        for law, original, mutant in (
-            ('R105 an edited left path keeps the untouched right branch under the canonical node hash',
-             'Self::branch(Self::edit(left, at, index, hash), Arc::clone(right))',
-             'Self::branch(Arc::clone(left), Arc::clone(right))'),
-        ):
-            self.check_rejected_replacements('mark-compose-incremental-same-root', law, original, (mutant,))
-
     def test_r97_shard_anchor_routes_and_recovers_the_bound_cell(self):
         for law, original, mutants in (
             ("every transaction batch is framed under the current descriptor",
@@ -2851,15 +2843,10 @@ class HistoryShellTests(ShellCase):
         """R79 §3.1, §3.3: the Merkle trees, the range proof, the fold's one encoding, PLACED and HEADER_CONTROL."""
         for law, original, mutants in (
             ("a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3)",
-             "computed == Some(tree.root) && left.next().is_none() && right.next().is_none()",
-             ("computed == Some(tree.root) && right.next().is_none()", "computed == Some(tree.root)",
-              "computed.is_some() && left.next().is_none() && right.next().is_none()")),
-            ("a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3)",
-             "if n == 0 || end > tree.size || tree.size > MAX_LEAVES {", ("if n == 0 || tree.size > MAX_LEAVES {",)),
+             "same && taken.left == left.len() && taken.right == right.len()",
+             ("same && taken.right == right.len()", "same", "taken.left == left.len() && taken.right == right.len()")),
             ("a leaf and a node hash under distinct prefixes (R79 §3.1)",
              "hash.update([0x01]);\n    hash.update(left);", ("hash.update([0x00]);\n    hash.update(left);",)),
-            ("the trail's peaks merge once per trailing set bit of its size (R79 §3.1)",
-             "for _ in 0..self.size.trailing_ones() {", ("for _ in 0..self.size.count_ones() {",)),
             ("the variant byte carries PLACED only for continuing placed frames (R79 §3.1)",
              "if front.variant == PLACED_CONTINUING { return true; }",
              ("if front.variant & 0x80 != 0 { return true; }",

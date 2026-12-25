@@ -2766,7 +2766,6 @@ verification/rtdb/shells/lost-resolution.json	-	shell	retire	s3e	GONE-WITH-MECHA
 verification/rtdb/shells/lost-roots.json	-	shell	keep	r-w3-reclaim	the loss witness requires a checked loss naming a successor [rtdb-log, rtdb-erasure, rtdb-unit-store, rtdb-reclaim]	design	active
 verification/rtdb/shells/mark-admission.json	-	shell	retire	r-shard-xact	retired placed Mark admission (5dc3964398); former binding: home binds the epoch-free principal before asking for a Mark (R79 §3.6) [rtdb-database]	design	retired
 verification/rtdb/shells/mark-below-pending-terminal.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/mark-compose-incremental-same-root.json	-	shell	keep	r-w2-fold	R105 a changed owner leaf replaces its hash while historical openings retain theirs [rtdb-fold-persisted, rtdb-history]	design	active
 verification/rtdb/shells/mark-fold-header.json	-	shell	retire	r-shard-xact	retired placed Mark header (ce27cd39e6); former binding: CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1) [rtdb-writer, rtdb-tx]	design	retired
 verification/rtdb/shells/mark-fold-inputs.json	-	shell	keep	r-shard-xact	a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6) [rtdb-tx, rtdb-history, rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/mark-fold-replay.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

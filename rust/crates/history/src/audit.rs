@@ -13,8 +13,12 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod placed;
 
 use bound_step::{Shows, anchor_holds, frame_shows, proves_every_row};
+use placed::contains_at;
 use logkeeper_contract::EvidenceVerifier;
 use rtdb_value::codec::image;
 use sha2::{Digest as _, Sha256};
@@ -339,12 +343,6 @@ pub struct VerifiedAudit {
     pub writer: [u8; 32],
     /// A keeper quorum holds the cut. Without it, that the cut was committed is the writer's word.
     pub quorum_holds_cut: bool,
-}
-
-fn contains_at(haystack: &[u8], offset: u32, needle: &[u8]) -> bool {
-    let start = offset as usize;
-    let Some(end) = start.checked_add(needle.len()) else { return false };
-    haystack.get(start..end) == Some(needle)
 }
 
 /// Opens `frame`: its seal holds it, its segment is of the caller's cell and database under a certified writer, and its version
