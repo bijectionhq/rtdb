@@ -1,0 +1,126 @@
+{
+  "summary": "A deletion never takes what a root of a living fork names. A walk that settles by reading_order::onward read every database that ever knew the object, by the births above its start and below the origin, and removal_step deletes only then. The owner of a linked fork is not spent, and a fork edge goes only after the birth is decided. Premises, each with the check that gives it, stand at the head of laws.rs. The areas reclaim_kernel_step and lineage_membership prove the mounted functions.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim/src/readings.rs"
+  ],
+  "required_functions": {
+    "proof::laws::a_deletion_takes_nothing_that_a_fork_names": "verification/verus/fork_keeps/laws.rs",
+    "proof::laws::a_linked_fork_keeps_its_owner": "verification/verus/fork_keeps/laws.rs",
+    "proof::laws::an_edge_goes_only_after_the_birth_is_decided": "verification/verus/fork_keeps/laws.rs",
+    "proof::laws::up": "verification/verus/fork_keeps/laws.rs",
+    "proof::laws::down": "verification/verus/fork_keeps/laws.rs"
+  },
+  "controls": {
+    "a_walk_that_left_someone_out_counts": {
+      "defect": "The answer of a walk counts though a named database was not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "        _ => false,\n    }\n}\n\n/// FORK-KEEPS-2",
+          "replace": "        _ => true,\n    }\n}\n\n/// FORK-KEEPS-2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "a_deletion_takes_nothing_that_a_fork_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_coverage_deletes": {
+      "defect": "The object goes though the coverage is unknown.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "removal_step(coverage_known, unsettled,",
+          "replace": "removal_step(true, unsettled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "a_deletion_takes_nothing_that_a_fork_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_link_withdraws_the_fork": {
+      "defect": "The link ends as one that was withdrawn, so the owner counts no fork.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "linking.finish(Finish::Link)",
+          "replace": "linking.finish(Finish::Withdraw)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "a_linked_fork_keeps_its_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_goes_while_the_birth_is_open": {
+      "defect": "The edge goes though nothing decided the birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "        None => (false, false),",
+          "replace": "        None => (true, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "an_edge_goes_only_after_the_birth_is_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_list_of_the_owner_is_not_named": {
+      "defect": "The walk names a birth only when it read the child.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "(#[trigger] places[p] == child || places[p] == owner)",
+          "replace": "#[trigger] places[p] == child"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "down",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_register_of_the_child_is_not_named": {
+      "defect": "The walk names a birth only when it read the owner.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "find": "(#[trigger] places[p] == child || places[p] == owner)",
+          "replace": "#[trigger] places[p] == owner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_keeps/laws.rs",
+          "function": "up",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
