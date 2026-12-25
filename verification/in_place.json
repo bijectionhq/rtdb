@@ -1174,7 +1174,20 @@
         "rtdb_value::unit_evidence::evidence": "rust/crates/value/src/unit_evidence.rs",
         "rtdb_value::unit_evidence::holds_writes": "rust/crates/value/src/unit_evidence.rs",
         "rtdb_value::unit_evidence::of_rows": "rust/crates/value/src/unit_evidence.rs",
-        "rtdb_value::unit_evidence::settles": "rust/crates/value/src/unit_evidence.rs"
+        "rtdb_value::unit_evidence::settles": "rust/crates/value/src/unit_evidence.rs",
+        "rtdb_value::order::number::heights_chain": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::level_heights_stand_alike": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::decimals_go_by_height": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::integers_beside_doubles_go_by_height": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::decimals_beside_doubles_go_by_height": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::a_larger_magnitude_is_a_larger_size": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::doubles_go_by_height": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::a_height_has_a_positive_divisor": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::numbers_stand_in_one_order": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::beside_double": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::beside_decimal": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::written": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::order::number::compare": "rust/crates/value/src/order/number.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -2514,6 +2527,54 @@
           "file": "rust/crates/value/src/unit_evidence.rs",
           "find": "{ !matches!(evidence, Evidence::Aside) }",
           "replace": "{ !matches!(evidence, Evidence::Judged) }"
+        },
+        "a_double_beside_an_integer_is_seen_from_the_wrong_side": {
+          "function": "rtdb_value::order::number::compare",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "Some(scalar_order::reversed(scalar_order::int_float(b, a)))",
+          "replace": "Some(scalar_order::int_float(b, a))"
+        },
+        "a_decimal_beside_an_integer_loses_its_scale": {
+          "function": "rtdb_value::order::number::compare",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "beside_decimal(&DecimalCoeff::I128(a), 0, b, places)",
+          "replace": "beside_decimal(&DecimalCoeff::I128(a), 0, b, 0)"
+        },
+        "a_decimal_with_places_is_a_whole_number": {
+          "function": "rtdb_value::order::number::beside_double",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "    if places != 0 { return None; }\n",
+          "replace": ""
+        },
+        "the_fraction_of_a_double_is_dropped": {
+          "function": "rtdb_value::order::number::written",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "of_five: true, times }), times as i64)",
+          "replace": "of_five: true, times }), 0)"
+        },
+        "the_two_zeros_have_one_word": {
+          "function": "rtdb_value::order::number::doubles_go_by_height",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "    requires left != 9223372036854775808, right != 9223372036854775808,\n",
+          "replace": ""
+        },
+        "a_nan_is_level_with_infinity": {
+          "function": "rtdb_value::order::number::doubles_go_by_height",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "if not_number(bits) { (3, 0, 1) }",
+          "replace": "if not_number(bits) { (2, 0, 1) }"
+        },
+        "a_negative_scale_adds_no_zeros": {
+          "function": "rtdb_value::order::number::decimals_go_by_height",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "(1, unscaled * ten_to((-places) as nat), 1)",
+          "replace": "(1, unscaled, 1)"
+        },
+        "numbers_stand_by_any_order": {
+          "function": "rtdb_value::order::number::numbers_stand_in_one_order",
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "        reads_heights(rest),\n",
+          "replace": ""
         }
       }
     },

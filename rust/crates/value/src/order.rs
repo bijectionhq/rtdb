@@ -42,6 +42,8 @@ mod node;
 mod placed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod number;
 #[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value shows its zeros."))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -51,6 +53,7 @@ pub use key::{DecimalCoeff, OrderKey, TotalF64};
 pub use key_word::Word;
 pub use local_time::{LocalTime, TimePlace};
 use node::KeyNode;
+use number::{Number, Part};
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -62,11 +65,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::calendar::{CivilDate, CivilDateTime};
 use crate::error::{Anomaly, Result};
-use crate::float_as_decimal;
 use crate::id::Iid;
 use crate::instant_text::Instant;
 use crate::key_order;
-use crate::scalar_order;
 use crate::{tree, truth};
 use crate::logical::TimeUnit;
 use crate::zone::ZoneId;
@@ -347,21 +348,36 @@ impl Eq for OrderKey<'_> {}
 
 /// The order of two numbers that are not both integers, or of two URIs: what `settled` leaves to a caller.
 #[allow(clippy::unreachable, reason = "`settled` and the members answer every other pair.")]
+#[allow(clippy::expect_used, reason = "`to_str_radix(10)` writes a sign and at least one digit, and any default order would be a wrong answer.")]
 fn unsettled(left: &OrderKey<'_>, right: &OrderKey<'_>) -> truth::Order {
-    use OrderKey::{Decimal, Float, Int, Uri};
+    if let (Some(left), Some(right)) = (number_in(left), number_in(right)) {
+        return number::compare(left, right, digits).expect("a big integer's radix-10 text is a numeral");
+    }
     match (left, right) {
-        (Float(a), Float(b)) => a.cmp(b),
-        (Decimal { unscaled: a, scale: sa }, Decimal { unscaled: b, scale: sb }) => compare_decimals(a, *sa, b, *sb),
-        (Int(a), Decimal { unscaled, scale }) => compare_int_decimal(*a, unscaled, *scale),
-        (Decimal { unscaled, scale }, Int(b)) => compare_int_decimal(*b, unscaled, *scale).reverse(),
-        // Exact at every magnitude: an integer is never rounded through binary64 (verified `int_float`).
-        (Int(a), Float(b)) => scalar_order::int_float(*a, b.get().to_bits()).into(),
-        (Float(a), Int(b)) => Ordering::from(scalar_order::int_float(*b, a.get().to_bits())).reverse(),
-        (Decimal { unscaled, scale }, Float(b)) => compare_decimal_float(unscaled, *scale, *b),
-        (Float(a), Decimal { unscaled, scale }) => compare_decimal_float(unscaled, *scale, *a).reverse(),
-        (Uri(a), Uri(b)) => uri_form(a).cmp(&uri_form(b)),
+        (OrderKey::Uri(a), OrderKey::Uri(b)) => uri_form(a).cmp(&uri_form(b)).into(),
         _ => unreachable!("`settled` answers every other pair"),
-    }.into()
+    }
+}
+
+fn number_in<'k, 'a>(key: &'k OrderKey<'a>) -> Option<Number<'k, 'a>> {
+    match key {
+        OrderKey::Int(value) => Some(Number::Integer(*value)),
+        OrderKey::Decimal { unscaled, scale } => Some(Number::Decimal(unscaled, *scale)),
+        OrderKey::Float(value) => Some(Number::Double(value.get().to_bits())),
+        _ => None,
+    }
+}
+
+/// The digits of a big integer. Trusted: `num-bigint` multiplies, shifts and writes exactly.
+fn digits(part: Part<'_, '_>) -> Vec<u8> {
+    match part {
+        Part::Integer(value) => BigInt::from(value),
+        Part::Coefficient(coefficient) => coefficient.to_bigint(),
+        Part::Product { significand, negative, of_five, times } => {
+            let size = if of_five { BigInt::from(significand) * BigInt::from(5u8).pow(times as u32) } else { BigInt::from(significand) << times };
+            if negative { -size } else { size }
+        }
+    }.to_str_radix(10).into_bytes()
 }
 
 /// Ordering direction for one key column (ascending/descending and null placement).
@@ -476,57 +492,6 @@ impl From<Refused> for Anomaly {
 /// come after every URI.
 fn uri_form(text: &str) -> std::result::Result<crate::uri::UriForm<'_>, &str> {
     crate::uri::UriParts::parse(text).map(|parts| parts.form()).map_err(|_| text)
-}
-
-/// Decimals order by value: verified `decimal_order::decimals` within `i128`, and verified `decimal_order::numerals`
-/// over big integers when a coefficient or a rescaled one leaves `i128`; both decide `decimal_order` (Lean
-/// `Relational.decimalOrder`).
-fn compare_decimals(a: &DecimalCoeff<'_>, scale_a: i32, b: &DecimalCoeff<'_>, scale_b: i32) -> Ordering {
-    if let (Some(av), Some(bv)) = (a.as_i128(), b.as_i128())
-        && let Some(order) = crate::decimal_order::decimals(av, scale_a, bv, scale_b)
-    {
-        return order.into();
-    }
-    compare_bigint_decimals(&a.to_bigint(), i64::from(scale_a), &b.to_bigint(), i64::from(scale_b))
-}
-
-fn compare_int_decimal(int_val: i128, dec_coeff: &DecimalCoeff<'_>, dec_scale: i32) -> Ordering {
-    compare_decimals(&DecimalCoeff::I128(int_val), 0, dec_coeff, dec_scale)
-}
-
-/// Big decimals order by the verified `decimal_order::numerals` over their coefficients' radix-10 numerals, the same
-/// `decimal_order` as the `i128` path. Trusted: `num-bigint` writes a big integer's value as a numeral.
-#[allow(clippy::expect_used, reason = "`to_str_radix(10)` writes a sign and at least one digit, and any default order would be a wrong answer.")]
-fn compare_bigint_decimals(a: &BigInt, scale_a: i64, b: &BigInt, scale_b: i64) -> Ordering {
-    crate::decimal_order::numerals(a.to_str_radix(10).as_bytes(), scale_a, b.to_str_radix(10).as_bytes(), scale_b)
-        .expect("a big integer's radix-10 text is a numeral")
-        .into()
-}
-
-/// A decimal beside a float: by the verified `float_as_decimal::by_sign`, and otherwise as two decimals.
-fn compare_decimal_float(unscaled: &DecimalCoeff<'_>, scale: i32, float: TotalF64) -> Ordering {
-    let bits = float.get().to_bits();
-    if let Some(order) = float_as_decimal::by_sign(unscaled.sign().into(), bits) {
-        return order.into();
-    }
-    if scale == 0 && let Some(integer) = unscaled.as_i128() {
-        return scalar_order::int_float(integer, bits).into();
-    }
-    let (coefficient, places) = exact_decimal(bits);
-    compare_bigint_decimals(&unscaled.to_bigint(), i64::from(scale), &coefficient, places)
-}
-
-/// The decimal that a finite nonzero float is, as its coefficient and scale (`float_as_decimal::halves_are_decimals`).
-/// Trusted: `num-bigint` multiplies and shifts exactly.
-fn exact_decimal(bits: u64) -> (BigInt, i64) {
-    const ONES: u64 = 1_074;
-    let (significand, place) = float_as_decimal::parts(bits);
-    let (size, places) = if place >= ONES {
-        (BigInt::from(significand) << (place - ONES), 0)
-    } else {
-        (BigInt::from(significand) * BigInt::from(5u8).pow((ONES - place) as u32), (ONES - place) as i64)
-    };
-    (if bits >> 63 == 0 { size } else { -size }, places)
 }
 
 // ---------------------------------------------------------------------------
@@ -1288,6 +1253,35 @@ mod tests {
         assert_eq!(dec(1, -22), float(1e22));
         assert!(dec(1, -23).place(&float(1e23)).is_gt(), "1e23 rounds down in binary64");
         assert!(dec(1, 400).place(&float(f64::from_bits(1))).is_lt() && dec(5, 324).place(&float(f64::from_bits(1))).is_gt());
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn integers_decimals_and_doubles_stand_in_one_order() {
+        let float = |value: f64| OrderKey::Float(TotalF64::new(value));
+        let ladder = [
+            vec![float(f64::NEG_INFINITY)],
+            vec![dec(-9_007_199_254_740_993, 0), OrderKey::Int(-9_007_199_254_740_993)],
+            vec![float(-9_007_199_254_740_992.0), dec(-90_071_992_547_409_920, 1)],
+            vec![float(-0.5), dec(-5, 1), dec(-50, 2)],
+            vec![float(-0.0), OrderKey::Int(0), dec(0, 7), dec(0, -7)],
+            vec![dec(1, 1)],
+            vec![float(0.1)],
+            vec![float(9_007_199_254_740_992.0), OrderKey::Int(9_007_199_254_740_992)],
+            vec![dec(90_071_992_547_409_925, 1)],
+            vec![OrderKey::Int(9_007_199_254_740_993)],
+            vec![float(1e22), dec(1, -22)],
+            vec![dec(1, -400)],
+            vec![float(f64::INFINITY)],
+            vec![float(f64::NAN)],
+        ];
+        for (low, lower) in ladder.iter().enumerate() {
+            for (high, higher) in ladder.iter().enumerate() {
+                for (a, b) in lower.iter().flat_map(|a| higher.iter().map(move |b| (a, b))) {
+                    assert_eq!(a.place(b), low.cmp(&high), "{a:?} beside {b:?}");
+                }
+            }
+        }
     }
 
     #[test]

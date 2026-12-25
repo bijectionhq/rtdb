@@ -58,7 +58,7 @@ pub proof fn halves_are_decimals(k: nat)
 }
 
 /// The sign of a finite value is its sign bit's, and only the two zeros are zero.
-proof fn float_sign(bits: u64)
+pub proof fn float_sign(bits: u64)
     requires
         magnitude_of(bits) < 9218868437227405312,
     ensures

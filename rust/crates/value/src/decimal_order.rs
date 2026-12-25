@@ -5,7 +5,7 @@
 //! signs first (a positive power of ten keeps a sign), then the coefficients, multiplying the one at the smaller scale
 //! by ten once per scale step and answering `None` when that leaves `i128`. [`exact`] always answers, for the scales of
 //! a stored decimal: a coefficient above a tenth of the other one passes it with the next place. [`numerals`] decides the same order for
-//! coefficients of any size written as numerals (`order.rs` passes a big integer's radix-10 text): the signs, then the
+//! coefficients of any size written as numerals (`order/number.rs` passes a big integer's radix-10 text): the signs, then the
 //! places of the leading digits (`digits - scale`), then the digits padded with zeros to one length, read
 //! lexicographically. Rescaling a coefficient is padding its digits (`padded_value`), and digit strings of one length
 //! order by value as they order lexicographically (`digit_order_value`), so no power of ten is built. Verus area
@@ -773,7 +773,7 @@ fn magnitudes(left: &[u8], left_first: usize, left_scale: i64, right: &[u8], rig
 /// The order of the decimals `left * 10^-left_scale` and `right * 10^-right_scale` whose coefficients are written as
 /// numerals (an optional minus sign, then ASCII digits), at any size, or `None` when either text is not a numeral. The
 /// signs decide first, then the magnitudes (`magnitudes`), seen from the other side when both are negative. This is
-/// the big-integer path of `order.rs` `compare_decimals`, so both paths decide `decimal_order`.
+/// the big-integer path of `order/number.rs`, so both paths decide `decimal_order`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         match out {

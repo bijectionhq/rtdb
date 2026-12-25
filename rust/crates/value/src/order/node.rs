@@ -9,7 +9,7 @@
 use super::{key::{OrderKey, text_of}, matching::Kinds, settled::{bytes, settled}};
 use crate::{tree::Node, truth::{self, NullEquality, Order, Relation}};
 #[cfg(verus_keep_ghost)]
-use super::{date_order::dates_of_one_zone_stand, placed::placed_by, key::{buffer_of, is_date, is_number, rank_of}, matching::{Ways, a_group_is_an_equivalence, carried, grouped, meets_back, meets_itself, meets_on, mutual, stand}, settled::{bytes_order, settled_order}};
+use super::{date_order::dates_of_one_zone_stand, number::{numbers_stand_in_one_order, reads_heights}, placed::placed_by, key::{buffer_of, is_date, is_number, rank_of}, matching::{Ways, a_group_is_an_equivalence, carried, grouped, meets_back, meets_itself, meets_on, mutual, stand}, settled::{bytes_order, settled_order}};
 #[cfg(verus_keep_ghost)]
 use crate::{
     lex, scalar_order::reverse_order, tree::{Among, Rule, Shape, Tree, TruthRule, a_value_ties_with_itself, an_exchange_reverses, chains, every, exchanges, lawful, order, the_order_is_transitive},
@@ -157,24 +157,22 @@ proof fn three_byte_strings(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     if !lex::before(b, a) && !lex::before(c, b) { lex::chained(a, b, c); }
 }
 
-/// The families whose order rests on more than the keys: on the arithmetic of numbers and on the normal form of a URI.
-pub open spec fn rests(key: OrderKey<'_>) -> bool { is_number(key) || key is Uri }
-
-/// One zone placed the dates among some heads, and the numbers and the URIs stand each in an order of their own. Every law
-/// about keys needs this and nothing else of `rest`.
+/// One zone placed the dates among some heads, `rest` orders numbers by their exact values, and the URIs stand in an order of
+/// their own. Every law about keys needs this and nothing else of `rest`.
 pub open spec fn families_stand<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>) -> bool {
     &&& steady(zone)
+    &&& reads_heights(rest)
     &&& forall|key: OrderKey<'a>| #[trigger] among(KeyHead::Key(key)) && is_date(key) ==> placed_by(zone, key)
     &&& forall|a: OrderKey<'a>, b: OrderKey<'a>|
-        among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && rests(a) && rank_of(a) == rank_of(b)
+        among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && a is Uri && b is Uri
             ==> #[trigger] exchanges(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b))
     &&& forall|a: OrderKey<'a>, b: OrderKey<'a>, c: OrderKey<'a>|
         among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && among(KeyHead::Key(c))
-            && rests(a) && rank_of(a) == rank_of(b) && rank_of(b) == rank_of(c)
+            && a is Uri && b is Uri && c is Uri
             ==> #[trigger] chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c))
 }
 
-// LAW: the heads of keys stand in one total order where one zone placed the dates, and numbers and URIs stand each in one.
+// LAW: the heads of keys stand in one total order where one zone placed the dates and URIs stand in one.
 pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>)
     requires families_stand(rest, zone, among),
     ensures lawful(place_rule(rest), among),
@@ -183,6 +181,7 @@ pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, zone: Zone, among: Amo
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] exchanges(rule, a, b) by {
         match (a, b) {
             (KeyHead::Key(x), KeyHead::Key(y)) => {
+                if is_number(x) && is_number(y) { numbers_stand_in_one_order(rest, x, y, y); }
                 if is_date(x) && is_date(y) { dates_of_one_zone_stand(rest, zone, x, y, y); }
                 if let (Some(s), Some(t)) = (buffer_of(x), buffer_of(y)) { three_byte_strings(s, t, t); }
             }
@@ -194,6 +193,7 @@ pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, zone: Zone, among: Amo
         implies #[trigger] chains(rule, a, b, c) by {
         match (a, b, c) {
             (KeyHead::Key(x), KeyHead::Key(y), KeyHead::Key(z)) => {
+                if is_number(x) && is_number(y) && is_number(z) { numbers_stand_in_one_order(rest, x, y, z); }
                 if is_date(x) && is_date(y) && is_date(z) { dates_of_one_zone_stand(rest, zone, x, y, z); }
                 if let (Some(s), Some(t), Some(u)) = (buffer_of(x), buffer_of(y), buffer_of(z)) { three_byte_strings(s, t, u); }
             }
