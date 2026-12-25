@@ -36,6 +36,7 @@ fn a_refused_attempt_gives_up<E, I, H, F>(stage: Stage<H, F>, edge: E, why: F) -
 }
 
 /// **An attempt that cannot say whether its head stands leaves the edge open.** Its timer reads what became of the birth.
+/// A driver that tells such an attempt as refused keeps the edge as well, because to give up closes none of an unsettled birth.
 fn an_unread_head_keeps_its_edge<E, I, H, F>(prepares: bool, why: F) -> (out: Turn<E, I, H, F>)
     ensures out is Done,
 {

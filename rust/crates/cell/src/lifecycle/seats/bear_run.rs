@@ -5,6 +5,9 @@
 //! has the birth itself. So the edge is open first, and it closes only over a head that stands or over a birth that was given
 //! up. An attempt that cannot say which of the two happened leaves it to its timer.
 //!
+//! A driver may give an attempt up also where a write of it can still land, or where its head may stand: to give up closes the
+//! edge only over a birth that is settled, and leaves any other one to its timer.
+//!
 //! A fork that is prepared for a later attach has a timer of its own, which stands before the pool is read as open: a pool that
 //! retires scans the timers after its drain. Its parent is judged once more behind the open edge, because a list of the
 //! parent's forks reads the parent before the edges (`RTDB.Cell.ForkList`). Its record takes the id before anything of it is
@@ -34,7 +37,7 @@ pub enum Act<E, I> {
     Found(E, I),
     /// Close the edge of a birth whose head stands.
     Settle(E),
-    /// Give this attempt up.
+    /// Give this attempt up. Its edge closes only if the birth is settled already.
     GiveUp(E),
 }
 
@@ -47,13 +50,14 @@ pub enum Told<E, I, H, F> {
     Recorded(E),
     Written(E, I),
     Founded(E, H),
-    /// The act failed behind the open edge, and this attempt bears nothing.
+    /// The act failed behind the open edge, and this attempt goes no further. Its write may still land, and a head that it
+    /// created may stand unread.
     Refused { edge: E, why: F },
     Settled,
     GivenUp,
     /// The answer belongs to another act.
     Odd,
-    /// The act failed. A head can stand by it.
+    /// The act failed, and the edge, if one is open, is left to its timer without a look at the birth.
     Failed(F),
 }
 
