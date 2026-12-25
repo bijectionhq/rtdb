@@ -360,7 +360,6 @@ impl Planned {
 }
 
 /// Plans each of `tables` by itself: one that cannot be read or planned leaves the jobs of the others as they are.
-
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 pub(crate) async fn plan_catalog_tables<'a>(
     catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,

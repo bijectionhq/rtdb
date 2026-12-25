@@ -10,12 +10,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) type Due<T> = spec_fn(T) -> bool;
-
-pub(crate) open spec fn judges<T, F: Fn(&T) -> bool>(fits: F, due: Due<T>) -> bool {
-    &&& forall|file: &T| #[trigger] call_requires(fits, (file,))
-    &&& forall|file: &T, out: bool| #[trigger] call_ensures(fits, (file,), out) ==> out == due(*file)
+pub(crate) open spec fn can_judge<T, F: Fn(&T) -> bool>(fits: F) -> bool {
+    forall|file: &T| #[trigger] call_requires(fits, (file,))
 }
+
+/// `fits` can answer `out` for `file`.
+pub(crate) open spec fn judged<T, F: Fn(&T) -> bool>(fits: F, file: T, out: bool) -> bool { call_ensures(fits, (&file,), out) }
 
 pub(crate) open spec fn start(len: int, turn: int) -> int { if len == 0 { 0 } else { turn % len } }
 
@@ -110,31 +110,32 @@ pub(crate) fn first_of(len: usize, turn: u64) -> usize {
 /// The places of the files that this turn takes: at most `most` of those that `fits`, in order from the first of the turn on
 /// and round to it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires judges(fits, due@),
+    requires can_judge(fits),
     ensures
         out@.len() <= most,
-        forall|i: int| 0 <= i < out@.len() ==> (#[trigger] out@[i]) < files@.len() && (due@)(files@[out@[i] as int]),
+        forall|i: int| 0 <= i < out@.len() ==> (#[trigger] out@[i]) < files@.len() && judged(fits, files@[out@[i] as int], true),
         forall|i: int, j: int| 0 <= i < j < out@.len() ==> #[trigger] out@[i] != #[trigger] out@[j],
-        out@.len() < most ==> forall|at: int| 0 <= at < files@.len() && (due@)(#[trigger] files@[at]) ==> listed(out@, at),
-        most > 0 && files@.len() > 0 && (due@)(files@[start(files@.len() as int, turn as int)])
-            ==> out@.len() > 0 && out@[0] == start(files@.len() as int, turn as int),
+        out@.len() < most ==> forall|at: int| 0 <= at < files@.len()
+            ==> listed(out@, at) || judged(fits, #[trigger] files@[at], false),
+        most > 0 && files@.len() > 0 ==> {
+            ||| out@.len() > 0 && out@[0] == start(files@.len() as int, turn as int)
+            ||| judged(fits, files@[start(files@.len() as int, turn as int)], false)
+        },
 ))]
-pub(crate) fn in_turn<T, F: Fn(&T) -> bool>(
-    files: &[T], turn: u64, most: usize, fits: F, #[cfg(verus_keep_ghost)] due: Ghost<Due<T>>,
-) -> Vec<usize> {
+pub(crate) fn in_turn<T, F: Fn(&T) -> bool>(files: &[T], turn: u64, most: usize, fits: F) -> Vec<usize> {
     let from = first_of(files.len(), turn);
     let mut out: Vec<usize> = Vec::new();
     let mut read: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            read <= files@.len(), files@.len() > 0 ==> from < files@.len(), judges(fits, due@), out@.len() <= most,
+            read <= files@.len(), files@.len() > 0 ==> from < files@.len(), can_judge(fits), out@.len() <= most,
             from == start(files@.len() as int, turn as int),
-            forall|i: int| 0 <= i < out@.len() ==> (#[trigger] out@[i]) < files@.len() && (due@)(files@[out@[i] as int])
+            forall|i: int| 0 <= i < out@.len() ==> (#[trigger] out@[i]) < files@.len() && judged(fits, files@[out@[i] as int], true)
                 && before(files@.len() as int, from as int, out@[i] as int) < read,
             forall|i: int, j: int| 0 <= i < j < out@.len() ==> #[trigger] out@[i] != #[trigger] out@[j],
             forall|at: int| 0 <= at < files@.len() && before(files@.len() as int, from as int, at) < read
-                && (due@)(#[trigger] files@[at]) ==> listed(out@, at),
-            read > 0 && (due@)(files@[from as int]) ==> out@.len() > 0 && out@[0] == from,
+                ==> listed(out@, at) || judged(fits, #[trigger] files@[at], false),
+            read > 0 ==> (out@.len() > 0 && out@[0] == from) || judged(fits, files@[from as int], false),
             read == 0 ==> out@.len() == 0,
         decreases files@.len() - read,
     ))]
@@ -149,7 +150,7 @@ pub(crate) fn in_turn<T, F: Fn(&T) -> bool>(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|x: int| 0 <= x < files@.len() && before(files@.len() as int, from as int, x) < read
-                && (due@)(#[trigger] files@[x]) implies listed(out@, x) by {
+                implies listed(out@, x) || judged(fits, #[trigger] files@[x], false) by {
                 if x != at { assert(before(files@.len() as int, from as int, x) != read - 1); }
                 if out@.len() > held.len() { a_place_stays(held, at, x); }
             }

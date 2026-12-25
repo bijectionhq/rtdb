@@ -1,6 +1,6 @@
 //! Each file that is due is reached, and a rewrite takes neither the erase nor the key of another file.
 
-use super::job_step::{Met, in_turn, may_be_rewritten, place_beside};
+use super::job_step::{Met, in_turn, judged, may_be_rewritten, place_beside};
 use vstd::prelude::*;
 
 verus! {
@@ -14,8 +14,11 @@ fn every_due_file_is_first_at_its_turn(files: &[u32], at: usize, most: usize) ->
     let due = |file: &u32| -> (yes: bool)
         ensures yes == (*file > 0),
     { *file > 0 };
-    proof { vstd::arithmetic::div_mod::lemma_small_mod(at as nat, files@.len()); }
-    in_turn(files, at as u64, most, due, Ghost(|file: u32| file > 0))
+    proof {
+        vstd::arithmetic::div_mod::lemma_small_mod(at as nat, files@.len());
+        assert(!judged(due, files@[at as int], false));
+    }
+    in_turn(files, at as u64, most, due)
 }
 
 /// JOB-CHOICE-2: the job of a file that may be taken names the erase whenever the file is older than it.

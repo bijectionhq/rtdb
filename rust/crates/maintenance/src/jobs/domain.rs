@@ -370,10 +370,8 @@ impl DomainJobs {
     /// Whether a refused file or table of `db_id` waits for its next attempt or report, so that an idle database is planned again.
     pub(super) fn refuses(&self, db_id: Uuid) -> bool { !self.refusals.tables(db_id).is_empty() }
 
-    /// The refused files of `catalog` as a plan treats them now. Reports again those that are due and forgets those that
-    /// are gone.
-    /// The refused files that a plan goes around, with the tables whose files could not be read. No job of those is planned, since
-    /// their refusals cannot be reviewed.
+    /// The refused files of `catalog` as a plan treats them now, with the tables whose files could not be read. No job of those is
+    /// planned, since their refusals cannot be reviewed. Reports again the refusals that are due and forgets those that are gone.
     async fn held_files(&self, db_id: Uuid, catalog: &BoundedCatalog) -> (crate::job::HeldFiles, Vec<(TableRef, Anomaly)>) {
         let tables = self.refusals.tables(db_id);
         let walk = each(tables.iter().filter(|table| catalog.table_catalog().entry(table).is_some()), move |table| async move {

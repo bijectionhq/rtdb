@@ -15,12 +15,13 @@ pub(crate) struct Due {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Which units the file may hold, by the evidence that is asked.
-pub(crate) type May = spec_fn([u8; 32]) -> bool;
+pub(crate) open spec fn can_answer<F: Fn(&[u8; 32]) -> bool>(asked: F) -> bool {
+    forall|unit: &[u8; 32]| #[trigger] call_requires(asked, (unit,))
+}
 
-pub(crate) open spec fn answers<F: Fn(&[u8; 32]) -> bool>(asked: F, may: May) -> bool {
-    &&& forall|unit: &[u8; 32]| #[trigger] call_requires(asked, (unit,))
-    &&& forall|unit: &[u8; 32], out: bool| #[trigger] call_ensures(asked, (unit,), out) ==> out == may(*unit)
+/// The evidence can answer `may` when it is asked whether the file may hold `unit`.
+pub(crate) open spec fn answered<F: Fn(&[u8; 32]) -> bool>(asked: F, unit: [u8; 32], may: bool) -> bool {
+    call_ensures(asked, (&unit,), may)
 }
 
 }
@@ -28,26 +29,24 @@ pub(crate) open spec fn answers<F: Fn(&[u8; 32]) -> bool>(asked: F, may: May) ->
 /// The earliest deadline of the units of `due` that the file may hold. `None` says that it holds none of them, so each unit has
 /// been ruled out by itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires answers(asked, may@),
+    requires can_answer(asked),
     ensures
-        out is None ==> forall|i: int| 0 <= i < due@.len() ==> !(may@)((#[trigger] due@[i]).unit),
+        out is None ==> forall|i: int| 0 <= i < due@.len() ==> answered(asked, (#[trigger] due@[i]).unit, false),
         out matches Some(by) ==> {
-            &&& forall|i: int| 0 <= i < due@.len() && (may@)((#[trigger] due@[i]).unit) ==> by <= due@[i].erase_by
-            &&& exists|i: int| 0 <= i < due@.len() && (may@)((#[trigger] due@[i]).unit) && by == due@[i].erase_by
+            &&& forall|i: int| 0 <= i < due@.len() ==> by <= (#[trigger] due@[i]).erase_by || answered(asked, due@[i].unit, false)
+            &&& exists|i: int| 0 <= i < due@.len() && answered(asked, (#[trigger] due@[i]).unit, true) && by == due@[i].erase_by
         },
 ))]
-pub(crate) fn earliest_due<F: Fn(&[u8; 32]) -> bool>(
-    due: &[Due], asked: F, #[cfg(verus_keep_ghost)] may: Ghost<May>,
-) -> Option<i64> {
+pub(crate) fn earliest_due<F: Fn(&[u8; 32]) -> bool>(due: &[Due], asked: F) -> Option<i64> {
     let mut earliest: Option<i64> = None;
     let mut read: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            read <= due@.len(), answers(asked, may@),
-            earliest is None ==> forall|i: int| 0 <= i < read ==> !(may@)((#[trigger] due@[i]).unit),
+            read <= due@.len(), can_answer(asked),
+            earliest is None ==> forall|i: int| 0 <= i < read ==> answered(asked, (#[trigger] due@[i]).unit, false),
             earliest matches Some(by) ==> {
-                &&& forall|i: int| 0 <= i < read && (may@)((#[trigger] due@[i]).unit) ==> by <= due@[i].erase_by
-                &&& exists|i: int| 0 <= i < read && (may@)((#[trigger] due@[i]).unit) && by == due@[i].erase_by
+                &&& forall|i: int| 0 <= i < read ==> by <= (#[trigger] due@[i]).erase_by || answered(asked, due@[i].unit, false)
+                &&& exists|i: int| 0 <= i < read && answered(asked, (#[trigger] due@[i]).unit, true) && by == due@[i].erase_by
             },
         decreases due@.len() - read,
     ))]
