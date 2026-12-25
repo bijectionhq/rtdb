@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
-use super::publication_step::{Lapse, lapse, lets_payload_go, may_lease, within_longest};
+use super::publication_step::{Lapse, is_over, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionVisibility, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
@@ -235,8 +235,59 @@ impl WriterCore {
         Ok(())
     }
 
-    /// Stage one cell-keyed body against the caller's admitted staging stock.
+    /// Stage one cell-keyed body against the caller's admitted staging stock. A Stage is refused for want of room only when no
+    /// part whose lease is over holds any: a publisher that ended before its Publish must not keep its room for good.
     pub(in crate::pipeline) async fn stage_stored_part(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
+        staging_limit: u64, visibility: &DecisionVisibility,
+    ) -> Result<crate::publication::StagedPart> {
+        let staged = self.stage_within_room(admission, id, key.clone(), expected, body.clone(), staging_limit, visibility).await;
+        match staged {
+            Err(full) if full.code.is_one_of(&[crate::errors::STAGING_EXHAUSTED]) => {
+                if !self.discard_lapsed_parts().await { return Err(full); }
+                self.stage_within_room(admission, id, key, expected, body, staging_limit, visibility).await
+            }
+            decided => decided,
+        }
+    }
+
+    /// Takes the staged parts out whose lease is over, and answers whether it gave room back. A failure leaves them for the
+    /// next flush or the next Stage that finds no room, and does not fail its caller, which did nothing yet.
+    pub(in crate::pipeline) async fn discard_lapsed_parts(&mut self) -> bool {
+        match self.discard_over_parts().await {
+            Ok(released) => released != 0,
+            Err(error) => {
+                tracing::warn!(database = %self.options.database, code = %error.code,
+                    "The staged parts whose lease is over were not discarded; the next flush tries again");
+                false
+            }
+        }
+    }
+
+    /// The time of the record is no earlier than the keepers' latest bound, so the log holds the lapse of each part that it
+    /// takes out, and no later Publish finds one of them live. A suspended writer leaves them, like the turns that lapsed.
+    async fn discard_over_parts(&mut self) -> Result<u64> {
+        if self.leaves_lapses() || self.durable_transactions()?.head().meta.staging_root().directory().is_none() { return Ok(0); }
+        let Some(epoch) = self.flush_read().settled_authority()? else { return Ok(0) };
+        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
+        let at = self.publication_decision_time(witnessed.upper())?;
+        let pages = self.publication_pages().await?;
+        let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
+        let directory = Directory::new(&pages, &self.options.memory);
+        let over = directory.discard_lapsed(&root, |until| is_over(until.map(|until| until.0), witnessed.lower().0)).await?;
+        let Some((released, edit)) = over else { return Ok(0) };
+        pages.finish().await?;
+        let edit = edit.at_stage_decision(at, None)?;
+        self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await?;
+        if let Err(error) = self.retire_staged_payload_keys().await {
+            tracing::warn!(database = %self.options.database, code = %error.code,
+                "The payload keys of discarded parts stay in custody until a later retirement");
+        }
+        Ok(released)
+    }
+
+    async fn stage_within_room(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
         staging_limit: u64, visibility: &DecisionVisibility,

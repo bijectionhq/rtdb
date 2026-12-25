@@ -1351,6 +1351,13 @@ A fork that is refused with `rtdb.fold/install-refused` counts as well, filtered
 A `Publish` under a key whose release is past its retention was refused `KeyExpired` with `NOT_APPLIED`, although an earlier attempt under the key could have published.
 It says `MAY_HAVE_APPLIED` now. No wait and no repeat settles it: read the rows that the publication adds, and publish them under a new key only when they are not there.
 
+=== Staged parts whose lease is over give their room back
+
+A process that ended between a Stage and its Publish left its parts in the staging directory for good, and their bytes counted against the staging stock of the database (64 MiB unless configured). After enough of them every Stage was refused with `rtdb.writer/staging-exhausted`.
+Each flush takes the parts out now whose lease is over by the earliest time that the keepers may mean, and so does a Stage that finds no room, before it is refused.
+A Publish or an Abandon that names such a part is refused as `PublicationMoved` with the cause Manifest. Before, a Publish was refused with the cause Lease.
+A part that was staged without a lease keeps its room until a Publish or an Abandon.
+
 === A writer that cannot finish its recovery is reported
 
 A writer that failed after a commit recovers before it takes the next write. If the recovery was refused again and again, for example because a committed record did not verify, the writer kept the database, every write failed, and only a warning in the log said so.

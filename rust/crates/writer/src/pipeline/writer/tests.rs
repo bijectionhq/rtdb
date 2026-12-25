@@ -433,6 +433,46 @@ async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
 }
 
 #[tokio::test]
+async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::PublicationMoveCause, retry_identity::RetryIdentity};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
+    let id = |name| PublicationId {
+        database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: RetryIdentity::perpetual([name; 16]).unwrap(),
+    };
+    let key = || PartKey { cell: PartCell::HOME, name: vec![1] };
+    let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+        .with_stage_lease(Some(StageLease::Requested { until: Timestamp(until) }));
+
+    cell.at(10_000_000);
+    let ended = writer.stage_publication_part(admission, &id(4), key(), None, part(30_000_000), 4096).await.unwrap();
+    let room = writer.head().meta.staging_root().charged_bytes();
+    let full = writer.stage_publication_part(admission, &id(5), key(), None, part(35_000_000), room).await.unwrap_err();
+    assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED, "a part that can still be published keeps its room");
+
+    cell.at(60_000_000);
+    writer.stage_publication_part(admission, &id(5), key(), None, part(80_000_000), room).await.unwrap();
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), room, "the new part alone is charged");
+    let refused = writer.publish_publication(admission, &id(4), ended.manifest, None, None, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Manifest })));
+
+    cell.at(120_000_000);
+    writer.flush_writer().flush().await.unwrap();
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0, "a flush gives the room back too");
+
+    writer.stage_publication_part(admission, &id(6), key(), None, Part::new(Vec::new(), Vec::new(), None).unwrap(), 4096).await.unwrap();
+    cell.at(900_000_000);
+    writer.flush_writer().flush().await.unwrap();
+    assert_ne!(writer.head().meta.staging_root().charged_bytes(), 0, "a part without a lease stays until somebody ends it");
+}
+
+#[tokio::test]
 async fn publish_requires_every_staged_leg_live_at_its_grant() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};

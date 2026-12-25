@@ -267,6 +267,26 @@ impl<'a> Directory<'a> {
         Ok((row.key.clone(), release))
     }
 
+    /// The edit that takes out every part whose lease is over, with its charge and its custody, and the bytes that it gives
+    /// back. `None` where there is none. No release is recorded: nobody holds a claim on the bytes, and a Publish or an Abandon
+    /// that names such a part hears that its manifest moved.
+    pub(crate) async fn discard_lapsed(
+        &self, root: &StagingRoot, is_over: impl Fn(Option<Timestamp>) -> bool + Send + Sync,
+    ) -> Result<Option<(u64, StagingRootEdit)>> {
+        let Some(directory) = root.directory() else { return Ok(None); };
+        let mut over = Vec::new();
+        rtdb_cow_tree::visit(self.pages, directory, Vec::new()..publication::directory_end(), self.memory, |row| {
+            let part = StagingPartRef::decode(&row.value)?;
+            if is_over(part.lease_until) {
+                let (_, address) = parse_entry(&row.key)?;
+                over.push((row.key, address, part));
+            }
+            Ok(true)
+        }).await?;
+        if over.is_empty() { return Ok(None); }
+        self.remove_leaves(root, over.iter().map(|(key, address, part)| (key.clone(), address, part))).await.map(Some)
+    }
+
     async fn remove(
         &self, root: &StagingRoot, id: &PublicationId, parts: &BTreeMap<PartKey, StagingPartRef>,
     ) -> Result<(u64, StagingRootEdit)> {

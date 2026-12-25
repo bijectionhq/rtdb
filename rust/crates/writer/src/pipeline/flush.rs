@@ -1337,6 +1337,7 @@ impl FlushWriter<'_> {
             self.database.end_unreadable_answers().await?;
         }
         self.database.retire_staging_releases(writer_epoch).await?;
+        self.database.discard_lapsed_parts().await;
         if raised { self.publish_raised_floor(writer_epoch).await.map(Some) } else { Ok(None) }
     }
 

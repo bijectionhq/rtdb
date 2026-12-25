@@ -52,3 +52,24 @@ pub fn lapse(at: i64, cutoff: i64, ordered: i64) -> Lapse {
         Lapse::Recorded
     }
 }
+
+/// Whether a staged part is over: it has a lease, and even the earliest time that the keepers may mean, `earliest`, has reached
+/// its end. No Publish can take such a part, and a part without a lease stays until somebody publishes or abandons it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) && end <= earliest)))]
+pub fn is_over(until: Option<i64>, earliest: i64) -> bool {
+    match until {
+        Some(end) => end <= earliest,
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_part_whose_lease_the_keepers_have_passed_is_over() {
+        assert!(is_over(Some(20), 20) && is_over(Some(20), 21));
+        assert!(!is_over(Some(20), 19) && !is_over(None, i64::MAX));
+    }
+}

@@ -1,5 +1,5 @@
 {
-  "summary": "What the writer may let go and admit for a staged publication. A staged payload goes only when the installed root of its writer or a later one does not name it, and a lease that is over is in the log before anybody is told.",
+  "summary": "What the writer may let go and admit for a staged publication. A staged payload goes only when the installed root of its writer or a later one does not name it, and a lease that is over is in the log before anybody is told. A staged part is discarded only when its lease is over by the earliest time that the keepers may mean, so no later Publish can take it.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
@@ -12,7 +12,10 @@
     "proof::publication_step::within_longest": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::publication_step::lapse": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::laws::a_named_payload_stays": "verification/verus/publication_step/laws.rs",
-    "proof::laws::a_recorded_lapse_stays": "verification/verus/publication_step/laws.rs"
+    "proof::laws::a_recorded_lapse_stays": "verification/verus/publication_step/laws.rs",
+    "proof::publication_step::is_over": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::laws::a_discarded_part_is_published_by_nobody": "verification/verus/publication_step/laws.rs",
+    "proof::laws::a_part_that_can_be_published_stays": "verification/verus/publication_step/laws.rs"
   },
   "controls": {
     "a_named_payload_goes": {
@@ -123,6 +126,67 @@
         {
           "file": "verification/verus/publication_step/laws.rs",
           "function": "a_recorded_lapse_stays",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_live_part_is_discarded": {
+      "defect": "Every leased part is discarded, also one that can still be published.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "Some(end) => end <= earliest,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_stays_after_its_lease": {
+      "defect": "A part whose lease ended exactly now stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "Some(end) => end <= earliest,",
+          "replace": "Some(end) => end < earliest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_discard_every_lease": {
+      "defect": "Code and contract discard every leased part.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "(until matches Some(end) && end <= earliest)",
+          "replace": "(until is Some)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "Some(end) => end <= earliest,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "a_discarded_part_is_published_by_nobody",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "a_part_that_can_be_published_stays",
           "category": "assertion failed"
         }
       ]
