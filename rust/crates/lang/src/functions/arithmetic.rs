@@ -22,6 +22,7 @@ use rtdb_value::{
 
 use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
+use crate::common_type::Number;
 use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::{Kernel, Operand, RowFn};
@@ -229,12 +230,13 @@ fn division_column(
     if let [a, b] = args
         && let (Some(a), Some(b)) = (NumericInput::new(*a), NumericInput::new(*b))
     {
-        let width = |input: &NumericInput<'_>| match input {
-            NumericInput::Integer(input) => Some(input.width()),
-            NumericInput::F32(_) | NumericInput::F64(_) => None,
+        let number = |input: &NumericInput<'_>| match input {
+            NumericInput::Integer(input) => Number::Signed(input.width()),
+            NumericInput::F32(_) => Number::Real,
+            NumericInput::F64(_) => Number::Double,
         };
         let planned = scalar_operand(result_type).as_ref().and_then(number_of);
-        let column = operator_row::quotient_column(width(&a), width(&b), planned);
+        let column = operator_row::quotient_column(number(&a), number(&b), planned);
         if let (NumericInput::Integer(left), NumericInput::Integer(right)) = (&a, &b) {
             let at = |row| left.get(row).zip(right.get(row));
             let evaluate = |row| at(row).map(|(a, b)| integers(i128::from(a), i128::from(b))).transpose();
@@ -983,7 +985,7 @@ fn a_row_computes_exactly_the_pairs_of_the_table() {
 #[cfg(test)]
 #[test]
 fn a_stored_value_shows_what_was_computed() {
-    use crate::{common_type::Number, operator_type::{Kind, Span}};
+    use crate::operator_type::{Kind, Span};
     let integer = |width, value| Computed::Integer { width, value };
     let whole = |width| Kind::Number(Number::Signed(width));
     for (computed, value, kind) in [

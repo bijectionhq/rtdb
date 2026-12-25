@@ -488,6 +488,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_real_under_a_union_fills_doubles": {
+      "defect": "Two columns of REAL under a plan that is a union fill a column of DOUBLE.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Some(Operator { gives: Kind::Number(Number::Real), .. }) => ColumnKind::Float32,",
+          "replace": "Some(Operator { gives: Kind::Number(Number::Real), .. }) => ColumnKind::Float64,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "quotient_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -670,18 +670,21 @@ pub fn compute(op: Arithmetic, left: Held<'_>, right: Held<'_>) -> Result<Outcom
     }
 }
 
-/// The column that `/` and `%` fill directly over two columns of numbers. Over integers of these widths it has the type of
-/// the table, and beside a float the type of the plan.
+/// The column that `/` and `%` fill directly over two columns of these numbers. Over integers it has the type of the
+/// table, and beside a float the type of the plan. A plan that is no single float, such as the union of REAL and DOUBLE,
+/// leaves it to the table, as the rows do.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    left is Some && right is Some ==> forall|op: Arithmetic|
-        (#[trigger] number_result(op, Number::Signed(left->0), Number::Signed(right->0))) is Some
-        && column_of(number_result(op, Number::Signed(left->0), Number::Signed(right->0))->0) == Some(out),
-    !(left is Some && right is Some) && (plan == Some(Number::Real) || plan == Some(Number::Double)) ==>
+    left is Signed && right is Signed ==> forall|op: Arithmetic|
+        (#[trigger] number_result(op, left, right)) is Some && column_of(number_result(op, left, right)->0) == Some(out),
+    !(left is Signed && right is Signed) && (plan == Some(Number::Real) || plan == Some(Number::Double)) ==>
         column_of(plan->0) == Some(out),
+    !(left is Signed && right is Signed) && !(plan == Some(Number::Real) || plan == Some(Number::Double)) ==>
+        (number_result(Arithmetic::Divide, left, right) == Some(Number::Real) ==> out == ColumnKind::Float32)
+        && (number_result(Arithmetic::Divide, left, right) == Some(Number::Double) ==> out == ColumnKind::Float64),
 ))]
-pub fn quotient_column(left: Option<Width>, right: Option<Width>, plan: Option<Number>) -> ColumnKind {
+pub fn quotient_column(left: Number, right: Number, plan: Option<Number>) -> ColumnKind {
     match (left, right) {
-        (Some(left), Some(right)) => match common_width(left, right) {
+        (Number::Signed(left), Number::Signed(right)) => match common_width(left, right) {
             Width::W8 => ColumnKind::Int8,
             Width::W16 => ColumnKind::Int16,
             Width::W32 => ColumnKind::Int32,
@@ -689,7 +692,11 @@ pub fn quotient_column(left: Option<Width>, right: Option<Width>, plan: Option<N
         },
         _ => match plan {
             Some(Number::Real) => ColumnKind::Float32,
-            _ => ColumnKind::Float64,
+            Some(Number::Double) => ColumnKind::Float64,
+            _ => match operator_of(Arithmetic::Divide, Kind::Number(left), Kind::Number(right)) {
+                Some(Operator { gives: Kind::Number(Number::Real), .. }) => ColumnKind::Float32,
+                _ => ColumnKind::Float64,
+            },
         },
     }
 }

@@ -1025,6 +1025,33 @@ fn real_arithmetic_matches_the_promoted_type_in_rows_and_columns() {
     }
 }
 
+/// The inner quotient of a union fills a column of REAL where each row of the batch is one. The plan of the outer one is
+/// still a union, so the table decides its column. (Unrun.)
+#[test]
+fn a_quotient_of_reals_under_a_union_is_a_real_in_rows_and_columns() {
+    let effects = DeterministicEffects::new(Seed(23), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::F32).join(&LogicalType::Scalar(ScalarType::F64));
+    let schema = Schema::new(vec![Field { data_type: ty.clone(), ..int_field(0, "x") }]).unwrap();
+    let rows = [Value::F32(1.0), Value::F32(7.5)];
+    let batch = typed_batch(&[(&ty, &rows)], &budget);
+    let params = BoundParameters::empty();
+    for op in [BinaryOp::Divide, BinaryOp::Modulo] {
+        let inner = Expr::binary(op, Expr::column(ColumnId(0), ty.clone()), Expr::Literal(Value::F32(3.0)));
+        let expr = Expr::binary(op, inner, Expr::Literal(Value::F32(0.7)));
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let (column, _charge) = run.eval_column(&batch, &ctx).unwrap();
+        for index in 0..rows.len() {
+            let row = run.eval_row(ExpressionRow::Values(std::slice::from_ref(&rows[index])), &ctx).unwrap();
+            assert!(matches!(row, Value::F32(_)), "{op:?} {row:?}");
+            assert_eq!(column.value(index).unwrap(), row, "{op:?}");
+        }
+    }
+}
+
 #[test]
 fn integer_arithmetic_preserves_row_widening_in_mixed_columns() {
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty()).unwrap().effects();
