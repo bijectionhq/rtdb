@@ -9,19 +9,11 @@
 //!   and per-page ALP / Gorilla XOR / raw (`Float64`) / delta-zigzag (`Int64`) compression.
 //! - A 36-byte fixed header carrying the block's row count, column count, primary column type, and first/last
 //!   timestamps, which decoding checks against the timestamps.
-//! - Portable [`roaring::RoaringBitmap`] [`RetractionBitmap`] and MVCC cut-stamped
-//!   [`VersionedRetractions`] supporting O(1) zero-allocation point checks, O(log N) range scans/retractions,
-//!   sub-32-byte sparse retraction serialization, and fast Arrow `RecordBatch` range projection.
+//! - Portable [`roaring::RoaringBitmap`] masks: one of the block's own, and cut-stamped [`VersionedRetractions`], which
+//!   answer for one row or for all at a cut.
 
-use std::{io::Cursor, sync::Arc};
+use std::io::Cursor;
 
-use arrow_array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray,
-    TimestampMicrosecondArray,
-    builder::{BinaryBuilder, BooleanBuilder, Float64Builder, Int64Builder, StringBuilder},
-};
-use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
-use arrow_schema::{DataType, Field, Schema, TimeUnit};
 pub use roaring::RoaringBitmap;
 use rtdb_value::{
     byte_reader::Reader,
@@ -31,7 +23,7 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 
 pub use crate::packed_bits::PackedBits;
-use crate::{packed_cells::PackedCells, time_rows::rows_within};
+use crate::packed_cells::PackedCells;
 
 use crate::page_facts::{facts_of_known, flags_of};
 use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
@@ -58,9 +50,6 @@ mod decode_charge;
 mod int_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod retracted_rows;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retraction_cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -82,7 +71,6 @@ use retraction_cut::Deltas;
 use retraction_frame::{DeltaFrame, MAX_BITMAP_BYTES, MAX_DELTAS, Misread};
 use row_masks::{Beyond, Form};
 
-const DEFAULT_VALUE_COLUMN_NAME: &str = "value";
 /// What a decoded block takes beside its rows.
 const BLOCK_OVERHEAD_BYTES: usize = 256;
 
@@ -91,26 +79,6 @@ impl TimeSeriesValueType {
     fn from_byte(tag: u8) -> Result<Self> {
         value_tag::read_tag(tag).ok_or_else(|| damaged("Unknown TimeSeriesBlock value type tag"))
     }
-
-    fn arrow_type(self) -> DataType {
-        match self {
-            Self::Int64 => DataType::Int64,
-            Self::Float64 => DataType::Float64,
-            Self::Bytes => DataType::Binary,
-            Self::Utf8 => DataType::Utf8,
-            Self::Bool => DataType::Boolean,
-        }
-    }
-}
-
-/// Owned typed value from a [`TimeSeriesBlock`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum TimeSeriesValue {
-    Int64(i64),
-    Float64(f64),
-    Bytes(Vec<u8>),
-    Utf8(String),
-    Bool(bool),
 }
 
 /// Zero-copy borrowed typed value from a [`TimeSeriesBlock`].
@@ -121,18 +89,6 @@ pub enum TimeSeriesValueRef<'a> {
     Bytes(&'a [u8]),
     Utf8(&'a str),
     Bool(bool),
-}
-
-impl TimeSeriesValueRef<'_> {
-    pub fn to_owned(self) -> TimeSeriesValue {
-        match self {
-            Self::Int64(v) => TimeSeriesValue::Int64(v),
-            Self::Float64(v) => TimeSeriesValue::Float64(v),
-            Self::Bytes(v) => TimeSeriesValue::Bytes(v.to_vec()),
-            Self::Utf8(v) => TimeSeriesValue::Utf8(v.to_owned()),
-            Self::Bool(v) => TimeSeriesValue::Bool(v),
-        }
-    }
 }
 
 impl TextCells {
@@ -209,153 +165,28 @@ impl TimeSeriesColumn {
             Plain::Bits(bits) => Self::Bool(bits),
         })
     }
-
-    fn from_arrow_array(val_arr: &dyn Array, len: usize) -> Result<(Self, Option<PackedBits>)> {
-        let validity = if val_arr.null_count() > 0 {
-            let mut valid = PackedBits::new(len);
-            for i in 0..len {
-                if !val_arr.is_null(i) { valid.mark(i); }
-            }
-            Some(valid)
-        } else {
-            None
-        };
-
-        let column = if let Some(arr) = val_arr.as_any().downcast_ref::<Int64Array>() {
-            Self::Int64(arr.values().to_vec())
-        } else if let Some(arr) = val_arr.as_any().downcast_ref::<Float64Array>() {
-            Self::Float64(arr.values().to_vec())
-        } else if let Some(arr) = val_arr.as_any().downcast_ref::<BinaryArray>() {
-            let items: Vec<&[u8]> = (0..len).map(|i| if arr.is_null(i) { &[][..] } else { arr.value(i) }).collect();
-            Self::from_bytes(&items)?
-        } else if let Some(arr) = val_arr.as_any().downcast_ref::<StringArray>() {
-            let items: Vec<&str> = (0..len).map(|i| if arr.is_null(i) { "" } else { arr.value(i) }).collect();
-            Self::from_utf8(&items)?
-        } else if let Some(arr) = val_arr.as_any().downcast_ref::<BooleanArray>() {
-            let items: Vec<bool> = (0..len).map(|i| !arr.is_null(i) && arr.value(i)).collect();
-            Self::from_bools(&items)
-        } else {
-            return Err(invalid("Unsupported Arrow column type for TimeSeriesBlock"));
-        };
-        Ok((column, validity))
-    }
 }
 
 /// One named measurement column inside an `RTDBTS03` [`TimeSeriesBlock`].
 #[derive(Clone, Debug, PartialEq)]
-pub struct TimeSeriesNamedColumn {
+struct TimeSeriesNamedColumn {
     pub name: String,
     pub values: TimeSeriesColumn,
     /// Optional bitpacked validity bitmap (`1` = valid, `0` = null). `None` means all rows are non-null.
     pub validity: Option<PackedBits>,
 }
 
-fn uneven_columns() -> Anomaly { invalid("TimeSeriesBlock timestamp and value column lengths differ") }
-
 impl TimeSeriesNamedColumn {
-    #[inline]
-    pub fn is_valid(&self, index: usize) -> bool {
-        block_shape::is_valid(&self.validity, self.values.len(), index)
-    }
-
-    /// The value at `index`, or `None` where it is null or past the last row.
-    #[inline]
-    pub fn value(&self, index: usize) -> Option<TimeSeriesValueRef<'_>> {
-        self.values.get(index).filter(|_| self.is_valid(index))
-    }
-
     pub fn heap_bytes(&self) -> usize {
         self.name.len()
             + self.values.heap_bytes()
             + self.validity.as_ref().map_or(0, |valid| std::mem::size_of_val(valid.words()))
     }
-
-    fn to_arrow_slice_contiguous(&self, lo: usize, hi: usize) -> Result<ArrayRef> {
-        let count = hi - lo;
-        let nulls = self.validity.as_ref().map(|valid| {
-            let bytes = column_store::word_bytes(valid.words());
-            NullBuffer::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count))
-        });
-        Ok(match &self.values {
-            TimeSeriesColumn::Int64(vals) => {
-                let vals = vals.get(lo..hi).ok_or_else(uneven_columns)?;
-                Arc::new(Int64Array::new(ScalarBuffer::from(vals.to_vec()), nulls))
-            }
-            TimeSeriesColumn::Float64(vals) => {
-                let vals = vals.get(lo..hi).ok_or_else(uneven_columns)?;
-                Arc::new(Float64Array::new(ScalarBuffer::from(vals.to_vec()), nulls))
-            }
-            TimeSeriesColumn::Bool(bits) => {
-                let bytes = column_store::word_bytes(bits.words());
-                Arc::new(BooleanArray::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count), nulls))
-            }
-            TimeSeriesColumn::Bytes(cells) => {
-                let mut builder = BinaryBuilder::with_capacity(count, count * 16);
-                for i in lo..hi {
-                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
-                }
-                Arc::new(builder.finish())
-            }
-            TimeSeriesColumn::Utf8(cells) => {
-                let mut builder = StringBuilder::with_capacity(count, count * 16);
-                for i in lo..hi {
-                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
-                }
-                Arc::new(builder.finish())
-            }
-        })
-    }
-
-    fn to_arrow_indices(&self, live_indices: &[usize]) -> ArrayRef {
-        let live = live_indices.len();
-        match &self.values {
-            TimeSeriesColumn::Int64(vals) => {
-                let mut builder = Int64Builder::with_capacity(live);
-                for &i in live_indices {
-                    builder.append_option(vals.get(i).copied().filter(|_| self.is_valid(i)));
-                }
-                Arc::new(builder.finish())
-            }
-            TimeSeriesColumn::Float64(vals) => {
-                let mut builder = Float64Builder::with_capacity(live);
-                for &i in live_indices {
-                    builder.append_option(vals.get(i).copied().filter(|_| self.is_valid(i)));
-                }
-                Arc::new(builder.finish())
-            }
-            TimeSeriesColumn::Bytes(cells) => {
-                let mut builder = BinaryBuilder::with_capacity(live, live * 16);
-                for &i in live_indices {
-                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
-                }
-                Arc::new(builder.finish())
-            }
-            TimeSeriesColumn::Utf8(cells) => {
-                let mut builder = StringBuilder::with_capacity(live, live * 16);
-                for &i in live_indices {
-                    builder.append_option(cells.get(i).filter(|_| self.is_valid(i)));
-                }
-                Arc::new(builder.finish())
-            }
-            TimeSeriesColumn::Bool(bits) => {
-                let mut builder = BooleanBuilder::with_capacity(live);
-                for &i in live_indices {
-                    if self.is_valid(i) {
-                        builder.append_value(bits.holds(i));
-                    } else {
-                        builder.append_null();
-                    }
-                }
-                Arc::new(builder.finish())
-            }
-        }
-    }
 }
 
-/// Compact Roaring-backed retraction bitmap supporting O(1) point retraction,
-/// container-level range retraction, O(containers) union merging, and portable serialization.
+/// The mask that a block carries itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RetractionBitmap {
+struct RetractionBitmap {
     len: usize,
     bitmap: RoaringBitmap,
 }
@@ -375,62 +206,13 @@ impl RetractionBitmap {
     }
 
     #[inline]
-    pub const fn len(&self) -> usize {
-        self.len
-    }
-
-    #[inline]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    #[inline]
     pub fn retracted_count(&self) -> usize {
         self.bitmap.len() as usize
-    }
-
-    #[inline]
-    pub fn live_count(&self) -> usize {
-        self.len.saturating_sub(self.retracted_count())
-    }
-
-    #[inline]
-    pub fn as_roaring(&self) -> &RoaringBitmap {
-        &self.bitmap
-    }
-
-    #[inline]
-    pub fn into_roaring(self) -> RoaringBitmap {
-        self.bitmap
     }
 
     /// Approximate serialized/in-memory container footprint in bytes.
     pub fn estimated_memory_bytes(&self) -> usize {
         self.bitmap.serialized_size()
-    }
-
-    /// O(1) check whether row `index` is retracted.
-    #[inline]
-    pub fn is_retracted(&self, index: usize) -> bool {
-        index < self.len && u32::try_from(index).is_ok_and(|idx| self.bitmap.contains(idx))
-    }
-
-    /// Returns whether any row in half-open index range `start..end` is retracted.
-    #[inline]
-    pub fn has_retracted_in_range(&self, start: usize, end: usize) -> bool {
-        row_masks::rows_of(start, end, self.len).is_some_and(|rows| self.bitmap.range_cardinality(rows) > 0)
-    }
-
-    /// O(1) point retraction of `index`. Returns `true` iff the row was previously live.
-    #[cfg(test)]
-    pub fn retract_index(&mut self, index: usize) -> bool {
-        if index >= self.len {
-            return false;
-        }
-        let Ok(idx) = u32::try_from(index) else {
-            return false;
-        };
-        self.bitmap.insert(idx)
     }
 
     /// Container-level retraction of every index in half-open range `start..end`.
@@ -440,12 +222,6 @@ impl RetractionBitmap {
     }
 
     /// Portable, deterministic binary encoding using `roaring`'s standard portable format.
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
-        self.encode_into(&mut out)?;
-        Ok(out)
-    }
-
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
         let form = row_masks::form_of(self.retracted_count(), self.len);
         out.push(row_masks::byte_of(form));
@@ -524,22 +300,6 @@ impl VersionedRetractions {
         retraction_cut::masked_at(self.base.contains(row_idx), self.deltas.all(), cut, |bm| bm.contains(row_idx))
     }
 
-    /// Returns whether any row in half-open index range `start..end` is retracted at `cut`.
-    #[inline]
-    pub fn has_retracted_in_range_at(&self, start: usize, end: usize, cut: Version) -> bool {
-        let Some(rows) = row_masks::rows_of(start, end, usize::MAX) else { return false };
-        let named = |bm: &RoaringBitmap| bm.range_cardinality(rows.clone()) > 0;
-        retraction_cut::masked_at(named(&self.base), self.deltas.all(), cut, named)
-    }
-
-    /// Count of retracted rows visible at `cut`.
-    pub fn retracted_count_at(&self, cut: Version) -> usize {
-        if self.deltas.seen(cut).is_empty() {
-            return self.base.len() as usize;
-        }
-        self.effective_at(cut).len() as usize
-    }
-
     /// Records a cut-stamped retraction delta at `committed_at`, merging into an existing entry
     /// for the same `Version` or inserting in sorted order.
     ///
@@ -555,13 +315,6 @@ impl VersionedRetractions {
     pub fn compact_through(&mut self, floor: Version) {
         let base = std::mem::take(&mut self.base);
         self.base = row_masks::folded(base, &mut self.deltas, floor, |held, more| held | more);
-    }
-
-    /// Returns a cloned copy retaining only deltas with `committed_at <= cut` (for fork inheritance).
-    pub fn truncated_at(&self, cut: Version) -> Self {
-        let mut out = self.clone();
-        out.rewind(cut);
-        out
     }
 
     /// Rewinds in place by dropping all deltas committed strictly after `cut` (for in-place restore).
@@ -629,19 +382,6 @@ pub struct TimeSeriesBlock {
 }
 
 impl TimeSeriesBlock {
-    /// Constructs a single-column [`TimeSeriesBlock`] (column named `"value"`) from sorted
-    /// non-decreasing timestamps, a typed column, and an optional validity bitmap.
-    pub fn new(
-        timestamps: Vec<i64>,
-        values: TimeSeriesColumn,
-        validity: Option<PackedBits>,
-    ) -> Result<Self> {
-        Self::new_bundle(
-            timestamps,
-            vec![(DEFAULT_VALUE_COLUMN_NAME.to_owned(), values, validity)],
-        )
-    }
-
     /// Constructs a non-null multi-column measurement bundle sharing one timestamp stream.
     pub fn from_columns(
         timestamps: Vec<i64>,
@@ -678,41 +418,6 @@ impl TimeSeriesBlock {
         })
     }
 
-    pub fn from_i64(timestamps: Vec<i64>, values: Vec<i64>) -> Result<Self> {
-        Self::new(timestamps, TimeSeriesColumn::Int64(values), None)
-    }
-
-    pub fn from_f64(timestamps: Vec<i64>, values: Vec<f64>) -> Result<Self> {
-        Self::new(timestamps, TimeSeriesColumn::Float64(values), None)
-    }
-
-    pub fn from_opt_i64(timestamps: Vec<i64>, values: &[Option<i64>]) -> Result<Self> {
-        let mut raw = Vec::with_capacity(values.len());
-        let mut validity = PackedBits::new(values.len());
-        for (i, val) in values.iter().enumerate() {
-            match val {
-                Some(v) => {
-                    raw.push(*v);
-                    validity.mark(i);
-                }
-                None => raw.push(0),
-            }
-        }
-        Self::new(timestamps, TimeSeriesColumn::Int64(raw), Some(validity))
-    }
-
-    pub fn from_bytes<B: AsRef<[u8]>>(timestamps: Vec<i64>, values: &[B]) -> Result<Self> {
-        Self::new(timestamps, TimeSeriesColumn::from_bytes(values)?, None)
-    }
-
-    pub fn from_utf8<S: AsRef<str>>(timestamps: Vec<i64>, values: &[S]) -> Result<Self> {
-        Self::new(timestamps, TimeSeriesColumn::from_utf8(values)?, None)
-    }
-
-    pub fn from_bools(timestamps: Vec<i64>, values: &[bool]) -> Result<Self> {
-        Self::new(timestamps, TimeSeriesColumn::from_bools(values), None)
-    }
-
     /// Computes the canonical 32-byte SHA-256 block identity of encoded `RTDBTS03` bytes.
     pub fn content_block_id(encoded: &[u8]) -> [u8; 32] {
         Sha256::digest(encoded).into()
@@ -726,22 +431,6 @@ impl TimeSeriesBlock {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.timestamps.is_empty()
-    }
-
-    #[inline]
-    pub fn live_count(&self) -> usize {
-        self.retractions.live_count()
-    }
-
-    #[cfg(test)]
-    #[inline]
-    pub fn live_count_at(&self, retractions: &VersionedRetractions, cut: Version) -> usize {
-        if self.retractions.retracted_count() == 0 {
-            return self.len().saturating_sub(retractions.retracted_count_at(cut));
-        }
-        let mut combined = self.retractions.as_roaring().clone();
-        combined |= retractions.effective_at(cut);
-        self.len().saturating_sub(combined.len() as usize)
     }
 
     #[inline]
@@ -759,44 +448,12 @@ impl TimeSeriesBlock {
         &self.primary().values
     }
 
-    #[inline]
-    pub fn columns(&self) -> &[TimeSeriesNamedColumn] {
-        &self.columns
-    }
-
-    #[inline]
-    pub fn column_count(&self) -> usize {
-        self.columns.len()
-    }
-
-    pub fn column_names(&self) -> impl Iterator<Item = &str> {
-        self.columns.iter().map(|c| c.name.as_str())
-    }
-
-    pub fn column_index(&self, name: &str) -> Option<usize> {
-        self.columns.iter().position(|c| c.name == name)
-    }
-
     fn named_column(&self, name: &str) -> Option<&TimeSeriesNamedColumn> {
         self.columns.iter().find(|column| column.name == name)
     }
 
     pub fn column(&self, name: &str) -> Option<&TimeSeriesColumn> {
         self.named_column(name).map(|column| &column.values)
-    }
-
-    pub fn column_at(&self, col_idx: usize) -> Option<&TimeSeriesColumn> {
-        self.columns.get(col_idx).map(|c| &c.values)
-    }
-
-    #[inline]
-    pub fn retractions(&self) -> &RetractionBitmap {
-        &self.retractions
-    }
-
-    #[inline]
-    pub fn is_valid(&self, index: usize) -> bool {
-        self.primary().is_valid(index)
     }
 
     /// Approximate in-memory footprint in bytes for `MemoryBudget` reservation.
@@ -806,140 +463,6 @@ impl TimeSeriesBlock {
             + cols_bytes
             + self.retractions.estimated_memory_bytes()
             + BLOCK_OVERHEAD_BYTES
-    }
-
-    #[inline]
-    fn row_retracted_at(&self, idx: usize, retractions: Option<(&VersionedRetractions, Version)>) -> bool {
-        if self.retractions.is_retracted(idx) {
-            return true;
-        }
-        if let Some((vr, cut)) = retractions {
-            return vr.is_retracted_at(idx as u32, cut);
-        }
-        false
-    }
-
-    #[inline]
-    fn range_has_retractions(&self, lo: usize, hi: usize, retractions: Option<(&VersionedRetractions, Version)>) -> bool {
-        if self.retractions.has_retracted_in_range(lo, hi) {
-            return true;
-        }
-        if let Some((vr, cut)) = retractions {
-            return vr.has_retracted_in_range_at(lo, hi, cut);
-        }
-        false
-    }
-
-    fn find_live_row_at(&self, t: i64, retractions: Option<(&VersionedRetractions, Version)>) -> Option<usize> {
-        rows_within(&self.timestamps, t, t).rev().find(|&idx| !self.row_retracted_at(idx, retractions))
-    }
-
-    /// O(log N) binary search + O(1) retraction and validity check for timestamp `t` on column 0.
-    pub fn point_at(&self, t: i64) -> Option<TimeSeriesValueRef<'_>> {
-        self.point_entry_at(t).flatten()
-    }
-
-    /// O(log N) binary search distinguishing absent/retracted (`None`) from present-and-null (`Some(None)`).
-    pub fn point_entry_at(&self, t: i64) -> Option<Option<TimeSeriesValueRef<'_>>> {
-        let idx = self.find_live_row_at(t, None)?;
-        Some(self.primary().value(idx))
-    }
-
-    /// O(log N) binary search for column `col_name` at timestamp `t`.
-    #[cfg(test)]
-    pub fn point_at_column(&self, t: i64, col_name: &str) -> Option<TimeSeriesValueRef<'_>> {
-        self.point_entry_at_column(t, col_name).flatten()
-    }
-
-    /// O(log N) binary search for column `col_name` distinguishing absent/retracted from present-and-null.
-    #[cfg(test)]
-    pub fn point_entry_at_column(&self, t: i64, col_name: &str) -> Option<Option<TimeSeriesValueRef<'_>>> {
-        let col = self.named_column(col_name)?;
-        let idx = self.find_live_row_at(t, None)?;
-        Some(col.value(idx))
-    }
-
-    /// MVCC cut-aware point lookup at timestamp `t` (zero-allocation O(1) retraction check).
-    #[cfg(test)]
-    pub fn point_at_cut(&self, t: i64, retractions: &VersionedRetractions, cut: Version) -> Option<TimeSeriesValueRef<'_>> {
-        self.point_entry_at_cut(t, retractions, cut).flatten()
-    }
-
-    /// MVCC cut-aware point entry lookup distinguishing absent/retracted from present-and-null.
-    pub fn point_entry_at_cut(
-        &self,
-        t: i64,
-        retractions: &VersionedRetractions,
-        cut: Version,
-    ) -> Option<Option<TimeSeriesValueRef<'_>>> {
-        let idx = self.find_live_row_at(t, Some((retractions, cut)))?;
-        Some(self.primary().value(idx))
-    }
-
-    /// O(log N) range scan over inclusive timestamp interval `[t0, t1]`, skipping retracted rows.
-    pub fn range_scan(&self, t0: i64, t1: i64) -> TimeSeriesRangeIter<'_> {
-        let rows = rows_within(&self.timestamps, t0, t1);
-        TimeSeriesRangeIter { block: self, retractions: None, cur: rows.start, end: rows.end }
-    }
-
-    /// MVCC cut-aware inclusive range scan `[t0, t1]` over column 0, skipping rows retracted at `cut`.
-    pub fn range_scan_at<'a>(
-        &'a self,
-        t0: i64,
-        t1: i64,
-        retractions: &'a VersionedRetractions,
-        cut: Version,
-    ) -> TimeSeriesRangeIter<'a> {
-        let rows = rows_within(&self.timestamps, t0, t1);
-        TimeSeriesRangeIter { block: self, retractions: Some((retractions, cut)), cur: rows.start, end: rows.end }
-    }
-
-    /// Vectorized typed range scan for `Int64` primary columns over inclusive `[t0, t1]`.
-    #[cfg(test)]
-    pub fn range_scan_i64(&self, t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<i64>)> {
-        let TimeSeriesColumn::Int64(vals) = self.values() else {
-            return Err(invalid("TimeSeriesBlock column is not Int64"));
-        };
-        let rows = rows_within(&self.timestamps, t0, t1);
-        let (Some(times), Some(vals)) = (self.timestamps.get(rows.clone()), vals.get(rows.clone())) else {
-            return Err(uneven_columns());
-        };
-        let mut out_ts = Vec::with_capacity(rows.len());
-        let mut out_val = Vec::with_capacity(rows.len());
-        for (idx, (&time, &val)) in rows.zip(times.iter().zip(vals)) {
-            if !self.retractions.is_retracted(idx) && self.is_valid(idx) {
-                out_ts.push(time);
-                out_val.push(val);
-            }
-        }
-        Ok((out_ts, out_val))
-    }
-
-    /// O(log N) range search + container-level Roaring fill to retract all rows in inclusive `[t0, t1]`.
-    pub fn retract_range(&mut self, t0: i64, t1: i64) -> usize {
-        let rows = rows_within(&self.timestamps, t0, t1);
-        self.retractions.retract_index_range(rows.start, rows.end)
-    }
-
-    /// Builds a [`RetractionBitmap`] matching all occurrences of `timestamps` in this block.
-    pub fn build_retraction_mask(&self, timestamps: &[i64]) -> RetractionBitmap {
-        let mut named = timestamps.to_vec();
-        named.sort_unstable();
-        let mut mask = RetractionBitmap::new(self.len());
-        for rows in retracted_rows::named_rows(&self.timestamps, &named) {
-            mask.retract_index_range(rows.start, rows.end);
-        }
-        mask
-    }
-
-    /// Builds a [`RoaringBitmap`] matching all row indices whose timestamp falls in inclusive `[t0, t1]`.
-    pub fn build_range_retraction_mask(&self, t0: i64, t1: i64) -> RoaringBitmap {
-        let mut bm = RoaringBitmap::new();
-        let rows = rows_within(&self.timestamps, t0, t1);
-        if !rows.is_empty() {
-            bm.insert_range(rows.start as u32..rows.end as u32);
-        }
-        bm
     }
 
     /// Builds a salted [`PageZoneMap`] summarizing this `valid: "instant"` block. Each row has one of `labels` and one of
@@ -963,158 +486,6 @@ impl TimeSeriesBlock {
             flags: flags_of(&page, false),
             single_unit_salted_tag: page.common,
         }
-    }
-
-    /// Exports all live (non-retracted) rows of column 0 as an Arrow [`RecordBatch`] named `value_col_name`.
-    pub fn to_record_batch(&self, value_col_name: &str) -> Result<RecordBatch> {
-        self.to_record_batch_slice_columns(0, self.len(), &[(0, value_col_name)], None)
-    }
-
-    /// Exports all live rows of all columns in this bundle using their stored names as an Arrow [`RecordBatch`].
-    #[cfg(test)]
-    pub fn to_bundle_record_batch(&self) -> Result<RecordBatch> {
-        let cols: Vec<(usize, &str)> = self
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (i, c.name.as_str()))
-            .collect();
-        self.to_record_batch_slice_columns(0, self.len(), &cols, None)
-    }
-
-    /// Exports live rows within inclusive `[t0, t1]` at MVCC snapshot `cut` across all columns in the bundle.
-    pub fn to_record_batch_range_at(
-        &self,
-        t0: i64,
-        t1: i64,
-        retractions: &VersionedRetractions,
-        cut: Version,
-    ) -> Result<RecordBatch> {
-        let rows = rows_within(&self.timestamps, t0, t1);
-        let cols: Vec<(usize, &str)> = self
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (i, c.name.as_str()))
-            .collect();
-        self.to_record_batch_slice_columns(rows.start, rows.end, &cols, Some((retractions, cut)))
-    }
-
-    /// Exports live rows within inclusive `[t0, t1]` at MVCC snapshot `cut` for the requested column subset.
-    pub fn to_record_batch_projected_range_at(
-        &self,
-        t0: i64,
-        t1: i64,
-        retractions: &VersionedRetractions,
-        cut: Version,
-        column_names: &[&str],
-    ) -> Result<RecordBatch> {
-        let rows = rows_within(&self.timestamps, t0, t1);
-        let mut cols = Vec::with_capacity(column_names.len());
-        for &name in column_names {
-            let idx = self
-                .column_index(name)
-                .ok_or_else(|| invalid(format!("Unknown column '{name}' in TimeSeriesBlock")))?;
-            cols.push((idx, name));
-        }
-        self.to_record_batch_slice_columns(rows.start, rows.end, &cols, Some((retractions, cut)))
-    }
-
-    /// Exports live rows of column 0 within inclusive `[t0, t1]` at MVCC snapshot `cut`, naming it `value_col_name`.
-    pub fn to_record_batch_range_renamed_at(
-        &self,
-        t0: i64,
-        t1: i64,
-        value_col_name: &str,
-        retractions: &VersionedRetractions,
-        cut: Version,
-    ) -> Result<RecordBatch> {
-        let rows = rows_within(&self.timestamps, t0, t1);
-        self.to_record_batch_slice_columns(rows.start, rows.end, &[(0, value_col_name)], Some((retractions, cut)))
-    }
-
-    fn to_record_batch_slice_columns(
-        &self,
-        lo: usize,
-        hi: usize,
-        projected: &[(usize, &str)],
-        retractions: Option<(&VersionedRetractions, Version)>,
-    ) -> Result<RecordBatch> {
-        let projected = projected.iter()
-            .map(|&(position, name)| self.columns.get(position).map(|column| (column, name)))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| invalid("TimeSeriesBlock has no such column"))?;
-        let mut fields = Vec::with_capacity(projected.len() + 1);
-        fields.push(Field::new("_valid_from", DataType::Timestamp(TimeUnit::Microsecond, None), false));
-        for &(col, out_name) in &projected {
-            fields.push(Field::new(out_name, col.values.value_type().arrow_type(), col.validity.is_some()));
-        }
-        let schema = Arc::new(Schema::new(fields));
-
-        let times = self.timestamps.get(lo..hi).ok_or_else(uneven_columns)?;
-        let mut arrays: Vec<ArrayRef> = Vec::with_capacity(projected.len() + 1);
-        if lo == hi || !self.range_has_retractions(lo, hi, retractions) {
-            let ts_array: ArrayRef = Arc::new(TimestampMicrosecondArray::new(
-                ScalarBuffer::from(times.to_vec()),
-                None,
-            ));
-            arrays.push(ts_array);
-            for (col, _) in &projected {
-                arrays.push(col.to_arrow_slice_contiguous(lo, hi)?);
-            }
-        } else {
-            let live_indices = retracted_rows::live_rows(lo, hi, |row| self.row_retracted_at(row, retractions));
-            let live_times: Vec<i64> = live_indices.iter().map(|&row| self.timestamps.get(row).copied())
-                .collect::<Option<_>>().ok_or_else(uneven_columns)?;
-            arrays.push(Arc::new(TimestampMicrosecondArray::from(live_times)));
-            for (col, _) in &projected {
-                arrays.push(col.to_arrow_indices(&live_indices));
-            }
-        }
-
-        RecordBatch::try_new(schema, arrays).map_err(invalid)
-    }
-
-    /// Constructs a single-column [`TimeSeriesBlock`] from an Arrow [`RecordBatch`].
-    pub fn from_record_batch(batch: &RecordBatch, ts_col: &str, value_col: &str) -> Result<Self> {
-        Self::from_record_batch_bundle(batch, ts_col, &[value_col])
-    }
-
-    /// Constructs a multi-column [`TimeSeriesBlock`] measurement bundle from an Arrow [`RecordBatch`].
-    pub fn from_record_batch_bundle(
-        batch: &RecordBatch,
-        ts_col: &str,
-        value_cols: &[&str],
-    ) -> Result<Self> {
-        if value_cols.is_empty() {
-            return Err(invalid("TimeSeriesBlock requires at least one value column"));
-        }
-        let schema = batch.schema();
-        let ts_idx = schema.index_of(ts_col).map_err(invalid)?;
-        let ts_arr = batch.column(ts_idx);
-        let timestamps: Vec<i64> = if let Some(arr) = ts_arr.as_any().downcast_ref::<TimestampMicrosecondArray>() {
-            if arr.null_count() != 0 {
-                return Err(invalid("TimeSeriesBlock timestamp column must not contain nulls"));
-            }
-            arr.values().to_vec()
-        } else if let Some(arr) = ts_arr.as_any().downcast_ref::<Int64Array>() {
-            if arr.null_count() != 0 {
-                return Err(invalid("TimeSeriesBlock timestamp column must not contain nulls"));
-            }
-            arr.values().to_vec()
-        } else {
-            return Err(invalid("TimeSeriesBlock timestamp column must be Timestamp(Microsecond) or Int64"));
-        };
-
-        let len = timestamps.len();
-        let mut cols = Vec::with_capacity(value_cols.len());
-        for &col_name in value_cols {
-            let val_idx = schema.index_of(col_name).map_err(invalid)?;
-            let (col, validity) = TimeSeriesColumn::from_arrow_array(batch.column(val_idx).as_ref(), len)?;
-            cols.push((col_name.to_owned(), col, validity));
-        }
-
-        Self::new_bundle(timestamps, cols)
     }
 
     /// Encodes this block into the compact `RTDBTS03` binary format.
@@ -1311,31 +682,6 @@ impl<'a> TimeSeriesExtents<'a> {
     }
 }
 
-/// Iterator returned by [`TimeSeriesBlock::range_scan`] and [`TimeSeriesBlock::range_scan_at`], yielding live
-/// `(timestamp, Option<value>)` pairs for column 0.
-pub struct TimeSeriesRangeIter<'a> {
-    block: &'a TimeSeriesBlock,
-    /// The retractions beside the block's own, and the cut they are read at.
-    retractions: Option<(&'a VersionedRetractions, Version)>,
-    cur: usize,
-    end: usize,
-}
-
-impl<'a> Iterator for TimeSeriesRangeIter<'a> {
-    type Item = (i64, Option<TimeSeriesValueRef<'a>>);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let (block, retractions) = (self.block, self.retractions);
-        let row = retracted_rows::next_live(self.cur, self.end, |row| block.row_retracted_at(row, retractions));
-        if row == self.end {
-            self.cur = row;
-            return None;
-        }
-        self.cur = row + 1;
-        Some((*block.timestamps.get(row)?, block.primary().value(row)))
-    }
-}
-
 /// `raw` compressed, where that is smaller and a reader that opens at most `limit` bytes takes it back.
 fn packed_payload(raw: &[u8], limit: usize) -> Option<Vec<u8>> {
     if !block_shape::may_pack(raw.len(), limit) { return None; }
@@ -1391,9 +737,15 @@ pub(crate) fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { cra
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use super::*;
+
+    fn block_of(timestamps: Vec<i64>, values: TimeSeriesColumn) -> TimeSeriesBlock {
+        TimeSeriesBlock::from_columns(timestamps, vec![("value".to_owned(), values)]).unwrap()
+    }
+
+    fn cell<'a>(block: &'a TimeSeriesBlock, column: &str, row: usize) -> Option<TimeSeriesValueRef<'a>> {
+        block.column(column).and_then(|values| values.get(row))
+    }
 
     #[test]
     fn a_column_shorter_than_its_rows_is_refused_before_it_allocates_them() {
@@ -1426,27 +778,19 @@ mod tests {
     }
 
     #[test]
-    fn roaring_retraction_bitmap_serializes_single_point_in_65536_rows_under_32_bytes() {
-        let mut bm = RetractionBitmap::new(65_536);
-        assert!(bm.retract_index(42_123));
-        assert!(!bm.retract_index(42_123));
-        assert_eq!(bm.retracted_count(), 1);
-        assert_eq!(bm.live_count(), 65_535);
-        assert!(bm.is_retracted(42_123));
-        assert!(!bm.is_retracted(42_122));
+    fn one_retracted_row_of_65536_is_stored_in_under_32_bytes() {
+        let mask = RetractionBitmap::from_roaring(65_536, RoaringBitmap::from_iter([42_123])).unwrap();
+        assert_eq!(mask.retracted_count(), 1);
 
-        let encoded = bm.encode().unwrap();
-        assert!(
-            encoded.len() < 32,
-            "Expected < 32 bytes for 1 retraction in 65,536 rows, got {} bytes",
-            encoded.len()
-        );
-        assert!(bm.estimated_memory_bytes() < 32);
+        let mut encoded = Vec::new();
+        mask.encode_into(&mut encoded).unwrap();
+        assert!(encoded.len() < 32, "{} bytes", encoded.len());
+        assert!(mask.estimated_memory_bytes() < 32);
 
         let mut slice = encoded.as_slice();
         let decoded = RetractionBitmap::decode(65_536, &mut slice).unwrap();
         assert!(slice.is_empty());
-        assert_eq!(decoded, bm);
+        assert_eq!(decoded, mask);
 
         // Out-of-bounds bit is refused.
         let mut oob = RoaringBitmap::new();
@@ -1469,10 +813,6 @@ mod tests {
 
     #[test]
     fn versioned_retractions_enforce_exact_mvcc_snapshot_isolation_and_compaction() {
-        let timestamps: Vec<i64> = (0..1_000).map(|i| 1_000 + i * 10).collect();
-        let values: Vec<i64> = (0..1_000).map(|i| i * 3).collect();
-        let block = TimeSeriesBlock::from_i64(timestamps.clone(), values.clone()).unwrap();
-
         let mut vr = VersionedRetractions::empty();
         // Retract rows 100..200 at Version(8) and rows 500..600 at Version(12).
         let mut delta_v8 = RoaringBitmap::new();
@@ -1495,23 +835,14 @@ mod tests {
         // Snapshot at cut = 5 sees ALL rows live (including 100..250 and 500..600).
         assert!(!decoded_vr.is_retracted_at(150, Version(5)));
         assert_eq!(decoded_vr.effective_at(Version(5)).len(), 0);
-        assert_eq!(block.point_at_cut(timestamps[150], &decoded_vr, Version(5)), Some(TimeSeriesValueRef::Int64(values[150])));
-        assert_eq!(block.range_scan_at(timestamps[0], timestamps[999], &decoded_vr, Version(5)).count(), 1_000);
-        assert_eq!(block.to_record_batch_range_at(timestamps[0], timestamps[999], &decoded_vr, Version(5)).unwrap().num_rows(), 1_000);
 
         // Snapshot at cut = 8 hides rows 100..250, keeps 500..600 live.
         assert!(decoded_vr.is_retracted_at(150, Version(8)));
         assert!(!decoded_vr.is_retracted_at(550, Version(8)));
         assert_eq!(decoded_vr.effective_at(Version(8)).len(), 150);
-        assert_eq!(block.point_at_cut(timestamps[150], &decoded_vr, Version(8)), None);
-        assert_eq!(block.point_at_cut(timestamps[550], &decoded_vr, Version(8)), Some(TimeSeriesValueRef::Int64(values[550])));
-        assert_eq!(block.range_scan_at(timestamps[0], timestamps[999], &decoded_vr, Version(8)).count(), 850);
-        assert_eq!(block.to_record_batch_range_at(timestamps[0], timestamps[999], &decoded_vr, Version(8)).unwrap().num_rows(), 850);
 
         // Snapshot at cut = 12 hides both 100..250 and 500..600.
         assert_eq!(decoded_vr.effective_at(Version(12)).len(), 250);
-        assert_eq!(block.point_at_cut(timestamps[550], &decoded_vr, Version(12)), None);
-        assert_eq!(block.to_record_batch_range_at(timestamps[0], timestamps[999], &decoded_vr, Version(12)).unwrap().num_rows(), 750);
 
         // Compact through Version(8): folds Version(8) delta into base, keeps Version(12) delta.
         let mut compacted = decoded_vr.clone();
@@ -1525,7 +856,7 @@ mod tests {
     }
 
     #[test]
-    fn multi_column_rtdbts03_bundle_round_trips_and_projects_record_batches_at_cuts() {
+    fn a_block_of_many_columns_round_trips() {
         let ts = vec![1_000, 2_000, 3_000, 4_000, 5_000];
         let temp = TimeSeriesColumn::Float64(vec![20.5, 21.0, 21.25, 22.0, 22.5]);
         let cpu = TimeSeriesColumn::Int64(vec![10, 0, 30, 40, 50]);
@@ -1534,7 +865,7 @@ mod tests {
         let active = TimeSeriesColumn::from_bools(&[true, true, false, true, true]);
 
         let block = TimeSeriesBlock::new_bundle(
-            ts.clone(),
+            ts,
             vec![
                 ("temp".to_owned(), temp, None),
                 ("cpu".to_owned(), cpu, cpu_validity),
@@ -1553,63 +884,11 @@ mod tests {
 
         let decoded = TimeSeriesBlock::decode(&encoded).unwrap();
         assert_eq!(decoded, block);
-        assert_eq!(decoded.column_count(), 4);
-        assert_eq!(decoded.point_at_column(2_000, "temp"), Some(TimeSeriesValueRef::Float64(21.0)));
-        assert_eq!(decoded.point_entry_at_column(2_000, "cpu"), Some(None));
-        assert_eq!(decoded.point_at_column(3_000, "tag"), Some(TimeSeriesValueRef::Utf8("ok")));
-        assert_eq!(decoded.point_at_column(3_000, "active"), Some(TimeSeriesValueRef::Bool(false)));
-
-        // Full bundle Arrow RecordBatch round-trip.
-        let full_rb = decoded.to_bundle_record_batch().unwrap();
-        assert_eq!(full_rb.num_columns(), 5);
-        assert_eq!(full_rb.num_rows(), 5);
-        let rebuilt = TimeSeriesBlock::from_record_batch_bundle(
-            &full_rb,
-            "_valid_from",
-            &["temp", "cpu", "tag", "active"],
-        )
-        .unwrap();
-        assert_eq!(rebuilt, decoded);
-
-        // Projected MVCC range RecordBatch with a cut-stamped retraction at Version(10).
-        let mut vr = VersionedRetractions::empty();
-        let mut r = RoaringBitmap::new();
-        r.insert(2); // ts = 3_000
-        vr.record_delta(Version(10), r);
-
-        let before = decoded
-            .to_record_batch_projected_range_at(2_000, 4_000, &vr, Version(9), &["temp", "tag"])
-            .unwrap();
-        assert_eq!(before.num_columns(), 3);
-        assert_eq!(before.num_rows(), 3);
-        assert_eq!(before.schema().field(1).name(), "temp");
-        assert_eq!(before.schema().field(2).name(), "tag");
-
-        let after = decoded
-            .to_record_batch_projected_range_at(2_000, 4_000, &vr, Version(10), &["temp", "tag"])
-            .unwrap();
-        assert_eq!(after.num_rows(), 2);
-        let ts_col = after.column(0).as_any().downcast_ref::<TimestampMicrosecondArray>().unwrap();
-        assert_eq!(ts_col.values().as_ref(), &[2_000, 4_000]);
-    }
-
-    #[test]
-    fn batch_and_range_retraction_of_over_1000_points_completes_rapidly() {
-        let n = 65_536usize;
-        let timestamps: Vec<i64> = (0..n).map(|i| 1_700_000_000_000_000 + (i as i64) * 100).collect();
-        let values: Vec<i64> = (0..n).map(|i| i as i64).collect();
-        let mut block = TimeSeriesBlock::from_i64(timestamps.clone(), values).unwrap();
-
-        let batch: Vec<i64> = (0..2_000).map(|i| timestamps[i * 31 + 5]).collect();
-        block.retractions = block.build_retraction_mask(&batch);
-        assert_eq!(block.retractions.retracted_count(), 2_000);
-
-        let range_mask = block.build_range_retraction_mask(timestamps[10_000], timestamps[14_999]);
-        assert_eq!(range_mask.len(), 5_000);
-        let mut vr = VersionedRetractions::empty();
-        assert_eq!(vr.record_delta(Version(3), range_mask), 5_000);
-        assert_eq!(vr.retracted_count_at(Version(3)), 5_000);
-        assert_eq!(block.live_count_at(&vr, Version(2)), n - 2_000);
+        assert_eq!(cell(&decoded, "temp", 1), Some(TimeSeriesValueRef::Float64(21.0)));
+        assert_eq!(cell(&decoded, "tag", 2), Some(TimeSeriesValueRef::Utf8("ok")));
+        assert_eq!(cell(&decoded, "active", 2), Some(TimeSeriesValueRef::Bool(false)));
+        assert_eq!(cell(&decoded, "active", 5), None);
+        assert_eq!(cell(&decoded, "absent", 0), None);
     }
 
     #[test]
@@ -1626,7 +905,7 @@ mod tests {
             values.push(10_000 + (i as i64 * 3) + (i % 5) as i64);
         }
 
-        let block = TimeSeriesBlock::from_i64(timestamps.clone(), values.clone()).unwrap();
+        let block = block_of(timestamps.clone(), TimeSeriesColumn::Int64(values.clone()));
         let encoded = block.encode().unwrap();
 
         let raw_pair_bytes = n * 16;
@@ -1640,104 +919,36 @@ mod tests {
         let decoded = TimeSeriesBlock::decode(&encoded).unwrap();
         assert_eq!(decoded, block);
         assert_eq!(decoded.timestamps(), timestamps.as_slice());
-        assert_eq!(decoded.point_at(timestamps[5_432]), Some(TimeSeriesValueRef::Int64(values[5_432])));
+        assert_eq!(cell(&decoded, "value", 5_432), Some(TimeSeriesValueRef::Int64(values[5_432])));
     }
 
     #[test]
-    fn all_five_column_types_with_nulls_and_arrow_interop_round_trip() {
-        let ts = vec![10, 20, 30, 40, 50];
-
-        let b_i64 = TimeSeriesBlock::from_opt_i64(ts.clone(), &[Some(1), None, Some(-5), Some(42), None]).unwrap();
-        assert_eq!(TimeSeriesBlock::decode(&b_i64.encode().unwrap()).unwrap(), b_i64);
-        assert_eq!(b_i64.point_entry_at(20), Some(None));
-        assert_eq!(b_i64.point_at(20), None);
-        assert_eq!(b_i64.point_at(30), Some(TimeSeriesValueRef::Int64(-5)));
-        let rb = b_i64.to_record_batch("value").unwrap();
-        assert_eq!(TimeSeriesBlock::from_record_batch(&rb, "_valid_from", "value").unwrap(), b_i64);
-
-        let b_f64 = TimeSeriesBlock::from_f64(ts.clone(), vec![1.25, 1.5, 1.75, 2.0, 2.25]).unwrap();
-        assert_eq!(TimeSeriesBlock::decode(&b_f64.encode().unwrap()).unwrap(), b_f64);
-        let rb = b_f64.to_record_batch("value").unwrap();
-        assert_eq!(TimeSeriesBlock::from_record_batch(&rb, "_valid_from", "value").unwrap(), b_f64);
-
-        let b_bytes = TimeSeriesBlock::from_bytes(ts.clone(), &[b"aa".as_slice(), b"bbb", b"", b"cccc", b"d"]).unwrap();
-        assert_eq!(TimeSeriesBlock::decode(&b_bytes.encode().unwrap()).unwrap(), b_bytes);
-        let rb = b_bytes.to_record_batch("value").unwrap();
-        assert_eq!(TimeSeriesBlock::from_record_batch(&rb, "_valid_from", "value").unwrap(), b_bytes);
-
-        let b_utf8 = TimeSeriesBlock::from_utf8(ts.clone(), &["alpha", "beta", "gamma", "", "omega"]).unwrap();
-        assert_eq!(TimeSeriesBlock::decode(&b_utf8.encode().unwrap()).unwrap(), b_utf8);
-        let rb = b_utf8.to_record_batch("value").unwrap();
-        assert_eq!(TimeSeriesBlock::from_record_batch(&rb, "_valid_from", "value").unwrap(), b_utf8);
-
-        let b_bool = TimeSeriesBlock::from_bools(ts, &[true, false, true, true, false]).unwrap();
-        assert_eq!(TimeSeriesBlock::decode(&b_bool.encode().unwrap()).unwrap(), b_bool);
-        let rb = b_bool.to_record_batch("value").unwrap();
-        assert_eq!(TimeSeriesBlock::from_record_batch(&rb, "_valid_from", "value").unwrap(), b_bool);
-    }
-
-    #[test]
-    fn vectorized_operators_and_retractions_match_btreemap_reference_semantics() {
-        let n = 10_000usize;
-        let timestamps: Vec<i64> = (0..n).map(|i| 1_000_000 + (i as i64) * 10).collect();
-        let values: Vec<i64> = (0..n).map(|i| (i as i64) * 17 - 500).collect();
-
-        let mut reference: BTreeMap<i64, i64> = timestamps.iter().copied().zip(values.iter().copied()).collect();
-        let mut block = TimeSeriesBlock::from_i64(timestamps.clone(), values).unwrap();
-
-        let batch_to_retract: Vec<i64> = (0..1_000).map(|i| timestamps[i * 7 + 3]).collect();
-        block.retractions = block.build_retraction_mask(&batch_to_retract);
-        assert_eq!(block.retractions.retracted_count(), 1_000);
-        for ts in &batch_to_retract {
-            reference.remove(ts);
-        }
-
-        let r0 = timestamps[2_500];
-        let r1 = timestamps[3_499];
-        let mut expected_range_removed = 0usize;
-        let range_keys: Vec<i64> = reference.range(r0..=r1).map(|(&k, _)| k).collect();
-        for k in range_keys {
-            if reference.remove(&k).is_some() {
-                expected_range_removed += 1;
+    fn each_column_type_round_trips_with_its_nulls() {
+        for values in [
+            TimeSeriesColumn::Int64(vec![1, 0, -5, 42, 0]),
+            TimeSeriesColumn::Float64(vec![1.25, 1.5, 1.75, 2.0, 2.25]),
+            TimeSeriesColumn::from_bytes(&[b"aa".as_slice(), b"bbb", b"", b"cccc", b"d"]).unwrap(),
+            TimeSeriesColumn::from_utf8(&["alpha", "beta", "gamma", "", "omega"]).unwrap(),
+            TimeSeriesColumn::from_bools(&[true, false, true, true, false]),
+        ] {
+            for validity in [None, PackedBits::masked(vec![0b01101], 5)] {
+                let block = TimeSeriesBlock::new_bundle(
+                    vec![10, 20, 30, 40, 50], vec![("value".to_owned(), values.clone(), validity)],
+                ).unwrap();
+                assert_eq!(TimeSeriesBlock::decode(&block.encode().unwrap()).unwrap(), block);
             }
         }
-        let actual_range_removed = block.retract_range(r0, r1);
-        assert_eq!(actual_range_removed, expected_range_removed);
+    }
 
-        assert_eq!(block.retract_range(timestamps[0], timestamps[0]), 1);
-        reference.remove(&timestamps[0]);
-        assert_eq!(block.retract_range(timestamps[0], timestamps[0]), 0);
-        assert_eq!(block.retract_range(999_999_999, 999_999_999), 0);
-
-        let decoded = TimeSeriesBlock::decode(&block.encode().unwrap()).unwrap();
-        assert_eq!(decoded.live_count(), reference.len());
-
-        for &t in &timestamps {
-            let expected = reference.get(&t).copied().map(TimeSeriesValueRef::Int64);
-            assert_eq!(decoded.point_at(t), expected);
-        }
-        assert_eq!(decoded.point_at(timestamps[0] - 1), None);
-        assert_eq!(decoded.point_at(*timestamps.last().unwrap() + 1), None);
-
-        for &(lo, hi) in &[
-            (timestamps[0], timestamps[200]),
-            (timestamps[2_400], timestamps[3_600]),
-            (timestamps[7_000], timestamps[9_999]),
-            (timestamps[5_000] + 5, timestamps[5_005] - 1),
-        ] {
-            let expected: Vec<(i64, i64)> = reference.range(lo..=hi).map(|(&k, &v)| (k, v)).collect();
-            let got: Vec<(i64, i64)> = decoded
-                .range_scan(lo, hi)
-                .map(|(t, v)| match v {
-                    Some(TimeSeriesValueRef::Int64(x)) => (t, x),
-                    other => panic!("unexpected value {other:?}"),
-                })
-                .collect();
-            assert_eq!(got, expected);
-
-            let (vec_ts, vec_vals) = decoded.range_scan_i64(lo, hi).unwrap();
-            let got_vec: Vec<(i64, i64)> = vec_ts.into_iter().zip(vec_vals).collect();
-            assert_eq!(got_vec, expected);
+    #[test]
+    fn a_block_keeps_the_mask_that_it_carries() {
+        let bare = block_of((0..100).collect(), TimeSeriesColumn::Int64((0..100).collect()));
+        for gone in [0..0, 0..100, 7..31] {
+            let mut block = bare.clone();
+            block.retractions = RetractionBitmap::from_roaring(100, gone.clone().collect()).unwrap();
+            let decoded = TimeSeriesBlock::decode(&block.encode().unwrap()).unwrap();
+            assert_eq!(decoded, block);
+            assert_eq!(decoded == bare, gone.is_empty(), "a mask is part of what two blocks differ in");
         }
     }
 
@@ -1770,7 +981,7 @@ mod tests {
             random,
         ] {
             let timestamps: Vec<i64> = (0..values.len() as i64).map(|i| 1_700_000_000_000_000 + i * 1_000_000).collect();
-            let block = TimeSeriesBlock::from_f64(timestamps.clone(), values.clone()).unwrap();
+            let block = block_of(timestamps.clone(), TimeSeriesColumn::Float64(values.clone()));
             let decoded = TimeSeriesBlock::decode(&block.encode().unwrap()).unwrap();
             assert_eq!(decoded.timestamps(), timestamps.as_slice());
             assert_eq!(float_bits(&decoded), values.iter().map(|value| value.to_bits()).collect::<Vec<_>>());
@@ -1782,7 +993,7 @@ mod tests {
         let n = 20_000usize;
         let timestamps: Vec<i64> = (0..n as i64).map(|i| 1_700_000_000_000_000 + i * 10_000_000 + (i * 7) % 3).collect();
         let gauge: Vec<f64> = (0..n).map(|i| 50.0 + ((i as f64 * 0.0005).sin() * 64.0).round() / 8.0).collect();
-        let encoded = TimeSeriesBlock::from_f64(timestamps, gauge).unwrap().encode().unwrap();
+        let encoded = block_of(timestamps, TimeSeriesColumn::Float64(gauge)).encode().unwrap();
         let ratio = (n * 16) as f64 / encoded.len() as f64;
         assert!(ratio >= 5.0, "{ratio:.1}x over raw (i64, f64) rows ({} bytes)", encoded.len());
     }
@@ -1809,11 +1020,11 @@ mod tests {
 
     #[test]
     fn a_header_that_disagrees_with_its_timestamps_is_refused() {
-        let bytes = TimeSeriesBlock::from_f64(vec![10, 20, 30, 40, 50], vec![1.0, f64::NAN, -0.0, 4.0, 5.0]).unwrap().encode().unwrap();
+        let bytes = block_of(vec![10, 20, 30, 40, 50], TimeSeriesColumn::Float64(vec![1.0, f64::NAN, -0.0, 4.0, 5.0])).encode().unwrap();
         let mut lying = bytes.clone();
         lying[24..32].copy_from_slice(&60i64.to_le_bytes());
         assert!(TimeSeriesBlock::decode(&lying).is_err());
-        let empty = TimeSeriesBlock::from_f64(Vec::new(), Vec::new()).unwrap().encode().unwrap();
+        let empty = block_of(Vec::new(), TimeSeriesColumn::Float64(Vec::new())).encode().unwrap();
         assert!(block_frame::read_header(&mut empty.as_slice()).is_ok());
         let mut shifted = empty.clone();
         shifted[16] = 1;
@@ -1823,10 +1034,8 @@ mod tests {
     #[test]
     fn extreme_i64_timestamp_bounds_round_trip_without_overflow() {
         let ts = vec![i64::MIN, -1_000_000, 0, 1_000_000, i64::MAX];
-        let block = TimeSeriesBlock::from_i64(ts.clone(), vec![i64::MIN, -1, 0, 1, i64::MAX]).unwrap();
+        let block = block_of(ts.clone(), TimeSeriesColumn::Int64(ts));
         let decoded = TimeSeriesBlock::decode(&block.encode().unwrap()).unwrap();
         assert_eq!(decoded, block);
-        assert_eq!(decoded.point_at(i64::MIN), Some(TimeSeriesValueRef::Int64(i64::MIN)));
-        assert_eq!(decoded.point_at(i64::MAX), Some(TimeSeriesValueRef::Int64(i64::MAX)));
     }
 }

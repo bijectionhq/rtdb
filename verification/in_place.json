@@ -8760,7 +8760,6 @@
         "rtdb_format::timeseries::block_shape::column_fits": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::fits": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::header_of": "rust/crates/format/src/timeseries/block_shape.rs",
-        "rtdb_format::timeseries::block_shape::is_valid": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::its_header_reads_back": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::kept_mask": "rust/crates/format/src/timeseries/block_shape.rs",
         "rtdb_format::timeseries::block_shape::may_pack": "rust/crates/format/src/timeseries/block_shape.rs",
@@ -8799,11 +8798,6 @@
         "rtdb_format::timeseries::decode_charge::DecodeCharge::plus": "rust/crates/format/src/timeseries/decode_charge.rs",
         "rtdb_format::timeseries::int_step::follow": "rust/crates/format/src/timeseries/int_step.rs",
         "rtdb_format::timeseries::int_step::step": "rust/crates/format/src/timeseries/int_step.rs",
-        "rtdb_format::timeseries::retracted_rows::first_from": "rust/crates/format/src/timeseries/retracted_rows.rs",
-        "rtdb_format::timeseries::retracted_rows::live_rows": "rust/crates/format/src/timeseries/retracted_rows.rs",
-        "rtdb_format::timeseries::retracted_rows::named_rows": "rust/crates/format/src/timeseries/retracted_rows.rs",
-        "rtdb_format::timeseries::retracted_rows::next_live": "rust/crates/format/src/timeseries/retracted_rows.rs",
-        "rtdb_format::timeseries::retracted_rows::one_run_more": "rust/crates/format/src/timeseries/retracted_rows.rs",
         "rtdb_format::timeseries::retraction_cut::Deltas::all": "rust/crates/format/src/timeseries/retraction_cut.rs",
         "rtdb_format::timeseries::retraction_cut::Deltas::is_empty": "rust/crates/format/src/timeseries/retraction_cut.rs",
         "rtdb_format::timeseries::retraction_cut::Deltas::new": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -9096,12 +9090,6 @@
           "file": "rust/crates/format/src/timeseries/block_shape.rs",
           "find": "if valid.all() { None } else { Some(valid) }",
           "replace": "if valid.all() { None } else { None }"
-        },
-        "a_row_past_the_last_has_a_value": {
-          "function": "rtdb_format::timeseries::block_shape::is_valid",
-          "file": "rust/crates/format/src/timeseries/block_shape.rs",
-          "find": "    if at >= rows { return false; }\n",
-          "replace": ""
         },
         "the_last_timestamp_of_a_header_is_the_first": {
           "function": "rtdb_format::timeseries::block_shape::header_of",

@@ -1,6 +1,5 @@
 // The retraction cut rule (Lean `RTDB.Read.Changes.seenAt`): what `VersionedRetractions` in
-// `format/src/timeseries.rs` relies on for its mask, point and range checks, count, delta recording, compaction,
-// fork truncation and rewind.
+// `format/src/timeseries.rs` relies on for its mask, point check, delta recording, compaction and rewind.
 use crate::coord::Version;
 use crate::retraction_cut::{Deltas, ascending, hidden, naming, seen_at, stamps};
 use crate::retraction_frame::{

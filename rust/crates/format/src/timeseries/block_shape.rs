@@ -132,20 +132,6 @@ pub(super) fn kept_mask(validity: Option<PackedBits>) -> Option<PackedBits> {
     }
 }
 
-/// Whether the row `at` of `rows` has a value.
-#[inline]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires match *validity { Some(valid) => valid.well(), None => true },
-    ensures out == (at < rows && has_value(*validity, at as int)),
-))]
-pub(super) fn is_valid(validity: &Option<PackedBits>, rows: usize, at: usize) -> bool {
-    if at >= rows { return false; }
-    match validity {
-        None => true,
-        Some(valid) => valid.holds(at),
-    }
-}
-
 /// The header of a block of so many columns over `timestamps`, the first of the type `tag`, whose timestamps are stored
 /// in `ts_len` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

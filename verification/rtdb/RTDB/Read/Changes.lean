@@ -546,8 +546,7 @@ theorem latest_cutoff_leaks : 7 < 10 ∧ ¬ (∀ cutoff ∈ [5, 10], 7 < cutoff)
 
 A time series block keeps cut-stamped retraction deltas, ascending by version (its decoder refuses any other order).
 A read at `cut` applies every delta committed at or before it. Every `VersionedRetractions` operation
-(`format/src/timeseries.rs`: mask, point and range checks, count, delta recording, compaction, fork truncation,
-rewind) takes the deltas' prefix of length `seenAt cut` (`format/src/retraction_cut.rs` `seen_at`, Verus area
+(`format/src/timeseries.rs`: mask, point check, delta recording, compaction, rewind) takes the deltas' prefix of length `seenAt cut` (`format/src/retraction_cut.rs` `seen_at`, Verus area
 `retraction_cut`). On ascending versions that prefix is exactly the deltas at or before the cut. -/
 
 /-- The number of leading versions at or before `cut`. -/
