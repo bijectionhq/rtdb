@@ -1,0 +1,178 @@
+{
+  "summary": "The versions of one row that erases named exactly. A question about a row looks at each of them and at none of another row, and the list has each once, ascending. That the map of the masks answers as a map, and compares its keys by row and then by place, is the premise.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::named_walk::the_bounds_hold_one_row": "rust/crates/fold-core/src/erasure/named_walk.rs",
+    "proof::named_walk::nothing_precedes_the_lowest": "rust/crates/fold-core/src/erasure/named_walk.rs",
+    "proof::named_walk::first_named": "rust/crates/fold-core/src/erasure/named_walk.rs",
+    "proof::named_walk::any": "rust/crates/fold-core/src/erasure/named_walk.rs",
+    "proof::named_walk::all_named": "rust/crates/fold-core/src/erasure/named_walk.rs",
+    "proof::laws::a_named_row_is_never_told_as_unnamed": "verification/verus/named_versions/laws.rs",
+    "proof::laws::no_erase_since_the_cut_is_passed_over": "verification/verus/named_versions/laws.rs",
+    "proof::laws::a_row_is_told_each_named_version_once": "verification/verus/named_versions/laws.rs"
+  },
+  "controls": {
+    "the_lowest_place_is_passed_over": {
+      "defect": "A version at the lowest place of all is not asked about.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "                if test(least, admitted) {",
+          "replace": "                if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "function": "first_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_search_ends_before_the_last_version": {
+      "defect": "A version of the last number is outside the bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "    let last = EraseMark { time: Timestamp(i64::MAX), version: u64::MAX, ordinal: u64::MAX };",
+          "replace": "    let last = EraseMark { time: Timestamp(i64::MAX), version: 0, ordinal: u64::MAX };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "function": "first_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_row_answers": {
+      "defect": "The search runs on into the rows that follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "Some(&(iid, from)), Some(&(iid, last)), passes)",
+          "replace": "Some(&(iid, from)), None, passes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "function": "first_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "nothing_counts_as_named": {
+      "defect": "The question of whether a version is named is answered with no.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "-> bool { true }\n",
+          "replace": "-> bool { false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "function": "any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_is_not_listed": {
+      "defect": "A version that was found is left out of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "        list.push((place, admitted));\n",
+          "replace": "        if admitted != 0 { list.push((place, admitted)); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "function": "all_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_list_ends_with_the_first_version": {
+      "defect": "The list has the first version alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "        after = Some(place);\n",
+          "replace": "        return list;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "function": "all_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_after_the_lowest_place": {
+      "defect": "The law passes over the lowest place.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_versions/laws.rs",
+          "find": "    let found = first_named(versions, iid, None, any);",
+          "replace": "    let found = first_named(versions, iid, Some(EraseMark { time: Timestamp(i64::MIN), version: 0, ordinal: 0 }), any);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_versions/laws.rs",
+          "function": "a_named_row_is_never_told_as_unnamed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_passes_over_the_version_at_the_cut": {
+      "defect": "The law takes a version at the cut for a later one.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_versions/laws.rs",
+          "find": "{ place.version <= cut && admitted > cut };",
+          "replace": "{ place.version < cut && admitted > cut };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_versions/laws.rs",
+          "function": "no_erase_since_the_cut_is_passed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_lists_nothing": {
+      "defect": "The law gives an empty list.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_versions/laws.rs",
+          "find": "    let out = all_named(versions, iid);",
+          "replace": "    let out: Vec<(EraseMark, u64)> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_versions/laws.rs",
+          "function": "a_row_is_told_each_named_version_once",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

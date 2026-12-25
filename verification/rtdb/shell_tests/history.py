@@ -3592,11 +3592,15 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
-            "if self.left_rows().any(|(_, left)| !held.holds_erase_of(left.issuer, Version(left.position))) {", ("if false {",),
+            "if first_left(&self.left_out, |_, left| !held.holds_erase_of(left.issuer, Version(left.position))).is_some() {", ("if false {",),
         )
         self.check_rejected_replacements(
             shell, "masks never answer that no erase named a row while they left a row of the table in the ledger",
             "super::left_step::answered(left, self.boundaries.get(table))", ("Ok(self.boundaries.get(table))",),
+        )
+        self.check_rejected_replacements(
+            shell, "masks never answer that no erase named a row while they left a row of the table in the ledger",
+            "let left = first_left(&self.left_out, |of, left| of == table && asks(left));", ("let left = None;",),
         )
         for law, original, mutants in (
             ("an opening asks whether its root is published only after each ledger said how far it is settled",

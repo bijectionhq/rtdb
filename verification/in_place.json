@@ -7880,7 +7880,8 @@
     },
     "rust/crates/fold-core": {
       "areas_only": [
-        "rust/crates/fold-core/src/erasure/missed_step.rs"
+        "rust/crates/fold-core/src/erasure/missed_step.rs",
+        "rust/crates/fold-core/src/erasure/named_walk.rs"
       ],
       "required": {
         "rtdb_fold_core::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
@@ -7931,6 +7932,11 @@
         "rtdb_fold_core::erasure::ledger_mark::name_once": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::older_of": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::left_step::answered": "rust/crates/fold-core/src/erasure/left_step.rs",
+        "rtdb_fold_core::erasure::left_walk::all_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::first_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::first_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::items_walk": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::list_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::mark_compare::marks_are_ordered": "rust/crates/fold-core/src/erasure/mark_compare.rs",
         "rtdb_fold_core::erasure::mark_step::EraseMark::cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
         "rtdb_fold_core::erasure::mark_step::EraseMark::covers": "rust/crates/fold-core/src/erasure/mark_step.rs",

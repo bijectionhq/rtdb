@@ -25,6 +25,8 @@ mod ledger_mark;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod left_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod left_walk;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark_compare;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark_step;
@@ -33,6 +35,7 @@ mod mask;
 mod mask_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod missed_step;
+mod named_walk;
 pub mod policy;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod posting_step;
@@ -41,9 +44,10 @@ pub use bind_step::{ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries};
 pub use closed_runs::{ReadingPage, RunsOfUnits};
 pub use closes_step::Closes;
 pub use held_step::Held;
+pub use left_walk::LeftInLedger;
 pub use ledger_mark::{LedgerMark, admit_publication};
 pub use mark_step::EraseMark;
-pub use mask::{ErasedSubjects, FamilyErase, LeftInLedger, LineageErasures, MissingPage, ResolutionParts};
+pub use mask::{ErasedSubjects, FamilyErase, LineageErasures, MissingPage, ResolutionParts};
 pub use mask_step::{EventMask, PublicationAdmission, Slot};
 pub use policy::{
     ERASE_REWRITE_BOUND, ERASE_REWRITE_THROUGHPUT, ERASE_WINDOW, EraseBasis, EraseInflight, ErasurePolicy,

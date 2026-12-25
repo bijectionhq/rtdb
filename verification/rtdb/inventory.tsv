@@ -14630,3 +14630,51 @@ verification/verus/delivery_window/laws.rs	-	verus	keep	r-w1-core	An answer leav
 verification/verus/delivery_window/laws.rs	delivery_window	verus	keep	r-w1-core	An answer leaves only within its window [rtdb-delivery]	design	active
 verification/verus/delivery_window/proof.rs	-	verus	keep	r-w1-core	An answer leaves only within its window [rtdb-delivery]	design	active
 verification/verus/delivery_window/proof.rs	delivery_window	verus	keep	r-w1-core	An answer leaves only within its window [rtdb-delivery]	design	active
+rust/crates/fold-core/src/erasure/left_walk.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/lex.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/byte_order_keys.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/text_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/timestamp.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/coord/line.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/coord/cut.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/id/table.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/id/placed.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/id/iid.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/iid_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/unit_digest/stored.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/lawful_keys.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/fold-core/src/erasure/mark_step.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/fold-core/src/erasure/mark_compare.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/fold-core/src/erasure/join_step.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/fold-core/src/erasure/left_step.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/fold-core/src/erasure/mask.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+verification/verus/left_entries/area.json	-	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+verification/verus/left_entries/area.json	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+verification/verus/left_entries/laws.rs	-	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+verification/verus/left_entries/laws.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+verification/verus/left_entries/proof.rs	-	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+verification/verus/left_entries/proof.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/fold-core/src/erasure/named_walk.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/lex.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/byte_order_keys.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/text_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/timestamp.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/coord/line.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/coord/cut.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/id/table.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/id/placed.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/id/iid.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/iid_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/unit_digest/stored.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/lawful_keys.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/timestamp_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/keyed.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/fold-core/src/erasure/mark_step.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/fold-core/src/erasure/mask.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+verification/verus/named_versions/area.json	-	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+verification/verus/named_versions/area.json	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+verification/verus/named_versions/laws.rs	-	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+verification/verus/named_versions/laws.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+verification/verus/named_versions/proof.rs	-	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+verification/verus/named_versions/proof.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active

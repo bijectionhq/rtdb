@@ -1,0 +1,196 @@
+{
+  "summary": "Which ledger entries the masks left the rows of in the ledger. A question about them passes over no entry of any table, and the list has every entry of a table once. That the caller asks about the right table, and that the masks note each entry whose rows they leave out, stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::left_walk::items_walk": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::first_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::first_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::list_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::all_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::laws::left_entries_are_ordered": "verification/verus/left_entries/laws.rs",
+    "proof::laws::no_row_counts_as_never_erased_over_a_left_entry": "verification/verus/left_entries/laws.rs",
+    "proof::laws::the_list_and_the_question_agree": "verification/verus/left_entries/laws.rs",
+    "proof::laws::an_entry_is_told_once_for_a_table": "verification/verus/left_entries/laws.rs"
+  },
+  "controls": {
+    "a_position_is_passed_over": {
+      "defect": "The entry at position zero is not asked about.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "        if (*asks)(table, left) { return Some(left); }",
+          "replace": "        if left.position != 0 && (*asks)(table, left) { return Some(left); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "first_position",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_entry_of_another_issuer_is_named": {
+      "defect": "The answer names an issuer that has no such entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "        let left = LeftInLedger { issuer, position: *position };",
+          "replace": "        let left = LeftInLedger { issuer: [0; 16], position: *position };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "first_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_ends_the_search": {
+      "defect": "The search stops after the first table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "            return Some(entry);\n        }\n",
+          "replace": "            return Some(entry);\n        }\n        if left.positions.len() > 0 { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "first_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_is_not_listed": {
+      "defect": "An entry at position zero is left out of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "        list.push((table, LeftInLedger { issuer, position: *position }));",
+          "replace": "        if *position != 0 { list.push((table, LeftInLedger { issuer, position: *position })); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "list_positions",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_position_is_listed_twice": {
+      "defect": "Each entry is listed twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "        list.push((table, LeftInLedger { issuer, position: *position }));",
+          "replace": "        list.push((table, LeftInLedger { issuer, position: *position }));\n        list.push((table, LeftInLedger { issuer, position: *position }));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "list_positions",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_table_is_not_listed": {
+      "defect": "The entries of a table are left out of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "        list_positions(&mut list, &left.positions, key.0, &key.1);",
+          "replace": "        if left.t_e.0 != 0 { list_positions(&mut list, &left.positions, key.0, &key.1); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "all_left",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_table_is_listed_twice": {
+      "defect": "The entries of a table are listed twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "        list_positions(&mut list, &left.positions, key.0, &key.1);",
+          "replace": "        list_positions(&mut list, &left.positions, key.0, &key.1);\n        list_positions(&mut list, &left.positions, key.0, &key.1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "all_left",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_answers_without_the_question": {
+      "defect": "The law gives the rows without looking for an entry.",
+      "mutate": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "find": "    let left = first_left(held, about);",
+          "replace": "    let left: Option<LeftInLedger> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "function": "no_row_counts_as_never_erased_over_a_left_entry",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_asks_about_no_table": {
+      "defect": "The law asks a question that is about nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "find": "(said: bool) ensures said { true };",
+          "replace": "(said: bool) ensures !said { false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "function": "the_list_and_the_question_agree",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_lets_the_list_repeat": {
+      "defect": "The law no longer says that the list has each entry once.",
+      "mutate": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "find": "    requires each_once(list, 0), 0 <= i",
+          "replace": "    requires 0 <= i"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "function": "an_entry_is_told_once_for_a_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

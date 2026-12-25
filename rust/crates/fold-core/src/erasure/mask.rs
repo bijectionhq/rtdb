@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, all_lacking, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}};
+use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, all_lacking, earlier, further, join, lacks, later, note, sooner, wider}, left_walk::{LeftInLedger, LeftKey, LeftOut, all_left, first_left}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}, named_walk::{all_named, any, first_named}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -225,23 +225,7 @@ pub struct LineageErasures {
     /// The open runs of each ledger that retired an entry. A ledger without them answers for no unit.
     runs: BTreeMap<[u8; 16], Asked>,
     /// The entries whose rows these masks do not hold, by issuer and table. Whoever asks for such a row reads them first.
-    left_out: BTreeMap<([u8; 16], TableRef), LeftOut>,
-}
-
-/// Why masks cannot say which rows of a table are erased: they left the rows of this entry in the ledger. It is no "none", so
-/// whoever asked either reads the ledger first or takes it that the entry may name the row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LeftInLedger {
-    pub issuer: [u8; 16],
-    pub position: u64,
-}
-
-/// What masks keep of a table's rows that they left in the ledger.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct LeftOut {
-    /// The latest `t_e` among the entries.
-    t_e: Timestamp,
-    positions: BTreeSet<u64>,
+    left_out: BTreeMap<LeftKey, LeftOut>,
 }
 
 /// What receipt dependencies these masks close ([`dependency`]), derived on first use and dropped by every change.
@@ -315,8 +299,7 @@ impl ErasedIids {
 
     /// Whether an erase named a version of `iid` exactly.
     pub fn names_version_of(&self, iid: Iid) -> bool {
-        let first = EraseMark { time: Timestamp::MIN, version: 0, ordinal: 0 };
-        self.versions.range((iid, first)..).next().is_some_and(|((named, _), _)| *named == iid)
+        first_named(&self.versions, iid, None, any).is_some()
     }
 
     /// The exactly erased versions of each iid, each with its erase's admission time.
@@ -339,14 +322,12 @@ impl ErasedIids {
     /// version, so one that never stood there counts too.
     pub fn erased_since(&self, iid: Iid, cut: u64) -> bool {
         self.erased.get(&iid).is_some_and(|mark| mark.is_since(cut))
-            || self.versions_of(iid).any(|(source, admitted)| source.version <= cut && admitted > cut)
+            || first_named(&self.versions, iid, None, |source, admitted| source.version <= cut && admitted > cut).is_some()
     }
 
     /// The exactly erased versions of `iid`, each with the version of the erase that named it.
-    pub fn versions_of(&self, iid: Iid) -> impl Iterator<Item = (EraseMark, u64)> + '_ {
-        let first = EraseMark { time: Timestamp::MIN, version: 0, ordinal: 0 };
-        self.versions.range((iid, first)..).take_while(move |((named, _), _)| *named == iid)
-            .map(|(&(_, source), &(_, admitted))| (source, admitted))
+    pub fn versions_of(&self, iid: Iid) -> impl Iterator<Item = (EraseMark, u64)> {
+        all_named(&self.versions, iid).into_iter()
     }
 
     pub fn t_e(&self, iid: Iid) -> Option<Timestamp> { self.erased.get(&iid).map(|mark| mark.time) }
@@ -439,8 +420,8 @@ impl LineageErasures {
 
     /// The entries that name rows of `tables`, or of any table, which these masks do not hold, by issuer and position.
     pub fn left_out(&self, tables: Option<&BTreeSet<TableRef>>) -> BTreeSet<([u8; 16], u64)> {
-        self.left_out.iter().filter(|((_, table), _)| tables.is_none_or(|tables| tables.contains(table)))
-            .flat_map(|((issuer, _), left)| left.positions.iter().map(|&position| (*issuer, position))).collect()
+        all_left(&self.left_out).into_iter().filter(|(table, _)| tables.is_none_or(|tables| tables.contains(*table)))
+            .map(|(_, left)| (left.issuer, left.position)).collect()
     }
 
     /// These masks with `rows`, all the rows of `tables` that they left out, or of every table. The caller binds the masks
@@ -454,9 +435,7 @@ impl LineageErasures {
 
     /// Each entry that names rows of a table which these masks do not hold, with the table.
     pub fn left_rows(&self) -> impl Iterator<Item = (&TableRef, LeftInLedger)> {
-        self.left_out.iter().flat_map(|((issuer, table), left)| {
-            left.positions.iter().map(move |&position| (table, LeftInLedger { issuer: *issuer, position }))
-        })
+        all_left(&self.left_out).into_iter()
     }
 
     /// The tables with an erased row, whether these masks hold it or left it in the ledger. A table can come twice.
@@ -470,18 +449,18 @@ impl LineageErasures {
     pub fn named_rows(
         &self, table: &TableRef, asks: impl Fn(LeftInLedger) -> bool,
     ) -> Result<Option<&BTreeMap<Iid, RowBoundaries>>, LeftInLedger> {
-        let left = self.left_rows().find(|(of, left)| *of == table && asks(*left)).map(|(_, left)| left);
+        let left = first_left(&self.left_out, |of, left| of == table && asks(left));
         super::left_step::answered(left, self.boundaries.get(table))
     }
 
     /// Whether an erase named a row of `table`, whether these masks hold it or left it in the ledger.
     pub fn names_rows_of(&self, table: &TableRef) -> bool {
-        self.table(table).is_some() || self.left_rows().any(|(of, _)| of == table)
+        self.table(table).is_some() || first_left(&self.left_out, |of, _| of == table).is_some()
     }
 
     /// Whether an erase may have named a version of `iid` exactly. Rows of `table` that were left in the ledger may be `iid`.
     pub fn may_name_version_of(&self, table: &TableRef, iid: Iid) -> bool {
-        self.table(table).is_some_and(|rows| rows.names_version_of(iid)) || self.left_rows().any(|(of, _)| of == table)
+        self.table(table).is_some_and(|rows| rows.names_version_of(iid)) || first_left(&self.left_out, |of, _| of == table).is_some()
     }
 
     /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
@@ -954,7 +933,7 @@ impl LineageErasures {
     /// counts. Equal high water marks do not identify the contributing boundaries. An erase that `held` lacks and whose rows
     /// these masks left in the ledger refuses, since nobody can say here what it took.
     pub fn earliest_unheld_deadline(&self, held: &Self) -> rtdb_value::error::Result<Option<Timestamp>> {
-        if self.left_rows().any(|(_, left)| !held.holds_erase_of(left.issuer, Version(left.position))) {
+        if first_left(&self.left_out, |_, left| !held.holds_erase_of(left.issuer, Version(left.position))).is_some() {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS,
                 "The rows of a missed erase lie in its ledger alone. Re-open the read"));
         }
