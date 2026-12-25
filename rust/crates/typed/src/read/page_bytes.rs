@@ -37,13 +37,13 @@ pub(super) struct PageBytes {
 verus! {
 
 impl PageBytes {
-    pub closed spec fn cap(self) -> int { self.cap as int }
+    pub closed spec fn cap_of(self) -> int { self.cap as int }
     pub closed spec fn kept(self) -> int { self.kept as int }
     pub closed spec fn holds_row(self) -> bool { self.holds_row }
 
     /// Whether the page can end with `beside` after what it holds.
     pub(super) open spec fn has_room(self, beside: Option<u64>) -> bool {
-        beside is Some && self.kept() + beside->0 <= self.cap()
+        beside is Some && self.kept() + beside->0 <= self.cap_of()
     }
 }
 
@@ -51,24 +51,24 @@ impl PageBytes {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PageBytes {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.cap() == cap, out.kept() == 0, !out.holds_row()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.cap_of() == cap, out.kept() == 0, !out.holds_row()))]
     pub(super) fn new(cap: u64) -> Self { Self { cap, kept: 0, holds_row: false } }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cap()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cap_of()))]
     pub(super) fn cap(&self) -> u64 { self.cap }
 
     /// Weighs the next row, with what stands `beside` it if the page ends there. `None` is a size without a number.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            final(self).cap() == old(self).cap(),
+            final(self).cap_of() == old(self).cap_of(),
             // The page takes each row that fits, and can then end after it.
-            out is Taken == (row is Some && beside is Some && old(self).kept() + row->0 + beside->0 <= old(self).cap()),
+            out is Taken == (row is Some && beside is Some && old(self).kept() + row->0 + beside->0 <= old(self).cap_of()),
             out is Taken ==> final(self).holds_row() && final(self).kept() == old(self).kept() + row->0
                 && final(self).has_room(beside),
             !(out is Taken) ==> *final(self) == *old(self),
             // It never ends without a row, because nothing would then say where the next one starts.
             out is Ends ==> old(self).holds_row(),
-            out matches Room::TooLarge(needed) ==> !old(self).holds_row() && needed > old(self).cap()
+            out matches Room::TooLarge(needed) ==> !old(self).holds_row() && needed > old(self).cap_of()
                 && needed == old(self).kept() + row->0 + beside->0,
             out is Unmeasured == (row is None || beside is None || old(self).kept() + row->0 + beside->0 > u64::MAX),
     ))]
