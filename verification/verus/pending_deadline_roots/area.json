@@ -12,7 +12,8 @@
     "proof::pending::after_loss": "rust/crates/log/src/deadline/pending.rs",
     "proof::laws::a_seal_and_a_loss_agree_below_the_reservation": "verification/verus/pending_deadline_roots/laws.rs",
     "proof::laws::a_committed_group_survives_the_loss": "verification/verus/pending_deadline_roots/laws.rs",
-    "proof::laws::another_group_reserves_nothing": "verification/verus/pending_deadline_roots/laws.rs"
+    "proof::laws::another_group_reserves_nothing": "verification/verus/pending_deadline_roots/laws.rs",
+    "proof::pending::nameable": "rust/crates/log/src/deadline/pending.rs"
   },
   "controls": {
     "another_group_brings_in_the_reserved_roots": {
@@ -79,6 +80,40 @@
         {
           "file": "rust/crates/log/src/deadline/pending.rs",
           "function": "ends_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reserved_roots_are_not_named": {
+      "defect": "A collector is told the present roots alone while an append is open, so the pages of the next ones go.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "        Nameable::CurrentAndReserved\n    } else if",
+          "replace": "        Nameable::Current\n    } else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "nameable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_append_without_its_roots_is_ignored": {
+      "defect": "A collector goes on while an append is under way whose roots nobody knows.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "        Nameable::NotNow\n    } else {",
+          "replace": "        Nameable::Current\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "nameable",
           "category": "postcondition not satisfied"
         }
       ]

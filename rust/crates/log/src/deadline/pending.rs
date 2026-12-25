@@ -55,3 +55,33 @@ pub fn after_loss(at: u64, durable: Option<u64>, hot_base: Option<u64>) -> Optio
         _ => Some(Roots::Current),
     }
 }
+
+/// Which roots a head can still name, as a collector asks that deletes what nothing names.
+pub enum Nameable {
+    /// The log ended.
+    Nothing,
+    Current,
+    /// The reserved group may be committed or not, so both keep their pages.
+    CurrentAndReserved,
+    /// An append is under way whose roots the head doesn't hold.
+    NotNow,
+}
+
+/// `reserved` says that the head holds the roots of an append, and `under_way` that one is under way.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Nothing <==> ended,
+        out is CurrentAndReserved <==> !ended && reserved,
+        out is Current <==> !ended && !reserved && !under_way,
+))]
+pub fn nameable(ended: bool, reserved: bool, under_way: bool) -> Nameable {
+    if ended {
+        Nameable::Nothing
+    } else if reserved {
+        Nameable::CurrentAndReserved
+    } else if under_way {
+        Nameable::NotNow
+    } else {
+        Nameable::Current
+    }
+}

@@ -277,12 +277,16 @@ impl DatabaseLog {
     /// no publication in progress. Empty for an ended head.
     pub async fn nameable_row_deadline_roots(&self, observed: &Versioned<Head>) -> ReadResult<Vec<RowDeadlineRoots>> {
         self.check_head(&observed.value)?;
-        if matches!(observed.value, Head::End { .. }) { return Ok(Vec::new()); }
+        let ended = matches!(observed.value, Head::End { .. });
+        if ended { return Ok(Vec::new()); }
         let annex = self.read_annex(observed).await?;
-        match annex.row_deadline_append {
-            Some(append) => Ok(vec![annex.row_deadlines, append.next]),
-            None if annex.has_pending_row_deadline_append() => Err(Refusal::Busy),
-            None => Ok(vec![annex.row_deadlines]),
+        let append = annex.row_deadline_append;
+        match pending::nameable(ended, append.is_some(), annex.has_pending_row_deadline_append()) {
+            pending::Nameable::Nothing => Ok(Vec::new()),
+            pending::Nameable::Current => Ok(vec![annex.row_deadlines]),
+            pending::Nameable::CurrentAndReserved =>
+                Ok(std::iter::once(annex.row_deadlines).chain(append.map(|append| append.next)).collect()),
+            pending::Nameable::NotNow => Err(Refusal::Busy),
         }
     }
 

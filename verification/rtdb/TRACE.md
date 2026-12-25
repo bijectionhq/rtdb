@@ -1284,7 +1284,7 @@ The table says what is registered. A run record says what passed.
 | [`pause_step`](../verus/pause_step/area.json) | 3 | 3 | `rust/crates/value/src/pause/pause_step.rs` |
 | [`peer_admission`](../verus/peer_admission/area.json) | 8 | 4 | `rust/crates/cell-membership/src/membership/peer_step.rs` |
 | [`peer_read_index`](../verus/peer_read_index/area.json) | 5 | 3 | `rust/crates/adapter-server/src/data/service/index_step.rs` |
-| [`pending_deadline_roots`](../verus/pending_deadline_roots/area.json) | 6 | 4 | `rust/crates/log/src/deadline/pending.rs` |
+| [`pending_deadline_roots`](../verus/pending_deadline_roots/area.json) | 7 | 6 | `rust/crates/log/src/deadline/pending.rs` |
 | [`pending_resume`](../verus/pending_resume/area.json) | 7 | 5 | `rust/crates/cell/src/lifecycle/acts/pending_resume.rs` |
 | [`percentile`](../verus/percentile/area.json) | 6 | 4 | `rust/crates/value/src/percentile.rs` |
 | [`period_relation`](../verus/period_relation/area.json) | 4 | 4 | `rust/crates/value/src/period_relation.rs` |

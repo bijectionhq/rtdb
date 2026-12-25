@@ -9210,3 +9210,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Read, not proved: that the ledger names every version that an erase took, and that the change index still names the row after a pass and a merge.
 - **A held writer whose park meets a damaged first entry no longer keeps a Drop refused (cell, 2026-12-25, by reading, P22-280).** The damage has its own code, such as `rtdb.storage/corrupt-unit`, and only two codes were known, so no retry ended the database while the writer was held. `PoolHeads::never_parks` asks the ledger and takes only damage for good.
   Owes the build of `rtdb-cell`, the test `a_held_writer_is_given_up_over_a_damaged_first_entry_and_never_over_an_outage` and the shell `terminal-successor`.
+- **Which deadline roots a collector must keep (log, 2026-12-25, by reading).** `pending::nameable` decides it for `nameable_row_deadline_roots`. No answer changed.
+  Owes two more controls in `pending_deadline_roots`, and the build and tests of `rtdb-log`.
