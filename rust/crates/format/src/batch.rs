@@ -1507,8 +1507,6 @@ fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::PieceKey;
-    use rtdb_value::coord::Coord;
 
     #[test]
     fn a_page_of_the_same_schema_takes_the_layout_with_its_optional_columns() {
@@ -1679,18 +1677,6 @@ mod tests {
         assert_eq!(copied.retry_horizon(0), Some(Timestamp(250)));
         assert_eq!(copied.read_event(1).unwrap().operation, StoredOperation::Redacted);
         assert_eq!(copied.retry_horizon(1), None);
-    }
-
-    #[test]
-    fn piece_key_orders_by_iid_then_descending_coordinate_then_span_start() {
-        let iid = Iid([1; 16]);
-        let older = Coord { t: Timestamp(10), ord: 0 };
-        let newer = Coord { ord: 1, ..older };
-        let early = PieceKey::new(iid, newer, Timestamp(20));
-        let later = PieceKey::new(iid, newer, Timestamp(21));
-        assert!(early < later);
-        assert!(later < PieceKey::new(iid, older, Timestamp(19)));
-        assert!(PieceKey::new(Iid::MIN, older, Timestamp(25)) < early);
     }
 
     #[test]

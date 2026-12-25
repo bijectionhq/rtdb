@@ -10076,3 +10076,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Read, not proved: the bit of a place (a digest), `IndexCoverageDescriptor::resolve_covered` (a search by name) and the keys that `Projection::derive` puts together.
   A typed vector whose components are all zero, or not finite, has no entry and is answered by no search, as before.
   Owes both areas with their 12 controls, and the build and tests of `rtdb-index` and `rtdb-database`.
+- **A scan reads the rows of its pages by one proved merge (query-scan, value, 2026-12-25, by reading).** `row_heads` takes the first row of all pages, and leaves an answered row in every page. `row_rank` is the order of the versions, and `check_page_order` asks it too. The binary heap and its order in `heap_key.rs` are gone, with `PieceKey`, which only they used.
+  Read, not proved: that `after_iid` gives the first row of a later id, and that `EventHeader::rank` takes the version of its header.
+  Owes the new area `row_heads` (10 functions, 6 controls), the in-place proof of `rtdb-value` with the control `an_older_version_goes_first` and seven older controls that now break a postcondition, the shells `scan` and `version-time`, and the build and tests of `rtdb-query-scan` (new: `pages_are_read_as_one_and_a_row_that_is_left_is_left_in_each`), `rtdb-format`, `rtdb-value` (new: `the_newest_version_of_the_first_row_is_read_first`) and `rtdb-query`.
+- **`rtdb-typed-memory` is a database in memory for tests, without files; no production build may depend on it (2026-12-25).** Its functions are counted apart from the shipped code.
+  Nothing is owed: this says what the crate is.

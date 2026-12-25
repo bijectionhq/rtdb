@@ -48,7 +48,7 @@
       ],
       "require": {
         "point and range resolvers use the same policy basis": "(?s)let admitted = self\\.read\\.policy\\.basis;.*?match admitted \\{\\s*Some\\(basis\\) => HistoryResolver::new_with_basis\\(bounds, self\\.read\\.scan\\.clamp_valid_time, memory, basis\\),.*?let mut as_of = point_resolver\\(bounds, self\\.read\\.scan\\.clamp_valid_time, admitted\\)\\?;",
-        "only an admitted covering event can skip the remaining entity": "if covers_history\\(header, self\\.read\\.bounds\\)\\s*&& admitted\\.is_none_or\\(\\|basis\\| basis\\.admit\\(header\\.system_from, header\\.op == EventOp::Erase, false\\)\\s*== rtdb_fold_core::temporal::basis::Admission::Apply\\)\\s*\\{\\s*next = skip_entity\\(",
+        "only an admitted covering event can skip the remaining entity": "if covers_history\\(header, self\\.read\\.bounds\\)\\s*&& admitted\\.is_none_or\\(\\|basis\\| basis\\.admit\\(header\\.system_from, header\\.op == EventOp::Erase, false\\)\\s*== rtdb_fold_core::temporal::basis::Admission::Apply\\)\\s*\\{\\s*row_heads::leave_row\\(",
         "range scan uses the shared admitted fold": "\\bHistoryResolver::new_with_basis\\(bounds,",
         "admitted point resolution shares the temporal point-cell fold": "\\bAsOfResolver::new_with_basis\\(bounds,\\s*clamp_valid_time,\\s*basis\\)"
       }

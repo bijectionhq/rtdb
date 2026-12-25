@@ -1,0 +1,127 @@
+{
+  "summary": "In which order a scan reads the rows of several pages. Each page stands at one row. The row read next is one that no page's row has to be read before: the least id, and of it the newest version (precedes, take). Its page goes on and no other page moves. A scan that has the answer of a row leaves its older versions: each page that stood at one goes on to a row of a later id, and no other page moves (leave_row). The heap is the one of rtdb_value (algebra::heap). Read, not proved: that the rows of a page stand in this order (check_page_order asks precedes of each two neighbours), that after_iid gives the first row of a later id, and that rank takes the version of a header by EventHeader::precedence.",
+  "caller_sources": [
+    "rust/crates/query-scan/src/partition.rs",
+    "rust/crates/query-scan/src/source.rs",
+    "rust/crates/value/src/time.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_heads::ranks_are_ordered": "rust/crates/query-scan/src/row_heads.rs",
+    "proof::row_heads::front_is_first": "rust/crates/query-scan/src/row_heads.rs",
+    "proof::row_heads::one_fewer_stands": "rust/crates/query-scan/src/row_heads.rs",
+    "proof::row_heads::arrange": "rust/crates/query-scan/src/row_heads.rs",
+    "proof::row_heads::take": "rust/crates/query-scan/src/row_heads.rs",
+    "proof::row_heads::leave_row": "rust/crates/query-scan/src/row_heads.rs",
+    "proof::version_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
+    "proof::version_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
+    "proof::laws::the_newest_version_that_waits_is_read": "verification/verus/row_heads/laws.rs",
+    "proof::laws::two_places_are_two_ranks": "verification/verus/row_heads/laws.rs"
+  },
+  "controls": {
+    "an_older_version_is_read_first": {
+      "defect": "Of two versions of a row the older one is read first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/row_rank.rs",
+          "find": "if left.1 != right.1 { return left.1 > right.1; }",
+          "replace": "if left.1 != right.1 { return left.1 < right.1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/row_rank.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ordinal_of_a_version_is_not_compared": {
+      "defect": "Two versions of one transaction are read in any order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/row_rank.rs",
+          "find": "    if left.2.1 != right.2.1 { return left.2.1 > right.2.1; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/row_rank.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_after_its_first_row": {
+      "defect": "The page of the row that is read does not go on.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "find": "heap::replace_least(heads, next, rank_of, before)",
+          "replace": "heap::replace_least(heads, None, rank_of, before)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_is_left_is_read_on": {
+      "defect": "Leaving a row reads no page on, so its older versions are read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "find": "leave_row<E, F: Fn(Head) -> Result<Option<Head>, E>>(heads: &mut Vec<Head>, row: u128, after: F) -> Result<(), E> {\n",
+          "replace": "leave_row<E, F: Fn(Head) -> Result<Option<Head>, E>>(heads: &mut Vec<Head>, row: u128, after: F) -> Result<(), E> {\n    if heads.len() == 1 { return Ok(()); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "function": "leave_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_page_that_stood_at_the_row_ends": {
+      "defect": "Where one page is left, leaving a row ends that page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "find": "        let following = match after(head) {\n",
+          "replace": "        if heads.len() == 1 { heads.clear(); return Ok(()); }\n        let following = match after(head) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "function": "leave_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_heads_stand_as_they_come": {
+      "defect": "The first rows of the pages are read in the order of the pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "find": "    heap::arrange(heads, rank_of, before);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "function": "arrange",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

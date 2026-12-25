@@ -1,11 +1,11 @@
 //! Event model: coordinates, stored/page/borrowed events, and written-basis access.
 
-use std::{cmp::Reverse, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_value::field;
 use arrow_array::{Array, BinaryArray, StructArray};
 use arrow_schema::{DataType, Field};
-use {rtdb_value::coord::Coord, rtdb_budget::memory::MemoryBudget};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{
     coord::Cut as Basis,
     error::{Anomaly, Result},
@@ -151,16 +151,6 @@ pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u
     // The key keeps as much of the digest as fits.
     for (to, from) in key[digest..].iter_mut().zip(hash.finalize()) { *to = from; }
     key
-}
-
-/// Orders physical pieces by IID, descending event precedence and valid start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct PieceKey(Iid, Reverse<Coord>, Timestamp);
-
-impl PieceKey {
-    pub const fn new(iid: Iid, precedence: Coord, valid_from: Timestamp) -> Self {
-        Self(iid, Reverse(precedence), valid_from)
-    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

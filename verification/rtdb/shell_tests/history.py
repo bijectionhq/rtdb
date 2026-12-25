@@ -2160,7 +2160,7 @@ class HistoryShellTests(ShellCase):
             (shell, "both scan and covered-page pruning respect the selected position",
              "PageHide { cap }.clip_header(anchor)", "Some(anchor)"),
             (shell, "both scan and covered-page pruning respect the selected position",
-             "caps[head.active].clip_header(head.header)", "Some(head.header)"),
+             "caps[place].clip_header(head.header)", "Some(head.header)"),
             (shell, "both scan and covered-page pruning respect the selected position",
              "if !self.read.snapshot.admits_event_position(&head.header)", "if false"),
             (shell, "published text epochs cannot cover an exact erase later than the selected version",

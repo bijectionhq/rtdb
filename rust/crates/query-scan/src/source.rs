@@ -7,7 +7,7 @@ use rtdb_format::batch::EventBatch;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use crate::IidScope;
-use {rtdb_value::{error::Result, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::Result, time::{EventHeader, EventOrigin, row_rank::precedes}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 use crate::{OpenedRange, PointSettling};
 
@@ -124,14 +124,15 @@ impl PointPages {
 
 
 pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()> {
-    let mut previous: Option<EventHeader> = None;
+    let mut previous = None;
     for index in 0..batch.len() {
         let header = batch.header(index)?;
         if header.iid < lower || header.iid > upper { return Err(invalid(crate::errors::PAGE_PATH, "Data page contains an IID outside its metadata path")); }
-        if previous.is_some_and(|previous| previous.iid > header.iid || (previous.iid == header.iid && previous.precedence() < header.precedence())) {
+        let rank = header.rank((0, 0, 0));
+        if previous.is_some_and(|previous| precedes(rank, previous)) {
             return Err(invalid(crate::errors::PAGE_ORDER, "Data page is not in IID and descending system-position order"));
         }
-        previous = Some(header);
+        previous = Some(rank);
     }
     Ok(())
 }

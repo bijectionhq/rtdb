@@ -325,7 +325,7 @@
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
-        "both scan and covered-page pruning respect the selected position": "(?s)PageHide \\{ cap \\}\\.clip_header\\(anchor\\).*?let Some\\(anchor\\) = anchor else \\{ return Ok\\(\\(\\)\\); \\};.*?if anchor\\.iid == iid \\&\\& self\\.read\\.snapshot\\.admits_event_position\\(\\&anchor\\) \\&\\& covers_history\\(anchor, self\\.read\\.bounds\\).*?if !self\\.read\\.snapshot\\.admits_event_position\\(\\&head\\.header\\) \\{ continue; \\}.*?let Some\\(mut header\\) = caps\\[head\\.active\\]\\.clip_header\\(head\\.header\\) else \\{ continue; \\};"
+        "both scan and covered-page pruning respect the selected position": "(?s)PageHide \\{ cap \\}\\.clip_header\\(anchor\\).*?let Some\\(anchor\\) = anchor else \\{ return Ok\\(\\(\\)\\); \\};.*?if anchor\\.iid == iid \\&\\& self\\.read\\.snapshot\\.admits_event_position\\(\\&anchor\\) \\&\\& covers_history\\(anchor, self\\.read\\.bounds\\).*?if !self\\.read\\.snapshot\\.admits_event_position\\(\\&head\\.header\\) \\{ continue; \\}.*?let Some\\(mut header\\) = caps\\[place\\]\\.clip_header\\(head\\.header\\) else \\{ continue; \\};"
       }
     },
     {

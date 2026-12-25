@@ -1198,7 +1198,9 @@
         "rtdb_value::order::number::beside_double": "rust/crates/value/src/order/number.rs",
         "rtdb_value::order::number::beside_decimal": "rust/crates/value/src/order/number.rs",
         "rtdb_value::order::number::written": "rust/crates/value/src/order/number.rs",
-        "rtdb_value::order::number::compare": "rust/crates/value/src/order/number.rs"
+        "rtdb_value::order::number::compare": "rust/crates/value/src/order/number.rs",
+        "rtdb_value::time::row_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
+        "rtdb_value::time::row_rank::precedes": "rust/crates/value/src/time/row_rank.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1834,8 +1836,8 @@
         "a_row_starts_with_a_byte": {
           "function": "rtdb_value::identity::Identity::new",
           "file": "rust/crates/value/src/identity.rs",
-          "find": "let bytes = Framing::new(&[]);",
-          "replace": "let bytes = Framing::new(&[0]);"
+          "find": "        Self(bytes)\n    }\n\n    /// Appends one value but",
+          "replace": "        Self(Framing::new(&[0]))\n    }\n\n    /// Appends one value but"
         },
         "the_bytes_of_a_row_are_lost": {
           "function": "rtdb_value::identity::Identity::into_bytes",
@@ -1900,8 +1902,8 @@
         "a_range_meets_every_later_one": {
           "function": "rtdb_value::key_bounds::KeyBounds::meets",
           "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "let met = is_below(other.low, self.high) && is_below(self.low, other.high);",
-          "replace": "let met = is_below(self.low, other.high);"
+          "find": "        met\n",
+          "replace": "        is_below(self.low, other.high)\n"
         },
         "a_range_with_an_end_covers_one_without": {
           "function": "rtdb_value::key_bounds::KeyBounds::covers",
@@ -1912,8 +1914,8 @@
         "two_ranges_share_the_keys_of_the_earlier_start": {
           "function": "rtdb_value::key_bounds::KeyBounds::shared",
           "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "{ other.low } else { self.low }",
-          "replace": "{ self.low } else { other.low }"
+          "find": "if shared.is_proper() { Some(shared) } else { None }",
+          "replace": "if shared.is_proper() { Some(Self { low: self.low, high }) } else { None }"
         },
         "a_range_without_an_end_comes_first": {
           "function": "rtdb_value::key_bounds::KeyBounds::order",
@@ -1960,8 +1962,8 @@
         "a_transition_is_not_in_force_at_its_own_second": {
           "function": "rtdb_value::zone::offsets::in_force",
           "file": "rust/crates/value/src/zone/offsets.rs",
-          "find": "if transitions[middle].0 <= second {",
-          "replace": "if transitions[middle].0 < second {"
+          "find": "    Some(transitions[low - 1].1)\n",
+          "replace": "    if transitions[low - 1].0 == second { return None; }\n    Some(transitions[low - 1].1)\n"
         },
         "an_overlap_ignores_the_offset_asked_for": {
           "function": "rtdb_value::zone::offsets::chosen",
@@ -2209,17 +2211,17 @@
           "find": "        at += 1;\n    }\n    decided\n",
           "replace": "        at += 1;\n    }\n    let _ = decided;\n    order\n"
         },
-        "a_set_hashes_in_its_order": {
+        "a_set_hashes_as_an_empty_one": {
           "function": "rtdb_value::gather::gather",
           "file": "rust/crates/value/src/gather.rs",
-          "find": "hash = if ordered { fold(hash, member) } else { add(hash, member) };",
-          "replace": "hash = fold(hash, member);"
+          "find": "        Ok(Gather::Sum) => false,",
+          "replace": "        Ok(Gather::Sum) => return Ok(0),"
         },
         "a_hash_leaves_out_the_last_member": {
           "function": "rtdb_value::gather::gather",
           "file": "rust/crates/value/src/gather.rs",
-          "find": "    let many = value.count();\n    let mut hash = 0;",
-          "replace": "    let many = if value.count() == 0 { 0 } else { value.count() - 1 };\n    let mut hash = 0;"
+          "find": "    let many = value.count();\n",
+          "replace": "    let many = value.count();\n    if many == 1 { return Ok(0); }\n"
         },
         "equal_heads_may_hash_apart": {
           "function": "rtdb_value::gather::equal_values_gather_the_same",
@@ -2261,7 +2263,7 @@
           "function": "rtdb_value::order::zeros::list",
           "file": "rust/crates/value/src/order/zeros.rs",
           "find": "out.push(*negative);",
-          "replace": "out.push(false);"
+          "replace": "if *negative { out.push(false); return; }\n            out.push(*negative);"
         },
         "one_shape_may_have_two_lengths": {
           "function": "rtdb_value::order::zeros::one_shape_has_one_length",
@@ -2598,6 +2600,12 @@
           "file": "rust/crates/value/src/order/key_word.rs",
           "find": "Word::Number(numeric(nearest(self))),",
           "replace": "Word::Number(numeric(0)),"
+        },
+        "an_older_version_goes_first": {
+          "function": "rtdb_value::time::row_rank::precedes",
+          "file": "rust/crates/value/src/time/row_rank.rs",
+          "find": "if left.1 != right.1 { return left.1 > right.1; }",
+          "replace": "if left.1 != right.1 { return left.1 < right.1; }"
         }
       }
     },

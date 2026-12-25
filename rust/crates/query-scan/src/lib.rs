@@ -5,20 +5,20 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod fragment;
-mod heap_key;
 mod observation;
 mod page_metadata;
 mod page_range;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_skip;
 mod projection;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod row_heads;
 mod scan_counts;
 mod scan_tasks;
 
 pub use observation::{DiscardingScanObservation, JoinFilterObservation, ScanObservation, discarding_scan_observation};
 pub use scan_counts::{JoinFilterBuild, JoinFilterHeaders, ScanCounts};
 
-pub use heap_key::{Head, OrderedHead};
 pub use page_range::PageRange;
 pub use scan_tasks::{SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub use page_metadata::{PageTest, may_satisfy_not_null, summarize_headers};

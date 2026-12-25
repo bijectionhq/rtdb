@@ -17,6 +17,8 @@ mod origin_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod position_bytes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod row_rank;
 
 pub use event_op::EventOp;
 pub use event_order::NewestEvent;
@@ -94,6 +96,12 @@ impl EventHeader {
 
     /// Its order among the events of its system time.
     pub fn ordinal(self) -> u64 { self.version().ordinal() }
+
+    /// Where it stands in a read of several pages, given the rank of its source, its row there and its page.
+    pub fn rank(self, (source, row, page): (usize, usize, usize)) -> row_rank::RowRank {
+        let (system_from, order) = self.precedence();
+        (u128::from_be_bytes(self.iid.0), system_from.0, order, source, row, page)
+    }
 
     pub fn version(self) -> RowVersion {
         RowVersion { iid: self.iid, system_from: self.system_from, position: self.position, commit_position: self.commit_position }

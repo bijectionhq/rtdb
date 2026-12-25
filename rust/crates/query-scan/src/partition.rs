@@ -1,6 +1,6 @@
 use futures::{future::{Either, join_all, select}, lock::Mutex};
 use tokio_util::sync::CancellationToken;
-use std::{collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque}, ops::ControlFlow, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::ControlFlow, sync::Arc};
 
 use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField};
@@ -21,7 +21,7 @@ use rtdb_value::algebra::cut;
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, labels::ReadVisibility, timestamp::Timestamp, value::Value, zone::ZoneId};
 use rtdb_format::table_keys::TrieKey;
 
-use crate::{invalid, CandidateIids, Head, IidScope, JoinFilterHeaders, JoinFilterObservation,
+use crate::{invalid, row_heads::{self, Head}, CandidateIids, IidScope, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
@@ -284,18 +284,20 @@ impl ActiveRows {
     fn header(&self, index: usize) -> Result<EventHeader> {
         match self { Self::Live { rows, .. } => rows.headers.get(index).copied().ok_or_else(row_past_page), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
     }
+    /// The first row of a later id at or below `upper`, where the page stands at `head`.
     fn after_iid(&self, head: Head, upper: Iid) -> Result<Option<Head>> {
-        let start = head.ordinal + 1;
+        let (_, _, _, source, row, place) = head.rank;
+        let start = row + 1;
         for ordinal in start..self.len().min(start.saturating_add(2)) {
             let header = self.header(ordinal)?;
             if header.iid > head.header.iid {
-                return Ok((header.iid <= upper).then_some(Head { header, ordinal, ..head }));
+                return Ok((header.iid <= upper).then(|| standing(header, (source, ordinal, place))));
             }
         }
         let low = self.seek(start.saturating_add(2).min(self.len()), |header| header.iid <= head.header.iid)?;
         if low == self.len() { return Ok(None); }
         let header = self.header(low)?;
-        Ok((header.iid <= upper).then_some(Head { header, ordinal: low, ..head }))
+        Ok((header.iid <= upper).then(|| standing(header, (source, low, place))))
     }
 
     /// The first row from `start` on that is not `before`.
@@ -311,16 +313,9 @@ fn loaded_rows(loaded: &BTreeMap<usize, LoadedPage>, index: usize) -> Result<&Ac
     loaded.get(&index).map(|page| &page.rows).ok_or_else(|| invalid(crate::errors::ABSENT_PAGE, "A scan task reads a page it has not loaded"))
 }
 
-#[allow(clippy::indexing_slicing, reason = "Every head carries the place of its own page in `active`.")]
-fn skip_entity(mut next: Option<Head>, heads: &mut BinaryHeap<Head>, active: &[&ActiveRows], iid: Iid, upper: Iid) -> Result<Option<Head>> {
-    while let Some(pending) = next.filter(|pending| pending.header.iid == iid) {
-        if let Some(following) = active[pending.active].after_iid(pending, upper)? {
-            heads.push(following);
-        }
-        next = heads.pop();
-    }
-    Ok(next)
-}
+/// A page that stands at the row of `header`. `place` is the priority of its source, the row in the page and the page's place
+/// among those of the task.
+fn standing(header: EventHeader, place: (usize, usize, usize)) -> Head { Head { rank: header.rank(place), header } }
 
 pub struct ResolvedScanTask {
     pub selected: Vec<usize>,
@@ -1015,7 +1010,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
     }
 
-    #[allow(clippy::indexing_slicing, reason = "`Head::active` numbers `selected`, and `active`, `caps`, `handles` and `groups` hold one entry for each of its pages. A page's handles are extended to cover `slot` before it is read.")]
+    #[allow(clippy::indexing_slicing, reason = "The last part of a head's rank numbers `selected`, and `active`, `caps`, `handles` and `groups` hold one entry for each of its pages. A page's handles are extended to cover `slot` before it is read.")]
     async fn resolve_task(&mut self, task: &ScanTask) -> Result<ResolvedScanTask> {
         let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid(crate::errors::SCAN_TASK_SIZE,"Scan task scratch exceeds addressable memory"))?;
         let reservation = self.read.evaluator.memory().reserve(bound)?;
@@ -1036,7 +1031,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let PageRange { lower: range_lower, upper: range_upper } = task.range.confined(self.read.confined);
         let mut groups = Vec::with_capacity(selected.len());
         let mut group_reservations = Vec::with_capacity(selected.len());
-        let mut heads = BinaryHeap::with_capacity(selected.len());
+        let mut heads = Vec::with_capacity(selected.len());
         let ahead = self.read_ahead.take();
         let mut batch = match selected.as_slice() {
             [index] => match ahead {
@@ -1076,7 +1071,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let low = rows.seek(0, |header| header.iid < range_lower)?;
             if low < rows.len() {
                 let header = rows.header(low)?;
-                if header.iid <= range_upper { heads.push(Head { header,active: group,priority: self.pages.page(index).priority,ordinal: low }); }
+                if header.iid <= range_upper { heads.push(standing(header, (self.pages.page(index).priority, low, group))); }
             }
         }
         if let (Some(batch), [index]) = (batch, selected.as_slice()) {
@@ -1111,22 +1106,18 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         } else { None };
         let join_filter_headers = join_iids.is_some().then_some(self.join_filter.as_ref()).flatten();
         let mut rejected_iids = 0u64;
-        let mut next = heads.pop();
-        while let Some(head) = next.take() {
+        row_heads::arrange(&mut heads);
+        while let Some(&head) = heads.first() {
             self.read.evaluator.check_cancelled_at(visited)?;
             visited += 1;
-            let rows = active[head.active];
-            let ordinal = head.ordinal + 1;
-            let following = if ordinal < rows.len() {
-                let header = rows.header(ordinal)?;
-                (header.iid <= range_upper).then_some(Head { header,ordinal,..head })
+            let (id, _, _, priority, ordinal, place) = head.rank;
+            let rows = active[place];
+            let following = if ordinal + 1 < rows.len() {
+                let header = rows.header(ordinal + 1)?;
+                (header.iid <= range_upper).then(|| standing(header, (priority, ordinal + 1, place)))
             } else { None };
-            // A page's next row that still precedes every other page's head is taken without passing through the heap.
-            next = match following {
-                Some(following) if heads.peek().is_none_or(|top| following > *top) => Some(following),
-                Some(following) => { heads.push(following); heads.pop() }
-                None => heads.pop(),
-            };
+            row_heads::take(&mut heads, following);
+            let after = |pending: Head| active[pending.rank.5].after_iid(pending, range_upper);
             if let Some(scope) = scope {
                 if !scope.contains(&head.header.iid) { continue; }
             } else if let Some(probe) = &mut join_iids && !probe.matches(head.header.iid) {
@@ -1135,9 +1126,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
             if !self.read.snapshot.admits_event_position(&head.header) { continue; }
-            let Some(mut header) = caps[head.active].clip_header(head.header) else { continue; };
+            let Some(mut header) = caps[place].clip_header(head.header) else { continue; };
             let Some(op) = masked_event_op(&erasures, table, header, || {
-                let (_, batch, row) = rows.batch(head.ordinal)?;
+                let (_, batch, row) = rows.batch(ordinal)?;
                 let event = batch.view().borrow_event(row as usize)?;
                 erasure_units_of(table, &event, self.read.evaluator.memory())
             })? else { continue };
@@ -1146,21 +1137,21 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 match resolver.resolve(header)? {
                     ControlFlow::Continue(()) => continue,
                     ControlFlow::Break(fragment) => {
-                        next = skip_entity(next, &mut heads, &active, header.iid, range_upper)?;
+                        row_heads::leave_row(&mut heads, id, after)?;
                         let Some(fragment) = fragment else { continue; };
                         Some(fragment)
                     }
                 }
             } else { None };
-            let (slot, batch, row) = rows.batch(head.ordinal)?;
-            let page = &mut handles[head.active];
+            let (slot, batch, row) = rows.batch(ordinal)?;
+            let page = &mut handles[place];
             if page.len() <= slot { page.resize(slot + 1, u32::MAX); }
             if page[slot] == u32::MAX {
                 batches.push(Arc::clone(batch));
                 page[slot] = u32::try_from(batches.len() - 1).map_err(|_| invalid(crate::errors::SCAN_ROW_SIZE, "A task reads more batches than u32 names"))?;
             }
             let source = (page[slot], row);
-            let group: &mut Vec<_> = &mut groups[head.active];
+            let group: &mut Vec<_> = &mut groups[place];
             let memory = self.read.evaluator.memory();
             let visibility = &self.visibility;
             let mut winner_visible: Option<bool> = None;
@@ -1193,7 +1184,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     && admitted.is_none_or(|basis| basis.admit(header.system_from, header.op == EventOp::Erase, false)
                         == rtdb_fold_core::temporal::basis::Admission::Apply)
                 {
-                    next = skip_entity(next, &mut heads, &active, head.header.iid, range_upper)?;
+                    row_heads::leave_row(&mut heads, id, after)?;
                 }
             }
         }
