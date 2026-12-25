@@ -1,0 +1,105 @@
+{
+  "summary": "What the repeat of a restore order is told. A rewind is answered only with the timers of its head in step, where this pool keeps them, and that there is no such restore is said only when both kinds of record were read. That the head shows what the records name stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/restore.rs"
+  ],
+  "required_functions": {
+    "proof::answer_run::begin": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+    "proof::answer_run::AnswerRun::step": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+    "proof::laws::an_unknown_order_left_nothing": "verification/verus/answer_run/laws.rs"
+  },
+  "controls": {
+    "a_repeat_begins_with_the_timers": {
+      "defect": "The timers are touched before anybody read what the order did.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "find": "Next::Ask(Ask::Stamp, AnswerRun { stage: Stage::Stamp })",
+          "replace": "Next::Ask(Ask::Timers, AnswerRun { stage: Stage::Timers })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewind_is_not_looked_for": {
+      "defect": "No stamp is recorded, and the caller hears that there was no such restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "find": "(Stage::Stamp, Told::Yes(false)) => Next::Ask(Ask::Rewind, AnswerRun { stage: Stage::Rewind }),",
+          "replace": "(Stage::Stamp, Told::Yes(false)) => Next::Done(Ok(Shown::Nothing)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timers_of_the_old_head_stay": {
+      "defect": "An earlier attempt stopped before the timers, and the repeat is told as done.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "find": "(Stage::Keeps, Told::Yes(true)) => Next::Ask(Ask::Timers, AnswerRun { stage: Stage::Timers }),",
+          "replace": "(Stage::Keeps, Told::Yes(true)) => Next::Done(Ok(Shown::Rewind)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_rewind_is_told_as_done": {
+      "defect": "The head shows no such restore, and the caller hears that it does.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "find": "(Stage::Rewind, Told::Yes(false)) => Next::Done(Ok(Shown::Nothing)),",
+          "replace": "(Stage::Rewind, Told::Yes(false)) => Next::Done(Ok(Shown::Rewind)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_end_left_nothing": {
+      "defect": "The law asks nothing of the end.",
+      "mutate": [
+        {
+          "file": "verification/verus/answer_run/laws.rs",
+          "find": "    requires\n        <AnswerRun as Law<Ask, Told<E>, Result<Shown, Refusal<E>>>>::meets((), Ok(Shown::Nothing)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/answer_run/laws.rs",
+          "function": "an_unknown_order_left_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

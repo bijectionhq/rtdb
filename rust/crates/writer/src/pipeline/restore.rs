@@ -72,6 +72,7 @@ pub struct Restored {
 }
 
 mod attempt_run;
+mod give_up_run;
 mod judge_step;
 mod mark_run;
 mod order_step;
@@ -881,17 +882,7 @@ impl Forks<'_> {
     ///
     /// No erase is settled here. One that waited for the hidden head stays owed and reads the parked base when it asks again.
     pub async fn give_up_lost_restore(&mut self, log: &DatabaseLog, evidence: &logkeeper_contract::LossEvidence) -> Result<bool> {
-        let lost = match log.hidden_restore(evidence).await? {
-            rtdb_log::HiddenRestore::Settles => return Ok(false),
-            rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_anomaly(refusal)),
-            rtdb_log::HiddenRestore::Lost(lost) => lost,
-        };
-        self.store_given_up(log, &lost.base, lost.retry).await?;
-        let segment = lost.segment.id;
-        lost.release().await?;
-        tracing::warn!(database = %log.database(), segment = %format_args!("{:032x}", segment.0),
-            "A declared loss gave up a pending restore whose own segment lost its keepers; the database is as it was before that restore");
-        Ok(true)
+        GiveUpPort::run(GiveUpPort { forks: self, log, by: GivenUpBy::Loss(evidence), base: None, lost: None }).await
     }
 
     /// Gives up the restore `retry`, which was refused for good and hides no head. Every repeat then answers
@@ -901,11 +892,7 @@ impl Forks<'_> {
     ///
     /// `false` where a restore hides the head, where the head is not parked, or without scoped heads. Nothing is written then.
     pub async fn give_up_refused_restore(&mut self, log: &DatabaseLog, retry: [u8; 32]) -> Result<bool> {
-        if log.scoped_heads.is_none() || log.standing_retry().await?.is_some() { return Ok(false); }
-        let base = log.head().await.map_err(log_anomaly)?;
-        if !matches!(base.value, Head::Cold(_)) { return Ok(false); }
-        self.store_given_up(log, &base, retry).await?;
-        Ok(true)
+        GiveUpPort::run(GiveUpPort { forks: self, log, by: GivenUpBy::Refusal(retry), base: None, lost: None }).await
     }
 
     /// Stores the word that `retry` was given up where its receipt would stand. `base` is the parked head it would replace.
@@ -2631,6 +2618,75 @@ fn missing_restore_evidence() -> Anomaly {
 
 fn unrooted_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_UNROOTED, "A rewind needs a published root")
+}
+
+/// Why a restore is given up.
+enum GivenUpBy<'r> {
+    /// Its own segment lost its keepers, under the operator's evidence.
+    Loss(&'r logkeeper_contract::LossEvidence),
+    /// The order under this key was refused for good.
+    Refusal([u8; 32]),
+}
+
+/// The calls of [`give_up_run`].
+struct GiveUpPort<'r, 'a> {
+    forks: &'r mut Forks<'a>,
+    log: &'r DatabaseLog,
+    by: GivenUpBy<'r>,
+    /// The parked head that the refused order would replace.
+    base: Option<Versioned<Head>>,
+    lost: Option<rtdb_log::LostRestore<'r>>,
+}
+
+impl GiveUpPort<'_, '_> {
+    async fn run(self) -> Result<bool> {
+        let hidden = matches!(self.by, GivenUpBy::Loss(_));
+        let Ok((end, _)) = drive(lent(give_up_run::begin(hidden), self), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(give_up_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            give_up_run::Refusal::Failed(error) => error,
+            give_up_run::Refusal::Stray => invalid_restore(),
+        })
+    }
+
+    async fn answer(&mut self, ask: give_up_run::Ask) -> Result<give_up_run::Told<Anomaly>> {
+        use give_up_run::{Ask, Told};
+
+        let log = self.log;
+        match (ask, &self.by) {
+            (Ask::Judge, GivenUpBy::Loss(evidence)) => match log.hidden_restore(evidence).await? {
+                rtdb_log::HiddenRestore::Settles => return Ok(Told::Settles),
+                rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_anomaly(refusal)),
+                rtdb_log::HiddenRestore::Lost(lost) => self.lost = Some(lost),
+            },
+            (Ask::Judge, GivenUpBy::Refusal(_)) => {
+                if log.scoped_heads.is_none() || log.standing_retry().await?.is_some() { return Ok(Told::Settles); }
+                let base = log.head().await.map_err(log_anomaly)?;
+                if !matches!(base.value, Head::Cold(_)) { return Ok(Told::Settles); }
+                self.base = Some(base);
+            }
+            (Ask::Word, by) => {
+                let (base, retry) = match (by, &self.lost, &self.base) {
+                    (GivenUpBy::Loss(_), Some(lost), _) => (&lost.base, lost.retry),
+                    (GivenUpBy::Refusal(retry), _, Some(base)) => (base, *retry),
+                    _ => return Err(invalid_restore()),
+                };
+                self.forks.store_given_up(log, base, retry).await?;
+                return Ok(Told::Done);
+            }
+            (Ask::Release, _) => {
+                let lost = self.lost.take().ok_or_else(invalid_restore)?;
+                let segment = lost.segment.id;
+                lost.release().await?;
+                tracing::warn!(database = %log.database(), segment = %format_args!("{:032x}", segment.0),
+                    "A declared loss gave up a pending restore whose own segment lost its keepers; the database is as it was before that restore");
+                return Ok(Told::Done);
+            }
+        }
+        Ok(Told::Open)
+    }
 }
 
 /// The calls of [`mark_run`] for the order `retry`.

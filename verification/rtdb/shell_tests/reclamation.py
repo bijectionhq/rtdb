@@ -1361,7 +1361,7 @@ class ReclamationShellTests(ShellCase):
              'return Err(Anomaly::from_code(crate::errors::FORK_RANGE, format!("A fork filter admits',
              'return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, format!("A fork filter admits'),
             ("inherited-restore", "a restore answers only after the restored head's timers were reconciled",
-             "            Err(error) => return Err(log_error(error)),\n        };\n        if serves {", "            Err(_) => false,\n        };\n        if serves {"),
+             "                Err(error) => return Err(log_error(error)),\n            }),\n            Ask::Timers", "                Err(_) => false,\n            }),\n            Ask::Timers"),
             ("inherited-restore", "a restore answers only after the restored head's timers were reconciled",
              "if let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.map_err(log_error)? {",
              "if let Ok(RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {"),

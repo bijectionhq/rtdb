@@ -12506,3 +12506,21 @@ verification/verus/aggregate_stop/area.json	-	verus	keep	r-w4-query	AGGREGATE-ST
 verification/verus/aggregate_stop/area.json	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: a commit that writes a key of an aggregate's ranges meets a page that depends on it, and the entry that a page says is left is one of its keys	design	active
 verification/verus/aggregate_stop/proof.rs	-	verus	keep	r-w4-query	AGGREGATE-STOP-1: a commit that writes a key of an aggregate's ranges meets a page that depends on it, and the entry that a page says is left is one of its keys	design	active
 verification/verus/aggregate_stop/proof.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: a commit that writes a key of an aggregate's ranges meets a page that depends on it, and the entry that a page says is left is one of its keys	design	active
+verification/verus/give_up_run/area.json	-	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+verification/verus/give_up_run/area.json	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+verification/verus/give_up_run/laws.rs	-	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+verification/verus/give_up_run/laws.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+verification/verus/give_up_run/proof.rs	-	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+verification/verus/give_up_run/proof.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+rust/crates/writer/src/pipeline/restore/give_up_run.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+rust/crates/effects/src/plan/contract.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+verification/verus/answer_run/area.json	-	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+verification/verus/answer_run/area.json	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+verification/verus/answer_run/laws.rs	-	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+verification/verus/answer_run/laws.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+verification/verus/answer_run/proof.rs	-	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+verification/verus/answer_run/proof.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+rust/crates/effects/src/plan/contract.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+rust/crates/cell/src/lifecycle/seats/restore.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active

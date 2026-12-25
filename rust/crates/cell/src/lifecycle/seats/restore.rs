@@ -6,6 +6,7 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_value::counter::next_u64;
 use std::convert::Infallible;
 
+mod answer_run;
 mod settle_run;
 
 use settle_run::{Ask, Job, Refusal as Unsettled, Told};
@@ -119,6 +120,46 @@ impl SettlePort<'_> {
         let (head, restored) = reader.restore_cold_cut(&self.log, target, HeadVersion(version), scope_change, custody_edep, Some(standing)).await?;
         self.sealed = Some((head, predecessor));
         Ok(restored.is_some())
+    }
+}
+
+/// Reads for [`answer_run`] on the order `retry_digest` of `db`.
+struct AnswerPort<'a> {
+    seats: &'a Seats,
+    db: Db,
+    retry_digest: [u8; 32],
+    stamp: Option<rtdb_writer::RecordedHeadRestore>,
+    rewind: Option<rtdb_writer::RecordedRestore>,
+}
+
+impl AnswerPort<'_> {
+    async fn answer(&mut self, ask: answer_run::Ask) -> Result<answer_run::Told<Anomaly>> {
+        use answer_run::{Ask, Told};
+
+        let Self { seats, db, retry_digest, .. } = *self;
+        let log = seats.log(db);
+        Ok(match ask {
+            Ask::Stamp => {
+                let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
+                self.stamp = reader.recorded_stamped_head(log, retry_digest).await?;
+                Told::Yes(self.stamp.is_some())
+            }
+            Ask::Rewind => {
+                let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
+                self.rewind = reader.recorded_restore(log, retry_digest).await?;
+                Told::Yes(self.rewind.is_some())
+            }
+            // A head that cannot be read now says nothing of the timers. Only an ended, removed or moved database owes none here.
+            Ask::Keeps => Told::Yes(match log.head().await {
+                Ok(head) => head.pool == log.db.pool && !matches!(head.value, Head::End { .. }),
+                Err(Refusal::NotFound) => false,
+                Err(error) => return Err(log_error(error)),
+            }),
+            Ask::Timers => {
+                seats.reconcile_restored_row_deadlines(db).await?;
+                Told::Done
+            }
+        })
     }
 }
 
@@ -265,32 +306,29 @@ impl Seats {
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`, if
     /// storage already recorded that restore for `db`.
     pub async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
-        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        if let Some(recorded) = reader.recorded_stamped_head(self.log(db), retry_digest).await? {
-            let scope = ServingScope {
-                r#ref: ScopeRef { database_id: db, writer_epoch: recorded.serving_epoch },
-                pool: self.pool.clone(),
-                cell: self.cell.clone(),
-            };
-            return Ok(Some((None, RestoreReceipt {
-                predecessor: scope.clone(), successor: scope, restored: None,
-                marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)),
-            })));
-        }
-        let Some(recorded) = reader.recorded_restore(self.log(db), retry_digest).await? else {
-            return Ok(None);
+        let port = AnswerPort { seats: self, db, retry_digest, stamp: None, rewind: None };
+        let Ok((end, port)) = drive(lent(answer_run::begin(), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(answer_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        let recorded = match end {
+            Ok(answer_run::Shown::Nothing) => return Ok(None),
+            Ok(answer_run::Shown::Stamp) => {
+                let recorded = port.stamp.ok_or_else(astray)?;
+                let scope = ServingScope {
+                    r#ref: ScopeRef { database_id: db, writer_epoch: recorded.serving_epoch },
+                    pool: self.pool.clone(),
+                    cell: self.cell.clone(),
+                };
+                return Ok(Some((None, RestoreReceipt {
+                    predecessor: scope.clone(), successor: scope, restored: None,
+                    marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)),
+                })));
+            }
+            Ok(answer_run::Shown::Rewind) => port.rewind.ok_or_else(astray)?,
+            Err(answer_run::Refusal::Failed(error)) => return Err(error),
+            Err(answer_run::Refusal::Stray) => return Err(astray()),
         };
-        let local = self.log(db);
-        // An earlier attempt can have stopped between the restored head and its timers. A head that cannot be read now says
-        // nothing of them, so the retry fails and asks again. Only an ended, removed or moved database owes no timer here.
-        let serves = match local.head().await {
-            Ok(head) => head.pool == local.db.pool && !matches!(head.value, Head::End { .. }),
-            Err(Refusal::NotFound) => false,
-            Err(error) => return Err(log_error(error)),
-        };
-        if serves {
-            self.reconcile_restored_row_deadlines(db).await?;
-        }
         let restore = recorded.restore;
         let scope = restore
             .scope_change

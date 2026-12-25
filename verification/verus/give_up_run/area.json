@@ -1,0 +1,123 @@
+{
+  "summary": "How a restore is given up. The word stands under its key before its mark leaves the head, so no attempt shows a head after it, and the run says that nothing was given up only where another act ends the restore. That the key is written once and that the loss is proven stay with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::give_up_run::begin": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+    "proof::give_up_run::GiveUpRun::step": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+    "proof::give_up_run::GiveUpRun::no_mark_goes_before_the_word": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+    "proof::laws::a_restore_given_up_stays_so": "verification/verus/give_up_run/laws.rs"
+  },
+  "controls": {
+    "a_restore_is_given_up_unjudged": {
+      "defect": "The word is stored before anybody asked whether the segment is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "find": "Next::Ask(Ask::Judge, GiveUpRun { hidden, stage: Stage::Judge })",
+          "replace": "Next::Ask(Ask::Word, GiveUpRun { hidden, stage: Stage::Word })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_goes_first": {
+      "defect": "The head is free, and a repeat restores again what the operator was told is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "find": "(Stage::Judge, Told::Open) => Next::Ask(Ask::Word, GiveUpRun { hidden, stage: Stage::Word }),",
+          "replace": "(Stage::Judge, Told::Open) => Next::Ask(Ask::Release, GiveUpRun { hidden, stage: Stage::Release }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_stays": {
+      "defect": "The run says done, and the head stays hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "find": "(Stage::Word, Told::Done) => if hidden {",
+          "replace": "(Stage::Word, Told::Done) => if !hidden {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_that_settles_is_told_as_given_up": {
+      "defect": "The restore goes on, and the operator hears that it is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "find": "(Stage::Judge, Told::Settles) => Next::Done(Ok(false)),",
+          "replace": "(Stage::Judge, Told::Settles) => Next::Done(Ok(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_run_may_release": {
+      "defect": "The lemma asks nothing of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "find": "        requires self.asks(Ask::Release),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/give_up_run.rs",
+          "function": "no_mark_goes_before_the_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_counts_as_given_up": {
+      "defect": "The law asks nothing of the end.",
+      "mutate": [
+        {
+          "file": "verification/verus/give_up_run/laws.rs",
+          "find": "    requires\n        <GiveUpRun as Law<Ask, Told<E>, Result<bool, Refusal<E>>>>::meets(hidden, Ok(true)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/give_up_run/laws.rs",
+          "function": "a_restore_given_up_stays_so",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
