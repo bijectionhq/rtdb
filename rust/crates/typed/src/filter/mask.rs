@@ -2,8 +2,8 @@
 //!
 //! [`masked`] answers for each row of a page what `meaning::decided` answers for the row alone: whether the filter's
 //! truth over it is known to be the value asked for. So a page that is filtered in columns keeps the rows that
-//! `Filter::matches` keeps. The kernels over Arrow arrays are in `kernels.rs`, which the Verus area `filter_meaning`
-//! replaces with a specification of what each answers for one row.
+//! `Filter::matches` keeps. The tests over one column are in `kernels.rs`. The Verus area is
+//! `filter_meaning`.
 
 #![allow(unexpected_cfgs)]
 

@@ -8,7 +8,32 @@ pub mod truth;
 pub mod lex;
 #[path = "../../../rust/crates/value/src/index_key/bound.rs"]
 pub mod bound;
-pub mod index_key { pub use crate::bound::*; }
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+pub mod decimal_order;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+pub mod ordered;
+#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+pub mod field;
+#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+pub mod order;
+#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+pub mod value;
+pub mod index_key {
+    pub use crate::bound::*;
+    pub use crate::field::{self, Scalar};
+    pub use crate::value::{self, FieldValue};
+    pub use crate::order::compare_scalars;
+}
 #[path = "../../../rust/crates/value/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
@@ -29,15 +54,24 @@ pub mod term;
 pub mod seek { pub use crate::term; }
 
 pub mod leaf;
-use leaf::alike;
+
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+pub mod alike;
+use alike::alike;
+#[path = "../typed_value_order/outside.rs"]
+mod outside;
+use outside::{unkeyed, unkeyed_order};
 
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
+pub mod cells;
+
+#[path = "../../../rust/crates/typed/src/filter/kernels.rs"]
 pub mod kernels;
 
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
-/// the crate's. Only the parts that it hands to `leaf` have another carrier here.
+/// the crate's. Only what it hands to `leaf` and `cells` has another carrier here.
 pub mod filter {
     use vstd::prelude::*;
     use crate::model::Value;
@@ -67,29 +101,11 @@ pub mod filter {
     }
 }
 
-pub mod model {
-    use vstd::prelude::*;
+#[path = "../typed_value_order/model.rs"]
+pub mod model;
 
-    verus! {
-    /// The number that a variant holds stands for a payload that no proof reads.
-    pub enum Value {
-        Null,
-        Bool(bool),
-        Int64(i64),
-        Float64(u64),
-        Decimal { scale: u8, unscaled: i128 },
-        Utf8(u64),
-        Binary(u64),
-        Timestamp(i64),
-        Id(Vec<u8>),
-        Vector(u64),
-        List(Vec<Value>),
-        Struct(u64),
-        Point { at: u64 },
-        Geometry(u64),
-    }
-    }
-}
+#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+pub mod index_value;
 
 #[path = "../../../rust/crates/typed/src/filter/kind.rs"]
 pub mod kind;

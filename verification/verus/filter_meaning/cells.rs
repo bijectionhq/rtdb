@@ -1,0 +1,300 @@
+//! The specification that stands for `filter/cells.rs`: what the arrays of a page hold, one cell of an array, and the
+//! comparison of a whole column by Arrow. `kernels.rs` is proved over it.
+
+use std::cmp::Ordering;
+
+use vstd::{prelude::*, utf8::encode_utf8};
+use crate::filter::{Column, Compare};
+use crate::lex;
+use crate::meaning::null;
+use crate::model::{F64, Value};
+use crate::term::{admits, ordered};
+
+verus! {
+
+pub struct Refused;
+
+pub type Result<T> = core::result::Result<T, Refused>;
+
+pub struct Page<'a> { pub held: &'a u64 }
+
+#[verifier::external_body]
+pub struct Mask { held: Vec<bool> }
+
+impl Mask {
+    pub uninterp spec fn bits(&self) -> Seq<bool>;
+}
+
+pub uninterp spec fn rows(page: Page) -> nat;
+
+pub uninterp spec fn id_of(page: Page, i: int) -> Vec<u8>;
+
+pub uninterp spec fn units_of(page: Page, i: int) -> Vec<Value>;
+
+/// `None` for a row that is valid from the first instant.
+pub uninterp spec fn start_of(page: Page, i: int) -> Option<i64>;
+
+/// Every other column, and `Null` where the row has no value or the batch lacks the column.
+pub uninterp spec fn cell_of(page: Page, column: Column, i: int) -> Value;
+
+/// The columns of row `i`.
+pub open spec fn row(page: Page, i: int) -> spec_fn(Column) -> Value {
+    |column: Column| match column {
+        Column::Id => Value::Id(id_of(page, i)),
+        Column::Units => Value::List(units_of(page, i)),
+        Column::ValidFrom => Value::Timestamp(match start_of(page, i) { Some(start) => start, None => i64::MIN }),
+        _ => cell_of(page, column, i),
+    }
+}
+
+/// Arrow's arrays are vectors here, and a null is `None`. A float is its bits.
+pub enum Cells<'a> {
+    Flags(&'a Vec<Option<bool>>),
+    Integers(&'a Vec<Option<i64>>),
+    Decimals { own: &'a Vec<Option<i128>>, precision: u8, scale: u8 },
+    Floats(&'a Vec<Option<u64>>),
+    Texts(&'a Vec<Option<String>>),
+    Bytes(&'a Vec<Option<Vec<u8>>>),
+    Ids(&'a Vec<Option<Vec<u8>>>),
+    Instants(&'a Vec<Option<i64>>),
+    Starts(&'a Vec<Option<i64>>),
+}
+
+impl<'a> Cells<'a> {
+    pub open spec fn count(self) -> nat {
+        match self {
+            Cells::Flags(own) => own@.len(),
+            Cells::Integers(own) => own@.len(),
+            Cells::Decimals { own, .. } => own@.len(),
+            Cells::Floats(own) => own@.len(),
+            Cells::Texts(own) => own@.len(),
+            Cells::Bytes(own) => own@.len(),
+            Cells::Ids(own) => own@.len(),
+            Cells::Instants(own) => own@.len(),
+            Cells::Starts(own) => own@.len(),
+        }
+    }
+
+    /// The value of row `i`.
+    pub open spec fn at(self, i: int) -> Value {
+        match self {
+            Cells::Flags(own) => match own@[i] { Some(flag) => Value::Bool(flag), None => Value::Null },
+            Cells::Integers(own) => match own@[i] { Some(number) => Value::Int64(number), None => Value::Null },
+            Cells::Decimals { own, scale, .. } =>
+                match own@[i] { Some(unscaled) => Value::Decimal { scale, unscaled }, None => Value::Null },
+            Cells::Floats(own) => match own@[i] { Some(float) => Value::Float64(F64(float)), None => Value::Null },
+            Cells::Texts(own) => match own@[i] { Some(text) => Value::Utf8(text), None => Value::Null },
+            Cells::Bytes(own) => match own@[i] { Some(bytes) => Value::Binary(bytes), None => Value::Null },
+            Cells::Ids(own) => match own@[i] { Some(id) => Value::Id(id), None => Value::Null },
+            Cells::Instants(own) => match own@[i] { Some(at) => Value::Timestamp(at), None => Value::Null },
+            Cells::Starts(own) => Value::Timestamp(match own@[i] { Some(start) => start, None => i64::MIN }),
+        }
+    }
+}
+
+/// The units of each row are the members from the start to the end of its span.
+pub struct Units<'a> { pub spans: &'a Vec<(usize, usize)>, pub members: &'a Vec<Option<Vec<u8>>> }
+
+impl<'a> Units<'a> {
+    pub open spec fn well(self) -> bool {
+        forall|at: int| 0 <= at < self.spans@.len() ==> (#[trigger] self.spans@[at]).0 <= self.spans@[at].1 <= self.members@.len()
+    }
+
+    /// Member `k` has these bytes.
+    pub open spec fn is(self, k: int, unit: Seq<u8>) -> bool { self.members@[k] matches Some(own) && own@ == unit }
+
+    /// One of the units of row `at` has these bytes.
+    pub open spec fn holds(self, at: int, unit: Seq<u8>) -> bool {
+        exists|k: int| self.spans@[at].0 <= k < self.spans@[at].1 && #[trigger] self.is(k, unit)
+    }
+
+    pub open spec fn shows_one(self, items: Seq<Value>, start: int, i: int) -> bool {
+        items[i] matches Value::Binary(own) && self.is(start + i, own@)
+    }
+
+    /// `items` are the units of row `at`.
+    pub open spec fn shows(self, items: Seq<Value>, at: int) -> bool {
+        let (start, end) = self.spans@[at];
+        items.len() == end - start && forall|i: int| 0 <= i < items.len() ==> #[trigger] self.shows_one(items, start as int, i)
+    }
+}
+
+/// The cells and `value` have one type and scale.
+pub open spec fn pairs(cells: Cells, value: Value) -> bool {
+    match (cells, value) {
+        (Cells::Flags(_), Value::Bool(_)) => true,
+        (Cells::Integers(_), Value::Int64(_)) => true,
+        (Cells::Decimals { scale, .. }, Value::Decimal { scale: given, .. }) => scale == given,
+        (Cells::Texts(_), Value::Utf8(_)) => true,
+        (Cells::Bytes(_), Value::Binary(_)) => true,
+        (Cells::Ids(_), Value::Id(_)) => true,
+        (Cells::Instants(_), Value::Timestamp(_)) => true,
+        _ => false,
+    }
+}
+
+/// Two values of one type, and of one scale.
+pub open spec fn like(own: Value, right: Value) -> bool {
+    match (own, right) {
+        (Value::Bool(_), Value::Bool(_)) => true,
+        (Value::Int64(_), Value::Int64(_)) => true,
+        (Value::Decimal { scale, .. }, Value::Decimal { scale: given, .. }) => scale == given,
+        (Value::Utf8(_), Value::Utf8(_)) => true,
+        (Value::Binary(_), Value::Binary(_)) => true,
+        (Value::Id(_), Value::Id(_)) => true,
+        (Value::Timestamp(_), Value::Timestamp(_)) => true,
+        _ => false,
+    }
+}
+
+pub open spec fn by_number(left: int, right: int) -> Ordering {
+    if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }
+}
+
+pub open spec fn by_bytes(left: Seq<u8>, right: Seq<u8>) -> Ordering {
+    if left == right { Ordering::Equal } else if lex::before(left, right) { Ordering::Less } else { Ordering::Greater }
+}
+
+/// The order in which Arrow compares two values of one type: false before true, numbers by number, texts and binary values by
+/// their bytes.
+pub open spec fn by_library(own: Value, right: Value) -> Ordering {
+    match (own, right) {
+        (Value::Bool(a), Value::Bool(b)) => by_number(if a { 1int } else { 0int }, if b { 1int } else { 0int }),
+        (Value::Int64(a), Value::Int64(b)) => by_number(a as int, b as int),
+        (Value::Decimal { unscaled: a, .. }, Value::Decimal { unscaled: b, .. }) => by_number(a as int, b as int),
+        (Value::Utf8(a), Value::Utf8(b)) => by_bytes(encode_utf8(a@), encode_utf8(b@)),
+        (Value::Binary(a), Value::Binary(b)) => by_bytes(a@, b@),
+        (Value::Id(a), Value::Id(b)) => by_bytes(a@, b@),
+        (Value::Timestamp(a), Value::Timestamp(b)) => ordered(a, b),
+        _ => Ordering::Equal,
+    }
+}
+
+/// `test` answers for each of the rows as `meaning` does.
+pub open spec fn tells<F: Fn(usize) -> bool>(test: F, rows: nat, meaning: spec_fn(int) -> bool) -> bool {
+    forall|at: usize, said: bool| at < rows && #[trigger] test.ensures((at,), said) ==> said == meaning(at as int)
+}
+
+#[verifier::external_body]
+pub fn unsupported() -> Refused { unimplemented!() }
+
+#[verifier::external_body]
+pub fn filled(page: &Page<'_>, value: bool) -> (out: Mask)
+    ensures out.bits() == Seq::new(rows(*page), |i: int| value),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn both(left: &Mask, right: &Mask) -> (out: Mask)
+    requires left.bits().len() == right.bits().len(),
+    ensures out.bits() == Seq::new(left.bits().len(), |i: int| left.bits()[i] && right.bits()[i]),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn either(left: &Mask, right: &Mask) -> (out: Mask)
+    requires left.bits().len() == right.bits().len(),
+    ensures out.bits() == Seq::new(left.bits().len(), |i: int| left.bits()[i] || right.bits()[i]),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn flipped(mask: &Mask) -> (out: Mask)
+    ensures out.bits() == Seq::new(mask.bits().len(), |i: int| !mask.bits()[i]),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn settled(mask: &Mask, value: bool) -> (out: bool)
+    ensures out == (forall|i: int| 0 <= i < mask.bits().len() ==> #[trigger] mask.bits()[i] == value),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn marked<F: Fn(usize) -> bool>(page: &Page<'_>, test: F) -> (out: Mask)
+    requires forall|at: usize| at < rows(*page) ==> #[trigger] test.requires((at,)),
+    ensures forall|meaning: spec_fn(int) -> bool| #[trigger] tells(test, rows(*page), meaning)
+        ==> out.bits() == Seq::new(rows(*page), meaning),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn of<'a>(page: &Page<'a>, column: &Column) -> (out: Result<Cells<'a>>)
+    ensures out matches Ok(cells) ==> cells.count() == rows(*page)
+        && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] cells.at(i) == row(*page, i)(*column),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn valid(page: &Page<'_>, column: &Column) -> (out: Option<Mask>)
+    requires !(*column is ValidFrom),
+    ensures
+        out matches Some(mask) ==> mask.bits() == Seq::new(rows(*page), |i: int| !null(row(*page, i)(*column))),
+        out is None ==> forall|i: int| 0 <= i < rows(*page) ==> null(#[trigger] row(*page, i)(*column)),
+{
+    unimplemented!()
+}
+
+pub fn read<T: Copy>(cells: &Vec<Option<T>>, at: usize) -> (out: Option<T>)
+    requires at < cells@.len(),
+    ensures out == cells@[at as int],
+{
+    cells[at]
+}
+
+pub fn text(cells: &Vec<Option<String>>, at: usize) -> (out: Option<&str>)
+    requires at < cells@.len(),
+    ensures match out { Some(text) => cells@[at as int] matches Some(own) && text@ == own@, None => cells@[at as int] is None },
+{
+    match &cells[at] { Some(own) => Some(own.as_str()), None => None }
+}
+
+pub fn bytes(cells: &Vec<Option<Vec<u8>>>, at: usize) -> (out: Option<&[u8]>)
+    requires at < cells@.len(),
+    ensures match out { Some(bytes) => cells@[at as int] matches Some(own) && bytes@ == own@, None => cells@[at as int] is None },
+{
+    match &cells[at] { Some(own) => Some(own.as_slice()), None => None }
+}
+
+#[verifier::external_body]
+pub fn compared(op: Compare, cells: &Cells<'_>, value: &Value) -> (out: Result<Mask>)
+    requires pairs(*cells, *value),
+    ensures out matches Ok(mask) ==> mask.bits() == Seq::new(cells.count(), |i: int|
+        !null(cells.at(i)) && admits(op, by_library(cells.at(i), *value))),
+{
+    unimplemented!()
+}
+
+#[verifier::external_body]
+pub fn units<'a>(page: &Page<'a>) -> (out: Result<Units<'a>>)
+    ensures out matches Ok(units) ==> units.well() && units.spans@.len() == rows(*page)
+        && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] units.shows(units_of(*page, i)@, i),
+{
+    unimplemented!()
+}
+
+pub fn span(units: &Units<'_>, at: usize) -> (out: (usize, usize))
+    requires at < units.spans@.len(),
+    ensures out == units.spans@[at as int],
+{
+    units.spans[at]
+}
+
+pub fn member<'a>(units: &Units<'a>, at: usize) -> (out: Option<&'a [u8]>)
+    requires at < units.members@.len(),
+    ensures match out {
+        Some(bytes) => units.members@[at as int] matches Some(own) && bytes@ == own@,
+        None => units.members@[at as int] is None,
+    },
+{
+    bytes(units.members, at)
+}
+
+}

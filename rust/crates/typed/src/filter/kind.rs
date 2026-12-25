@@ -70,7 +70,7 @@ pub open spec fn unordered(kind: Kind) -> bool {
     kind is Vector || kind is Point || kind is List || kind is Struct || kind is Geometry
 }
 
-/// The kind that `leaf::starts_with` takes as a prefix of a `column` value.
+/// The kind that `meaning::starts_with` takes as a prefix of a `column` value.
 pub open spec fn prefix_kind(column: Kind) -> Option<Kind> {
     match column {
         Kind::Utf8 => Some(Kind::Utf8),

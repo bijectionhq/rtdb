@@ -20,11 +20,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/filter/kernels.rs"
+        "rust/crates/typed/src/filter/cells.rs"
       ],
       "require": {
-        "a columnar comparison keeps no null and orders floats canonically": "(?s)Some\\(nulls\\) => known\\.values\\(\\) & nulls\\.inner\\(\\),.*?!cells\\.is_null\\(at\\) && op\\.holds\\(F64\\(cells\\.value\\(at\\)\\)\\.cmp\\(right\\)\\)",
-        "a row without an end or a field has no value there": "Column::Id \\| Column::Units \\| Column::ValidFrom => filled\\(page, true\\),\\s*_ => match column_array\\(page, column\\) \\{\\s*Ok\\(cells\\) => cells\\.nulls\\(\\)\\.map_or_else\\(\\|\\| filled\\(page, true\\), \\|nulls\\| nulls\\.inner\\(\\)\\.clone\\(\\)\\),\\s*Err\\(_\\) => filled\\(page, false\\),"
+        "a comparison of a whole column keeps no null": "Some\\(nulls\\) => known\\.values\\(\\) & nulls\\.inner\\(\\),",
+        "a row has no value for a column that the batch lacks": "Ok\\(cells\\) => Some\\(cells\\.nulls\\(\\)\\.map_or_else\\(\\|\\| filled\\(page, true\\), \\|nulls\\| nulls\\.inner\\(\\)\\.clone\\(\\)\\)\\),\\s*Err\\(_\\) => None,"
       }
     },
     {

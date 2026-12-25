@@ -1,6 +1,8 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds. A range test over a kind without an order of its own is a fault. A null operand is of every kind, and a null within a list or a struct is a fault. A row passes the live term of an instant exactly where it lives at it, and the expiry window of a commit exactly where it ends after the read and through the commit.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page: Arrow's order of two cells of one type is the canonical one, and every other pair is compared cell by cell. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds. A range test over a kind without an order of its own is a fault. A null operand is of every kind, and a null within a list or a struct is a fault. A row passes the live term of an instant exactly where it lives at it, and the expiry window of a commit exactly where it ends after the read and through the commit.",
   "flags": [
+    "--edition",
+    "2024",
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
@@ -15,12 +17,16 @@
     "--verify-module",
     "leaf",
     "--verify-module",
-    "value_order"
+    "value_order",
+    "--verify-module",
+    "kernels",
+    "--verify-module",
+    "cells"
   ],
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/filter/leaf.rs",
-    "rust/crates/typed/src/filter/kernels.rs",
+    "rust/crates/typed/src/filter/cells.rs",
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/index_projection.rs",
     "rust/crates/typed/src/seek.rs",
@@ -72,7 +78,25 @@
     "proof::kind::measured": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs",
     "proof::meaning::shown": "rust/crates/typed/src/filter/meaning.rs",
-    "proof::meaning::position": "rust/crates/typed/src/filter/meaning.rs"
+    "proof::meaning::position": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::starts_with": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::kernels::one_order": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::a_row_holds_what_it_lists": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::present": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::paired": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::counted": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::number": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::compare": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::beginnable": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::beginning": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::starts_with": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::lists": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::kernels::contains": "rust/crates/typed/src/filter/kernels.rs",
+    "proof::cells::read": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::text": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::bytes": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::span": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::member": "verification/verus/filter_meaning/cells.rs"
   },
   "controls": {
     "the_first_listed_value_alone_is_compared": {
@@ -666,8 +690,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "find": "!is_null(left) && !is_null(prefix) && leaf::starts_with(left, prefix) == want",
-          "replace": "!is_null(prefix) && leaf::starts_with(left, prefix) == want"
+          "find": "!is_null(left) && !is_null(prefix) && starts_with(left, prefix) == want",
+          "replace": "!is_null(prefix) && starts_with(left, prefix) == want"
         }
       ],
       "expect": [
@@ -725,6 +749,278 @@
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_bytes_begin_an_id": {
+      "defect": "A prefix of bytes begins no id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "(Value::Id(id), Value::Binary(prefix)) => leaf::bytes_begin(id.as_slice(), prefix.as_slice()),",
+          "replace": "(Value::Id(_), Value::Binary(_)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "starts_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_column_is_present": {
+      "defect": "Every row of a page without the column holds a value for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "            None => filled(page, false),\n        },\n    };",
+          "replace": "            None => filled(page, true),\n        },\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "present",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_scales_are_one_type": {
+      "defect": "Arrow compares two decimals of different scales by their coefficients.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "=> *scale == *given,",
+          "replace": "=> *scale <= *given,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "paired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_is_counted": {
+      "defect": "A text is compared with a number cell by cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "        (Cells::Starts(_), Value::Timestamp(_)) => true,\n        _ => false,",
+          "replace": "        (Cells::Starts(_), Value::Timestamp(_)) => true,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_a_start_has_none": {
+      "defect": "A row that is valid from the first instant has no start, so it passes no test of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "None => Value::Timestamp(i64::MIN),",
+          "replace": "None => Value::Null,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsupported_comparison_keeps_every_row": {
+      "defect": "A comparison that no kernel answers keeps every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "if !counted(&held, value) { return Err(unsupported()); }",
+          "replace": "if !counted(&held, value) { return Ok(filled(page, true)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_begins_bytes": {
+      "defect": "A text is taken for a prefix of bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "        (Cells::Bytes(_), Value::Binary(_)) => true,\n        (Cells::Ids(_), Value::Binary(_)) => true,",
+          "replace": "        (Cells::Bytes(_), Value::Utf8(_)) => true,\n        (Cells::Ids(_), Value::Binary(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "beginnable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_text_begins_so": {
+      "defect": "Every text begins with the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "Some(leaf::text_begins(text, prefix.as_str()))",
+          "replace": "Some(leaf::text_begins(text, text))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "beginning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsupported_prefix_keeps_every_row": {
+      "defect": "A prefix test that no kernel answers keeps every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "if !beginnable(&held, prefix) { return Err(unsupported()); }",
+          "replace": "if !beginnable(&held, prefix) { return Ok(filled(page, true)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "starts_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_lists_every_unit": {
+      "defect": "A row holds each unit that a guard asks for.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "        i += 1;\n    }\n    false\n}",
+          "replace": "        i += 1;\n    }\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "lists",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsupported_containment_keeps_every_row": {
+      "defect": "A containment test over another column keeps every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "find": "        _ => return Err(unsupported()),\n    };\n    let units",
+          "replace": "        _ => return Ok(filled(page, true)),\n    };\n    let units"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kernels.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_cell_is_null": {
+      "defect": "The reader of a cell answers a null for each row.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "find": "    cells[at]\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_text_is_null": {
+      "defect": "The reader of a text answers a null for each row.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "find": "Some(own) => Some(own.as_str())",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "function": "text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_binary_is_null": {
+      "defect": "The reader of a binary value answers a null for each row.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "find": "Some(own) => Some(own.as_slice())",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_lists_nothing": {
+      "defect": "The list of each row is empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "find": "    units.spans[at]\n",
+          "replace": "    (0, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_member_is_null": {
+      "defect": "Each unit that a row lists is a null.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "find": "    bytes(units.members, at)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "function": "member",
           "category": "postcondition not satisfied"
         }
       ]

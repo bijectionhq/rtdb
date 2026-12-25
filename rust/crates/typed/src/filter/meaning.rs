@@ -45,6 +45,21 @@ pub open spec fn contained(held: Value, value: Value) -> Option<bool> {
     }
 }
 
+/// `whole` starts with the elements of `start`.
+pub open spec fn begins<T>(whole: Seq<T>, start: Seq<T>) -> bool {
+    start.len() <= whole.len() && whole.subrange(0, start.len() as int) == start
+}
+
+/// A text begins a text, and bytes begin bytes or an id. Nothing else has a prefix.
+pub open spec fn prefixed(value: Value, prefix: Value) -> bool {
+    match (value, prefix) {
+        (Value::Utf8(text), Value::Utf8(prefix)) => begins(text@, prefix@),
+        (Value::Binary(bytes), Value::Binary(prefix)) => begins(bytes@, prefix@),
+        (Value::Id(id), Value::Binary(prefix)) => begins(id@, prefix@),
+        _ => false,
+    }
+}
+
 /// The reader answers for every column, and each time with the value that `row` has there.
 pub open spec fn shows<V: Cell, R: Fn(&Column) -> V>(read: R, row: spec_fn(Column) -> Value) -> bool {
     &&& forall|column: &Column| #[trigger] read.requires((column,))
@@ -86,7 +101,7 @@ pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<
         Filter::In { column, values } =>
             membership(holds_null(values@), !null(row(column)), holds_value(values@, row(column))),
         Filter::Prefix { column, prefix } =>
-            if null(row(column)) || null(prefix) { None } else { Some(leaf::prefixed(row(column), prefix)) },
+            if null(row(column)) || null(prefix) { None } else { Some(prefixed(row(column), prefix)) },
         Filter::IsNull(column) => Some(null(row(column))),
         Filter::Contains { column, value } => contained(row(column), value),
         Filter::Keyset { order, key, side } => Some(match side {
@@ -561,12 +576,23 @@ fn listed(left: &Value, values: &[Value], want: bool) -> bool {
     within(!is_null(left), one_ties(values, left), values, want)
 }
 
+/// Whether `prefix` begins `value` (`prefixed`).
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == prefixed(*value, *prefix)))]
+fn starts_with(value: &Value, prefix: &Value) -> bool {
+    match (value, prefix) {
+        (Value::Utf8(text), Value::Utf8(prefix)) => leaf::text_begins(text.as_str(), prefix.as_str()),
+        (Value::Binary(bytes), Value::Binary(prefix)) => leaf::bytes_begin(bytes.as_slice(), prefix.as_slice()),
+        (Value::Id(id), Value::Binary(prefix)) => leaf::bytes_begin(id.as_slice(), prefix.as_slice()),
+        _ => false,
+    }
+}
+
 /// Whether `left` is known to begin with `prefix`, or known not to.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    ensures out == (!null(*left) && !null(*prefix) && leaf::prefixed(*left, *prefix) == want),
+    ensures out == (!null(*left) && !null(*prefix) && prefixed(*left, *prefix) == want),
 ))]
 fn begun(left: &Value, prefix: &Value, want: bool) -> bool {
-    !is_null(left) && !is_null(prefix) && leaf::starts_with(left, prefix) == want
+    !is_null(left) && !is_null(prefix) && starts_with(left, prefix) == want
 }
 
 /// Whether the truth of `filter` over the row that `read` shows is known to be `want`. An unknown truth is neither, so

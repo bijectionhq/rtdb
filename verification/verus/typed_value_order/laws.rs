@@ -98,8 +98,7 @@ pub proof fn the_order_of_values_is_transitive(a: Value, b: Value, c: Value)
     }
 }
 
-// LAW: a tie is one value. Two ids tie only where their bytes are the same, which `alike_ties` of the area `filter_meaning`
-// takes as given, and a value without a number ties only with a value of the same key.
+// LAW: a tie is one value. Two ids tie only where their bytes are the same, and a value without a number ties only with a value of the same key.
 pub proof fn a_tie_is_one_value(a: Value, b: Value)
     requires placed(a), placed(b), order(a, b) == Ordering::Equal,
     ensures

@@ -21,6 +21,7 @@ use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, Valid
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod instants;
+mod cells;
 mod kernels;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
@@ -39,7 +40,7 @@ pub(crate) mod places;
 mod unmet;
 mod valid;
 
-pub(crate) use {kernels::Page, mask::masked};
+pub(crate) use {cells::Page, mask::masked};
 use meaning::{Address, may_hold};
 pub use named::{NamedPlaces, Names};
 use places::Stands;
