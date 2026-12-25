@@ -135,6 +135,60 @@ pub fn certifies_cut(own: Option<SealedTip>) -> bool {
     }
 }
 
+/// Where the frame chain of the next root begins.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ChainStart {
+    /// At the chain that the newest root names.
+    Published,
+    /// At the seed of the log, whose first position follows this one.
+    Seeded(u64),
+    /// The newest root covers more than the next one would.
+    Behind,
+    /// The log lost its first records, and no root names the chain over them.
+    Trimmed,
+    /// The log has no first position.
+    NoFirst,
+}
+
+/// `newest` is the frontier of the newest root, `through` that of the next one, and `first` the first position that the log
+/// still holds. The log of a `forked` database starts after the root of its parent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Published == (newest matches Some(frontier) && frontier <= through),
+    out is Behind == (newest matches Some(frontier) && through < frontier),
+    out matches ChainStart::Seeded(base) ==> newest is None && (first == 1 || forked) && base + 1 == first,
+    out is Trimmed == (newest is None && first != 1 && !forked),
+    out is NoFirst == (newest is None && forked && first == 0),
+))]
+pub fn chain_start(newest: Option<u64>, through: u64, first: u64, forked: bool) -> ChainStart {
+    match newest {
+        Some(frontier) => if frontier <= through { ChainStart::Published } else { ChainStart::Behind },
+        None => {
+            if first != 1 && !forked {
+                ChainStart::Trimmed
+            } else if first == 0 {
+                ChainStart::NoFirst
+            } else {
+                ChainStart::Seeded(first - 1)
+            }
+        }
+    }
+}
+
+/// The version that an upload claims its content is taken from: the pending `cut`'s, whose files and root hold the state
+/// there, or the `head`'s. It names no version past the head, which an erase or a declared loss would take for content.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= head,
+    cut matches Some(at) ==> out <= at,
+    out == head || cut == Some(out),
+))]
+pub fn projected(head: u64, cut: Option<u64>) -> u64 {
+    match cut {
+        Some(at) => if at < head { at } else { head },
+        None => head,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +205,24 @@ mod tests {
         for root in [NewestImage { complete: false, current: true }, NewestImage { complete: true, current: false }] {
             assert_eq!(park_check(ParkedHead { root: Some(root), ..head }), ParkCheck::Moved);
         }
+    }
+
+    #[test]
+    fn a_chain_starts_at_the_newest_root_or_at_the_first_record() {
+        assert_eq!(chain_start(Some(7), 7, 5, false), ChainStart::Published);
+        assert_eq!(chain_start(Some(8), 7, 1, false), ChainStart::Behind);
+        assert_eq!(chain_start(None, 7, 1, false), ChainStart::Seeded(0));
+        assert_eq!(chain_start(None, 7, 5, true), ChainStart::Seeded(4));
+        assert_eq!(chain_start(None, 7, 5, false), ChainStart::Trimmed);
+        assert_eq!(chain_start(None, 7, 0, false), ChainStart::Trimmed);
+        assert_eq!(chain_start(None, 7, 0, true), ChainStart::NoFirst);
+    }
+
+    #[test]
+    fn an_upload_names_the_version_of_its_cut() {
+        assert_eq!(projected(9, Some(7)), 7);
+        assert_eq!(projected(9, Some(11)), 9);
+        assert_eq!(projected(9, None), 9);
     }
 
     #[test]

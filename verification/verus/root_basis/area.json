@@ -18,7 +18,9 @@
     "proof::root_basis::completes_now": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
     "proof::root_basis::stays_in_force": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
     "proof::root_basis::certifies_cut": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-    "proof::laws::a_park_leaves_nothing_unflushed": "verification/verus/root_basis/laws.rs"
+    "proof::laws::a_park_leaves_nothing_unflushed": "verification/verus/root_basis/laws.rs",
+    "proof::root_basis::chain_start": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::projected": "rust/crates/writer/src/pipeline/flush/root_basis.rs"
   },
   "controls": {
     "a_mark_below_the_frontier_is_enough": {
@@ -259,6 +261,57 @@
           "file": "verification/verus/root_basis/laws.rs",
           "function": "a_park_leaves_nothing_unflushed",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_trimmed_log_seeds_a_chain": {
+      "defect": "A log that lost its first records gets the seed of a whole one, so the root names a chain that no reader finds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if first != 1 && !forked {",
+          "replace": "if first == 0 && !forked {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "chain_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_starts_past_its_root": {
+      "defect": "The chain of a root starts at a newer root than the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if frontier <= through { ChainStart::Published } else { ChainStart::Behind }",
+          "replace": "ChainStart::Published"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "chain_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upload_names_the_head_over_its_cut": {
+      "defect": "An upload of a pending cut claims to hold the state at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if at < head { at } else { head }",
+          "replace": "head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "projected",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -10066,3 +10066,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **The boundary of a union has each piece once (geometry, 2026-12-25, by reading).** `topology/exposed.rs` decides which pieces of the edges show: none that an earlier edge of its kind drew, none with areas on both sides, and none that an area holds. `visit_boundary_at` asks it, and no answer changes.
   Owes the new area `exposed_pieces` with 5 controls, the whole-crate run of `rtdb-geometry` with the control `a_piece_between_two_areas_is_drawn`, and the build and tests of `rtdb-geometry`.
   Not proved: that the edges it is asked with are all that run along the piece, which rests on the search of the boxes and on the exact `coplanar` and `contains`.
+- The time floor of a root, the start of its frame chain and the version of an upload.
+  Owes areas `retention_floor` (2 new controls), `root_basis` (3 new controls), `pin_opens`, `drain_run`, shells `pin-floor`,
+  `root-chain`, `restorable-floor`, the build and the tests of `rtdb-writer`.

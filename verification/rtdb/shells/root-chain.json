@@ -52,7 +52,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log": "rtdb_tx::replay::published_chain\\(&newest\\.root_publish\\)[\\s\\S]*?let base = state\\.log_floor\\.0\\.checked_sub\\(1\\)[\\s\\S]*?rtdb_tx::replay::seeded_chain\\(self\\.database\\.options\\.database, Lsn\\(base\\)\\)"
+        "the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log": "let start = chain_start\\(newest\\.map\\(\\|newest\\| newest\\.frontier\\.0\\), through\\.0, state\\.log_floor\\.0, state\\.forked\\.is_some\\(\\)\\);[\\s\\S]*?\\(ChainStart::Published, Some\\(newest\\)\\) => rtdb_tx::replay::published_chain\\(newest\\),\\s*\\(ChainStart::Seeded\\(base\\), _\\) => rtdb_tx::replay::seeded_chain\\(self\\.database\\.options\\.database, Lsn\\(base\\)\\),"
       }
     }
   ]

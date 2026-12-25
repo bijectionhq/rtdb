@@ -161,6 +161,38 @@ pub fn past_opening(position: u64, opening: u64, inherited: Option<u64>) -> bool
     }
 }
 
+/// The time floor that a root records: `readable`, held down by the time at the `lane` that something still reads, by the
+/// oldest read `pin` of this process and by the oldest `recorded` pin.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= readable,
+    lane matches Some(at) ==> out <= at,
+    pin matches Some(at) ==> out <= at,
+    recorded matches Some(at) ==> out <= at,
+    out == readable || lane == Some(out) || pin == Some(out) || recorded == Some(out),
+))]
+pub fn held_time(readable: i64, lane: Option<i64>, pin: Option<i64>, recorded: Option<i64>) -> i64 {
+    let mut floor = readable;
+    if let Some(at) = lane {
+        if at < floor { floor = at; }
+    }
+    if let Some(at) = pin {
+        if at < floor { floor = at; }
+    }
+    if let Some(at) = recorded {
+        if at < floor { floor = at; }
+    }
+    floor
+}
+
+#[test]
+fn a_time_floor_stays_at_the_oldest_reader() {
+    assert_eq!(held_time(9, None, None, None), 9);
+    assert_eq!(held_time(9, Some(12), Some(10), None), 9);
+    assert_eq!(held_time(9, Some(3), Some(5), Some(4)), 3);
+    assert_eq!(held_time(9, Some(7), Some(5), Some(6)), 5);
+    assert_eq!(held_time(9, None, Some(7), Some(2)), 2);
+}
+
 #[test]
 fn a_birth_cut_holds_only_while_nothing_after_it_was_decided() {
     assert_eq!(lowest_lane(None, Some(7), &[7, 9]), Some(7), "the closing cut of a split whose second child is not born");

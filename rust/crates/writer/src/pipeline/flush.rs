@@ -11,7 +11,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
 use rtdb_row_deadlines::DeadlineStore;
 use rtdb_store::register::Db;
-use crate::retention::RetentionSnapshot;
+use crate::retention::{RetentionSnapshot, floor_step::held_time};
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;
@@ -20,8 +20,8 @@ use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{PlanningRoot, keeps_judgement};
 use self::root_basis::{
-    Again, NewestImage, ParkCheck, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, completes_now, holds_object,
-    park_check, repeats, stays_in_force, still_stands,
+    Again, ChainStart, NewestImage, ParkCheck, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, chain_start,
+    completes_now, holds_object, park_check, projected, repeats, stays_in_force, still_stands,
 };
 use self::root_place::Placed;
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
@@ -668,8 +668,10 @@ impl RetentionPlan {
         history.fold_publish(t_through, window, None);
         // A pin admitted after the frozen cut cannot be read from its checkpoint image.
         let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
-        let reader = lane_time.into_iter().chain(self.pin).chain(head.meta.oldest_pin())
-            .fold(history.read_floor(), Timestamp::min);
+        let reader = Timestamp(held_time(
+            history.read_floor().0, lane_time.map(|time| time.0), self.pin.map(|pin| pin.0),
+            head.meta.oldest_pin().map(|pin| pin.0),
+        ));
         let publish = basis.publication(&self.pages.image, &self.pages.chain, reader, in_force.position)?;
 
         let retained = Version(floor.position.max(in_force.position)).min(self.loss_start.unwrap_or(Version(0)));
@@ -2975,7 +2977,9 @@ impl FlushRead<'_> {
 
     pub(super) fn compaction_horizon(&self) -> Result<Timestamp> {
         let horizon = self.database.require_prefix()?.compaction_horizon();
-        Ok(self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin)))
+        let pin = self.database.pinned_floor_time().map(|pin| pin.0);
+        // The prefix counts the recorded pins into its horizon.
+        Ok(Timestamp(held_time(horizon.0, None, pin, None)))
     }
 
     async fn reader_lease_floor(&self, meta: &DbHead, lane: Option<rtdb_value::coord::Version>) -> Result<Timestamp> {
@@ -2988,8 +2992,9 @@ impl FlushRead<'_> {
             Some(after) => Some(self.database.fork_history().restore_cap_time(after).await?.unwrap_or(Timestamp::MIN)),
             None => None,
         };
-        let floor = lane_time.map_or(history.read_floor(), |time| history.read_floor().min(time));
-        Ok(self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin)))
+        let pin = self.database.pinned_floor_time().map(|pin| pin.0);
+        // The fold of the root counts the recorded pins itself (`rtdb_tx::replay` `root_reader_pin`).
+        Ok(Timestamp(held_time(history.read_floor().0, lane_time.map(|time| time.0), pin, None)))
     }
 
 
@@ -3178,8 +3183,8 @@ impl FlushRead<'_> {
     pub(crate) fn publications_under_leased(&self, writer_epoch: AppendAuthority, upload_expires: u64) -> Result<Publications> {
         let state = self.database.require_prefix()?;
         let head = state.transactions.head().cut().basis.version();
-        let projected = state.cut.as_ref().map_or(head, |cut| cut.meta.head().basis.version().min(head));
-        Ok(self.publications_projected(writer_epoch, upload_expires, projected))
+        let content = projected(head.0, state.cut.as_ref().map(|cut| cut.meta.head().basis.version().0));
+        Ok(self.publications_projected(writer_epoch, upload_expires, Version(content)))
     }
 
     /// Like [`Self::publications_under_leased`], for content that is taken from the state at the head, whether or not a cut is
@@ -3304,18 +3309,15 @@ impl FlushRead<'_> {
         if target > state.head {
             return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root covers a position above the applied head"));
         }
-        let chain = match state.root_publishes.as_ref() {
-            Some((_, newest)) if newest.root_publish.frontier <= through => {
-                rtdb_tx::replay::published_chain(&newest.root_publish)
-            }
-            Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root precedes the newest covered position")),
-            // A fork child's log starts after the parent root it was cut at, with `Forked`.
-            None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                let base = state.log_floor.0.checked_sub(1)
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log has no first position"))?;
-                rtdb_tx::replay::seeded_chain(self.database.options.database, Lsn(base))
-            }
-            None => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root")),
+        let newest = state.root_publishes.as_ref().map(|(_, newest)| &newest.root_publish);
+        let start = chain_start(newest.map(|newest| newest.frontier.0), through.0, state.log_floor.0, state.forked.is_some());
+        let refused = |why| Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, why));
+        let chain = match (start, newest) {
+            (ChainStart::Published, Some(newest)) => rtdb_tx::replay::published_chain(newest),
+            (ChainStart::Seeded(base), _) => rtdb_tx::replay::seeded_chain(self.database.options.database, Lsn(base)),
+            (ChainStart::Published | ChainStart::Behind, _) => return refused("The root precedes the newest covered position"),
+            (ChainStart::Trimmed, _) => return refused("The log was trimmed with no published root"),
+            (ChainStart::NoFirst, _) => return refused("The log has no first position"),
         };
         if chain.covering(target.0).is_some() {
             return Ok(ChainScan::Applied { chain, target, frames: Vec::new() });

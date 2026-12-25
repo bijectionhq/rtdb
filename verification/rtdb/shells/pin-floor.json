@@ -24,8 +24,8 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2)": "self\\.database\\.pinned_floor_time\\(\\)\\.map_or\\(floor,\\s*\\|pin\\|\\s*floor\\.min\\(pin\\)\\)",
-        "a compaction's horizon never rises above the lowest pinned read's time": "self\\.database\\.pinned_floor_time\\(\\)\\.map_or\\(horizon,\\s*\\|pin\\|\\s*horizon\\.min\\(pin\\)\\)"
+        "a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2)": "let pin = self\\.database\\.pinned_floor_time\\(\\)\\.map\\(\\|pin\\| pin\\.0\\);\\s*(?://[^\\n]*\\n\\s*)*Ok\\(Timestamp\\(held_time\\(history\\.read_floor\\(\\)\\.0, lane_time\\.map\\(\\|time\\| time\\.0\\), pin, None\\)\\)\\)",
+        "a compaction's horizon never rises above the lowest pinned read's time": "let pin = self\\.database\\.pinned_floor_time\\(\\)\\.map\\(\\|pin\\| pin\\.0\\);\\s*(?://[^\\n]*\\n\\s*)*Ok\\(Timestamp\\(held_time\\(horizon\\.0, None, pin, None\\)\\)\\)"
       },
       "forbid": {
         "no pinned read's time raises a floor": "pinned_floor_time\\(\\)[^;]*\\.max\\("

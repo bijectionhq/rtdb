@@ -2020,15 +2020,14 @@ class WriterShellTests(ShellCase):
         floor = "a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2)"
         horizon = "a compaction's horizon never rises above the lowest pinned read's time"
         self.check_rejected_replacements(
-            shell, floor, "self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin))",
-            ("floor", "self.database.pinned_floor_time().map_or(floor, |pin| floor.max(pin))"))
+            shell, floor, "held_time(history.read_floor().0, lane_time.map(|time| time.0), pin, None)",
+            ("held_time(history.read_floor().0, lane_time.map(|time| time.0), None, None)", "held_time(history.read_floor().0, None, pin, None)"))
         self.check_rejected_replacements(
-            shell, horizon, "self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin))",
-            ("horizon", "self.database.pinned_floor_time().map_or(horizon, |pin| horizon.max(pin))"))
+            shell, horizon, "held_time(horizon.0, None, pin, None)", ("held_time(horizon.0, None, None, None)", "horizon.0"))
         self.check_forbidden_replacements(
             shell, "no pinned read's time raises a floor",
-            "self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin))",
-            ("self.database.pinned_floor_time().map_or(horizon, |pin| horizon.max(pin))",))
+            "let pin = self.database.pinned_floor_time().map(|pin| pin.0);\n        // The prefix",
+            ("let pin = self.database.pinned_floor_time().map(|pin| pin.0.max(horizon.0));\n        // The prefix",))
         self.check_rejected_replacements(
             shell, "a pin at one shard holds the head's time at the head and every time below it",
             "let time = if cut.basis.position() == at.0 { cut.system_time } else { Timestamp::MIN };",

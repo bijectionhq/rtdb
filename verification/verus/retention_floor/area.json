@@ -1,7 +1,8 @@
 {
   "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. fenced_lane lowers that lane to the fence of a standing suspension, until an ordered raise passes the fence. past_opening says whether the log has a frame of its own at that position. holds_opening says that the floor stays at the commit that stood as the history window opened, so every state that stood at some moment of the window can be read, and what a deletion ended goes as soon as the window opens at or after it.",
   "caller_sources": [
-    "rust/crates/writer/src/retention.rs"
+    "rust/crates/writer/src/retention.rs",
+    "rust/crates/writer/src/pipeline/flush.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -22,7 +23,8 @@
     "proof::laws::what_a_deletion_ended_goes_with_the_window": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_leap_keeps_the_state_before_it": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_leap_is_forgotten_a_window_later": "verification/verus/retention_floor/laws.rs",
-    "proof::laws::a_standing_commit_lowers_no_floor": "verification/verus/retention_floor/laws.rs"
+    "proof::laws::a_standing_commit_lowers_no_floor": "verification/verus/retention_floor/laws.rs",
+    "proof::floor_step::held_time": "rust/crates/writer/src/retention/floor_step.rs"
   },
   "controls": {
     "a_birth_cut_never_ends": {
@@ -191,6 +193,40 @@
         {
           "file": "rust/crates/writer/src/retention/floor_step.rs",
           "function": "holds_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_pin_does_not_hold_the_time": {
+      "defect": "A root records a time floor above the oldest read pin of this process.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "if let Some(at) = pin {\n        if at < floor { floor = at; }",
+          "replace": "if let Some(at) = pin {\n        if at > floor { floor = at; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "held_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_pin_does_not_hold_the_time": {
+      "defect": "A root records a time floor above the oldest recorded pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "if let Some(at) = recorded {\n        if at < floor { floor = at; }",
+          "replace": "if let Some(at) = recorded {\n        if at < floor && at < readable && lane.is_none() { floor = at; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "held_time",
           "category": "postcondition not satisfied"
         }
       ]
