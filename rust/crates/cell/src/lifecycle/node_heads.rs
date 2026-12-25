@@ -127,9 +127,9 @@ impl HeadAuthority for NodeHeads {
         self.seats.give_up_refused_restore(db, retry_digest).await
     }
 
-    async fn base_under_lost_restore(&self, db: Db, lost: Option<&crate::decide::LossEvidence>) -> Result<Option<(u64, u64, Standing)>> {
+    async fn base_under_lost_restore(&self, db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool) -> Result<Option<(u64, u64, Standing)>> {
         let ledgers = LedgerReads::of(self.seats.opener());
-        Ok(self.heads.under_lost_restore(db, ledgers, lost).await?
+        Ok(self.heads.under_lost_restore(db, ledgers, lost, gives_up_counters).await?
             .map(|(_, base, _)| (base.version(), base.head.value.recorded().0, base.standing)))
     }
 

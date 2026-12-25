@@ -1233,7 +1233,7 @@ An operator does this, as read in the code and not tried:
 
 If the database has ended already, nobody can wake it. Its disposal does the work of step 5: with the entry back it publishes the erase that the log owes, or flags the living relatives, and closes the mark. The descendants refuse until then.
 If the disposal finds that the mark was lost, it flags the relatives, and they refuse for good. Then they are dropped too.
-A restore that hides the head is the exception: a drop ends the database under it only if the entry is damaged. An entry that can only not be read now has to be repaired first.
+The same holds under a restore that hides the head. The drop ends the database there and takes the restore with it.
 
 ## An erase ledger that lost an entry
 

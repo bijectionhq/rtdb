@@ -363,7 +363,7 @@ These are the files that the rule leaves out and that have no row above.
 | `cell/src/edge/ingress.rs` | `offer_to` | a timeout as no answer | Does this node take the client? | safe | The next node is asked. No node at all is refused as unavailable. |
 | `cell/src/lifecycle/started.rs` | `run` | `if let Ok` | Did the act tell its end? | safe | Its task is asked, and otherwise the outcome is unknown. |
 | `s3/src/blob_store.rs` | `erase` | `if let Ok` | Does a retention hold refuse this delete? | safe | Without an answer the refusal of the delete is returned. |
-| `s3/src/blob_store.rs` | `missing_response` | a bare `404` | Is the object missing, or its bucket? | open | A `HEAD` has no body, so S3 cannot say which. A bucket that is deleted under a running cell reads as empty to `HEAD`, and every read and write with a body names it. |
+| `s3/src/blob_store.rs` | `missing_response`, `head_with_operation` | a bare `404` | Is the object missing, or its bucket? | fixed | A `404` counts only under a code that names the thing. The answer to a `HEAD` has no body, so the bucket is asked before the object is told as missing. |
 | `pgwire/src/connection.rs` | the reader task | `unwrap_or(Ok(()))` | Did the reader stop by itself? | cannot fail | Only its own cancellation ends it early. |
 | `cell-records/src/records/members.rs` | `schemas` | `serde(default)` | Which schemas does a member serve? | safe | None, so it is given no work that needs one. |
 | `erase-ledger/src/retirement.rs` | `windows` | `serde(default)` | When were the retired erases due? | safe | `unknown_history` is its own answer. |

@@ -407,8 +407,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool>;
     /// The version, position and `Standing` of the parked head under a committed restore that nobody can finish: an erase ledger
     /// that every writer of `db` reads lost an entry, the restore's receipt is proven unreadable, or `lost` shows that a stamp
-    /// lost its keepers. Only a Drop may go on from it. It writes nothing.
-    async fn base_under_lost_restore(&self, db: Db, lost: Option<&LossEvidence>) -> Result<Option<(u64, u64, Standing)>>;
+    /// lost its keepers. `gives_up_counters` is the statement of the order, which ends the database also where an entry or the
+    /// receipt can only not be read now. Only a Drop may go on from it. It writes nothing.
+    async fn base_under_lost_restore(&self, db: Db, lost: Option<&LossEvidence>, gives_up_counters: bool) -> Result<Option<(u64, u64, Standing)>>;
     /// The logical frontier, last commit and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.

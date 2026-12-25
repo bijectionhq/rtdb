@@ -12782,6 +12782,7 @@
    "Unfinishable::lost_erase_entry",
    "Unfinishable::lost_stamp",
    "Unfinishable::unread_erase_entry",
+   "Unfinishable::unread_receipt",
    "Unfinishable::unreadable_receipt",
    "UnreadableProof::declared_lost",
    "UnreadableProof::key_retired",

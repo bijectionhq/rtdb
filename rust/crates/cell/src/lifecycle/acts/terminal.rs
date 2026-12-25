@@ -242,12 +242,19 @@ impl LifecycleActs {
             }
             // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
             // fails proves nothing.
-            Act::Prove { unfinished } => match self.heads.base_under_lost_restore(db, lost.as_ref()).await {
+            Act::Prove { unfinished } => match self.heads.base_under_lost_restore(db, lost.as_ref(), record.counters.abandoned).await {
                 Ok(Some(base)) => Told::Proved(base),
                 Ok(None) => return Err(unfinished),
                 Err(refused) if [rtdb_cell_records::errors::LOSS_EVIDENCE, rtdb_cell_records::errors::LOSS_REFUTED]
                     .contains(&refused.code) => return Err(refused),
-                Err(unproven) => return Err(unfinished.with_context("unproven", unproven.code.name.into())),
+                Err(unproven) => {
+                    let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
+                    // It names the statement that ends the database where nobody can repair what was not read.
+                    if let Some(why) = unproven.message {
+                        refused.message = Some(format!("{}. {why}", refused.message.unwrap_or_default()));
+                    }
+                    return Err(refused);
+                }
             },
             Act::Read => Told::Read(self.heads.read_standing(db).await?),
             Act::Derive { base: (version, lsn, current), .. } => {

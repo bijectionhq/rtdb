@@ -150,9 +150,9 @@ impl HeadAuthority for Trace {
     }
 
     async fn base_under_lost_restore(
-        &self, _db: Db, lost: Option<&crate::decide::LossEvidence>,
+        &self, _db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool,
     ) -> Result<Option<(u64, u64, Standing)>> {
-        if let Some(refusal) = self.receipt_refusal.lock().clone() { return Err(refusal); }
+        if let Some(refusal) = self.receipt_refusal.lock().clone().filter(|_| !gives_up_counters) { return Err(refusal); }
         let keepers = self.lost_restore_keepers.lock().clone();
         let named = match lost {
             Some(lost) if !keepers.is_empty() && lost.keepers != keepers =>
@@ -160,7 +160,7 @@ impl HeadAuthority for Trace {
             Some(_) => !keepers.is_empty(),
             None => false,
         };
-        Ok((*self.pending_restore.lock() && (*self.lost_erase_entry.lock() || named)).then(|| self.standing.lock().clone()))
+        Ok((*self.pending_restore.lock() && (*self.lost_erase_entry.lock() || named || gives_up_counters)).then(|| self.standing.lock().clone()))
     }
 
     async fn settle_standing_restore(&self, _db: Db) -> Result<()> {
@@ -2841,13 +2841,38 @@ async fn a_drop_ends_a_database_under_a_stamp_only_with_evidence_of_its_lost_kee
     assert_eq!(order(Some(vec![8, 9])).await.unwrap_err().code, rtdb_cell_records::errors::LOSS_EVIDENCE);
     *trace.receipt_refusal.lock() = Some(Anomaly::from_code(rtdb_blob::error::REMOTE, "the store does not answer"));
     let unproven = order(Some(vec![1, 2])).await.unwrap_err();
-    assert_eq!((unproven.code, &unproven.message), (settlement.code, &settlement.message));
+    assert_eq!(unproven.code, settlement.code);
+    let told = unproven.message.unwrap();
+    assert!(told.starts_with(settlement.message.as_deref().unwrap()) && told.ends_with("the store does not answer"), "{told}");
     assert!(*trace.pending_restore.lock() && !trace.standing.lock().2.is_ended());
 
     *trace.receipt_refusal.lock() = None;
     let dropped = order(Some(vec![1, 2])).await.unwrap();
     assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
     assert_eq!(order(None).await.unwrap(), dropped, "a repeat finds its own End and needs no evidence");
+}
+
+/// A receipt or an entry that nobody can read now, and maybe never, keeps the database only until its owner gives the owed
+/// counters up.
+#[tokio::test]
+async fn the_statement_ends_a_database_under_a_restore_that_cannot_be_judged() {
+    let db = Db(Uuid::from_u128(110));
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+    records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
+    *trace.pending_restore.lock() = true;
+    *trace.receipt_refusal.lock() = Some(Anomaly::from_code(rtdb_blob::error::KEY_HOME_DAMAGED, "nobody can repair the key home"));
+    let order = async |abandoned| {
+        let record = rtdb_cell_records::records::DropRecord {
+            admitted_at_micros: None, unreadable_by_micros: 77, counters: rtdb_cell_records::records::DropCounters::ordered(abandoned),
+            origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound,
+        };
+        acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary, None).await
+    };
+    order(false).await.unwrap_err();
+    assert!(*trace.pending_restore.lock() && !trace.standing.lock().2.is_ended());
+    let dropped = order(true).await.unwrap();
+    assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
 }
 
 /// The restore's own segment lost its keepers, so no act can end the restore. Only a declaration whose evidence names that

@@ -526,14 +526,18 @@ fn sdk_denied<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
     logkeeper_net::s3_denied(sdk_status(error), error.as_service_error().and_then(ProvideErrorMetadata::code))
 }
 
-// A bare 404 can establish absence. An explicit service code must name
-// the resource being queried, never its containing bucket.
+// Only a service code that names the queried resource, never its containing bucket, establishes absence. A 404 without
+// one says that something is missing and not what.
 fn missing_response<E: ProvideErrorMetadata>(error: &SdkError<E>, absent_codes: &[&str]) -> bool {
     match (sdk_status(error), error.as_service_error().and_then(ProvideErrorMetadata::code)) {
-        (Some(404), None | Some("NotFound")) => true,
         (Some(400 | 404), Some(code)) => absent_codes.contains(&code),
         _ => false,
     }
+}
+
+// The answer to a HEAD has no body, so its 404 means the key or the bucket.
+fn missing_unnamed<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    matches!((sdk_status(error), error.as_service_error().and_then(ProvideErrorMetadata::code)), (Some(404), None | Some("NotFound")))
 }
 
 fn missing_object<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
@@ -1171,13 +1175,17 @@ impl S3BlobStore {
         let s3_ns = self.s3_namespace.clone();
         self.io
             .run_async(ctx, async move {
-                let out = client
-                    .head_object()
-                    .bucket(&bucket)
-                    .key(physical.as_str())
-                    .send()
-                    .await
-                    .map_err(|error| map_sdk_error(&key_owned, error))?;
+                let out = match client.head_object().bucket(&bucket).key(physical.as_str()).send().await {
+                    Ok(out) => out,
+                    Err(error) if missing_unnamed(&error) => {
+                        client.head_bucket().bucket(&bucket).send().await.map_err(|error| Error::Remote {
+                            key: key_owned.to_string(),
+                            message: format!("HeadObject answered 404 and the bucket did not answer: {}", describe_sdk_error(&error)),
+                        })?;
+                        return Err(Error::MissingObject(key_owned.to_string()));
+                    }
+                    Err(error) => return Err(map_sdk_error(&key_owned, error)),
+                };
                 let size = s3_size(out.content_length(), &key_owned)?;
                 let tag = require_strong_etag(&key_owned, out.e_tag())?;
                 // S3 HEAD metadata does not establish a full-object SHA-256 commitment across
@@ -2231,11 +2239,17 @@ pub(crate) mod tests {
         assert!(!missing_response(&reply(404, "NoSuchKey"), &["NoSuchUpload"]));
         assert!(!missing_object(&reply(404, "NoSuchUpload")));
         assert!(!missing_object(&reply(500, "NoSuchKey")));
-        for code in ["NoSuchKey", "NoSuchVersion", "NotFound"] {
+        for code in ["NoSuchKey", "NoSuchVersion"] {
             let absent = reply(404, code);
             assert_eq!(condition_status(&absent), Some(404));
+            assert!(!missing_unnamed(&absent));
             assert!(matches!(map_sdk_error(&key, absent), Error::MissingObject(_)));
         }
+        let unnamed = reply(404, "NotFound");
+        assert!(missing_unnamed(&unnamed));
+        assert_eq!(condition_status(&unnamed), None);
+        assert!(!missing_unnamed(&reply(404, "NoSuchBucket")));
+        assert!(matches!(map_sdk_error(&key, unnamed), Error::Remote { .. }));
     }
 
     #[test]
@@ -2247,7 +2261,7 @@ pub(crate) mod tests {
             let response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
             SdkError::<GetObjectError>::response_error("fixture error", response)
         };
-        assert!(matches!(map_sdk_error(&key, reply(404)), Error::MissingObject(_)));
+        assert!(matches!(map_sdk_error(&key, reply(404)), Error::Remote { .. }), "it names neither the key nor the bucket");
         assert!(matches!(map_sdk_error(&key, reply(401)), Error::PermissionDenied { .. }));
         assert!(matches!(map_sdk_error(&key, reply(429)), Error::IoLaneFull));
         assert!(matches!(map_sdk_error(&key, reply(503)), Error::IoLaneFull));
@@ -2494,6 +2508,7 @@ pub(crate) mod tests {
                     // 4. NoSuchUpload + absent key -> Remote (unknown)
                     xml_reply("404 Not Found", error("NoSuchUpload")),
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_owned(),
+                    xml_reply("200 OK", String::new()), // The bucket is there.
                 ])
                 .collect();
             for response in replies {
@@ -2523,6 +2538,42 @@ pub(crate) mod tests {
             assert!(matches!(store.complete(&token).await, Err(Error::Closed(_))));
             assert!(matches!(store.complete(&token).await, Err(Error::ConflictingObject(_))));
             assert!(matches!(store.complete(&token).await, Err(Error::Remote { .. })));
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    /// A `HEAD` that finds nothing says so only if the bucket is there. A bucket that is gone does not read as empty.
+    #[tokio::test]
+    async fn a_head_without_an_object_asks_for_the_bucket() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let serve = async {
+            let mut connection = listener.accept().await.unwrap()
+                .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+            let replies = PROBES.into_iter().map(|(request, _, body)| (request, "200 OK", body)).chain([
+                ("HEAD /test-bucket/one", "404 Not Found", ""),
+                ("HEAD /test-bucket", "200 OK", ""),
+                ("HEAD /test-bucket/one", "404 Not Found", ""),
+                ("HEAD /test-bucket", "404 Not Found", ""),
+            ]);
+            for (request, status, body) in replies {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
+                let head = String::from_utf8(head).unwrap();
+                assert!(head.replace("/?", "?").starts_with(request), "{head}");
+                let reply = format!("HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                connection.write_all(reply.as_bytes()).await.unwrap();
+            }
+        };
+        let exercise = async {
+            let mut config = S3Config::new("test-bucket");
+            config.region = Some("us-east-1".into());
+            config.endpoint = Some(origin);
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+            let key = ObjectKey::new("one").unwrap();
+            assert!(matches!(store.head(&key, &ReadContext::foreground()).await, Err(Error::MissingObject(_))));
+            assert!(matches!(store.head(&key, &ReadContext::foreground()).await, Err(Error::Remote { .. })));
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
@@ -2559,9 +2610,11 @@ pub(crate) mod tests {
                     xml_reply("204 No Content", String::new()),
                     xml_reply("404 Not Found", error("NoSuchUpload")),
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_owned(),
+                    xml_reply("200 OK", String::new()), // The bucket is there.
                     // 2. Already ended (aborted/absent): DELETE 404 NoSuchUpload + HEAD 404 -> Unconfirmed
                     xml_reply("404 Not Found", error("NoSuchUpload")),
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_owned(),
+                    xml_reply("200 OK", String::new()), // The bucket is there.
                     // 3. Already ended (completed by this op): DELETE 404 NoSuchUpload + HEAD 200 + tag-stable GET 200 -> AlreadyEnded { completed: Some(meta) }
                     xml_reply("404 Not Found", error("NoSuchUpload")),
                     format!(

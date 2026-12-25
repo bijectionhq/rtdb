@@ -126,7 +126,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`erase-shards`](shells/erase-shards.json) | 19 | 0 | - | `erasure`, `lineage`, `unit-store` |
 | [`erased-units`](shells/erased-units.json) | 86 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
 | [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
-| [`error-as-answer`](shells/error-as-answer.json) | 2 | 4 | - | `catalog`, `cell-due`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `keys`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `store`, `unit-store`, every crate |
+| [`error-as-answer`](shells/error-as-answer.json) | 4 | 4 | - | `catalog`, `cell-due`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `keys`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `store`, `unit-store`, every crate |
 | [`escrow-bounds`](shells/escrow-bounds.json) | 9 | 0 | - | `typed` |
 | [`every-place-authority`](shells/every-place-authority.json) | 3 | 0 | - | `adapter-server` |
 | [`exact-before-fence`](shells/exact-before-fence.json) | 3 | 1 | - | `log`, `tx`, `writer` |

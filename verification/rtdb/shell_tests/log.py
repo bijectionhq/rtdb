@@ -744,6 +744,14 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements(
                 "error-as-answer", "a failed read says nothing of the thing unless the error is listed", original, mutants)
 
+        for law, original, mutants in (
+            ("a 404 is an absence only under a code that names the thing", "        (Some(400 | 404), Some(code)) => absent_codes.contains(&code),",
+             ("        (Some(404), None | Some(\"NotFound\")) => true,\n        (Some(400 | 404), Some(code)) => absent_codes.contains(&code),",)),
+            ("a HEAD that finds nothing asks whether the bucket is there", "client.head_bucket().bucket(&bucket).send().await.map_err(|error| Error::Remote {",
+             ("let _ = client.head_bucket().bucket(&bucket).send().await.map_err(|error| Error::Remote {",)),
+        ):
+            self.check_rejected_replacements("error-as-answer", law, original, mutants)
+
         self.check_rejected_replacements(
             "error-as-answer", "an owed erase is stored without its names only if no later read can find them",
             "{ FailedRead::of(error).is_final() }", ("{ matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_)) }", "{ true }"))
