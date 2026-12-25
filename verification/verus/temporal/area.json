@@ -59,7 +59,8 @@
     "proof::laws::recency_cannot_prune_a_live_point": "verification/verus/temporal/laws.rs",
     "proof::laws::exact_cut_excludes_a_later_position_and_applies_erasure": "verification/verus/temporal/laws.rs",
     "proof::laws::already_erased_history_skips_later_coordinates_of_the_fold": "verification/verus/temporal/laws.rs",
-    "proof::laws::genesis_admits_only_erases_at_or_before_its_seen_head": "verification/verus/temporal/laws.rs"
+    "proof::laws::genesis_admits_only_erases_at_or_before_its_seen_head": "verification/verus/temporal/laws.rs",
+    "proof::ordering::follows": "rust/crates/fold-core/src/temporal/order_step.rs"
   },
   "controls": {
     "a_split_names_the_first_cell": {
@@ -199,28 +200,36 @@
       ]
     },
     "dispatch_erase_at_read_cut": {
-      "mutate": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "find": "=> admit(time, erase, cut, seen, cap, already_erased),",
-        "replace": "=> admit(time, erase, cut, cut, cap, already_erased),"
-      }],
-      "expect": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "function": "admit_at",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "=> admit(time, erase, cut, seen, cap, already_erased),",
+          "replace": "=> admit(time, erase, cut, cut, cap, already_erased),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "function": "admit_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "dispatch_genesis_without_head": {
-      "mutate": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "find": "=> admit_genesis(time, erase, seen),",
-        "replace": "=> admit_genesis(time, erase, None),"
-      }],
-      "expect": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "function": "admit_at",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "=> admit_genesis(time, erase, seen),",
+          "replace": "=> admit_genesis(time, erase, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "function": "admit_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ignore_later_erase": {
       "mutate": [
@@ -779,6 +788,23 @@
         {
           "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
           "function": "cell_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_transaction_follows_an_earlier_one": {
+      "defect": "Two transactions at one time are taken in either order.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/order_step.rs",
+          "find": "return event.1 < previous.1;",
+          "replace": "return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/order_step.rs",
+          "function": "follows",
           "category": "postcondition not satisfied"
         }
       ]

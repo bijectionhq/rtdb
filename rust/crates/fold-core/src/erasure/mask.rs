@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, held_step::Held, mask_step::Slot, posting_step::{Posting, under_erase}};
+use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, held_step::Held, mark_step::{EraseMark, takes_effect_at}, mask_step::{Slot, reaches}, posting_step::{Posting, under_erase}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -84,7 +84,9 @@ impl ErasedSubjects {
     /// What replaces the version of `iid` in `table` at `system_from` and event ordinal `ordinal`, where the erase
     /// reaches it.
     pub fn slot(&self, table: &TableRef, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
-        if self.of(table).and_then(|subjects| subjects.get(&iid)).is_some_and(|erased| (system_from, version, ordinal) <= (self.t_e, self.version, *erased)) {
+        if self.of(table).and_then(|subjects| subjects.get(&iid)).is_some_and(|erased| {
+            EraseMark { time: self.t_e, version: self.version, ordinal: *erased }.covers(system_from, version, ordinal)
+        }) {
             return Some(Slot::Erased);
         }
         let version = EraseMark { time: system_from, version, ordinal };
@@ -324,20 +326,6 @@ pub struct ErasedIids {
     taken: BTreeMap<Iid, Timestamp>,
 }
 
-/// Where an erase sits in its database's event order, `(system time, version, ordinal)` compared lexicographically: it covers
-/// every version at or below it, so a put later in the same system time re-inserts its entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub struct EraseMark {
-    pub time: Timestamp,
-    pub version: u64,
-    pub ordinal: u64,
-}
-
-impl EraseMark {
-    /// Whether this erase covers a version at `system_from` with event ordinal `ordinal`.
-    pub fn covers(self, system_from: Timestamp, version: u64, ordinal: u64) -> bool { (system_from, version, ordinal) <= (self.time, self.version, self.ordinal) }
-}
-
 /// What a page whose key is lost holds, as its unsealed summary bounds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MissingPage {
@@ -421,10 +409,9 @@ impl ErasedIids {
     }
 
     /// Whether an erase above `cut` can have taken a version that `iid` had at `cut`. An erase of the whole row names no
-    /// version, so one that never stood there counts too. The mark of an erase that this history reflects ends just before the
-    /// version that reflects it, with every ordinal.
+    /// version, so one that never stood there counts too.
     pub fn erased_since(&self, iid: Iid, cut: u64) -> bool {
-        self.erased.get(&iid).is_some_and(|mark| mark.version > cut || mark.version == cut && mark.ordinal == u64::MAX)
+        self.erased.get(&iid).is_some_and(|mark| mark.is_since(cut))
             || self.versions_of(iid).any(|(source, admitted)| source.version <= cut && admitted > cut)
     }
 
@@ -638,19 +625,11 @@ impl LineageErasures {
                                 }
                                 Posting::Hidden => {}
                             }
-                            let mark = if common.is_some_and(|through| boundary.version.0 <= through) {
-                                EraseMark { time, version: boundary.version.0, ordinal: *ordinal }
-                            } else if let Some(at) = reflection(boundary.issuer, boundary.version.0) {
-                                if let Some(previous) = at.0.checked_sub(1) {
-                                    EraseMark { time, version: previous, ordinal: u64::MAX }
-                                } else {
-                                    let Some(previous) = time.0.checked_sub(1) else { continue };
-                                    EraseMark { time: Timestamp(previous), version: u64::MAX, ordinal: u64::MAX }
-                                }
-                            } else {
-                                EraseMark { time, version: u64::MAX, ordinal: u64::MAX }
-                            };
-                            masks.erase_through(iid, mark);
+                            let here = common.is_some_and(|through| boundary.version.0 <= through);
+                            let reflected = reflection(boundary.issuer, boundary.version.0).map(|at| at.0);
+                            if let Some(mark) = EraseMark::of_row(time, boundary.version.0, *ordinal, here, reflected) {
+                                masks.erase_through(iid, mark);
+                            }
                         }
                         LedgerTarget::Exact(exact) => {
                             for &source in exact.iter().filter(|source| common.is_some_and(|through| source.version <= through)) {
@@ -665,9 +644,8 @@ impl LineageErasures {
         next.projected = Some(Arc::new(tables));
         next.projected_entries = Some(Arc::new(self.entries.iter().map(|&(issuer, version)| {
             let shared = if issuer == receiving { Some(u64::MAX) } else { shared_prefix(issuer) };
-            let below = if shared.is_some_and(|through| version.0 <= through) { version.0 } else {
-                reflection(issuer, version.0).map_or(u64::MAX, |at| at.0)
-            };
+            let here = shared.is_some_and(|through| version.0 <= through);
+            let below = takes_effect_at(version.0, here, reflection(issuer, version.0).map(|at| at.0));
             ((issuer, version), Standing { below, shared })
         }).collect()));
         Cow::Owned(next)
@@ -1144,16 +1122,11 @@ impl LineageErasures {
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
     /// `ancestors` is that ancestor's: the ledger it owes an entry to was read through `at`.
     pub fn hold_erase_at(&self, ancestors: &[Ancestor], at: u64) -> bool {
-        let mut owner = None;
-        for ancestor in ancestors {
-            if at > ancestor.forked_at { break; }
-            owner = Some(ancestor.database_id);
-        }
-        let through = match owner {
+        let through = match Ancestor::holder(ancestors, at).and_then(|owner| ancestors.get(owner)) {
             None => self.own_read_through,
-            Some(database) => self.read_through.get(&database).copied(),
+            Some(owner) => self.read_through.get(&owner.database_id).copied(),
         };
-        through.is_some_and(|through| through >= at)
+        reaches(through, Some(at))
     }
 
     /// Whether all loaded ancestor ledgers were folded into a durable derivative.

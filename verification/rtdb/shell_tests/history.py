@@ -1270,7 +1270,7 @@ class HistoryShellTests(ShellCase):
     def test_captured_sources_resolve_ledger_identity_and_ties_on_the_receiving_history(self):
         for law, original, replacements in (
             ("a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie",
-             "at.0.checked_sub(1)", ("Some(at.0)", "Some(boundary.version.0)")),
+             "reflection(boundary.issuer, boundary.version.0).map(|at| at.0);", ("Some(boundary.version.0);", "None;")),
             ("only exact sources in the common prefix enter the projected mask",
              "common.is_some_and(|through| source.version <= through)", ("true", "common.is_some_and(|through| source.version < through)")),
             ("a captured head binds ledger masks when it changes snapshot or fold metadata",
@@ -1290,7 +1290,7 @@ class HistoryShellTests(ShellCase):
             ("the owed entry names the staged erase events with their ordinals",
              "let erased = write.erases()?;", ("let erased = Vec::new();",)),
             ("the erase pass slots a version only through its subject's erase ordinal",
-             "(system_from, version, ordinal) <= (self.t_e, self.version, *erased)", ("system_from <= self.t_e",)),
+             "EraseMark { time: self.t_e, version: self.version, ordinal: *erased }.covers(system_from, version, ordinal)", ("system_from <= self.t_e",)),
             ("the erase pass slots a version only through its subject's erase ordinal",
              "versions.contains(&version)", ("!versions.is_empty()",)),
             ("the erase pass patches each block through the erase's own subject slots",
@@ -1353,14 +1353,6 @@ class HistoryShellTests(ShellCase):
              "                for page in overlay.values() { patched_by.insert(patching_erase(page.patch.as_str())?); }\n", ("",)),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, mutants)
-
-    def test_the_mask_uses_both_coordinates_and_includes_the_erase_boundary(self):
-        includes = "(system_from, version, ordinal) <= (self.time, self.version, self.ordinal)"
-        self.check_rejected_replacements(
-            "captured-erasure", "an erase covers a version through its event coordinate",
-            includes, (includes.replace("<=", "<"), "system_from <= self.time",
-                       "(system_from, ordinal) <= (self.time, self.ordinal)"),
-        )
 
     def test_every_stored_frame_has_a_bounded_overhead(self):
         shell = "frame-overhead"
@@ -1694,7 +1686,7 @@ class HistoryShellTests(ShellCase):
             ("an exact ledger mask matches only a source version on the issuer's common history",
              "shares_source && versions.binary_search(&source).is_ok()", ("versions.binary_search(&source).is_ok()",)),
             ("the receiving version orders a tied whole erase after a divergent source arm",
-             "source.version < at.0", ("source.version <= at.0", "source.version < boundary.version.0")),
+             "self.erase_on_history(issuer, position).map(|at| at.0)", ("Some(position)", "None")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
              "entry_after(since.0, erase_position(meta, issuer, position))",
              ("position > since.0", "erase_position(meta, issuer, position).is_some_and(|at| at > since.0)")),
@@ -2059,7 +2051,8 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(name, law, original, (mutant,))
         for law, original, mutant in (
             ("at tied event times the transaction version precedes the duplicate ordinal check",
-             "bucket < previous_bucket", "ordinal < previous_ordinal"),
+             "(time.0, bucket, ordinal), (previous.0, previous_bucket, previous_ordinal)",
+             "(time.0, 0, ordinal), (previous.0, 0, previous_ordinal)"),
             ("at tied event times the transaction version precedes the duplicate ordinal check",
              "entity.last = last;", "entity.last = (last.0, (0, last.1.1));"),
             ("positioned buckets start strictly above unpositioned commits",

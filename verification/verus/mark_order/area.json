@@ -1,0 +1,177 @@
+{
+  "summary": "Which versions of a row an erase of the whole row takes. A history that shares the erase takes it at its own place, any other one where a record of its own first reflected it, and before that at every version of its time.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+  ],
+  "required_functions": {
+    "proof::mark_step::EraseMark::of_row": "rust/crates/fold-core/src/erasure/mark_step.rs",
+    "proof::mark_step::EraseMark::covers": "rust/crates/fold-core/src/erasure/mark_step.rs",
+    "proof::mark_step::EraseMark::is_since": "rust/crates/fold-core/src/erasure/mark_step.rs",
+    "proof::mark_step::takes_effect_at": "rust/crates/fold-core/src/erasure/mark_step.rs",
+    "proof::laws::only_what_stood_before_the_erase_is_taken": "verification/verus/mark_order/laws.rs",
+    "proof::laws::the_place_tells_what_a_cut_had_not_seen": "verification/verus/mark_order/laws.rs"
+  },
+  "controls": {
+    "an_erase_misses_its_own_last_version": {
+      "defect": "The version at the very place of the erase is shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "\n        ordinal <= self.ordinal\n",
+          "replace": "\n        ordinal < self.ordinal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reflecting_record_loses_its_own_row": {
+      "defect": "A row that the reflecting record itself wrote is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "version: at - 1,",
+          "replace": "version: at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_not_yet_reflected_goes_by_a_foreign_version": {
+      "defect": "An erase that no record reflected is placed by its version on another line, so versions above that number are shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "None => Some(Self { time: t_e, version: u64::MAX,",
+          "replace": "None => Some(Self { time: t_e, version: position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_erase_takes_its_whole_record": {
+      "defect": "An erase takes what its own record wrote after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "version: position, ordinal: last",
+          "replace": "version: position, ordinal: u64::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_reflected_at_the_start_takes_nothing": {
+      "defect": "An erase that the first version reflects takes no older version either.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "} else if t_e.0 > i64::MIN {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reflected_erase_is_told_as_seen": {
+      "defect": "An erase that took effect right above the cut counts as seen by it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "\n        self.version > cut || (self.version == cut && self.ordinal == u64::MAX)\n",
+          "replace": "\n        self.version > cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "function": "is_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_takes_effect_at_a_foreign_version": {
+      "defect": "What an erase of another line closes is judged by its version there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "        Some(at) => at,\n",
+          "replace": "        Some(_) => position,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "function": "takes_effect_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_reflection": {
+      "defect": "The law places every erase as not yet reflected.",
+      "mutate": [
+        {
+          "file": "verification/verus/mark_order/laws.rs",
+          "find": "EraseMark::of_row(t_e, position, last, here, reflected);\n    let taken",
+          "replace": "EraseMark::of_row(t_e, position, last, here, None);\n    let taken"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_order/laws.rs",
+          "function": "only_what_stood_before_the_erase_is_taken",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_asks_about_another_cut": {
+      "defect": "The law asks about the place of the erase itself and not about the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/mark_order/laws.rs",
+          "find": "mark.is_since(cut)",
+          "replace": "mark.is_since(effect)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_order/laws.rs",
+          "function": "the_place_tells_what_a_cut_had_not_seen",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

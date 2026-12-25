@@ -234,7 +234,7 @@
         "rust/crates/fold-core/src/temporal/mod.rs"
       ],
       "require": {
-        "at tied event times the transaction version precedes the duplicate ordinal check": "(?s)let \\(previous, \\(previous_bucket, previous_ordinal\\)\\) = entity\\.last;.*?let \\(time, \\(bucket, ordinal\\)\\) = header\\.precedence\\(\\);\\s*if time == previous && bucket != previous_bucket \\{\\s*bucket < previous_bucket\\s*\\} else \\{\\s*order_step::precedes\\(time\\.0, ordinal, previous\\.0, previous_ordinal\\).*?let last = header\\.precedence\\(\\);.*?entity\\.last = last;"
+        "at tied event times the transaction version precedes the duplicate ordinal check": "(?s)let \\(previous, \\(previous_bucket, previous_ordinal\\)\\) = entity\\.last;.*?let \\(time, \\(bucket, ordinal\\)\\) = header\\.precedence\\(\\);\\s*order_step::follows\\(\\(time\\.0, bucket, ordinal\\), \\(previous\\.0, previous_bucket, previous_ordinal\\)\\).*?let last = header\\.precedence\\(\\);.*?entity\\.last = last;"
       }
     },
     {
@@ -349,8 +349,8 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "an exact ledger mask matches only a source version on the issuer's common history": "(?s)let shares_source = self\\.contains_origin\\(Basis::new\\(boundary\\.issuer, source\\.version\\)\\);.*?\\(shares_source && versions\\.binary_search\\(&source\\)\\.is_ok\\(\\)\\)\\.then_some\\(Slot::Tombstone\\)",
-        "the receiving version orders a tied whole erase after a divergent source arm": "(?s)source\\.time < boundary\\.time \\|\\| \\(source\\.time == boundary\\.time\\s*&& self\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| source\\.version < at\\.0\\)\\)"
+        "an exact ledger mask matches only a source version on the issuer's common history": "(?s)let shares_source = self\\.contains_origin\\(Basis::new\\(issuer, source\\.version\\)\\);.*?\\(shares_source && versions\\.binary_search\\(&source\\)\\.is_ok\\(\\)\\)\\.then_some\\(Slot::Tombstone\\)",
+        "the receiving version orders a tied whole erase after a divergent source arm": "(?s)let here = self\\.contains_origin\\(Basis::new\\(issuer, position\\)\\);\\s*let reflected = self\\.erase_on_history\\(issuer, position\\)\\.map\\(\\|at\\| at\\.0\\);\\s*EraseMark::of_row\\(boundary\\.time, position, \\*ordinal, here, reflected\\)\\s*\\.is_some_and\\(\\|mark\\| mark\\.covers\\(source\\.time, source\\.version, source\\.ordinal\\)\\)\\.then_some\\(Slot::Erased\\)"
       }
     },
     {

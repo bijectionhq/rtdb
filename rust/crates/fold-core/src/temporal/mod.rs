@@ -196,11 +196,7 @@ impl<C> CalculatorState<C> {
             let (previous, (previous_bucket, previous_ordinal)) = entity.last;
             let ordered = if self.basis.is_some() {
                 let (time, (bucket, ordinal)) = header.precedence();
-                if time == previous && bucket != previous_bucket {
-                    bucket < previous_bucket
-                } else {
-                    order_step::precedes(time.0, ordinal, previous.0, previous_ordinal)
-                }
+                order_step::follows((time.0, bucket, ordinal), (previous.0, previous_bucket, previous_ordinal))
             } else {
                 header.system_from <= previous
             };

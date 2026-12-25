@@ -653,19 +653,17 @@ impl DbHead {
     ) -> Option<rtdb_fold_core::erasure::Slot> {
         use rtdb_fold_core::erasure::{EraseMark, LedgerTarget, Slot};
 
-        let shares_source = self.contains_origin(Basis::new(boundary.issuer, source.version));
+        let (issuer, position) = (boundary.issuer, boundary.version.0);
         match &boundary.target {
-            LedgerTarget::Exact(versions) =>
-                (shares_source && versions.binary_search(&source).is_ok()).then_some(Slot::Tombstone),
+            LedgerTarget::Exact(versions) => {
+                let shares_source = self.contains_origin(Basis::new(issuer, source.version));
+                (shares_source && versions.binary_search(&source).is_ok()).then_some(Slot::Tombstone)
+            }
             LedgerTarget::Whole { ordinal } => {
-                let covered = if shares_source {
-                    let through = EraseMark { time: boundary.time, version: boundary.version.0, ordinal: *ordinal };
-                    through.covers(source.time, source.version, source.ordinal)
-                } else {
-                    source.time < boundary.time || (source.time == boundary.time
-                        && self.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| source.version < at.0))
-                };
-                covered.then_some(Slot::Erased)
+                let here = self.contains_origin(Basis::new(issuer, position));
+                let reflected = self.erase_on_history(issuer, position).map(|at| at.0);
+                EraseMark::of_row(boundary.time, position, *ordinal, here, reflected)
+                    .is_some_and(|mark| mark.covers(source.time, source.version, source.ordinal)).then_some(Slot::Erased)
             }
         }
     }

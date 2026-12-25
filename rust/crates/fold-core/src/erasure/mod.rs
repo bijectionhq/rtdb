@@ -10,6 +10,8 @@ mod held_step;
 mod ledger_mark;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod left_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mark_step;
 mod mask;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mask_step;
@@ -21,7 +23,8 @@ pub use closed_runs::{ReadingPage, RunsOfUnits};
 pub use closes_step::Closes;
 pub use held_step::Held;
 pub use ledger_mark::{LedgerMark, admit_publication};
-pub use mask::{EraseMark, ErasedIids, ErasedSubjects, FamilyErase, LedgerBoundary, LedgerTarget, LeftInLedger, LineageErasures, MissingPage, ResolutionParts, RowBoundaries};
+pub use mark_step::EraseMark;
+pub use mask::{ErasedIids, ErasedSubjects, FamilyErase, LedgerBoundary, LedgerTarget, LeftInLedger, LineageErasures, MissingPage, ResolutionParts, RowBoundaries};
 pub use mask_step::{EventMask, PublicationAdmission, Slot};
 pub use policy::{
     ERASE_REWRITE_BOUND, ERASE_REWRITE_THROUGHPUT, ERASE_WINDOW, EraseBasis, EraseInflight, ErasurePolicy,
