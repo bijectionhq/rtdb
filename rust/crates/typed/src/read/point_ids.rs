@@ -140,7 +140,7 @@ fn bound(term: &Filter, least: bool) -> Option<&Vec<u8>> {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out matches Some(id) ==> forall|row: spec_fn(Column) -> Value| #[trigger] holds_all_rows(terms@, seq![id], row),
 ))]
-fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
+pub(crate) fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
     let mut at = 0usize;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant at <= terms@.len(),

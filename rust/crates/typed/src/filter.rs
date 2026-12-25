@@ -498,13 +498,7 @@ impl Filter {
     /// The one id that `terms` leave together: from an id on, and below that id followed by a zero byte. No other id lies
     /// between the two in the order of ids.
     pub(crate) fn only_id(terms: &[Self]) -> Option<&[u8]> {
-        terms.iter().find_map(|term| {
-            let Self::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(id) } = term else { return None };
-            let end = crate::key_walk::after_row(id);
-            terms.iter().any(|term| {
-                matches!(term, Self::Compare { column: Column::Id, op: Compare::Lt, value: Value::Id(below) } if *below == end)
-            }).then_some(id.as_slice())
-        })
+        crate::read::point_ids::one_id(terms).map(Vec::as_slice)
     }
 
     /// The ids a filter pins its rows to, when its top-level conjunction tests `_id` for equality or membership, or bounds
