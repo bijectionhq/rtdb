@@ -3796,7 +3796,7 @@ pub(super) mod publication_tests {
 
         let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(position)).await.unwrap();
         let birth = parked.forks()
-            .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+            .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
         cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
 

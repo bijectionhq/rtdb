@@ -5,7 +5,7 @@ use rtdb_cell_records::records::NamedRecord;
 use rtdb_fold_persisted::durable_roots::birth_object;
 use rtdb_index::lifecycle::StageLease;
 use rtdb_history::{
-    lineage::{Audience, BirthStatement, BirthTerms, ForkPoint},
+    lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms, ForkPoint},
     row_deadline::{Armed, Edit, RowAddress, Slot, continued_deadline_event_id},
 };
 use rtdb_keys::family_head::recovery::{RecoveryImage as _, replaced::{ReplacedRegion, ReplacedRegions}};
@@ -130,7 +130,7 @@ impl Timed {
     }
 }
 
-fn terms() -> BirthTerms { BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed) }
+fn terms() -> BirthTerms { BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])) }
 
 fn table() -> TableName { TableName::new("app", "bytes").unwrap() }
 

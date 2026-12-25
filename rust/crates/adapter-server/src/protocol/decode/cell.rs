@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision, HoldStatement, RestoreBasis, RestoreStatement}};
-use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass, ForkPurpose};
+use rtdb_history::lineage::{AdmittedDigest, BirthStatement, DatabaseClass, ForkPurpose};
 use rtdb_adapter_api::carried::{self, ForkForm, IdsForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_records::{
@@ -819,7 +819,7 @@ pub struct DecodedFork {
     /// `None` repeats the parent's.
     pub statement: Option<BirthStatement>,
     /// `None` is for the parent's audience.
-    pub audience: Option<AudienceDigest>,
+    pub audience: Option<AdmittedDigest>,
     pub purpose: ForkPurpose,
 }
 
@@ -861,7 +861,7 @@ impl DecodedFork {
             BirthStatement::from_slice(sent).ok_or_else(|| invalid_request_status(STATEMENT_REQUIRED))
         }).transpose()?;
         let audience = limit_of("fork.bound_to", audience).map_err(field_refused)?.map(|sent| {
-            <[u8; 32]>::try_from(sent).map(AudienceDigest::new)
+            <[u8; 32]>::try_from(sent).map(AdmittedDigest::new)
                 .map_err(|_| invalid_request_status("an audience digest is exactly 32 bytes"))
         }).transpose()?;
         Ok(Self {
@@ -1430,7 +1430,7 @@ mod tests {
         assert_eq!(decoded.feed_key, b"fork-feed");
         assert_eq!((decoded.statement, decoded.audience), (None, None), "the parent's terms are repeated");
         let bound = |sent: Bytes| DecodedFork::decode(&proto::ForkRequest { bound_to: Some(proto::fork_request::BoundTo::Audience(sent)), ..request.clone() });
-        assert_eq!(bound(Bytes::from_static(&[0x5c; 32])).unwrap().audience, Some(AudienceDigest::new([0x5c; 32])));
+        assert_eq!(bound(Bytes::from_static(&[0x5c; 32])).unwrap().audience, Some(AdmittedDigest::new([0x5c; 32])));
         for sent in [Bytes::new(), Bytes::from_static(&[1; 31]), Bytes::from_static(&[1; 33])] {
             assert!(bound(sent).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "a malformed digest never reads as absent");
         }

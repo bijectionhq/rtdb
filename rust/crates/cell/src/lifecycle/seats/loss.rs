@@ -401,7 +401,7 @@ pub(super) mod tests {
 
         let db = Db(uuid::Uuid::from_u128(1));
         let store = rtdb_unit_store::memory::writer();
-        let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+        let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
         put_birth_root(store.as_ref(), db.0, &ColdImage::empty(DEFAULT_HISTORY_WINDOW, terms).unwrap(), None).await.unwrap();
         refuse_stored_end(store.as_ref(), db, Lsn(7)).await.unwrap();
 

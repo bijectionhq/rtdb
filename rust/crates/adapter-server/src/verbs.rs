@@ -1113,10 +1113,11 @@ pub async fn serving_scope(
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
     let mut reply = match backend.opened_scope(database).await {
-        Ok(OpenedScope { scope, class, birth }) => {
+        Ok(OpenedScope { scope, class, birth, audience_salt }) => {
             fields::serving_scope_reply(Some(&scope), &database_id)?;
             proto::ServingScopeReply {
                 database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth,
+                audience_salt,
             }
         }
         Err(reason) => directory::refused_scope(database_id, Verb::ServingScope, reason),
@@ -1269,6 +1270,7 @@ pub async fn confirm_scopes(
                     fields::serving_scope_reply(Some(&scope), &database_id)?;
                     proto::ServingScopeReply {
                         database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth: None,
+                        audience_salt: None,
                     }
                 }
                 Err(reason) => directory::refused_scope(database_id, Verb::ConfirmScopes, reason),
@@ -1605,6 +1607,7 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
                 sealed: request.parent_seal,
                 scope: Some(forked.scope),
                 birth: Some(forked.birth),
+                audience_salt: forked.audience_salt,
             })
         }
         Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),

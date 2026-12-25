@@ -325,6 +325,7 @@ pub(crate) struct OpenedScope {
     pub(crate) class: proto::DatabaseClass,
     /// Absent until the birth is published.
     pub(crate) birth: Option<proto::BirthEvidence>,
+    pub(crate) audience_salt: Option<Bytes>,
 }
 
 /// [`NodeHeads`] for one authenticated principal.
@@ -584,7 +585,8 @@ impl BoundHeads {
         let (admitted, scope) = self.admitted_scope(database).await?;
         let (binding, birth) = self.heads.access.signed_binding(&scope.pool, admitted).await.map_err(|error| refusal(&error))?;
         let birth = birth.as_ref().map(crate::protocol::seal_evidence::birth_evidence).transpose().map_err(|error| refusal(&error))?;
-        Ok(OpenedScope { scope, class: class_wire(binding.birth.class), birth })
+        let audience_salt = birth.as_ref().and(binding.birth.audience_salt).map(|salt| Bytes::copy_from_slice(&salt.bytes()));
+        Ok(OpenedScope { scope, class: class_wire(binding.birth.class), birth, audience_salt })
     }
 
     pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {

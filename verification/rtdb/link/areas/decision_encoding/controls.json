@@ -77,6 +77,13 @@
     "theorem": "link_restricted_layout"
   },
   {
+    "name": "audience_before_salt",
+    "file": "rust/crates/history/src/lineage/audience/layout.rs",
+    "find": "    salt + hidden\n",
+    "replace": "    hidden + salt\n",
+    "theorem": "link_salted_layout"
+  },
+  {
     "name": "key_tagged_as_oidc",
     "file": "rust/crates/domain/src/tenant/layout.rs",
     "find": "tagged_layout(2u8, framed_layout(cell) + digest)",

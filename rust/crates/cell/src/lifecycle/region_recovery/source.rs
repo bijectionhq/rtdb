@@ -96,7 +96,8 @@ impl WriterImageSource {
         };
         let statement = binding.birth.statement
             .ok_or_else(|| fault("A barrier database's birth record names no birth statement"))?;
-        Ok(ImageBirth { realm, class, access, statement })
+        let audience_salt = binding.birth.salt(Db(database))?;
+        Ok(ImageBirth { realm, class, access, statement, audience_salt })
     }
 
     /// The family founder's stale-work bound under this Cell's verified founder entry, by the witness-certified founder.

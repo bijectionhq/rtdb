@@ -1796,12 +1796,13 @@ rule BirthStatesItsStatement {
 }
 
 rule BirthSignsItsAudience {
-    -- Every signed birth carries a digest of the database's audience and explicit ceilings.
+    -- Every signed birth carries a digest of the database's audience and explicit ceilings, under a salt that only the birth record and a reply that opens the database tell.
     -- RTDB computes it from the access it stores; only a two-phase fork states it, because its birth is signed before Attach.
     when: DatabaseBorn(db, statement)
 
     ensures:
         db.audience_digest = digest(db.audience, db.ceilings)
+        db.birth.audience = salted(db.audience_digest, db.audience_salt)
 }
 
 rule ForkStatesItsAudience {
@@ -1831,7 +1832,7 @@ rule ForkKeepsItsParentsWindow {
 }
 
 rule AttachBindsTheSignedAudience {
-    -- Attach refuses ForkAudience for an audience whose digest is not the one the fork's birth signed.
+    -- Attach refuses ForkAudience for an audience whose digest is not the one the fork's birth signed under its salt.
     when: ForkAttached(source, child, audience, ceilings)
     requires: digest(audience, ceilings) = child.audience_digest
 
@@ -1841,12 +1842,12 @@ rule AttachBindsTheSignedAudience {
 }
 
 rule OpeningProvesTheAudience {
-    -- ServingScope answers the signed birth, which carries the digest of the audience, and never the audience itself.
+    -- ServingScope answers the signed birth, which carries the salted digest of the audience, and the salt, and never the audience itself.
     -- An opener that knows whom the database should admit computes that digest and refuses a birth with another one.
     when: ServingScopeAnswered(db, reply)
 
     ensures:
-        reply.birth.audience_digest = digest(db.audience, db.ceilings)
+        reply.birth.audience = salted(digest(db.audience, db.ceilings), reply.audience_salt)
 }
 
 rule AudienceIsFixedAtBirth {

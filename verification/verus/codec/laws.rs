@@ -451,15 +451,15 @@ fn writer_receipt(
 
 }
 
-use crate::statement::{AudienceDigest, BirthStatement, BirthTerms};
+use crate::statement::{AdmittedDigest, AdmittedTerms, BirthStatement};
 
 verus! {
 
-/// Lean `RTDB.Cell.FixedAudience.{prepared_statement, step_sound}` over the two calls a fork meets: the preparation signs
+/// Lean `RTDB.Cell.FixedAudience.{prepared_statement, step_sound}` over the two calls a fork meets: the preparation keeps
 /// `child`, and Attach then judges the digest of the audience it is asked to bind. A published fork therefore admits the
-/// audience its birth signed, with its parent's statement for its parent's audience and a sent one for another.
+/// audience it was prepared for, with its parent's statement for its parent's audience and a sent one for another.
 pub fn fork_terms(
-    parent: BirthTerms, sent: Option<BirthStatement>, stated: Option<AudienceDigest>, bound: AudienceDigest,
+    parent: AdmittedTerms, sent: Option<BirthStatement>, stated: Option<AdmittedDigest>, bound: AdmittedDigest,
 ) {
     if let Some(child) = parent.fork(sent, stated) {
         if child.audience.admits(bound) {

@@ -1395,8 +1395,9 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     let control = founder_control().await;
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
+    let salt = founder.birth_salt().unwrap();
     acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() },
-        rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(test_birth_access(&acts.cell, "alice").audience()), BirthAdmission::Fresh).await.unwrap();
+        rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(test_birth_access(&acts.cell, "alice").audience(), salt), BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
@@ -2758,7 +2759,7 @@ async fn a_move_and_a_declared_loss_settle_the_restore_another_caller_left() {
 /// A terminal seal and both kinds of fork read the head that a restore hides. Each ends the restore before that.
 #[tokio::test]
 async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
-    use rtdb_history::lineage::{Audience, BirthStatement};
+    use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
 
     let (db, child) = (Db(Uuid::from_u128(106)), Db(Uuid::from_u128(107)));
     let statement = BirthStatement::new([0x5a; 32]).unwrap();
@@ -2784,7 +2785,7 @@ async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
     *trace.lost_restore_keepers.lock() = vec![8, 9];
     let prepared = || super::PreparedFork {
         custody_edep: None, parent: db, cut: TerminalCut { position: 6, time_micros: None }, evidence: Vec::new(), filter: None,
-        feed_key: b"orders".to_vec(), terms: statement.over(Audience::Closed), window: None, expires_at: 1,
+        feed_key: b"orders".to_vec(), admitted: statement.admitting(Audience::Closed), salt: AudienceSalt::new([0x5c; 32]), window: None, expires_at: 1,
         purpose: super::ForkPurpose::Branch,
     };
     acts.prepare_fork(child, prepared()).await.unwrap_err();

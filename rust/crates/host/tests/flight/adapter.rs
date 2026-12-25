@@ -1596,7 +1596,7 @@ mod pool_desk {
             header: FrameHeader::Genesis { segment: genesis.id(),
                 coordinates: Default::default(),
                 digest: [3; 32],
-                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) },
+                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
             },
             record_leaf: [5; 32],
         };

@@ -31,6 +31,10 @@ message ServingScopeReply {
   // The signed birth whose header binds that class. ServingScope sends it once the birth is published.
   // ConfirmScopes omits it: a caller verifies the immutable class when it opens the database.
   BirthEvidence birth = 5;
+  // The 32-byte salt under which that birth signs the digest of its audience, present exactly with the birth. The
+  // birth signs SHA-256("rtdb-birth-audience-salted-v1\0" || salt || the digest of audience.rs). Whoever has the salt
+  // can test guesses of the audience, so keep it from anybody who does not open the database.
+  optional bytes audience_salt = 6;
 }
 
 // WriterContinuation: whether the writer that serves a database now continues the one that the caller knew.

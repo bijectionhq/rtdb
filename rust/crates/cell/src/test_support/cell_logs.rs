@@ -200,7 +200,7 @@ impl CellLogs {
     /// Creates `db_id`'s head, born `Cold` on the empty root keeping `window`, as its creator does: its root object
     /// first, then its head.
     pub async fn create_windowed(&self, db_id: Uuid, window: std::time::Duration) -> Result<Versioned<Head>> {
-        self.bear(db_id, &ColdImage::empty(window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed))?).await
+        self.bear(db_id, &ColdImage::empty(window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?).await
     }
 
     /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
@@ -222,7 +222,7 @@ impl CellLogs {
         let frontier = source.root_publish.frontier;
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
-        let fork = ForkRoot { parent, at, frontier, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time: rtdb_value::timestamp::Timestamp(0), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None };
+        let fork = ForkRoot { parent, at, frontier, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time: rtdb_value::timestamp::Timestamp(0), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
         rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
         self.observer(child).adopt_fork(cold.root.clone(), basis).await.map_err(write_anomaly)?;

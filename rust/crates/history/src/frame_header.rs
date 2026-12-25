@@ -426,12 +426,12 @@ mod tests {
     use uuid::Uuid;
 
     fn created() -> Birth {
-        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed) }
+        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) }
     }
 
     fn forked(position: u64, time: Timestamp, filter: Option<FilterDigest>) -> Birth {
         let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], position), system_time: time }, filter };
-        Birth::Forked(ForkedBirth::new(DatabaseId([2; 16]), ForkOrigin::Branch { from: point }, crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed)).unwrap())
+        Birth::Forked(ForkedBirth::new(DatabaseId([2; 16]), ForkOrigin::Branch { from: point }, crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32]))).unwrap())
     }
 
     const FLAGS: usize = 2 + 16 + 32;
@@ -559,11 +559,11 @@ mod tests {
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
-        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed) };
+        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) };
         assert_ne!(genesis(edited, FrameCoordinates::default()).commitment(&leaf).unwrap(), commit);
         for invalid in [
-            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed) },
-            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed) },
+            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
+            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
         ] {
             let bad = genesis(invalid, FrameCoordinates::default());
             assert_eq!(bad.encode().unwrap_err().code.name, "rtdb.adapter/frame-header");
@@ -574,7 +574,7 @@ mod tests {
     fn loss_birth_round_trips_without_an_invented_start_point() {
         let child = DatabaseId([2; 16]);
         let origin = ForkOrigin::SucceedsLoss { lost: DatabaseId([1; 16]), start: LossStart::Empty };
-        let birth = Birth::Forked(ForkedBirth::new(child, origin, crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed)).unwrap());
+        let birth = Birth::Forked(ForkedBirth::new(child, origin, crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32]))).unwrap());
         let header = genesis(birth, FrameCoordinates::default());
         let mut bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
@@ -855,7 +855,7 @@ mod tests {
     fn frame_opening_decodes_each_header_variant_at_its_own_minimum_and_refuses_the_other() {
         let genesis_opening = FrameOpening {
             header: genesis(
-                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed) },
+                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
                 FrameCoordinates::default(),
             ),
             record_leaf: [4; 32],

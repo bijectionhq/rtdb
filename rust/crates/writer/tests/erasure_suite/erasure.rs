@@ -2275,7 +2275,7 @@ async fn an_erase_waits_for_the_selection_of_a_sleeping_filtered_fork_and_destro
     use rtdb_erasure::{FrameStanding, FramesHeld};
     use rtdb_fold_persisted::durable_roots::{put_birth_root, staged_selection::StagedSelection};
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
-    use rtdb_history::{fork_filter::ForkFilter, lineage::{Audience, BirthStatement}};
+    use rtdb_history::{fork_filter::ForkFilter, lineage::{Audience, AudienceSalt, BirthStatement}};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -2287,7 +2287,7 @@ async fn an_erase_waits_for_the_selection_of_a_sleeping_filtered_fork_and_destro
     for child in [CHILD, SIBLING] {
         let origin = parent.fork_root(child, ForkFrom::Head).await.unwrap();
         let cut = parent.confirmed_head().await.unwrap().cut();
-        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
+        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
         let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, terms).await.unwrap();
         put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
         cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();

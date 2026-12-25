@@ -689,6 +689,7 @@ mod seal_terminal_tests {
                 fork.parent_cut.as_ref().unwrap().position, Some(10),
                 Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
             ),
+            audience_salt: None,
         };
         let requested = fork(3, exact.clone());
         let receipt = reply(&requested);

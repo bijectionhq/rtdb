@@ -1534,7 +1534,7 @@ mod tests {
         let writer = WriterSegment::decode(database, segment.0.to_be_bytes(), &genesis.bytes()).unwrap();
         let birth = FrameHeader::Genesis {
             segment,
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
             coordinates: FrameCoordinates::default(),
             digest: [0x88; 32],
         };

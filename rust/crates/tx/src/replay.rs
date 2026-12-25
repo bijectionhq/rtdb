@@ -3395,7 +3395,7 @@ mod stream_index_tests {
         let child = Uuid::from_u128(1);
         let source = Uuid::from_u128(2);
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
-        let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut, filter: None }, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed))?;
+        let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut, filter: None }, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
         let origin = birth.import_cut().unwrap();
         let image = birth::Image {
             at: 0, digest: Some([8; 32]), child: child.into_bytes(), lost: Some(source.into_bytes()),
@@ -3613,7 +3613,7 @@ mod stream_index_tests {
         let (root, sealed) = roots::write_root(&image, parent_head.catalog(), root_lsn, &catalogs.store).await.unwrap();
         let window = meta.readable_window();
         let store = catalogs.store.as_ref();
-        put_birth_root(store, parent, &ColdImage::empty(window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap(), None).await.unwrap();
+        put_birth_root(store, parent, &ColdImage::empty(window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap(), None).await.unwrap();
         let through = Lsn(root_lsn.0);
         let last_masking = Lsn(0);
         let signer = Signer::from_seed(&[1; 32]);
@@ -3647,7 +3647,7 @@ mod stream_index_tests {
         assert_eq!(records.cover_boundary(parent, author, registered, &checkpoint).await.unwrap(), Some(registered));
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, frontier: parent_version, root: root.digest, cut: ForkCut::Head,
-            depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
+            depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             filtered: None, shared: None,
             owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         });
@@ -3661,7 +3661,7 @@ mod stream_index_tests {
             .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
         let entries = |version: Version, system_time: Timestamp| {
             let cut = TimedCut { basis: Cut::new(parent.into_bytes(), version.0), system_time };
-            let origin = ForkedBirth::new(child.into(), ForkOrigin::Branch { from: ForkPoint { cut, filter: None } }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
+            let origin = ForkedBirth::new(child.into(), ForkOrigin::Branch { from: ForkPoint { cut, filter: None } }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
             let (genesis, _) = ForkGenesis::encode(origin, ForkCatalog { through: root_lsn, root: root.digest, cap_time: None }, None).unwrap();
             Entry { epoch: WriterEpoch(2), witnessed: Vec::new(), fork: Some(genesis), coordinates, record: Record::Beacon, sections: sections.clone() }
         };

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{settlement::entry_settles, standing::ReceiptKey};
+use rtdb_history::lineage::AudienceSalt;
 use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -151,6 +152,10 @@ struct FounderRegister {
     /// it answers only then ([`ControlRecords::settle_founder`]).
     settled: bool,
     receipt_pool: Pool,
+    /// The salt under which the birth signs its audience. This entry is created once and before the birth, so every attempt
+    /// at one birth signs the same bytes. Absent at an inherited entry: an imported database keeps the salt of its source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    birth_salt: Option<AudienceSalt>,
     decisions: Vec<FounderDecision>,
 }
 
@@ -206,9 +211,15 @@ impl FounderDecision {
 pub struct OpenedFounder {
     authority: FounderAuthority,
     pool: Pool,
+    birth_salt: Option<AudienceSalt>,
 }
 
 impl OpenedFounder {
+    /// The salt that this entry drew for the birth.
+    pub fn birth_salt(&self) -> Result<AudienceSalt> {
+        self.birth_salt.ok_or_else(|| integrity("The founder entry drew no salt for a birth"))
+    }
+
     pub fn require_birth(&self, cell: &Cell, db: Db, pool: &Pool) -> Result<()> {
         if self.authority.cell().as_str() != cell.as_str() || self.authority.founder() != *db.0.as_bytes() || &self.pool != pool {
             return Err(integrity("The opened founder entry belongs to a different birth"));
@@ -356,6 +367,7 @@ impl ControlRecords {
             authority: SignedFounder::sign(&value, trust.current()?, control)?,
             settled: false,
             receipt_pool: pool.clone(),
+            birth_salt: Some(super::drawn_salt()),
             decisions: Vec::new(),
         };
         if let CasOutcome::Conflict = register.create(&key, &fresh).await? {
@@ -421,6 +433,7 @@ impl ControlRecords {
                     authority: SignedFounder::sign(&value, trust.current()?, control)?,
                     settled: false,
                     receipt_pool: pool.clone(),
+                    birth_salt: None,
                     decisions: Vec::new(),
                 };
                 if let CasOutcome::Applied(_) = register.create(&key, &fresh).await? {
@@ -484,7 +497,7 @@ impl ControlRecords {
         if &record.receipt_pool != pool {
             return Err(integrity("The founder authority belongs to a different commissioning pool"));
         }
-        Ok(OpenedFounder { authority: opened, pool: pool.clone() })
+        Ok(OpenedFounder { authority: opened, pool: pool.clone(), birth_salt: record.birth_salt })
     }
 
     /// Reads the current declaration of the founder named by a member's immutable birth record.

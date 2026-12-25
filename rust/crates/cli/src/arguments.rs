@@ -215,6 +215,8 @@ nothing. 10 the database lives, 11 the id was retired before any birth, 12 it en
 s3:GetObject on that key.\n\
 birth-look reads the same object with the same credentials and right, and prints the birth of the database as its first\n\
 writer signed it, and nothing else of the head: birth_evidence is the message rtdb.cell.v1.BirthEvidence in hexadecimal. It\n\
+names the parent of a fork with its cut and time, the feed key and the statement of the creator, and is meant for the operator\n\
+only: don't hand it on. It holds a salted digest of the audience and not the salt, so no guess can be tested with it. It\n\
 serves an operator of the storage domain who doesn't own the database. Check the signing keys before you rely on it. It exits\n\
 with 0 only for a signed birth, 10 no writer has signed one yet, 11 the id was retired before any birth, 13 the birth could\n\
 not be read, which says nothing, 1 the command itself failed.\n\

@@ -85,7 +85,7 @@ What it does not stop: whoever may write the registers bucket and is a node of t
 - RTDB is to ship the reader, because a second reader of the format would drift, and a wrong reading deletes for good. Its answers are "ended", "living", "never born" and "unreadable", and nothing unreadable is ever told as ended.
 - `rtdb head-look` makes this look, and `rtdb_head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
 - The tool runs the same code as a node, so it does not protect against a mistake in that code. It protects against a leaked key, a node with another state or build, and a wrong record.
-- `rtdb birth-look` reads the same object with the same right and prints the signed birth alone, as the message `rtdb.cell.v1.BirthEvidence`. An operator of the storage domain who does not own a database shows with it whose database an id is.
+- `rtdb birth-look` reads the same object with the same right and prints the signed birth alone, as the message `rtdb.cell.v1.BirthEvidence`. An operator of the storage domain who does not own a database shows with it whose database an id is. The output names the parent of a fork with its cut and time, the feed key and the statement of the creator, so it is for that operator only.
 - A head tells the kind of its End. It does not tell when a drop was admitted or whether it was ordered.
 - Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
 
@@ -108,7 +108,7 @@ What one object under `head/` carries:
 | cell, pool, id, version, nonce | where the database is, and how often its head changed | that it exists, and how active it is |
 | feed key | up to 64 bytes that the creator chose, **in clear text** | whatever the creator put there |
 | root of a parked or ended database | positions, times, floors, digests of files, and the ids of its parent, lost predecessor or imported source | how databases descend from one another |
-| audience digest and creator's statement, in the birth evidence and in birth roots | an unsalted digest over the members and ceilings, and 32 bytes of the creator | which databases have the same audience, and whether a guessed audience is right |
+| audience digest and creator's statement, in the birth evidence and in birth roots | a digest over the members and ceilings under the salt of the birth record, and 32 bytes of the creator | which databases have the same statement |
 | erases that a root still owes | unsalted digests of the unit ids, with the times of the erase | whether a guessed unit is being erased |
 | selection of a filtered fork | ciphertext and a digest | nothing |
 | annex | floors, deadline roots, the version ceiling, and digests of a control record or of fence lineages | activity |
@@ -119,21 +119,20 @@ What one object under `head/` carries:
 In the current form nothing there is a database name, a caller label, a principal or the content of a row.
 A creator must not put the number or the name of a customer in the feed key.
 
-### Proposal: the two unsalted digests
+### Proposal: the unsalted digest of an erased unit
 
 This is a proposal and nothing of it is built. It is not urgent while only nodes read heads.
+The audience digest was the other one. Its birth now signs it under a salt that only the birth record and a reply that opens the database tell.
 
-A keyed digest does not work for either.
+A keyed digest does not work here.
 
-- The audience digest is part of the signed birth. A client and a partner region calculate it themselves and compare it, and a caller sends one with a fork. With a secret of the nodes they could not.
 - The digest of an erased unit is compared with marker rows, with the erase ledger and with a certified image from another region. A key would have to be the same in all of them, for ever, and in both regions.
 
-**Encrypt the two places instead, and keep the digests as they are.** A node opens the part and then compares as today, as it already does with the selection of a filtered fork.
+**Encrypt it in the root instead, and keep the digest as it is.** A node opens the part and then compares as today, as it already does with the selection of a filtered fork.
 
 | Place | Stored format that changes |
 |---|---|
-| audience digest in a birth root, and the erases that a root owes | the format of the root (`durable_roots`), with one new version |
-| audience digest in the birth and restore evidence before the head record | the frame of the head (`rtdb/head-current/v3`), with one new version |
+| the erases that a root owes | the format of the root (`durable_roots`), with one new version |
 
 What it costs:
 

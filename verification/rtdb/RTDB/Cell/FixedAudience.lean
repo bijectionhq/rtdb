@@ -15,12 +15,13 @@ Production correspondence:
   `cell/src/lifecycle/acts/birth.rs` writes the record, and `desk/operations.rs::claim_attach` writes the binding.
   `ControlRecords::put_fork_disposition` refuses to replace it (`fork_step::may_follow`, Verus area `fork_step`).
 - `World.ended`: `disposal_admitted`, a tombstone followed by the disposal completion, which nothing deletes.
-- `states`: `BirthTerms::fork` in `history/src/lineage/statement.rs`, whose Verus contract is `may_state`. The desk
+- `states`: `AdmittedTerms::fork` in `history/src/lineage/statement.rs`, whose Verus contract is `may_state`. The desk
   judges it before it writes the fork's birth.
 - `digest`: `Audience::digest` in `history/src/lineage/audience.rs`, over the audience and its explicit ceilings. Its bytes
   are those of `RTDB.Cell.AudienceBytes`. A birth in its own Cell signs `NamedRecord::terms`, the digest of the access in
-  the record that is written, and no caller gives it other terms. A prepared fork's caller states the digest.
-- `bound` in `Step.attach`: `AudienceDigest::admits`, which `claim_attach` asks before it writes the binding.
+  the record that is written, under the salt of that record, and no caller gives it other terms. The model leaves the salt
+  out: under one salt two signed digests are equal exactly if the digests are (`AudienceBytes.salted_binds`). A prepared fork's caller states the digest.
+- `bound` in `Step.attach`: `AdmittedDigest::admits`, which `claim_attach` asks before it writes the binding.
 - `Step.serve`: every operation that writes neither: a pool move, a wake, a checkpoint, a restore, a suspension, a
   recovery of the same id and the genesis replay.
 - `Step.replacement`: a regional recovery. Its keys are renamed to the new Cell, and it is refused under its source's id.

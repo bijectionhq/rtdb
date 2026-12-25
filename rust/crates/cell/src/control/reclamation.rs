@@ -1374,7 +1374,7 @@ mod tests {
         };
         use rtdb_history::{
             frame_header::{FrameCoordinates, FrameHeader, FrameOpening},
-            lineage::{Audience, Birth, ForkOrigin, ForkPoint, ForkedBirth},
+            lineage::{Audience, AudienceSalt, Birth, ForkOrigin, ForkPoint, ForkedBirth},
         };
         use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
         use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
@@ -1396,7 +1396,7 @@ mod tests {
         let from = ForkPoint {
             cut: TimedCut { basis: Cut::new(parent.0.into_bytes(), 5), system_time: Timestamp(9) }, filter: filter.map(Into::into),
         };
-        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
+        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
         let birth = ForkedBirth::new(DatabaseId(child.0.into_bytes()), ForkOrigin::Branch { from }, terms).unwrap();
         let opening = FrameOpening {
             header: FrameHeader::Genesis {

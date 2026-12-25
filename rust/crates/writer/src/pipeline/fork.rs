@@ -823,7 +823,7 @@ mod bitemporal_o1_tests {
         let error = parent.forks().fork_root(CHILD, at(later)).await.unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PARENT);
         let basis = parent.forks().fork_root(CHILD, at(cut.system_time)).await.unwrap().with_birth_time(Timestamp(900));
-        let image = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        let image = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         let ColdRoot::Fork(root) = image.decode().unwrap() else { panic!("expected fork") };
         assert_eq!(root.birth_time, Timestamp(900));
         let inherited = root.cut.exact().unwrap();
@@ -859,7 +859,7 @@ mod bitemporal_o1_tests {
         };
         let basis = parent.forks().fork_root(CHILD, from).await.unwrap();
         assert_eq!(basis.cut().exact().unwrap().valid_time, Some(Timestamp(200)));
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         let ColdRoot::Fork(decoded) = forked.decode().unwrap() else { panic!("expected ForkRoot") };
         assert_eq!(decoded.valid_time(), Some(Timestamp(200)));
         assert!(decoded.shared.is_none(), "bitemporal fork must be zero-copy O(1) without CappedFork projection");
@@ -918,7 +918,7 @@ mod bitemporal_o1_tests {
         parent.apply_transaction(&put_with_valid(3, 2, "written after the cut", 0, 1000)).await.unwrap();
 
         let basis = parent.forks().fork_root(CHILD, ForkFrom::Position(first.basis.position())).await.unwrap();
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
         cell.logs.observer(CHILD).adopt_fork(forked.root, basis.basis()).await.unwrap();
         let unwritten = cell.reader(CHILD).await;
@@ -960,7 +960,7 @@ mod bitemporal_o1_tests {
         // Record buffer pool read counters before `shared_birth`: O(1) zero-copy must scan ZERO parent data pages.
         let before_misses = parent.buffers().budget().misses();
         let before_batches = parent.buffers().budget().record_batch_requests();
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         let after_misses = parent.buffers().budget().misses();
         let after_batches = parent.buffers().budget().record_batch_requests();
         assert_eq!(

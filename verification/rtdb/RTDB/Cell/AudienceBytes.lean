@@ -12,7 +12,9 @@ An opener that compares the signed digest with the digest of the audience it exp
 unless SHA-256 collides on the two (`digest_binds`).
 
 Production correspondence: `history/src/lineage/audience/layout.rs` and, for an identity, `domain/src/tenant/layout.rs`. The Verus area `reply_inputs` proves that `digest`
-hashes exactly these bytes under its domain, and the link area `decision_encoding` equates the layouts.
+hashes exactly these bytes under its domain, and the link area `decision_encoding` equates the layouts. The birth signs that
+digest under a salt (`under_salt`), so that its reader can test no guess of the audience. That is not proved: it needs that
+SHA-256 hides its input behind 32 random bytes.
 -/
 
 namespace RTDB.Cell.AudienceBytes
@@ -118,5 +120,14 @@ theorem digest_binds {D : Type} (hash : List Byte → D) (domain : List Byte) {s
     (free : hash (domain ++ signed.enc) = hash (domain ++ expected.enc) → domain ++ signed.enc = domain ++ expected.enc)
     (same : hash (domain ++ signed.enc) = hash (domain ++ expected.enc)) : signed = expected :=
   audience_binds hs he (List.append_cancel_left (free same))
+
+/-- What a birth signs of its audience: the digest above, after a salt of 32 bytes. -/
+def salted (salt hidden : List Byte) : List Byte := salt ++ hidden
+
+/-- **An opener that is told the salt still learns the audience.** `shown` is the salt of the reply, and it can be false: the
+strings agree only where both the salt and the digest do. -/
+theorem salted_binds {salt shown signed expected : List Byte} (hs : salt.length = 32) (ht : shown.length = 32)
+    (same : salted salt signed = salted shown expected) : salt = shown ∧ signed = expected :=
+  List.append_inj same (hs.trans ht.symm)
 
 end RTDB.Cell.AudienceBytes

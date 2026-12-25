@@ -60,6 +60,22 @@ proof fn receipt_binds(domain: Seq<u8>, p: Seq<u8>, k: Seq<u8>, q: Seq<u8>, l: S
     assert(right.skip(n + 33) =~= l);
 }
 
+/// Under one salt or two of one length, two hidden digests are one, unless the hash collides on the two inputs.
+proof fn salted_binds(domain: Seq<u8>, s: Seq<u8>, a: Seq<u8>, t: Seq<u8>, b: Seq<u8>)
+    requires
+        s.len() == 32, t.len() == 32,
+        domain + audience::salted_layout(s, a) == domain + audience::salted_layout(t, b),
+    ensures s == t, a == b,
+{
+    let left = domain + audience::salted_layout(s, a);
+    let right = domain + audience::salted_layout(t, b);
+    let n = domain.len() as int;
+    assert(left.subrange(n, n + 32) =~= s);
+    assert(right.subrange(n, n + 32) =~= t);
+    assert(left.skip(n + 32) =~= a);
+    assert(right.skip(n + 32) =~= b);
+}
+
 }
 
 fn main() {}

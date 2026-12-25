@@ -88,6 +88,11 @@ It tells no more than `Cell/Route`, and only to a capability.
 It is no permission to delete: before a system deletes anything because of it, it also reads the End on the head of the database, with credentials of its own.
 `rtdb head-look` makes that look with `s3:GetObject` on one key, and `rtdb_head_look::look` is the same for a program. Only exit code 0 says that the database ended at the version and position that were named.
 `rtdb birth-look` prints the signed birth from the same key as `rtdb.cell.v1.BirthEvidence` in hexadecimal, and nothing else of the head.
+The output names the parent of a fork with its cut and time, the feed key and the statement of the creator. It is meant for the operator only.
+
+A birth signs the digest of its audience under a salt, so the signed birth alone confirms no guess of who may open the database.
+`ServingScopeReply`, `Created` and `Forked` tell the salt in `audience_salt`. An opener computes the digest of the audience as before, and compares its salted form (`BirthTerms::admits`).
+`PrepareFork` still takes the digest without a salt. Births and region images of earlier builds are not read.
 In `rtdb_adapter_api::evidence::database_end`, `verify_end_stated_by_pool` checks a fresh statement and `verify_kept_end_statement` one that was kept with the key and version of its signer.
 `rtdb_conformance::DATABASE_END_VECTORS` has vectors for other languages.
 

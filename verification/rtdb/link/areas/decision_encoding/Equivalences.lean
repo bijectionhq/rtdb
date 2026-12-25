@@ -332,6 +332,12 @@ theorem link_restricted_layout (members : List Identity) (ceilings : List (Ident
   rw [restricted_layout, link_many_layout, link_many_layout, ← lift_append]
   exact tagged_bytes 2 _
 
+open RTDB.Cell.AudienceBytes in
+theorem link_salted_layout (salt hidden : List Byte) :
+    salted_layout (lift salt) (lift hidden) = lift (salted salt hidden) := by
+  rw [salted_layout]
+  exact (lift_append salt hidden).symm
+
 #print axioms link_applied_layout
 #print axioms link_statement_layout
 #print axioms list_value
@@ -350,6 +356,7 @@ theorem link_restricted_layout (members : List Identity) (ceilings : List (Ident
 #print axioms link_oidc_member_layout
 #print axioms link_key_member_layout
 #print axioms link_ceiling_layout
+#print axioms link_salted_layout
 #print axioms link_restricted_layout
 
 end RTDB.Link.decision_encoding

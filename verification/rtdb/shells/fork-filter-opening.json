@@ -100,7 +100,7 @@
       ],
       "require": {
         "the split receipt copies the ordered child digests and explicit source": "fn\\s+terminal_split\\(children:\\s+\\&\\[\\(Db,\\s+\\[u8;\\s+32\\]\\)\\],\\s+source:\\s+Option<TerminalSource>\\)\\s+\\->\\s+proto::TerminalSplit\\s+\\{\\s+proto::TerminalSplit\\s+\\{\\s+children:\\s+children\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+proto::SplitChild\\s+\\{\\s+database_id:\\s+wire\\(\\*db\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\)\\s*\\.collect\\(\\),\\s+source:\\s+source\\.map\\(\\|source\\|\\s+proto::Cut\\s+\\{\\s+database_id:\\s+wire\\(source\\.database\\),\\s+position:\\s+source\\.cut\\.position,\\s+time_micros:\\s+source\\.cut\\.time_micros,\\s+\\}\\),\\s+\\}\\s+\\}",
-        "the fork receipt exposes the birth proof without the filter opening": "let\\s+sealed_birth\\s*=\\s*SealedBirth::decode_with_replication\\(birth_bytes,\\s*self\\.replication\\)\\?;\\s*let\\s+birth\\s*=\\s*crate::protocol::seal_evidence::fork_birth\\(&sealed_birth\\)\\?;\\s*Done::Forked\\(ForkedChild\\s*\\{\\s*child:\\s*\\*child,\\s*scope:\\s*scope_proto\\(&scope\\),\\s*birth\\s*\\}\\)"
+        "the fork receipt exposes the birth proof without the filter opening": "let\\s+sealed_birth\\s*=\\s*SealedBirth::decode_with_replication\\(birth_bytes,\\s*self\\.replication\\)\\?;\\s*let\\s+birth\\s*=\\s*crate::protocol::seal_evidence::fork_birth\\(&sealed_birth\\)\\?;\\s*let\\s+audience_salt\\s*=\\s*self\\.receipt_salt\\(\\*child\\)\\.await;\\s*Done::Forked\\(ForkedChild\\s*\\{\\s*child:\\s*\\*child,\\s*scope:\\s*scope_proto\\(&scope\\),\\s*birth,\\s*audience_salt\\s*\\}\\)"
       }
     },
     {
@@ -116,7 +116,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "fork dispatches the decoded filter and renders only the checked public birth": "let decoded = DecodedFork::decode\\(&request\\)\\?;\\s*let \\(child, parent, cut, filtered\\) = \\(decoded\\.child, decoded\\.parent, decoded\\.cut, decoded\\.filter\\.is_some\\(\\)\\);[\\s\\S]*?let outcome = match backend\\.fork\\(decoded\\)\\.await \\{\\s*Ok\\(forked\\) => \\{\\s*lifecycle::forked\\(&forked, child, parent, cut, filtered\\)\\.map_err\\(post\\)\\?;\\s*Outcome::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*request\\.child_database_id\\.clone\\(\\),\\s*at:\\s*request\\.parent_cut,\\s*sealed:\\s*request\\.parent_seal,\\s*scope:\\s*Some\\(forked\\.scope\\),\\s*birth:\\s*Some\\(forked\\.birth\\),\\s*\\}\\)"
+        "fork dispatches the decoded filter and renders only the checked public birth": "let decoded = DecodedFork::decode\\(&request\\)\\?;\\s*let \\(child, parent, cut, filtered\\) = \\(decoded\\.child, decoded\\.parent, decoded\\.cut, decoded\\.filter\\.is_some\\(\\)\\);[\\s\\S]*?let outcome = match backend\\.fork\\(decoded\\)\\.await \\{\\s*Ok\\(forked\\) => \\{\\s*lifecycle::forked\\(&forked, child, parent, cut, filtered\\)\\.map_err\\(post\\)\\?;\\s*Outcome::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*request\\.child_database_id\\.clone\\(\\),\\s*at:\\s*request\\.parent_cut,\\s*sealed:\\s*request\\.parent_seal,\\s*scope:\\s*Some\\(forked\\.scope\\),\\s*birth:\\s*Some\\(forked\\.birth\\),\\s*audience_salt:\\s*forked\\.audience_salt,\\s*\\}\\)"
       }
     },
     {

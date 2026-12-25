@@ -56,7 +56,8 @@ fn birth() -> ImageBirth {
         vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &identities,
     ).unwrap();
     ImageBirth { realm: realm("source"), class: ImageClass::Data, access: ImageAccess::Restricted { identities, ceilings },
-        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() }
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+            audience_salt: rtdb_history::lineage::AudienceSalt::new([0x5c; 32]) }
 }
 
 fn record(position: u64, version: u64, time: i64) -> ImageRecord {

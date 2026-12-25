@@ -62,6 +62,7 @@ pub struct ForkedChild {
     pub child: rtdb_cell_records::records::Db,
     pub scope: proto::ServingScope,
     pub birth: proto::ForkBirthEvidence,
+    pub audience_salt: Option<bytes::Bytes>,
 }
 
 impl Request {

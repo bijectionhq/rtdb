@@ -1,8 +1,13 @@
 //! The digest of a database's audience that its birth signs.
 //!
-//! No reply lists a database's members. Whoever opens one knows whom it should admit, computes this digest over that and
-//! compares it with the one the verified birth signed. RTDB computes the digest from the access it stores. Only a fork states one, because its birth is signed before Attach
-//! binds the audience, and Attach refuses an audience with another digest.
+//! No reply lists a database's members. Whoever opens one knows whom it should admit, computes the digest of that, puts it
+//! under the salt that the reply tells, and compares the result with the one the verified birth signed
+//! ([`super::BirthTerms::admits`]). RTDB computes the digest from the access it stores. Only a fork states one, because its
+//! birth is signed before Attach binds the audience, and Attach refuses an audience with another digest.
+//!
+//! A member is often no more than an issuer and a subject, so a digest without a salt would confirm a guess. The signed birth
+//! lies in the head register and is handed on as evidence. The salt lies in the birth record. A fork gets one that is derived
+//! from its parent's, so a fork for another audience tells its members nothing that helps with the parent's.
 //!
 //! [`layout`] states the bytes that are hashed. Identities are distinct and ordered by kind and then by their fields, each
 //! compared as bytes, and ceilings follow the order of their identities, so one audience has one digest.
@@ -11,11 +16,14 @@
 mod layout;
 
 use rtdb_domain::tenant::{ExplicitCeilings, TenantSelector, TenantSelectors};
+use rtdb_value::coord::DatabaseId;
 
 use layout::{Admits, Ceiling};
-use super::{AudienceDigest, BirthStatement, BirthTerms};
+use super::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, BirthStatement, BirthTerms};
 
 const DOMAIN: &[u8] = b"rtdb-birth-audience-v1\0";
+const SALTED: &[u8] = b"rtdb-birth-audience-salted-v1\0";
+const FORK_SALT: &[u8] = b"rtdb-birth-audience-fork-salt-v1\0";
 
 /// Whom a database admits, as its birth or its first publication decided it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,8 +34,8 @@ pub enum Audience<'a> {
 }
 
 impl Audience<'_> {
-    pub fn digest(self) -> AudienceDigest {
-        AudienceDigest::new(layout::digest(DOMAIN, &match self {
+    pub fn digest(self) -> AdmittedDigest {
+        AdmittedDigest::new(layout::digest(DOMAIN, &match self {
             Self::Closed => Admits::None,
             Self::Open => Admits::Every,
             Self::Restricted { identities, ceilings } => Admits::Only {
@@ -40,11 +48,45 @@ impl Audience<'_> {
     }
 }
 
+impl AdmittedDigest {
+    /// What a birth with `salt` signs of this audience.
+    pub fn salted(self, salt: AudienceSalt) -> AudienceDigest {
+        AudienceDigest::new(layout::under_salt(SALTED, &salt.bytes(), &self.bytes()))
+    }
+}
+
+impl AudienceSalt {
+    /// The salt of the fork `child` of a database with this one. Nobody finds this one from it.
+    pub fn of_fork(self, child: DatabaseId) -> Self {
+        Self::new(layout::under_salt(FORK_SALT, &self.bytes(), &child.0))
+    }
+}
+
+/// No log and no error tells a salt.
+impl std::fmt::Debug for AudienceSalt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("AudienceSalt(..)") }
+}
+
+impl AdmittedTerms {
+    pub fn signed(self, salt: AudienceSalt) -> BirthTerms {
+        BirthTerms { statement: self.statement, audience: self.audience.salted(salt) }
+    }
+}
+
+impl BirthTerms {
+    /// Whether the birth that signs this was made for `audience`, as told by whoever knows its `salt`. A false salt never
+    /// makes another audience pass, unless SHA-256 collides.
+    pub fn admits(self, audience: AdmittedDigest, salt: AudienceSalt) -> bool { self.audience == audience.salted(salt) }
+}
+
 impl BirthStatement {
     /// The terms of a birth that states this and admits `audience`.
-    pub fn over(self, audience: Audience<'_>) -> BirthTerms {
-        BirthTerms { statement: self, audience: audience.digest() }
+    pub fn admitting(self, audience: Audience<'_>) -> AdmittedTerms {
+        AdmittedTerms { statement: self, audience: audience.digest() }
     }
+
+    /// What a birth signs that states this and admits `audience`.
+    pub fn over(self, audience: Audience<'_>, salt: AudienceSalt) -> BirthTerms { self.admitting(audience).signed(salt) }
 }
 
 #[cfg(test)]
@@ -83,6 +125,20 @@ mod tests {
         ].concat();
         let expected: [u8; 32] = Sha256::digest(bytes).into();
         assert_eq!(Audience::Restricted { identities: &identities, ceilings: &ceilings }.digest().bytes(), expected);
+    }
+
+    #[test]
+    fn a_birth_signs_its_audience_under_its_salt() {
+        let (salt, other) = (AudienceSalt::new([7; 32]), AudienceSalt::new([8; 32]));
+        let expected: [u8; 32] = Sha256::digest(
+            [&b"rtdb-birth-audience-salted-v1\0"[..], &[7; 32], &Audience::Open.digest().bytes()].concat()).into();
+        let signed = BirthStatement::new([1; 32]).unwrap().over(Audience::Open, salt);
+        assert_eq!(signed.audience.bytes(), expected);
+        assert!(signed.admits(Audience::Open.digest(), salt));
+        assert!(!signed.admits(Audience::Open.digest(), other) && !signed.admits(Audience::Closed.digest(), salt));
+        let child = salt.of_fork(DatabaseId([9; 16]));
+        assert!(child != salt && child == salt.of_fork(DatabaseId([9; 16])) && child != salt.of_fork(DatabaseId([10; 16])));
+        assert_eq!(format!("{salt:?}"), "AudienceSalt(..)");
     }
 
     #[test]

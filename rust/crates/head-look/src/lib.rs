@@ -117,8 +117,8 @@ const NO_OBJECT: &str = "The store holds no such object";
 /// What a look for the signed birth of a database found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthLook {
-    /// The birth as the first writer of the database signed it. Its seal and its database were checked. Whose key signed it is for
-    /// the reader to judge.
+    /// The birth as the first writer of the database signed it. Its seal was checked, and that its segment and a created birth
+    /// itself name the asked database. Whose key signed it is for the reader to judge.
     Signed(Box<SealedBirth>),
     /// The database stands, and no writer has signed its birth yet.
     Unsigned,
@@ -152,6 +152,7 @@ pub async fn look_at_birth(objects: &dyn Objects, asked: &AskedHead) -> BirthLoo
 
 fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
     let damaged = match rtdb_log::scoped_head::decode_head_birth(&asked.0, bytes, Replication::Standard) {
+        Ok(Some(birth)) if names_another(&birth, asked) => true,
         Ok(Some(birth)) => return BirthLook::Signed(Box::new(birth)),
         Ok(None) => false,
         Err(_) => true,
@@ -164,6 +165,11 @@ fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
         Ok(Found::Settled(_)) => BirthLook::Unsigned,
         Err(because) => BirthLook::Unreadable { because },
     }
+}
+
+/// Whether the birth that the header states is the creation of another database than the asked one.
+fn names_another(birth: &SealedBirth, asked: &AskedHead) -> bool {
+    birth.created().is_some_and(|(created, _)| created.0 != asked.0.db.0.to_be_bytes())
 }
 
 fn unread(error: &RegisterError) -> String {

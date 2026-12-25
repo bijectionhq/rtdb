@@ -2498,12 +2498,16 @@
         "rtdb_history::lineage::restore::check_scope": "rust/crates/history/src/lineage/restore.rs",
         "rtdb_history::lineage::restore::invalid": "rust/crates/history/src/lineage/restore.rs",
         "rtdb_history::lineage::restore::malformed_scope": "rust/crates/history/src/lineage/restore.rs",
-        "rtdb_history::lineage::statement::AudienceDigest::admits": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AdmittedDigest::admits": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AdmittedDigest::bytes": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AdmittedDigest::new": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AdmittedTerms::fork": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::AudienceDigest::bytes": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::AudienceDigest::new": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AudienceSalt::bytes": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AudienceSalt::new": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::BirthStatement::bytes": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::BirthStatement::new": "rust/crates/history/src/lineage/statement.rs",
-        "rtdb_history::lineage::statement::BirthTerms::fork": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::unfit_import": "rust/crates/history/src/lineage.rs",
         "rtdb_history::lineage::unknown_class": "rust/crates/history/src/lineage.rs",
         "rtdb_history::lineage::unread_birth": "rust/crates/history/src/lineage.rs",
@@ -2620,14 +2624,14 @@
         "an_audience_digest_is_made_zero": {
           "function": "rtdb_history::lineage::statement::AudienceDigest::new",
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "find": "{ Self(bytes) }",
-          "replace": "{ let _ = bytes; Self([0; 32]) }"
+          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         },
         "an_audience_digest_reads_as_zero": {
           "function": "rtdb_history::lineage::statement::AudienceDigest::bytes",
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "find": "    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "no_frame_is_written": {
           "function": "rtdb_history::entry::wire::encode",

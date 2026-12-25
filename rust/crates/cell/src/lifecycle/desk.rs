@@ -182,7 +182,7 @@ pub enum LifecycleRequest {
         /// What the child's birth states. `None` repeats the parent's.
         statement: Option<rtdb_history::lineage::BirthStatement>,
         /// The digest of the audience and explicit ceilings Attach will bind. `None` is for the parent's.
-        audience: Option<rtdb_history::lineage::AudienceDigest>,
+        audience: Option<rtdb_history::lineage::AdmittedDigest>,
         purpose: rtdb_history::lineage::ForkPurpose,
     },
     /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
@@ -604,7 +604,7 @@ pub enum LifecycleAct {
         /// As the request sent them. The act reads the parent's, so that a parent whose birth record is gone is refused
         /// where the refusal can be made final.
         statement: Option<rtdb_history::lineage::BirthStatement>,
-        audience: Option<rtdb_history::lineage::AudienceDigest>,
+        audience: Option<rtdb_history::lineage::AdmittedDigest>,
         purpose: rtdb_history::lineage::ForkPurpose,
     },
     Attach { name: Option<DatabaseName>, db: Db },

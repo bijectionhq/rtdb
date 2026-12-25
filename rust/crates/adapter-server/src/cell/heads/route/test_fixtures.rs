@@ -159,9 +159,9 @@ impl rtdb_pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
 
 /// The root of a database born empty, as a head register holds it.
 pub(super) fn empty_root() -> Bytes {
-    use rtdb_history::lineage::{Audience, BirthStatement};
+    use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
     rtdb_fold_persisted::durable_roots::ColdImage::empty(
-        rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed),
+        rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])),
     ).unwrap().root
 }
 

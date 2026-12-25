@@ -199,9 +199,9 @@ impl Seats {
         let selection = selection.as_ref();
         let staged = self
             .write_fork_staging(child, |staging| async move {
-                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.terms).await
+                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.terms()).await
                     .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
-                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging, fork.terms).await
+                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging, fork.terms()).await
             })
             .await;
         let (root, basis) = match staged {
@@ -376,7 +376,7 @@ impl Seats {
         if matches!(observed.head.value, Head::End { .. }) {
             return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
         }
-        if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms, &observed.head.value).await?
+        if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms(), &observed.head.value).await?
             && self.born_for(child, &observed, fork.purpose).await?)
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
@@ -390,7 +390,7 @@ impl Seats {
         &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
     ) -> Result<Option<(Bytes, RootBasis)>> {
         if let Some((filter, position, time_micros)) = selection {
-            return self.prepared_filtered_fork(fork.parent, child, filter, *position, *time_micros, fork.terms).await;
+            return self.prepared_filtered_fork(fork.parent, child, filter, *position, *time_micros, fork.terms()).await;
         }
         let buffers = self.databases.opener().buffers();
         let Some(cold) = rtdb_fold_persisted::durable_roots::born_object(buffers.object_store().as_ref(), child.0).await? else {
@@ -401,7 +401,7 @@ impl Seats {
             && image.parent == fork.parent.0
             && fork.window.is_none_or(|asked| image.window == asked)
             && image.custody_edep == fork.custody_edep
-            && image.terms == fork.terms
+            && image.terms == fork.terms()
             && image.filtered.is_none()
             && match image.cut {
                 ForkCut::Head => image.at == fork.cut.position && fork.cut.time_micros.is_none(),

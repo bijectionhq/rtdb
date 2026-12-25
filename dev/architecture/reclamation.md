@@ -117,7 +117,7 @@ The register of the name is not the root register of the database. Where the roo
 A late root is no birth (`lineage::has_root`), takes part in no ranking (`RootInventory`) and never reaches the recovery region, whose copy of a closed name is withdrawn for good.
 `delete_late_roots` deletes it at the start of the next collection. The files that it names wait for that and no longer.
 A slow writer is refused at its answer, so it publishes no such root. The log still holds every record that it acknowledged.
-A root that arrives after the receipt of its database's disposal stays, because no pass lists that database again. No reader takes it. It shows ids, log positions, times, chain digests and, in a root born with them, the digests of the audience and of owed erases. It shows no row, table name, range or statistic.
+A root that arrives after the receipt of its database's disposal stays, because no pass lists that database again. No reader takes it. It shows ids, log positions, times, chain digests and, in a root born with them, the salted digest of the audience and the digests of owed erases. It shows no row, table name, range or statistic.
 
 The name of a data object, a catalog page, an erasure patch or adapter evidence closes over an unanswered send.
 Each upload of these families has a claim that names its keyring before it is sent.

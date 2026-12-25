@@ -35,7 +35,7 @@ use rtdb_value::{
     error::Result,
     timestamp::Timestamp,
 };
-use rtdb_history::lineage::{Audience, BirthStatement, BirthTerms};
+use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -50,7 +50,7 @@ use super::family_state::FamilyEraseEffect;
 use super::fence_step::closure_follows;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v13";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v14";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v2";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -119,6 +119,8 @@ pub struct ImageBirth {
     pub access: ImageAccess,
     /// What the source's birth states. The replacement's birth repeats it.
     pub statement: BirthStatement,
+    /// The salt under which the source's birth signs its audience. The replacement keeps it, since it admits the same people.
+    pub audience_salt: AudienceSalt,
 }
 
 impl ImageBirth {
@@ -138,7 +140,7 @@ impl ImageBirth {
             }
             other => other.clone(),
         };
-        Ok(Self { realm: to.clone(), class: self.class, access, statement: self.statement })
+        Ok(Self { realm: to.clone(), class: self.class, access, statement: self.statement, audience_salt: self.audience_salt })
     }
 
     /// What the birth of a replacement in the Cell `to` signs: the source's statement, and the digest of the source's
@@ -149,7 +151,7 @@ impl ImageBirth {
             ImageAccess::Closed | ImageAccess::Hidden => Audience::Closed,
             ImageAccess::Open => Audience::Open,
             ImageAccess::Restricted { identities, ceilings } => Audience::Restricted { identities, ceilings },
-        }))
+        }, self.audience_salt))
     }
 
     fn check(&self) -> bool {
@@ -345,7 +347,7 @@ fn write_birth(out: &mut Writer, birth: &ImageBirth) {
         ImageClass::Data => CLASS_DATA,
         ImageClass::Ledger => CLASS_LEDGER,
     };
-    out.array(4).str(birth.realm.as_str()).u8(class).bytes(&birth.statement.bytes());
+    out.array(5).str(birth.realm.as_str()).u8(class).bytes(&birth.statement.bytes()).bytes(&birth.audience_salt.bytes());
     match &birth.access {
         ImageAccess::Closed => { out.array(1).u8(ACCESS_CLOSED); }
         ImageAccess::Hidden => { out.array(1).u8(ACCESS_HIDDEN); }
@@ -376,7 +378,7 @@ fn write_selector(out: &mut Writer, selector: &TenantSelector) {
 }
 
 fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
-    array(input, 4)?;
+    array(input, 5)?;
     let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
     let class = match input.u8()? {
         CLASS_DATA => ImageClass::Data,
@@ -384,6 +386,7 @@ fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
         _ => return None,
     };
     let statement = BirthStatement::from_slice(input.bytes()?)?;
+    let audience_salt = AudienceSalt::new(input.bytes()?.try_into().ok()?);
     let fields = input.array()?;
     let access = match (input.u8()?, fields) {
         (ACCESS_CLOSED, 1) => ImageAccess::Closed,
@@ -407,7 +410,7 @@ fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
         }
         _ => return None,
     };
-    Some(ImageBirth { realm, class, access, statement })
+    Some(ImageBirth { realm, class, access, statement, audience_salt })
 }
 
 fn read_selector(input: &mut Reader<'_>) -> Option<TenantSelector> {

@@ -509,8 +509,15 @@ impl LifecycleApi {
                                 return Err(Reason::Forbidden(Empty {}).into());
                             }
                             let terms = forked.map(|born| born.terms());
+                            // The birth record is written after the birth. Until then the salt follows from the parent's. Without
+                            // either no audience can be compared, and the order itself says whether the birth is its own.
+                            let salt = match self.birth_salt(child).await.map_err(|e| refusal(&e))? {
+                                Some(salt) => Some(salt),
+                                None => self.birth_salt(parent_db).await.map_err(|e| refusal(&e))?.map(|salt| salt.of_fork(child.0.into())),
+                            };
+                            if req.audience.is_some() && salt.is_none() { return Err(unavailable().into()); }
                             if req.statement.is_some_and(|sent| terms.is_none_or(|signed| signed.statement != sent))
-                                || req.audience.is_some_and(|sent| terms.is_none_or(|signed| signed.audience != sent))
+                                || req.audience.zip(salt).is_some_and(|(sent, salt)| terms.is_none_or(|signed| !signed.admits(sent, salt)))
                             {
                                 return Err(self.refused_birth(capability, creator, child, &OrderRefused::from(Anomaly::from_code(
                                     rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
@@ -523,7 +530,7 @@ impl LifecycleApi {
                                 pool: self.pool.clone(),
                                 cell: self.desk.cell().clone(),
                             };
-                            Ok(Done::Forked(ForkedChild { child, scope: scope_proto(&scope), birth }))
+                            Ok(Done::Forked(ForkedChild { child, scope: scope_proto(&scope), birth, audience_salt: salt.map(salt_wire) }))
                         }
                         Ok(LifecycleReadAnswer::ForkBirth(None)) => Err(Refused::settled(Reason::NoDecision(Empty {}))),
                         Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => {
@@ -726,6 +733,23 @@ impl LifecycleApi {
         }
     }
 
+    /// The salt that the birth record of `db` holds.
+    async fn birth_salt(&self, db: Db) -> Result<Option<rtdb_history::lineage::AudienceSalt>> {
+        Ok(self.desk.records().named(self.desk.cell(), db).await?.and_then(|named| named.value.audience_salt))
+    }
+
+    /// The salt for the receipt of an order that is decided. The receipt is told also where the salt cannot be read. It then
+    /// has none, and `ServingScope` tells it.
+    async fn receipt_salt(&self, db: Db) -> Option<Bytes> {
+        match self.birth_salt(db).await {
+            Ok(salt) => salt.map(salt_wire),
+            Err(error) => {
+                tracing::warn!(database = %db, code = %error.code.name, "the receipt of a birth is told without the salt of its audience");
+                None
+            }
+        }
+    }
+
     async fn render_outcome(
         &self,
         outcome: &LifecycleOutcome,
@@ -747,6 +771,7 @@ impl LifecycleApi {
                 Done::Created(proto::Created {
                     database_id: wire(*database),
                     scope: Some(scope_proto(&scope)),
+                    audience_salt: if birth.is_some() { self.receipt_salt(*database).await } else { None },
                     birth,
                 })
             }
@@ -758,7 +783,8 @@ impl LifecycleApi {
                 };
                 let sealed_birth = SealedBirth::decode_with_replication(birth_bytes, self.replication)?;
                 let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
-                Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })
+                let audience_salt = self.receipt_salt(*child).await;
+                Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth, audience_salt })
             }
             LifecycleOutcome::Dropped { database, record, .. } => {
                 Done::Dropped(proto::Dropped {
@@ -1147,6 +1173,8 @@ fn chosen_id(bytes: &[u8]) -> Result<Db> {
         .map(Db)
         .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::DATABASE_ID, "A installation's database id is 16 nonzero bytes"))
 }
+
+fn salt_wire(salt: rtdb_history::lineage::AudienceSalt) -> Bytes { Bytes::copy_from_slice(&salt.bytes()) }
 
 pub(super) fn wire(db: Db) -> Bytes {
     Bytes::copy_from_slice(db.0.as_bytes())

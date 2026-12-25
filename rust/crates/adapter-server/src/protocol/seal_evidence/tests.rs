@@ -295,7 +295,7 @@ pub fn created_birth_evidence(
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
         },
         record_leaf: [5; 32],
     };
@@ -326,7 +326,7 @@ pub fn birth_evidence(
                     cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
                     filter: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap().into()),
                 },
-            }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap()),
+            }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap()),
         },
         record_leaf: [5; 32],
     };
@@ -700,6 +700,7 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     let birth = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence([6; 16], 2, "p", "c"))) };
     let reply = |class: proto::DatabaseClass, birth| proto::ServingScopeReply {
         database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, class: Some(class.into()), birth,
+        audience_salt: Some(Bytes::from_static(&[0x5c; 32])),
         outcome: Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
             proto::ScopeRef { database_id: Bytes::from_static(&[6; 16]), writer_epoch: 2 }, "p", "c",
         ))),
@@ -709,7 +710,9 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     let honest = reply(proto::DatabaseClass::Data, Some(birth.clone()));
     let opened = verifier.database_class(&honest, DatabaseClass::Data).unwrap();
     assert_eq!(opened.class(), DatabaseClass::Data);
-    assert_eq!(opened.audience(), rtdb_history::lineage::Audience::Closed.digest(), "the opener compares the audience it commissioned");
+    let salt = rtdb_history::lineage::AudienceSalt::new([0x5c; 32]);
+    assert!(opened.terms().admits(rtdb_history::lineage::Audience::Closed.digest(), salt), "the opener compares the audience it commissioned");
+    assert!(!opened.terms().admits(rtdb_history::lineage::Audience::Open.digest(), salt));
     assert!(verifier.database_class(&honest, DatabaseClass::Ledger).is_err());
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Ledger, Some(birth)), DatabaseClass::Ledger).is_err(), "the stated class is not the signed one");
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Data, None), DatabaseClass::Data).is_err(), "a class without its birth");
@@ -1104,7 +1107,7 @@ mod birth_cut {
     use rtdb_adapter_api::evidence::{certificate::{ClientState, verify_birth_cut, verify_read_page}, reply::ReplyVerifier};
     use rtdb_history::certificate::{ReadKind, Selection, Verdict};
     use rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
-    use rtdb_history::lineage::{Audience, BirthStatement, BirthTerms, ForkOrigin, ForkPoint, LossStart};
+    use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms, ForkOrigin, ForkPoint, LossStart};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
     use super::*;
 
@@ -1115,7 +1118,7 @@ mod birth_cut {
 
     fn child() -> DatabaseId { DatabaseId(DbId(7).0.to_be_bytes()) }
 
-    fn terms() -> BirthTerms { BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed) }
+    fn terms() -> BirthTerms { BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])) }
 
     fn point(source: [u8; 16]) -> ForkPoint {
         ForkPoint { cut: TimedCut { basis: Cut::new(source, VERSION), system_time: Timestamp(TIME) }, filter: None }

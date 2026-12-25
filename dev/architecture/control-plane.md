@@ -91,11 +91,13 @@ The first writer signs the same class in the database's birth header, which `Bir
 Every signed birth also carries a statement: 32 bytes, not all zero, that the creator chooses, RTDB never interprets, and `Birth::statement` returns.
 `CreateRequest`, `CreateInstallationRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
 The class and the statement are recorded in the same `NamedRecord`.
-Every signed birth carries a second value, the SHA-256 digest of the database's audience and explicit ceilings, which `Birth::audience` returns and `rtdb_history::lineage::Audience::digest` defines byte by byte.
+Every signed birth carries a second value: the SHA-256 digest of the database's audience and explicit ceilings (`rtdb_history::lineage::Audience::digest`) under a salt of 32 bytes (`AdmittedDigest::salted`). `Birth::audience` returns it.
+An audience is easy to guess, and the signed birth is handed on as evidence. The salt lies in `NamedRecord.audience_salt`, and only a reply that opens the database tells it.
+A create takes the salt from its founder entry, which stands before the birth, or from the record that reserved the id, so every attempt signs the same bytes. A fork's salt follows from its parent's and the child's id. The successor of a loss and a regional replacement keep the salt of their source.
 RTDB computes it from the access it stores, and a regional replacement computes it over the keys renamed to its Cell, without any selector that named that Cell before.
 A fork's birth is signed at `PrepareFork`, before Attach binds its audience, so its caller states the digest there; an absent one means the parent's audience.
 A fork for its parent's audience is born with its parent's statement, and one for another audience must send its statement.
-`PrepareFork` refuses other combinations `rtdb.multi/fork-statement` before the fork exists, and `NamedRecord.prepared_audience` keeps the digest it signed.
+`PrepareFork` refuses other combinations `rtdb.multi/fork-statement` before the fork exists, and `NamedRecord.prepared_audience` keeps the digest without the salt.
 Attach refuses `rtdb.multi/fork-audience` when the audience and ceilings it would bind have another digest.
 A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's statement, and the certified image carries it beside the birth access.
 A fork keeps its parent's history window, and so do the copy that a restore keeps and the successor of a declared loss: the birth reads the window with the parent's image.
@@ -114,9 +116,9 @@ When the parent opens no fork edge any more and no birth image of the child stan
 It speaks of the id and not of the order, so its effect is `MAY_HAVE_APPLIED` unless no attempt under the key was recorded.
 Any other refusal says nothing about the id. After `ForkIdSpent` the caller forks under another id and has nothing to discard.
 RTDB does not check the statement against the audience: databases with different audiences may carry the same one.
-`ServingScope` answers the recorded class and that signed birth, and refuses when the birth's class, statement or audience digest differs from the record.
+`ServingScope` answers the recorded class and that signed birth, and refuses when the birth's class, statement or salted audience digest differs from the record. It tells the salt in `audience_salt`.
 No reply lists a database's members.
-An opener knows whom the database should admit, computes `Audience::digest` over that and refuses a birth whose `Birth::audience` is another one.
+An opener knows whom the database should admit, computes `Audience::digest` over that and refuses a birth that signs another one under the salt of the reply (`BirthTerms::admits`). A false salt never makes another audience pass.
 A database without a birth record has no known class: `ServingScope` and `ConfirmScopes` fail and never answer `Data`, and a fork, restore or declared loss of it is refused `rtdb.multi/class-unrecorded` by the act.
 Every birth writes the record, though a birth interrupted before it, and a region replacement until its admission, has a head and no record.
 Disposal deletes the record, so the desk reads the receipt of a repeated request before the act looks for it.

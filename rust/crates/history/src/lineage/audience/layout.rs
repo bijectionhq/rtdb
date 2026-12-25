@@ -2,6 +2,9 @@
 //!
 //! Every list follows its count and every identity is told by `rtdb_domain::tenant::layout`, so two audiences never share a
 //! string: Lean `RTDB.Cell.AudienceBytes.audience_binds`. The Verus area is `reply_inputs`.
+//!
+//! What a birth signs is that digest under a salt: [`under_salt`]. Lean `salted_binds` proves that whoever knows the salt
+//! still learns the audience from it.
 
 #![allow(unexpected_cfgs)]
 
@@ -52,6 +55,11 @@ pub open spec fn ceiling_layout(identity: Seq<u8>, rights: u8) -> Seq<u8> {
 // lean-link: decision_encoding = RTDB.Cell.AudienceBytes.Audience.enc
 pub open spec fn restricted_layout(identities: Seq<Seq<u8>>, ceilings: Seq<Seq<u8>>) -> Seq<u8> {
     tagged_layout(2u8, many_layout(identities) + many_layout(ceilings))
+}
+
+// lean-link: decision_encoding = RTDB.Cell.AudienceBytes.salted
+pub open spec fn salted_layout(salt: Seq<u8>, hidden: Seq<u8>) -> Seq<u8> {
+    salt + hidden
 }
 
 pub(super) open spec fn ceiling_bytes<'a>() -> spec_fn(Ceiling<'a>) -> Seq<u8> {
@@ -147,6 +155,18 @@ pub(super) fn digest(domain: &[u8], admits: &Admits<'_>) -> Digest {
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(input@ =~= domain@ + admits_bytes(*admits)); }
+    let bytes = input.into_bytes();
+    Hashing::new(bytes.as_slice()).finish()
+}
+
+/// The digest of `hidden` that only a reader who knows `salt` can test.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(domain@ + salted_layout(salt@, hidden@))))]
+pub(super) fn under_salt(domain: &[u8], salt: &[u8; 32], hidden: &[u8]) -> Digest {
+    let mut input = Framing::new(domain);
+    input.fixed(salt.as_slice());
+    input.fixed(hidden);
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { assert(input@ =~= domain@ + salted_layout(salt@, hidden@)); }
     let bytes = input.into_bytes();
     Hashing::new(bytes.as_slice()).finish()
 }

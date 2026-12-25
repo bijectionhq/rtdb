@@ -378,7 +378,7 @@ pub(crate) mod tests {
                 birth: Birth::Created {
                     database: DatabaseId(crate::log_address::database(&genesis.db).into_bytes()),
                     writer_epoch: WriterEpoch(1),
-                    class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)
+                    class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))
                 },
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&[1; 32], b""),

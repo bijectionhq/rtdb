@@ -13,8 +13,12 @@
         "rust/crates/history/src/lineage/audience.rs"
       ],
       "require": {
-        "an audience digest hashes every identity and every ceiling": "AudienceDigest::new\\(layout::digest\\(DOMAIN,\\s+\\&match\\s+self\\s+\\{\\s+Self::Closed\\s+=>\\s+Admits::None,\\s+Self::Open\\s+=>\\s+Admits::Every,\\s+Self::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\}\\s+=>\\s+Admits::Only\\s+\\{\\s+identities:\\s+identities\\.selectors\\(\\)\\.map\\(TenantSelector::identity\\)\\.collect\\(\\),\\s+ceilings:\\s+ceilings\\.entries\\(\\)\\.iter\\(\\)\\.map\\(\\|ceiling\\|\\s+Ceiling\\s+\\{\\s+identity:\\s+ceiling\\.identity\\.identity\\(\\),\\s+erase:\\s+ceiling\\.rights\\.erase,\\s+export:\\s+ceiling\\.rights\\.export,\\s+\\}\\)\\.collect\\(\\),\\s+\\},\\s+\\}\\)\\)",
-        "the terms over an audience hold its digest": "BirthTerms\\s+\\{\\s+statement:\\s+self,\\s+audience:\\s+audience\\.digest\\(\\)\\s+\\}"
+        "an audience digest hashes every identity and every ceiling": "AdmittedDigest::new\\(layout::digest\\(DOMAIN,\\s+\\&match\\s+self\\s+\\{\\s+Self::Closed\\s+=>\\s+Admits::None,\\s+Self::Open\\s+=>\\s+Admits::Every,\\s+Self::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\}\\s+=>\\s+Admits::Only\\s+\\{\\s+identities:\\s+identities\\.selectors\\(\\)\\.map\\(TenantSelector::identity\\)\\.collect\\(\\),\\s+ceilings:\\s+ceilings\\.entries\\(\\)\\.iter\\(\\)\\.map\\(\\|ceiling\\|\\s+Ceiling\\s+\\{\\s+identity:\\s+ceiling\\.identity\\.identity\\(\\),\\s+erase:\\s+ceiling\\.rights\\.erase,\\s+export:\\s+ceiling\\.rights\\.export,\\s+\\}\\)\\.collect\\(\\),\\s+\\},\\s+\\}\\)\\)",
+        "the terms over an audience hold its digest": "AdmittedTerms\\s+\\{\\s+statement:\\s+self,\\s+audience:\\s+audience\\.digest\\(\\)\\s+\\}",
+        "a birth signs the digest of its audience only under the salt": "pub\\s+fn\\s+signed\\(self,\\s+salt:\\s+AudienceSalt\\)\\s+->\\s+BirthTerms\\s+\\{\\s+BirthTerms\\s+\\{\\s+statement:\\s+self\\.statement,\\s+audience:\\s+self\\.audience\\.salted\\(salt\\)\\s+\\}\\s+\\}",
+        "the salted digest hashes the salt and the digest": "AudienceDigest::new\\(layout::under_salt\\(SALTED,\\s+\\&salt\\.bytes\\(\\),\\s+\\&self\\.bytes\\(\\)\\)\\)",
+        "the salt of a fork follows from its parent's and the child": "Self::new\\(layout::under_salt\\(FORK_SALT,\\s+\\&self\\.bytes\\(\\),\\s+\\&child\\.0\\)\\)",
+        "no text tells a salt": "f\\.write_str\\(\"AudienceSalt\\(\\.\\.\\)\"\\)"
       }
     },
     {
@@ -22,7 +26,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a birth record signs the access it stores, or the digest a prepared fork was sent": "Ok\\(match\\s+self\\.prepared_audience\\s+\\{\\s+Some\\(audience\\)\\s+=>\\s+BirthTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.over\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\}\\)"
+        "a birth record signs the access it stores, or the digest a prepared fork was sent, under its salt": "Some\\(audience\\)\\s+=>\\s+AdmittedTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\};\\s+Ok\\(admitted\\.signed\\(self\\.salt\\(db\\)\\?\\)\\)"
       }
     },
     {
@@ -38,7 +42,8 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a birth signs the terms of the record that is written": "self\\.heads\\.birth\\(db,\\s+plan,\\s+named\\.terms\\(db\\)\\?,\\s+admission\\)\\.await\\?;"
+        "a birth signs the terms of the record that is written": "self\\.heads\\.birth\\(db,\\s+plan,\\s+named\\.terms\\(db\\)\\?,\\s+admission\\)\\.await\\?;",
+        "a create signs under a salt that stands before the birth": "audience_salt:\\s+Some\\(match\\s+reserved\\s+\\{\\s+Some\\(salt\\)\\s+=>\\s+salt,\\s+None\\s+=>\\s+founder\\.birth_salt\\(\\)\\?\\s+\\}\\),"
       }
     },
     {
@@ -46,7 +51,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/history.rs"
       ],
       "require": {
-        "a regional replacement signs the access its record keeps": "self\\.statement\\.over\\(TenantAccess::stored\\(self\\.access\\.as_ref\\(\\)\\)\\)"
+        "a regional replacement signs the access its record keeps, under the salt of its source": "self\\.statement\\.over\\(TenantAccess::stored\\(self\\.access\\.as_ref\\(\\)\\),\\s+self\\.audience_salt\\)"
       }
     },
     {

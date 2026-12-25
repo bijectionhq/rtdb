@@ -85,7 +85,8 @@ async fn image_objects(
         replaced: Default::default(),
         destroyed: Vec::new(),
         birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
-            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+            audience_salt: rtdb_history::lineage::AudienceSalt::new([0x5c; 32]) },
     }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
         locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
@@ -877,7 +878,7 @@ async fn collection_keeps_the_imported_files_of_an_awake_replacement_and_of_its_
     assert_eq!(shown(&replacement, &docs()).await, 3);
 
     let picked = replacement.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+    let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
     let birth = replacement.forks().shared_birth(CHILD, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, terms).await.unwrap();
     put_birth_root(store, CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
@@ -1043,7 +1044,7 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_roo
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
     let birth = parked.forks()
-        .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };
     assert!(fork.at < erased.0 && erased <= fork.frontier, "the erase at {} lies between the log position {} and the version {:?} of the root",
         erased.0, fork.at, fork.frontier);
@@ -1430,7 +1431,7 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
         restore_unwoken_fork(&cell, &owed, OWED_UNIT).await;
 
         let (born, _) = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
-            .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+            .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         assert_eq!(born.decode().unwrap().owed(), owed, "the successor is born owing what the lost database owed");
     }
 }
@@ -1484,7 +1485,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
     const OWED: &[u8] = b"unit/owed";
     const LATER: &[u8] = b"unit/later";
     async fn born(cell: &Cell, child: Uuid, at: u64) -> Vec<rtdb_keys::family_head::recovery::image::AppliedClosure> {
-        let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+        let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
         let (birth, basis) = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
             .fork_cold(child, ForkFrom::Position(at), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms).await.unwrap();
         put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
@@ -1590,7 +1591,7 @@ async fn a_fork_of_an_imported_database_reads_every_inherited_row_before_and_aft
     let expected = rows_at(&parent, docs(), last).await;
     parent.flush_writer().park().await.unwrap();
 
-    let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+    let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
     let (birth, basis) = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
         .fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };
@@ -1628,7 +1629,7 @@ async fn restore_unwoken_fork(
 
     let owes = !owed.is_empty();
     let (image, basis) = cell.storage.reader_state(REPLACEMENT).await.unwrap()
-        .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     assert_eq!(image.decode().unwrap().owed(), owed);
     if owes {
         let ColdRoot::Fork(mut changed) = image.decode().unwrap() else { panic!("a fork root") };
@@ -1725,7 +1726,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
         writer.apply_transaction(&put(5, 3, "own")).await.unwrap();
         assert_eq!(visible(&writer).await, if erased { 2 } else { 3 });
         let picked = writer.forks().fork_root(fork, ForkFrom::Head).await.unwrap();
-        let birth = writer.forks().shared_birth(fork, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        let birth = writer.forks().shared_birth(fork, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), fork, &birth, None).await.unwrap();
         cell.logs.observer(fork).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
         let mut forked = cell.writer(fork, 1).await;
