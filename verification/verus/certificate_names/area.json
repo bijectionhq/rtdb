@@ -1,5 +1,5 @@
 {
-  "summary": "What the names of a certificate say: a name that nobody understands and a URI that nobody knows refuse the certificate, every other URI stands in what was read whole and once, names are compared from the first byte to the last, and a policy admits only the cell and the pool that it names.",
+  "summary": "What the names of a certificate say: in a certificate of our own issuers a name that nobody understands and a URI that nobody knows refuse it, every other URI stands in what was read whole and once; a client's certificate can carry names of others, which give nothing, and none of RTDB's that nobody knows; names are compared from the first byte to the last, and a policy admits only the cell and the pool that it names.",
   "caller_sources": [
     "rust/crates/identity/src/certificate.rs",
     "rust/crates/identity/src/subject.rs",
@@ -35,7 +35,12 @@
     "proof::laws::a_role_is_read_or_refused": "verification/verus/certificate_names/laws.rs",
     "proof::laws::an_unknown_uri_refuses": "verification/verus/certificate_names/laws.rs",
     "proof::laws::an_operator_is_no_process_and_no_client": "verification/verus/certificate_names/laws.rs",
-    "proof::laws::a_beginning_is_not_the_whole": "verification/verus/certificate_names/laws.rs"
+    "proof::laws::a_beginning_is_not_the_whole": "verification/verus/certificate_names/laws.rs",
+    "proof::names_step::begins_in_any_case": "rust/crates/identity/src/names_step.rs",
+    "proof::names_step::lowercase": "rust/crates/identity/src/names_step.rs",
+    "proof::names_step::all_readable": "rust/crates/identity/src/names_step.rs",
+    "proof::laws::a_name_of_others_gives_a_client_nothing": "verification/verus/certificate_names/laws.rs",
+    "proof::laws::names_of_others_lock_no_client_out": "verification/verus/certificate_names/laws.rs"
   },
   "controls": {
     "another_order_is_the_same_name": {
@@ -90,19 +95,19 @@
       ]
     },
     "a_strange_name_is_passed_over": {
-      "defect": "A name that nobody understands is passed over.",
+      "defect": "A name of an unknown form is passed over in a certificate of our own.",
       "mutate": [
         {
           "file": "rust/crates/identity/src/names_step.rs",
-          "find": "            proof! { assert(names@[at as int] is NotUnderstood); }\n            return false;",
-          "replace": "            proof! { assert(names@[at as int] is NotUnderstood); }\n            return true;"
+          "find": "matches!(names[at], Name::Foreign | Name::Unreadable)",
+          "replace": "matches!(names[at], Name::Unreadable)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/identity/src/names_step.rs",
           "function": "all_understood",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -179,8 +184,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity/src/names_step.rs",
-          "find": "                if !same(value, cell) {\n                    return Err(Unread::NotGranted);\n                }\n",
-          "replace": ""
+          "find": "if !same(value, cell) {",
+          "replace": "if false {"
         }
       ],
       "expect": [
@@ -409,6 +414,91 @@
           "file": "rust/crates/identity/src/names_step.rs",
           "function": "is_client_domain",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "unreadable_bytes_are_passed_over": {
+      "defect": "Bytes that are no name are passed over in a client's certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "            proof! { assert(names@[at as int] is Unreadable); }\n            return false;",
+          "replace": "            proof! { assert(names@[at as int] is Unreadable); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "all_readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_of_ours_in_large_letters_is_foreign": {
+      "defect": "Only a name of RTDB in small letters is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "    if 65 <= byte && byte <= 90 { byte + 32 } else { byte }",
+          "replace": "    byte"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "lowercase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_name_of_ours_is_passed_over": {
+      "defect": "A URI of RTDB that nobody knows is passed over in a client's certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "                if begins_in_any_case(uri, OURS) {",
+          "replace": "                if begins_in_any_case(uri, CLIENT_POOL) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "read_client",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_client_with_a_name_of_others_is_locked_out": {
+      "defect": "Any URI of others refuses a client's certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "                if begins_in_any_case(uri, OURS) {",
+          "replace": "                if begins_in_any_case(uri, OURS) || uri.len() > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "read_client",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_short_text_begins_with_our_name": {
+      "defect": "A text that is only the beginning of RTDB's name counts as one of RTDB's.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "    if text.len() < lead.len() {\n        return false;",
+          "replace": "    if text.len() < lead.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "begins_in_any_case",
+          "category": "postcondition not satisfied"
         }
       ]
     }

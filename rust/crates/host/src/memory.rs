@@ -83,7 +83,7 @@ mod simulation {
 
     use super::{
         Arc, CERTIFICATE_LIFETIME, ClientDomain, Effects, LocalAuthority, MEMORY_CELL, NodeIdentity, NodeSubject,
-        PoolAddress, PoolRole, Result, SystemTime, UrnSubjectCodec,
+        PoolAddress, PoolRole, Result, StorageDomain, SystemTime, UrnSubjectCodec, local_subject,
     };
 
     /// Only immutable bootstrap material is shared. Each cell has its own slot counter, renewal
@@ -119,11 +119,11 @@ mod simulation {
             Ok(Self { ca, next: AtomicU64::new(next) })
         }
 
-        pub(super) async fn issue(&self, scope: PoolAddress, role: PoolRole, now: SystemTime) -> Result<(NodeSubject, NodeIdentity)> {
+        pub(super) async fn issue(&self, scope: PoolAddress, role: PoolRole, domain: &StorageDomain, now: SystemTime) -> Result<(NodeSubject, NodeIdentity)> {
             static SLOTS: parking_lot::Mutex<Vec<Arc<Slot>>> = parking_lot::Mutex::new(Vec::new());
             let serial = self.next.fetch_add(1, Ordering::Relaxed);
             let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(u128::from(serial)))?;
-            let subject = NodeSubject::of_role(node, scope, role)?;
+            let subject = local_subject(node, scope, role, domain)?;
             // X.509 validity has second precision. The serial is independent of cache insertion order.
             let micros = WallTime::from_system_time(now).as_micros();
             let issued = micros.div_euclid(1_000_000);
@@ -148,6 +148,15 @@ mod simulation {
             Ok((subject, identity))
         }
     }
+}
+
+/// Whom the local authority certifies. As the issuer of a deployment does, it names the storage domain in every certificate of
+/// a data pool: members of one pool take each other only under one domain.
+fn local_subject(node: rtdb_domain::names::NodeId, scope: PoolAddress, role: PoolRole, domain: &StorageDomain) -> Result<NodeSubject> {
+    let of_data = scope.is_data();
+    let subject = NodeSubject::of_role(node, scope, role)?;
+    if !of_data { return Ok(subject); }
+    subject.with_domain(rtdb_domain::names::DomainName::try_from(domain.as_str().to_owned())?)
 }
 
 /// One cell's shared memory media: the register space, the storage domain's object store, the in-process keeper set,
@@ -431,13 +440,13 @@ impl MemoryMedia {
                 let mut node = [0; 16];
                 self.effects.entropy().fill_bytes(&mut node).map_err(rtdb_effects::entropy_failed)?;
                 let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
-                let subject = NodeSubject::of_role(node, scope, role)?;
+                let subject = local_subject(node, scope, role, self.key_home.domain())?;
                 let identity = NodeIdentity::obtain(&ca.caller(subject.clone()), ca.trust(), now).await?;
                 (subject, identity)
             }
             #[cfg(feature = "sim")]
             Authority::Simulated(cluster) => {
-                let (subject, identity) = cluster.issue(scope, role, now).await?;
+                let (subject, identity) = cluster.issue(scope, role, self.key_home.domain(), now).await?;
                 (subject, identity.with_simulation_clock(wall.clone()))
             }
         };

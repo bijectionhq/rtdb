@@ -142,6 +142,8 @@ Hosted replies and gRPC adapter status details carry non-overload Busy as `Refus
 Connection and admission limits carry their actual overload dimension.
 The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin` metadata per RPC, including streaming RPCs.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
+The certificate can carry names for other programs, such as a SPIFFE ID or a sign-in name; they give nothing at the ingress.
+Any other name that begins with `urn:rtdb:`, in any letter case, refuses the certificate, and so do bytes that are no name.
 An ordinary route requires the certificate to name the target pool.
 For owner-scoped `Changes` and `SealedChanges`, the selector may name the certificate-authorized home as `authorized_pool` and the physical owner pool as `pool`.
 For `FamilyMemberPage` and `DescendantBindingProbe`, the selector may name the certificate-authorized root pool and the member’s physical pool.

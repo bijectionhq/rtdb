@@ -11,7 +11,7 @@ use rtdb_domain::{names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
 use x509_parser::certificate::X509Certificate;
 
-use crate::{certificate::{chain_end, parse_certificate, text, uris}, names_step::{self, Unread}, peer_step, subject::invalid};
+use crate::{certificate::{chain_end, client_uris, parse_certificate, text}, names_step::{self, Unread}, peer_step, subject::invalid};
 
 /// A client certificate issuer trusted by one cell's ingress.
 pub struct ClientPoolTrust {
@@ -58,10 +58,10 @@ impl ClientPoolTrust {
 }
 
 fn client_pools(cert: &X509Certificate<'_>, expected_cell: &CellName) -> Result<BTreeSet<PoolName>> {
-    let uris = uris(cert)?;
+    let uris = client_uris(cert)?;
     let names: Vec<&[u8]> = uris.iter().map(|uri| uri.as_bytes()).collect();
     names_step::read_client(&names, expected_cell.as_str().as_bytes()).map_err(|refused| invalid(match refused {
-        Unread::Unknown => "The client certificate carries a URI that names no cell and no pool",
+        Unread::Unknown => "The client certificate carries a URI of RTDB that names no cell and no pool",
         Unread::Repeated => "The client certificate repeats its cell",
         Unread::NotGranted => "The client certificate must grant pools of this cell",
     }))?;
@@ -156,7 +156,11 @@ mod tests {
             (&[correct_cell, pool, pool][..], false),
             (&[correct_cell, pool, "urn:rtdb:operator:cell-a/alice"][..], false),
             (&[correct_cell, pool, "urn:rtdb:client-pools:two"][..], false),
-            (&[correct_cell, pool, "https://example.com/two"][..], false),
+            (&[correct_cell, pool, "URN:RTDB:client-pool:two"][..], false),
+            (&[correct_cell, pool, "urn:rtdb:role:follower"][..], false),
+            (&[correct_cell, pool, "https://example.com/two"][..], true),
+            (&["spiffe://example.com/billing", correct_cell, pool][..], true),
+            (&[correct_cell, "spiffe://example.com/billing"][..], false),
         ] {
             let mut params = CertificateParams::default();
             params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
@@ -165,6 +169,15 @@ mod tests {
             let leaf = params.signed_by(&key, &issuer).unwrap();
             assert_eq!(verifier.verify_client_cert(leaf.der(), &[], now).is_ok(), accepted, "{uris:?}");
         }
+
+        let mut params = CertificateParams::default();
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        params.subject_alt_names = [correct_cell, pool].into_iter()
+            .map(|uri| rcgen::SanType::URI(uri.try_into().unwrap())).collect();
+        let sign_in_name = (vec![1, 3, 6, 1, 4, 1, 311, 20, 2, 3], rcgen::OtherNameValue::Utf8String("ann@example.com".into()));
+        params.subject_alt_names.push(rcgen::SanType::OtherName(sign_in_name));
+        let leaf = params.signed_by(&key, &issuer).unwrap();
+        assert!(verifier.verify_client_cert(leaf.der(), &[], now).is_ok(), "a sign-in name for another program gives nothing");
     }
 
     #[tokio::test]

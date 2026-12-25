@@ -36,6 +36,9 @@ pub const OPERATOR: &[u8; 18] = b"urn:rtdb:operator:";
 pub const CLIENT_CELL: &[u8; 21] = b"urn:rtdb:client-cell:";
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const CLIENT_POOL: &[u8; 21] = b"urn:rtdb:client-pool:";
+/// What every URI of RTDB's own begins with. The letter case of a URI's scheme and namespace means nothing to others.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const OURS: &[u8; 9] = b"urn:rtdb:";
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FOLLOWER: &[u8; 8] = b"follower";
@@ -52,8 +55,10 @@ pub enum Name<'a> {
     Uri(&'a [u8]),
     /// A host name, a mail or network address, or a directory name. It limits nothing.
     Known,
-    /// A name of a form that the reader does not know, or bytes that are none.
-    NotUnderstood,
+    /// A well-formed name of a form that means nothing here.
+    Foreign,
+    /// Bytes that are no name.
+    Unreadable,
 }
 
 /// What a URI of a certificate names.
@@ -180,12 +185,22 @@ pub open spec fn carried(read: ProcessNames, uri: Seq<u8>) -> bool {
     }
 }
 
-/// A URI that a client's certificate for `cell` may carry.
+pub open spec fn lower(byte: u8) -> u8 {
+    if 65 <= byte <= 90 { (byte + 32) as u8 } else { byte }
+}
+
+pub open spec fn leads_in_any_case(text: Seq<u8>, lead: Seq<u8>) -> bool {
+    lead.len() <= text.len() && forall|i: int| 0 <= i < lead.len() ==> lower(#[trigger] text[i]) == lower(lead[i])
+}
+
+/// A URI that a client's certificate for `cell` may carry: that cell, a pool, or a name that is not RTDB's. The issuer is the
+/// customer's own, and other programs read other names.
 pub open spec fn names_client(uri: Seq<u8>, cell: Seq<u8>) -> bool {
     match kind_of(uri) {
         Some(Kind::ClientCell) => uri == CLIENT_CELL@ + cell,
         Some(Kind::ClientPool) => true,
-        _ => false,
+        Some(Kind::Operator) | Some(Kind::Role) => false,
+        _ => !leads_in_any_case(uri, OURS@),
     }
 }
 
@@ -237,6 +252,36 @@ fn after<'a>(text: &'a [u8], lead: &[u8]) -> Option<&'a [u8]> {
     Some(rest)
 }
 
+/// Whether the text begins with `lead`, in any letter case.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leads_in_any_case(text@, lead@)))]
+fn begins_in_any_case(text: &[u8], lead: &[u8]) -> bool {
+    if text.len() < lead.len() {
+        return false;
+    }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= lead@.len(), lead@.len() <= text@.len(),
+            forall|i: int| 0 <= i < at ==> lower(#[trigger] text@[i]) == lower(lead@[i]),
+        decreases lead@.len() - at,
+    ))]
+    while at < lead.len() {
+        if lowercase(text[at]) != lowercase(lead[at]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(lower(text@[at as int]) != lower(lead@[at as int])); }
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// The byte, as a small letter where it is a large one of ASCII.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lower(byte)))]
+fn lowercase(byte: u8) -> u8 {
+    if 65 <= byte && byte <= 90 { byte + 32 } else { byte }
+}
+
 /// What a URI names, and its value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -257,22 +302,45 @@ pub fn split(uri: &[u8]) -> Option<(Kind, &[u8])> {
     None
 }
 
-/// Whether every name of a certificate was understood. One that was not can state a restriction.
+/// Whether every name of a certificate of our own issuers was understood. One that was not can state a restriction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (forall|i: int| 0 <= i < names@.len() ==> !(#[trigger] names@[i] is NotUnderstood)),
+    ensures out == (forall|i: int| 0 <= i < names@.len() ==> !(#[trigger] names@[i] is Foreign) && !(names@[i] is Unreadable)),
 ))]
 pub fn all_understood(names: &[Name<'_>]) -> bool {
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= names@.len(),
-            forall|i: int| 0 <= i < at ==> !(#[trigger] names@[i] is NotUnderstood),
+            forall|i: int| 0 <= i < at ==> !(#[trigger] names@[i] is Foreign) && !(names@[i] is Unreadable),
         decreases names@.len() - at,
     ))]
     while at < names.len() {
-        if matches!(names[at], Name::NotUnderstood) {
+        if matches!(names[at], Name::Foreign | Name::Unreadable) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(names@[at as int] is NotUnderstood); }
+            proof! { assert(names@[at as int] is Foreign || names@[at as int] is Unreadable); }
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether every name of a client's certificate can be read. One of a foreign form can, and it gives nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forall|i: int| 0 <= i < names@.len() ==> !(#[trigger] names@[i] is Unreadable)),
+))]
+pub fn all_readable(names: &[Name<'_>]) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= names@.len(),
+            forall|i: int| 0 <= i < at ==> !(#[trigger] names@[i] is Unreadable),
+        decreases names@.len() - at,
+    ))]
+    while at < names.len() {
+        if matches!(names[at], Name::Unreadable) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(names@[at as int] is Unreadable); }
             return false;
         }
         at += 1;
@@ -373,7 +441,8 @@ pub fn read_process<'a>(uris: &[&'a [u8]]) -> Result<ProcessNames<'a>, Unread> {
     Ok(read)
 }
 
-/// Reads the URIs of a client's certificate for `cell`: they name that cell once and at least one pool, and nothing else.
+/// Reads the URIs of a client's certificate for `cell`: they name that cell once and at least one pool. A URI of others is
+/// passed over, and nothing but those reasons refuses.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok ==> {
@@ -382,6 +451,13 @@ pub fn read_process<'a>(uris: &[&'a [u8]]) -> Result<ProcessNames<'a>, Unread> {
             &&& exists|i: int| 0 <= i < uris@.len() && kind_of((#[trigger] uris@[i])@) == Some(Kind::ClientPool)
             &&& forall|i: int, j: int| 0 <= i < j < uris@.len() && kind_of((#[trigger] uris@[i])@) == Some(Kind::ClientCell)
                 ==> kind_of((#[trigger] uris@[j])@) != Some(Kind::ClientCell)
+        },
+        out is Err ==> {
+            ||| exists|i: int| 0 <= i < uris@.len() && !names_client((#[trigger] uris@[i])@, cell@)
+            ||| exists|i: int, j: int| 0 <= i < j < uris@.len() && kind_of((#[trigger] uris@[i])@) == Some(Kind::ClientCell)
+                && kind_of((#[trigger] uris@[j])@) == Some(Kind::ClientCell)
+            ||| forall|i: int| 0 <= i < uris@.len() ==> kind_of((#[trigger] uris@[i])@) != Some(Kind::ClientCell)
+            ||| forall|i: int| 0 <= i < uris@.len() ==> kind_of((#[trigger] uris@[i])@) != Some(Kind::ClientPool)
         },
 ))]
 pub fn read_client(uris: &[&[u8]], cell: &[u8]) -> Result<(), Unread> {
@@ -403,15 +479,40 @@ pub fn read_client(uris: &[&[u8]], cell: &[u8]) -> Result<(), Unread> {
         match split(uri) {
             Some((Kind::ClientCell, value)) => {
                 if of_cell {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let before = choose|i: int| 0 <= i < at && kind_of((#[trigger] uris@[i])@) == Some(Kind::ClientCell);
+                        assert(kind_of(uris@[before]@) == kind_of(uris@[at as int]@));
+                    }
                     return Err(Unread::Repeated);
                 }
                 if !same(value, cell) {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let (whole, lead) = (uris@[at as int]@, CLIENT_CELL@.len() as int);
+                        assert(value@ =~= whole.subrange(lead, whole.len() as int));
+                        if whole == CLIENT_CELL@ + cell@ {
+                            assert(cell@ =~= whole.subrange(lead, whole.len() as int));
+                        }
+                        assert(!names_client(uris@[at as int]@, cell@));
+                    }
                     return Err(Unread::NotGranted);
                 }
                 of_cell = true;
             }
             Some((Kind::ClientPool, _)) => grants = true,
-            _ => return Err(Unread::Unknown),
+            Some((Kind::Operator | Kind::Role, _)) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(!names_client(uris@[at as int]@, cell@)); }
+                return Err(Unread::Unknown);
+            }
+            _ => {
+                if begins_in_any_case(uri, OURS) {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { assert(!names_client(uris@[at as int]@, cell@)); }
+                    return Err(Unread::Unknown);
+                }
+            }
         }
         #[cfg(verus_keep_ghost)]
         proof! { assert(names_client(uris@[at as int]@, cell@)); }
@@ -477,7 +578,7 @@ pub fn read_operator<'a>(names: &[Name<'a>]) -> Option<(&'a [u8], &'a [u8])> {
             Some((Kind::Operator, value)) => at_slash(value),
             _ => None,
         },
-        Name::Known | Name::NotUnderstood => None,
+        Name::Known | Name::Foreign | Name::Unreadable => None,
     }
 }
 

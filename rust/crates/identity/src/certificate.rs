@@ -76,21 +76,33 @@ fn general_names<'a, 'der>(certificate: &'a X509Certificate<'der>) -> Result<&'a
     Ok(&san.value.general_names)
 }
 
-/// The alternative names of a certificate as plain values. A form that is not listed here is told as one that nobody
-/// understands, and never left out.
+/// The alternative names of a certificate as plain values. None is left out.
 pub(crate) fn alternative_names<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<Name<'der>>> {
     Ok(general_names(certificate)?.iter().map(|name| match name {
         GeneralName::URI(uri) => Name::Uri(uri.as_bytes()),
         GeneralName::DNSName(_) | GeneralName::RFC822Name(_) | GeneralName::IPAddress(_) | GeneralName::DirectoryName(_) => Name::Known,
-        _ => Name::NotUnderstood,
+        GeneralName::OtherName(..) | GeneralName::X400Address(_) | GeneralName::EDIPartyName(_) | GeneralName::RegisteredID(_) => Name::Foreign,
+        GeneralName::Invalid(..) => Name::Unreadable,
     }).collect())
 }
 
-/// Every URI of a certificate, where all of its alternative names were understood.
+/// Every URI of a certificate of our own issuers, where all of its alternative names were understood.
 pub(crate) fn uris<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<&'der str>> {
     if !names_step::all_understood(&alternative_names(certificate)?) {
         return Err(invalid("The certificate carries a name of an unknown form"));
     }
+    every_uri(certificate)
+}
+
+/// Every URI of a certificate of a customer's issuer, which can carry names for other programs.
+pub(crate) fn client_uris<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<&'der str>> {
+    if !names_step::all_readable(&alternative_names(certificate)?) {
+        return Err(invalid("The certificate carries a name that cannot be read"));
+    }
+    every_uri(certificate)
+}
+
+fn every_uri<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<&'der str>> {
     Ok(general_names(certificate)?.iter().filter_map(|name| match name {
         GeneralName::URI(uri) => Some(*uri),
         _ => None,
