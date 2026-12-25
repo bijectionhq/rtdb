@@ -1,7 +1,9 @@
 //! What a fence rebuild does with each head that its census names, and which rebuild waits for a damaged one.
 //! Verus area `set_aside`.
 //!
-//! A head that contradicts itself serves nothing and never ends, so a rebuild that waited for it would wait for good.
+//! A head that contradicts itself opens for no new writer and never ends. A writer that is already running goes on until it reads
+//! the head, and it can become no ledger of the lineage, because that step reads the head first. A rebuild that waited
+//! for the head would wait for good.
 
 #![allow(unexpected_cfgs)]
 

@@ -2085,6 +2085,7 @@ A head that gave no answer, or that does not decode at all, is not set aside. It
 One lineage does wait for a damaged head: the one that may have a ledger there.
 A home marks the lineage in its annex before its first append as a ledger, and enrolls before that. So the database is no ledger only if its annex can be read and has no mark, and no enrollment names it as one.
 Otherwise the lineage that is published could be behind the one that this ledger recorded, and the rebuild is refused `rtdb/head-damaged` with the database, before it marks anything if the head was damaged by then. Other lineages go on.
+If the ledger's head is damaged after the rebuild began, the lineage stays in draining and refuses every enrollment. If the annex of a damaged head cannot be read, every lineage waits. No act of an operator ends either state today.
 The census freezes before the namespace directory is restored from it and before the lineage is published; a frozen census never takes again, and each take writes its members under its own take number so a losing or interrupted take cannot overwrite the take that froze.
 
 `Operator.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).
