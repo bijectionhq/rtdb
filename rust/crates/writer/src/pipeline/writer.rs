@@ -708,6 +708,7 @@ pub struct WriterStatus {
     seat: Option<rtdb_log::segment_log::SeatedLog>,
     pub failure: Option<Anomaly>,
     recovery: RecoveryWatch,
+    space: SpaceWatch,
     pub retained_log_bytes: u64,
     pub unflushed_bytes: u64,
     pub needs_reseal: bool,
@@ -730,6 +731,7 @@ impl WriterStatus {
             seat: database.db_log.seat().cloned(),
             failure: database.require_locally_clear().err(),
             recovery: database.recovery_watch.clone(),
+            space: database.space_watch.clone(),
             retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
             unflushed_bytes: database.write_view().unflushed_bytes(),
             needs_reseal: seat.needs_reseal(),
@@ -747,6 +749,7 @@ impl WriterStatus {
         self.seated_epoch = None;
         self.seat = None;
         self.recovery = RecoveryWatch::default();
+        self.space = SpaceWatch::default();
         self.needs_reseal = false;
         self.roll_due = None;
         self.row_expiry_due = None;
@@ -759,6 +762,9 @@ impl WriterStatus {
     /// What stops the recovery of the writer, once an operator was told of it. The database takes no write until it is `None`.
     /// It is read as it stands now, because a writer whose attempt hangs publishes no status.
     pub fn recovery_refused(&self) -> Option<Anomaly> { self.recovery.told() }
+
+    /// What keeps the log from giving space back, once an operator was told of it. Writes go on until the log is full.
+    pub fn space_refused(&self) -> Option<Anomaly> { self.space.told() }
 
     /// The segment that the writer holds.
     pub fn segment(&self) -> Option<logkeeper_contract::SegmentId> { Some(self.seat.as_ref()?.stand().segment.id) }
@@ -799,7 +805,10 @@ impl Observations {
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         *self.register.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().floor_register();
-        if database.seat.phase.writer().is_none() { database.recovery_watch.over(); }
+        if database.seat.phase.writer().is_none() {
+            database.recovery_watch.over();
+            database.space_watch.over();
+        }
         let next = WriterStatus::of(database);
         let wake_residency = {
             let prev = self.status.borrow();
@@ -1255,7 +1264,16 @@ impl WriterHandle {
             prefetch_us = offered.saturating_duration_since(preparing).as_micros() as u64,
             channel_us = preparing.saturating_duration_since(started).as_micros() as u64,
             offer_to_reply_us = self.monotonic.now().saturating_duration_since(offered).as_micros() as u64);
-        reply
+        self.refused_with_reason(reply)
+    }
+
+    /// The answer to a write. A writer that cannot recover or free its log says so, once an operator was told
+    /// ([`recovery::told_why`]).
+    pub(super) fn refused_with_reason<T>(&self, answer: Result<T>) -> Result<T> {
+        answer.map_err(|refused| {
+            let (stopped, stuck) = { let status = self.status.borrow(); (status.recovery_refused(), status.space_refused()) };
+            recovery::told_why(refused, stopped, stuck)
+        })
     }
 
     /// Admit the published generation before selecting its rows or opening floor and family storage.
@@ -1717,6 +1735,8 @@ mod router_pass;
 mod submitted;
 #[cfg(test)]
 mod future_size_tests;
+pub(super) use recovery::space::SpaceWatch;
+use recovery::space::{SpaceAct, act_of};
 pub(super) use recovery::{RecoveryWatch, Serving, claim_head, opened_from};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
@@ -2798,7 +2818,10 @@ async fn relieve_log(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief
     let done = match step {
         // A floor raise the boundary root would absorb unseen finishes first, and may publish that root itself.
         Relief::Publish => match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
-            Ok(None) => return Box::pin(start_cut(database, slot)).await,
+            Ok(None) => {
+                database.note_space(SpaceAct::Publish, None);
+                return Box::pin(start_cut(database, slot)).await;
+            }
             published => published.map(drop),
         },
         // The policy's thresholds do not apply: the roll that follows needs these rows in a root.
@@ -2812,6 +2835,7 @@ async fn relieve_log(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief
         Relief::Measure => Ok(()),
         Relief::Probe => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,
     };
+    if let Some(act) = act_of(step) { database.note_space(act, done.as_ref().err()); }
     if let Err(error) = done {
         tracing::warn!(code = %error.code.name, ?step, "The log could not release space; the writer retries");
         Box::pin(database.writes().recover_after_failure()).await;
@@ -2842,6 +2866,7 @@ async fn start_cut_for(database: &mut WriterCore, slot: IdleSlot<'_>, trigger: s
         Ok(None) => {}
         Err(error) => {
             tracing::warn!(code = %error.code.name, "A flush cut did not begin; the next group retries it");
+            database.note_space(SpaceAct::Cut, Some(&error));
             Box::pin(database.writes().recover_after_failure()).await;
         }
     }
@@ -2924,6 +2949,8 @@ async fn finish_cut(
         database.flush_cut.flow.begin(now, used);
         tracing::debug!(target: "rtdb::writer::flow", overlapping_uploads = 1u64);
     }
+    // A step before the last one says nothing yet: the next one can still be refused.
+    if event != CutEvent::Advance { database.note_space(SpaceAct::Cut, finished.as_ref().err()); }
     if let Ok(Some(task)) = finished {
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::commit",
@@ -3502,6 +3529,7 @@ impl Writes<'_> {
     pub(super) fn withdraw_writer(&mut self) {
         self.database.seat.phase.withdraw();
         self.database.recovery_watch.over();
+        self.database.space_watch.over();
     }
 }
 

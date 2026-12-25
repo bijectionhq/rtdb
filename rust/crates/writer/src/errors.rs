@@ -66,6 +66,11 @@ pub const BOUNDARY_ROOT_PENDING: Code = Code::new("rtdb/boundary-root-pending", 
 pub const RECOVERY_SHIP_STALLED: Code = Code::new("rtdb.writer/recovery-ship-stalled", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A writer can not finish its recovery. The incident names the refusal behind it. No request is refused with it.
 pub const RECOVERY_REFUSED: Code = Code::new("rtdb.writer/recovery-refused", Kind::Fault(FaultKind::Internal));
+/// The log of a database gives no space back. The incident names the refusal behind it. No request is refused with it.
+pub const LOG_SPACE_REFUSED: Code = Code::new("rtdb.writer/log-space-refused", Kind::Fault(FaultKind::Internal));
+/// A write that a writer refused because it cannot recover, or because its log is full and gives no space back. The context
+/// names the refusal behind it. It is no route refusal: the writer is here, and its caller finds none elsewhere.
+pub const WRITES_STOPPED: Code = Code::new("rtdb.writer/writes-stopped", Kind::Busy(BusyKind::Busy));
 /// The first attempt of a writer to recover has not ended for a while. No request is refused with it.
 pub const RECOVERY_UNANSWERED: Code =
     Code::new("rtdb.writer/recovery-unanswered", Kind::Unavailable(UnavailableKind::Unavailable));

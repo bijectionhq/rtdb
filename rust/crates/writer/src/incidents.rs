@@ -94,6 +94,10 @@ pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
 /// where no later attempt succeeds by itself, or after a minute, and then one a minute while it lasts.
 pub const RECOVERY_REFUSED_TOTAL: &str = "rtdb_recovery_refused_total";
 
+/// Reports of a writer that serves and can not free space in its log, so that its database takes no write once the log is full:
+/// one at once where no later attempt succeeds by itself, or after a minute, and then about one a minute while it lasts.
+pub const LOG_SPACE_REFUSED_TOTAL: &str = "rtdb_log_space_refused_total";
+
 /// Failed shipments of a sealed log segment to recovery history, once the pause between them no longer grows.
 pub const RECOVERY_SHIP_STALLED_TOTAL: &str = "rtdb_recovery_ship_stalled_total";
 
@@ -122,7 +126,7 @@ pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 34] = [
+pub const METRICS: [(&str, Code); 35] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
@@ -149,6 +153,7 @@ pub const METRICS: [(&str, Code); 34] = [
     (ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED),
     (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
     (RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED),
+    (LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED),
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
     (RECOVERY_IMAGE_NOT_COVERED_TOTAL, crate::errors::RECOVERY_ERASE_UNSEALED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),

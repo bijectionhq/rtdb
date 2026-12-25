@@ -3,6 +3,7 @@
 mod cursor;
 mod failure;
 mod lasting;
+pub(in crate::pipeline) mod space;
 mod machine;
 pub(in crate::pipeline) use cursor::Serving;
 
@@ -105,6 +106,9 @@ impl RecoveryWatch {
         Some(watched.refused.clone().unwrap_or_else(unanswered))
     }
 
+    /// The time `now` on the clock of this watch.
+    fn elapsed(&self, now: logkeeper_contract::effects::Tick) -> u64 { self.watched().at(now) }
+
     /// The writer serves again. A failure soon after goes on where this recovery began.
     fn serves(&self, now: logkeeper_contract::effects::Tick) {
         let mut watched = self.watched();
@@ -119,6 +123,23 @@ impl RecoveryWatch {
         watched.failing = lasting::after(watched.failing, Attempt::Over, 0).failing;
         watched.refused = None;
     }
+}
+
+/// What the caller of a write hears that was `refused`, where `stopped` keeps the writer of this database from recovering or
+/// `stuck` keeps its log from giving space back. What the refusal leaves unknown stays unknown.
+pub(in crate::pipeline) fn told_why(refused: Anomaly, stopped: Option<Anomaly>, stuck: Option<Anomaly>) -> Anomaly {
+    let (cannot, cause) = if lasting::hears_why(stopped.is_some(), &refused.kind) {
+        ("recover", stopped)
+    } else if lasting::hears_of_space(stuck.is_some(), &refused.kind) {
+        ("free space in its log, which is full", stuck)
+    } else {
+        return refused;
+    };
+    let Some(cause) = cause else { return refused };
+    let told = Anomaly::from_code(crate::errors::WRITES_STOPPED,
+        format!("The writer of this database cannot {cannot} ({}), and an operator was told. This attempt was not taken", cause.code.name))
+        .with_context("cause", cause.code.name.into());
+    if refused.prior_use_unknown() { told.with_prior_use_unknown() } else { told }
 }
 
 /// What stands for the refusal of a recovery whose first attempt has not ended.
@@ -1096,6 +1117,16 @@ mod tests {
         assert!(incident.detail.starts_with(rtdb_log::errors::CUT_EVIDENCE.name));
         assert!(!incident.detail.contains("does not verify"), "the text of a refusal stays out");
         assert_eq!(db.recovery_watch.told().unwrap().code, rtdb_log::errors::CUT_EVIDENCE);
+
+        // A write hears that reason. Its caller would look for a writer elsewhere otherwise, and there is none.
+        let stopped = || db.recovery_watch.told();
+        let heard = told_why(no_writer(), stopped(), None);
+        assert_eq!((heard.code.clone(), heard.effect()), (crate::errors::WRITES_STOPPED, OutcomeEffect::NotApplied));
+        assert_eq!(heard.context.get("cause").and_then(|cause| cause.as_str()), Some(rtdb_log::errors::CUT_EVIDENCE.name));
+        assert_eq!(told_why(no_writer().with_prior_use_unknown(), stopped(), None).effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(told_why(no_writer(), None, None).code, rtdb_log::errors::NO_WRITER);
+        let conflict = Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "moved");
+        assert_eq!(told_why(conflict.clone(), stopped(), None), conflict);
 
         db.writes().recover_writer().await.unwrap();
         assert!(db.recovery_watch.told().is_none());

@@ -850,14 +850,14 @@ impl WriterHandle {
 
     pub(super) async fn call_after_cut<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.answered(asked::boxed(reply, control, Submission::AfterCut), result).await
+        self.refused_with_reason(self.answered(asked::boxed(reply, control, Submission::AfterCut), result).await)
     }
 
     /// [`Self::call_after_cut`] for the control that decides a publication: a lost answer leaves its outcome unknown.
     /// No other call can make the reply that such a control carries.
     async fn call_publication<T>(&self, control: impl FnOnce(asked::Deciding<Reply<T>>) -> AfterCutControl) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.answered(asked::decided(reply, control, Submission::AfterCut), result).await
+        self.refused_with_reason(self.answered(asked::decided(reply, control, Submission::AfterCut), result).await)
     }
 
     /// What is recorded under `key`. [`crate::errors::TRANSACTION_PENDING`] says that it is not settled, and asking again

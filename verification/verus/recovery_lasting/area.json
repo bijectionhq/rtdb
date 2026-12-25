@@ -9,7 +9,9 @@
   ],
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/recovery.rs",
-    "rust/crates/writer/src/pipeline/writer.rs"
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/writer/ports.rs",
+    "rust/crates/writer/src/pipeline/writer/recovery/space.rs"
   ],
   "required_functions": {
     "proof::lasting::passes": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -21,7 +23,11 @@
     "proof::lasting::judged_next": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
     "proof::laws::a_writer_that_hangs_is_told": "verification/verus/recovery_lasting/laws.rs",
     "proof::lasting::has_settled": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-    "proof::laws::a_recovery_that_does_not_hold_ends_nothing": "verification/verus/recovery_lasting/laws.rs"
+    "proof::laws::a_recovery_that_does_not_hold_ends_nothing": "verification/verus/recovery_lasting/laws.rs",
+    "proof::lasting::hears_why": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+    "proof::laws::a_stopped_writer_sends_no_write_elsewhere": "verification/verus/recovery_lasting/laws.rs",
+    "proof::lasting::hears_of_space": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+    "proof::laws::a_full_log_that_stays_full_says_so": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
     "damage_passes": {
@@ -29,8 +35,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "        _ => false,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles",
-          "replace": "        _ => true,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles"
+          "find": "        _ => false,\n    }\n}\n\n/// Whether the caller of a refused write",
+          "replace": "        _ => true,\n    }\n}\n\n/// Whether the caller of a refused write"
         }
       ],
       "expect": [
@@ -288,6 +294,84 @@
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
           "function": "a_recovery_that_does_not_hold_ends_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_stopped_writer_looks_absent": {
+      "defect": "The caller of a write to a writer that cannot recover hears that this node has no writer, as in an outage.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    stopped && matches!(refused,",
+          "replace": "    false && matches!(refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "hears_why",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_let_a_stopped_writer_look_absent": {
+      "defect": "Code and contract explain only a missing speculative head, so a write that was refused for want of a serving writer is sent elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "(route is NoWriter || route is NotSeat)",
+          "replace": "route is NotSeat"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Kind::Route(RouteRefusal::NoWriter | RouteRefusal::NotSeat)",
+          "replace": "Kind::Route(RouteRefusal::NotSeat)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_stopped_writer_sends_no_write_elsewhere",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_stuck_log_looks_busy": {
+      "defect": "The caller of a write to a full log that gives no space back hears that the log is busy, and waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    stuck && matches!(refused,",
+          "replace": "    false && matches!(refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "hears_of_space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_explain_another_shortage": {
+      "defect": "Code and contract explain a full staging stock by the log, and a full log not at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "busy is FlushPressure",
+          "replace": "busy is StagingExhausted"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "Kind::Busy(BusyKind::FlushPressure)",
+          "replace": "Kind::Busy(BusyKind::StagingExhausted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_full_log_that_stays_full_says_so",
           "category": "assertion failed"
         }
       ]

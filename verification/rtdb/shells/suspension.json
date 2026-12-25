@@ -5,7 +5,25 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "every turn of the writer runs beside that timer": "let recovery = desk\\.database\\.recovery_watcher\\(\\);\\s*recovery\\.beside\\(drive_exclusive\\(Turns::Planning, &mut desk, &mut \\(\\)\\)\\)\\.await;"
+        "every turn of the writer runs beside that timer": "let recovery = desk\\.database\\.recovery_watcher\\(\\);\\s*recovery\\.beside\\(drive_exclusive\\(Turns::Planning, &mut desk, &mut \\(\\)\\)\\)\\.await;",
+        "each act that frees space in the log says how it ended": "if let Some\\(act\\) = act_of\\(step\\) \\{ database\\.note_space\\(act, done\\.as_ref\\(\\)\\.err\\(\\)\\); \\}[\\s\\S]*?database\\.note_space\\(SpaceAct::Cut, Some\\(&error\\)\\);[\\s\\S]*?if event != CutEvent::Advance \\{ database\\.note_space\\(SpaceAct::Cut, finished\\.as_ref\\(\\)\\.err\\(\\)\\); \\}",
+        "the answer to a write names what stops the writer or its log": "self\\.refused_with_reason\\(reply\\)[\\s\\S]*?\\(status\\.recovery_refused\\(\\), status\\.space_refused\\(\\)\\) \\};\\s*recovery::told_why\\(refused, stopped, stuck\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/recovery/space.rs"
+      ],
+      "require": {
+        "an act that frees log space is judged as a recovery is, and by itself": "let held = acts\\.get\\(&act\\)\\.map\\(\\|held\\| held\\.failing\\);\\s*let after = lasting::after\\(held, Attempt::Unfinished \\{ epoch, passes: may_pass\\(refused\\) \\}, at\\);[\\s\\S]*?after\\.tell\\.then\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "what waits for a cut names it too, a Stage, a Publish and an Abandon among them": "self\\.refused_with_reason\\(self\\.answered\\(asked::boxed\\(reply, control, Submission::AfterCut\\), result\\)\\.await\\)[\\s\\S]*?self\\.refused_with_reason\\(self\\.answered\\(asked::decided\\(reply, control, Submission::AfterCut\\), result\\)\\.await\\)"
       }
     },
     {

@@ -70,4 +70,23 @@ fn damage_does_not_pass(kind: &Kind)
     assert(*kind is Fault || *kind is Incorrect || *kind is Unsupported || *kind is Forbidden ==> !waits);
 }
 
+/// Once an operator was told that a writer cannot recover, no write is told that this node has no writer. A refusal of
+/// another kind keeps its own reason.
+fn a_stopped_writer_sends_no_write_elsewhere(refused: &Kind)
+{
+    let explained = hears_why(true, refused);
+    assert((*refused matches Kind::Route(route) && route is NoWriter) ==> explained);
+    assert(!(*refused is Route) ==> !explained);
+}
+
+/// Once an operator was told that a log gives no space back, no write hears that a full log is only busy, and a refusal is
+/// never explained by the one and the other.
+fn a_full_log_that_stays_full_says_so(refused: &Kind)
+{
+    let explained = hears_of_space(true, refused);
+    let stopped = hears_why(true, refused);
+    assert((*refused matches Kind::Busy(busy) && busy is FlushPressure) ==> explained);
+    assert(!(explained && stopped));
+}
+
 }

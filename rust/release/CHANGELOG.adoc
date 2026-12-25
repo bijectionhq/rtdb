@@ -1422,6 +1422,13 @@ A writer that failed after a commit recovers before it takes the next write. If 
 `rtdb_recovery_refused_total` counts it now, and the new alert `RtdbRecoveryRefused` tells an operator: at once for a refusal that does not pass by itself, after a minute for any other or for a writer that hangs while it recovers, and again each minute.
 The log line names the database and the code of the refusal, and says what to do. Do not reset or drop the database, and do not declare a loss.
 The health of the attached database says `WritesStopped` with the refusal.
+From then on a write is refused with `rtdb.writer/writes-stopped`, whose context `cause` is the code of the refusal. Before, it was told that the node has no writer, so its caller went on looking for one. Nothing of such a write was applied, and it can be sent again later.
+
+=== A log that gives no space back is reported
+
+A flush cut, a roll or the drop of a rolled segment could be refused for good while the writer went on serving, for example because the evidence of a rolled segment did not verify. Only a warning in the log said so, until the log was full and every write was refused as if the log were busy.
+`rtdb_log_space_refused_total` counts it now, and the new alert `RtdbLogSpaceRefused` tells an operator, at once for a refusal that does not pass by itself and after a minute for any other. The log line names the database, the act and the code of the refusal, and says what to do.
+A write that the full log refuses then hears `rtdb.writer/writes-stopped` with that code, and no longer `rtdb/log-flush-pressure`.
 
 === A database that cannot open because of a gap in its log is reported
 

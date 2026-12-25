@@ -8,7 +8,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::error::{ConflictKind, Kind, NotFoundKind};
+use rtdb_value::error::{BusyKind, ConflictKind, Kind, NotFoundKind, RouteRefusal};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -89,6 +89,11 @@ pub(super) open spec fn last_told(held: Option<Failing>, epoch: u64, at: u64) ->
     if goes_on(held, epoch, at) { held->Some_0.told } else { None }
 }
 
+/// The refusal says that this node has no writer, so its caller looks for one elsewhere.
+pub(super) open spec fn sends_elsewhere(kind: Kind) -> bool {
+    kind matches Kind::Route(route) && (route is NoWriter || route is NotSeat)
+}
+
 pub(super) open spec fn is_due(since: u64, passes: bool, at: u64) -> bool { !passes || at - since >= PASSES_WITHIN }
 
 /// An operator was told, and not long ago.
@@ -109,6 +114,22 @@ pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
         ) => true,
         _ => false,
     }
+}
+
+/// Whether the caller of a refused write hears why the writer stopped, instead of a refusal that sends it to another node. The
+/// writer is here and tries to recover. `stopped` says that an operator was told of that.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (stopped && sends_elsewhere(*refused))))]
+pub(super) fn hears_why(stopped: bool, refused: &Kind) -> bool {
+    stopped && matches!(refused, Kind::Route(RouteRefusal::NoWriter | RouteRefusal::NotSeat))
+}
+
+/// Whether the caller of a write that a full log refused hears why the log stays full. `stuck` says that an operator was told
+/// of that.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (stuck && (*refused matches Kind::Busy(busy) && busy is FlushPressure)),
+))]
+pub(super) fn hears_of_space(stuck: bool, refused: &Kind) -> bool {
+    stuck && matches!(refused, Kind::Busy(BusyKind::FlushPressure))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles(serves, at)))]
