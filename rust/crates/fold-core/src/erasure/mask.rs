@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::{EraseMark, takes_effect_at}, mask_step::{Slot, reaches}, posting_step::{Posting, under_erase}};
+use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -113,27 +113,6 @@ pub struct ResolutionParts {
     /// The legal deadline of the first, which every later one takes.
     pub erase_by: Timestamp,
 }
-
-/// A ledger erase keeps its issuer and source coordinate until it is projected onto a receiving history.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct LedgerBoundary {
-    pub issuer: [u8; 16],
-    pub version: Version,
-    pub time: Timestamp,
-    pub target: LedgerTarget,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LedgerTarget {
-    Whole { ordinal: u64 },
-    /// The exact versions the erase named, ascending.
-    Exact(Arc<[EraseMark]>),
-}
-
-/// The ledger entries that name one row, ascending, in one allocation that every copy of the masks shares: a chain holds
-/// one of these for each row it ever erased.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowBoundaries(Arc<[LedgerBoundary]>);
 
 impl RowBoundaries {
     fn insert(&mut self, boundary: LedgerBoundary) {
@@ -294,15 +273,6 @@ impl ClosedDependencies {
     }
 }
 
-/// A ledger entry on a receiving history.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Standing {
-    /// The receipts below this version were decided before the erase. An erase not yet reflected follows them all.
-    below: u64,
-    /// The last version the history shares with the issuer, whose exact sources beyond it name no row here.
-    shared: Option<u64>,
-}
-
 // A derived index: a copy derives its own, and two masks are equal by what they mask.
 impl Clone for Dependents {
     fn clone(&self) -> Self { Self::default() }
@@ -313,18 +283,6 @@ impl PartialEq for Dependents {
 }
 
 impl Eq for Dependents {}
-
-/// One table's masks: its erased iids, each with the latest erase mark at or below which its versions read as absent,
-/// and its exactly erased versions, each with the admission time of the erase that named it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ErasedIids {
-    erased: BTreeMap<Iid, EraseMark>,
-    /// One flat map: a map for each iid would spend a whole node on a row of one version.
-    versions: BTreeMap<(Iid, EraseMark), (Timestamp, u64)>,
-    /// The postings that another database erased, each with the latest `t_e`. They are not hidden, but a page of them whose key
-    /// is lost is explained. Only the reads of a family resolution hold any.
-    taken: BTreeMap<Iid, Timestamp>,
-}
 
 /// What a page whose key is lost holds, as its unsealed summary bounds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,10 +302,6 @@ impl ErasedIids {
 
     fn erase_version(&mut self, iid: Iid, source: EraseMark, admission: (Timestamp, u64)) {
         note(&mut self.versions, (iid, source), admission, admitted_before);
-    }
-
-    fn take_posting(&mut self, iid: Iid, t_e: Timestamp) {
-        note(&mut self.taken, iid, t_e, later);
     }
 
     fn merge(&mut self, other: &Self) {
@@ -606,45 +560,14 @@ impl LineageErasures {
             next.projected_entries = None;
             return Cow::Owned(next);
         }
+        let binding = Binding { receiving, shared: shared_prefix, seen: reflection };
         let mut tables = self.local.clone();
         for (table, rows) in &self.boundaries {
-            let masks = tables.entry(table.clone()).or_default();
-            for (&iid, boundaries) in rows {
-                for boundary in boundaries {
-                    let common = if boundary.issuer == receiving { Some(u64::MAX) } else { shared_prefix(boundary.issuer) };
-                    match &boundary.target {
-                        LedgerTarget::Whole { ordinal } => {
-                            let time = boundary.time;
-                            match under_erase(self.found_postings.contains(table), common, boundary.version.0) {
-                                Posting::Found => {
-                                    masks.take_posting(iid, time);
-                                    continue;
-                                }
-                                Posting::Hidden => {}
-                            }
-                            let here = common.is_some_and(|through| boundary.version.0 <= through);
-                            let reflected = reflection(boundary.issuer, boundary.version.0).map(|at| at.0);
-                            if let Some(mark) = EraseMark::of_row(time, boundary.version.0, *ordinal, here, reflected) {
-                                masks.erase_through(iid, mark);
-                            }
-                        }
-                        LedgerTarget::Exact(exact) => {
-                            for &source in exact.iter().filter(|source| common.is_some_and(|through| source.version <= through)) {
-                                let admission = reflection(boundary.issuer, boundary.version.0).unwrap_or(boundary.version);
-                                masks.erase_version(iid, source, (boundary.time, admission.0));
-                            }
-                        }
-                    }
-                }
-            }
+            binding.bind_table(tables.entry(table.clone()).or_default(), rows, self.found_postings.contains(table));
         }
         next.projected = Some(Arc::new(tables));
-        next.projected_entries = Some(Arc::new(self.entries.iter().map(|&(issuer, version)| {
-            let shared = if issuer == receiving { Some(u64::MAX) } else { shared_prefix(issuer) };
-            let here = shared.is_some_and(|through| version.0 <= through);
-            let below = takes_effect_at(version.0, here, reflection(issuer, version.0).map(|at| at.0));
-            ((issuer, version), Standing { below, shared })
-        }).collect()));
+        next.projected_entries = Some(Arc::new(self.entries.iter()
+            .map(|&(issuer, version)| ((issuer, version), binding.standing(issuer, version.0))).collect()));
         Cow::Owned(next)
     }
 

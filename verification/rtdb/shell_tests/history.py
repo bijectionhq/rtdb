@@ -1306,9 +1306,10 @@ class HistoryShellTests(ShellCase):
     def test_captured_sources_resolve_ledger_identity_and_ties_on_the_receiving_history(self):
         for law, original, replacements in (
             ("a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie",
-             "reflection(boundary.issuer, boundary.version.0).map(|at| at.0);", ("Some(boundary.version.0);", "None;")),
-            ("only exact sources in the common prefix enter the projected mask",
-             "common.is_some_and(|through| source.version <= through)", ("true", "common.is_some_and(|through| source.version < through)")),
+             "Binding { receiving, shared: shared_prefix, seen: reflection }",
+             ("Binding { receiving, shared: |_| None, seen: reflection }", "Binding { receiving, shared: shared_prefix, seen: |_, _| None }")),
+            ("every entry of a ledger stands on the receiving history as the same binding says",
+             "binding.standing(issuer, version.0)", ("Standing { below: version.0, shared: None }",)),
             ("a captured head binds ledger masks when it changes snapshot or fold metadata",
              "snapshot.with_erase_history(&meta)", ("snapshot",)),
             ("freshly attached and refreshed ledger masks bind to the captured history",

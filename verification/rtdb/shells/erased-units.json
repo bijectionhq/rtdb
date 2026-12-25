@@ -434,7 +434,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "a resolution lets an ancestor's erase of a posting hide no posting": "match\\s+under_erase\\(self\\.found_postings\\.contains\\(table\\),\\s*common,\\s*boundary\\.version\\.0\\)\\s*\\{\\s*Posting::Found\\s*=>\\s*\\{\\s*masks\\.take_posting\\(iid,\\s*time\\);\\s*continue;\\s*\\}[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.found_postings\\s*=\\s*self\\.erased_tables\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
+        "a resolution lets an ancestor's erase of a posting hide no posting": "binding\\.bind_table\\(tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\), rows, self\\.found_postings\\.contains\\(table\\)\\);[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.found_postings\\s*=\\s*self\\.erased_tables\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
       }
     },
     {

@@ -890,6 +890,7 @@ The table says what is registered. A run record says what passed.
 | [`bloom_container`](../verus/bloom_container/area.json) | 4 | 4 | `rust/crates/format/src/bloom/container.rs` |
 | [`bound_account`](../verus/bound_account/area.json) | 41 | 30 | `rust/crates/typed/src/bound/account.rs`, `rust/crates/typed/src/bound/pool.rs`, `rust/crates/value/src/tally.rs` |
 | [`bound_cutoff`](../verus/bound_cutoff/area.json) | 14 | 9 | `rust/crates/query-operators/src/sort/bound_cutoff.rs` |
+| [`bound_erases`](../verus/bound_erases/area.json) | 20 | 17 | `rust/crates/fold-core/src/erasure/bind_step.rs`, `rust/crates/fold-core/src/erasure/mark_compare.rs` |
 | [`bound_fit`](../verus/bound_fit/area.json) | 4 | 7 | `rust/crates/fold-core/src/erasure/bound_step.rs` |
 | [`bound_reach`](../verus/bound_reach/area.json) | 4 | 5 | `rust/crates/plan/src/bound_reach.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |

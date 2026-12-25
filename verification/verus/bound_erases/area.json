@@ -1,0 +1,326 @@
+{
+  "summary": "The erases that the ledgers of a family name, bound to the history of one member. Every entry of every row of a table is taken, at its own place in the shared part and at the member's record of it elsewhere, and nothing else is hidden.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::mark_compare::marks_are_ordered": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::mark_compare::EraseMark::eq": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::mark_compare::EraseMark::partial_cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::mark_compare::EraseMark::cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+    "proof::bind_step::lies_in": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::name_shared": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::one_more_entry": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::other_rows_are_apart": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::a_row_bound_twice": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::through": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::reflected": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::standing": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::bind_entry": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::bind_row": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::bind_step::Binding::bind_table": "rust/crates/fold-core/src/erasure/bind_step.rs",
+    "proof::laws::erased_versions_are_ordered": "verification/verus/bound_erases/laws.rs",
+    "proof::laws::nothing_is_erased": "verification/verus/bound_erases/laws.rs",
+    "proof::laws::no_entry_is_passed_over": "verification/verus/bound_erases/laws.rs",
+    "proof::laws::nothing_live_is_hidden": "verification/verus/bound_erases/laws.rs",
+    "proof::laws::the_record_of_the_erase_divides_its_time": "verification/verus/bound_erases/laws.rs"
+  },
+  "controls": {
+    "marks_of_one_time_tie": {
+      "defect": "Two versions of one time count as one key, so one of them is not named.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "find": "if self.version != other.version { return if self.version < other.version { Ordering::Less } else { Ordering::Greater }; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marks_are_equal_without_their_ordinal": {
+      "defect": "Two versions of one commit count as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "find": " && self.ordinal == other.ordinal\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_shared_version_is_not_shared": {
+      "defect": "The erase at the end of the shared part counts as foreign.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "Some(through) => position <= through,",
+          "replace": "Some(through) => position < through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "lies_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_named_version_is_passed_over": {
+      "defect": "The walk over the sources begins with the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "    let mut next = 0;\n    #[cfg_attr",
+          "replace": "    let mut next = 1;\n    #[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "name_shared",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_source_beyond_the_shared_part_is_named": {
+      "defect": "A version number of another history hides a version of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "        if lies_in(source.version, through) { note(",
+          "replace": "        if true { note("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "name_shared",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_own_erase_ends_with_the_shared_part": {
+      "defect": "The erases of the receiving history are read as those of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "if own { Some(u64::MAX) } else { (self.shared)(issuer) }",
+          "replace": "(self.shared)(issuer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reflection_is_not_told": {
+      "defect": "An erase that this history recorded counts as never recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "            Some(version) => Some(version.0),\n            None => None,\n        }\n    }\n\n    /// Where",
+          "replace": "            Some(version) => None,\n            None => None,\n        }\n    }\n\n    /// Where"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "reflected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_is_judged_at_the_foreign_version": {
+      "defect": "The version of the issuer is compared with the receipts of this history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "lies_in(position, shared), self",
+          "replace": "true, self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_erase_takes_its_own_place": {
+      "defect": "An erase beyond the shared part takes effect at the version of its issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "*ordinal, lies_in(position, through), reflected)",
+          "replace": "*ordinal, true, reflected)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "bind_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admission_is_the_issuers": {
+      "defect": "A named version counts as erased at the version of the issuer, not at that of this history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "let admitted = match reflected { Some(version) => version, None => position };",
+          "replace": "let admitted = position;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "bind_entry",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_posting_is_hidden_from_its_resolution": {
+      "defect": "A posting that a resolution must find is hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "match under_erase(found, through, position) {",
+          "replace": "match under_erase(false, through, position) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "bind_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_entry_is_passed_over": {
+      "defect": "The walk over the entries of a row begins with the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "        let mut next = 0;\n        #[cfg_attr",
+          "replace": "        let mut next = 1;\n        #[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "bind_row",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "only_the_first_entry_is_taken": {
+      "defect": "The walk ends after one entry of the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "            self.bind_entry(masks, iid, &row[next], found);",
+          "replace": "            self.bind_entry(masks, iid, &row[0], found);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "bind_row",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_passed_over": {
+      "defect": "A row with one entry is left out of the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "            self.bind_row(masks, *iid, &*row.0, found);",
+          "replace": "            if row.0.len() > 1 { self.bind_row(masks, *iid, &*row.0, found); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "bind_table",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_walk": {
+      "defect": "The law asks what the masks hold before anything is bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "find": "    let ghost was = *masks;\n    history.bind_table(masks, rows, found);\n",
+          "replace": "    let ghost was = *masks;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "function": "no_entry_is_passed_over",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_reads_a_found_table_as_hidden": {
+      "defect": "The law binds the postings of a resolution as if it read for itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "find": "    history.bind_table(&mut masks, rows, found);",
+          "replace": "    history.bind_table(&mut masks, rows, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "function": "nothing_live_is_hidden",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_counts_the_record_itself_as_older": {
+      "defect": "The law says that a version of the record that reflects the erase is hidden.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "find": "== (place.version < reflected),",
+          "replace": "== (place.version <= reflected),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "function": "the_record_of_the_erase_divides_its_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

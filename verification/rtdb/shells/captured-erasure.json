@@ -5,8 +5,8 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie": "(?s)let common = if boundary\\.issuer == receiving \\{ Some\\(u64::MAX\\) \\} else \\{ shared_prefix\\(boundary\\.issuer\\) \\};.*?let here = common\\.is_some_and\\(\\|through\\| boundary\\.version\\.0 <= through\\);\\s*let reflected = reflection\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.map\\(\\|at\\| at\\.0\\);\\s*if let Some\\(mark\\) = EraseMark::of_row\\(time, boundary\\.version\\.0, \\*ordinal, here, reflected\\) \\{\\s*masks\\.erase_through\\(iid, mark\\);",
-        "only exact sources in the common prefix enter the projected mask": "for &source in exact\\.iter\\(\\)\\.filter\\(\\|source\\| common\\.is_some_and\\(\\|through\\| source\\.version <= through\\)\\)"
+        "a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie": "let binding = Binding \\{ receiving, shared: shared_prefix, seen: reflection \\};\\s*let mut tables = self\\.local\\.clone\\(\\);\\s*for \\(table, rows\\) in &self\\.boundaries \\{\\s*binding\\.bind_table\\(tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\), rows, self\\.found_postings\\.contains\\(table\\)\\);\\s*\\}\\s*next\\.projected = Some\\(Arc::new\\(tables\\)\\);",
+        "every entry of a ledger stands on the receiving history as the same binding says": "self\\.entries\\.iter\\(\\)\\s*\\.map\\(\\|&\\(issuer, version\\)\\| \\(\\(issuer, version\\), binding\\.standing\\(issuer, version\\.0\\)\\)\\)\\.collect\\(\\)"
       }
     },
     {

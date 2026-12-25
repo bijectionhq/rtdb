@@ -13869,3 +13869,28 @@ verification/verus/ended_answers/laws.rs	-	verus	keep	r-w1-core	ENDED-ANSWERS-1.
 verification/verus/ended_answers/laws.rs	ended_answers	verus	keep	r-w1-core	ENDED-ANSWERS-1..3: the floor deletes only the held answers whose cut it passed	design	active
 verification/verus/ended_answers/proof.rs	-	verus	keep	r-w1-core	ENDED-ANSWERS-1..3: the floor deletes only the held answers whose cut it passed	design	active
 verification/verus/ended_answers/proof.rs	ended_answers	verus	keep	r-w1-core	ENDED-ANSWERS-1..3: the floor deletes only the held answers whose cut it passed	design	active
+rust/crates/fold-core/src/erasure/bind_step.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/fold-core/src/erasure/mark_compare.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/lex.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/byte_order_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/text_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/timestamp.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/coord/line.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/coord/cut.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/id/table.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/id/placed.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/id/iid.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/iid_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/unit_digest/stored.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/timestamp_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/fold-core/src/erasure/mark_step.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/fold-core/src/erasure/join_step.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/fold-core/src/erasure/posting_step.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/fold-core/src/erasure/mask.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+verification/verus/bound_erases/area.json	-	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+verification/verus/bound_erases/area.json	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+verification/verus/bound_erases/laws.rs	-	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+verification/verus/bound_erases/laws.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+verification/verus/bound_erases/proof.rs	-	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+verification/verus/bound_erases/proof.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active

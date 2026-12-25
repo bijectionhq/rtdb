@@ -1638,9 +1638,7 @@ class TransactionShellTests(ShellCase):
     def test_a_resolution_finds_the_members_own_postings(self):
         for law, original, mutants in (
             ("a resolution lets an ancestor's erase of a posting hide no posting",
-             "under_erase(self.found_postings.contains(table), common, boundary.version.0)", ("under_erase(false, common, boundary.version.0)",)),
-            ("a resolution lets an ancestor's erase of a posting hide no posting",
-             "masks.take_posting(iid, time);", ("masks.erase_through(iid, EraseMark { time, version: u64::MAX, ordinal: u64::MAX });",)),
+             "or_default(), rows, self.found_postings.contains(table));", ("or_default(), rows, false);",)),
             ("a resolution lets an ancestor's erase of a posting hide no posting",
              "filter(|table| posts_units(table))", ("filter(|_| false)",)),
             ("a resolution reads the unit postings under its own masks",

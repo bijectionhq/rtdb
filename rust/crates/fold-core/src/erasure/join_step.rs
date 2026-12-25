@@ -47,15 +47,15 @@ pub open spec fn joined<K, V, F: Fn(V, V) -> bool>(after: Map<K, V>, ours: Map<K
 }
 
 /// One of the first `upto` entries of a walk has this key.
-spec fn met<K, V>(all: Seq<(&K, &V)>, upto: int, key: K) -> bool { exists|i: int| 0 <= i < upto && *(#[trigger] all[i]).0 == key }
+pub(super) open spec fn met<K, V>(all: Seq<(&K, &V)>, upto: int, key: K) -> bool { exists|i: int| 0 <= i < upto && *(#[trigger] all[i]).0 == key }
 
 /// A walk of a map meets each of its entries.
-spec fn walks<K, V>(all: Seq<(&K, &V)>, map: Map<K, V>) -> bool {
+pub(super) open spec fn walks<K, V>(all: Seq<(&K, &V)>, map: Map<K, V>) -> bool {
     &&& forall|k: int| 0 <= k < all.len() ==> map.contains_key(*(#[trigger] all[k]).0) && map[*all[k].0] == *all[k].1
     &&& forall|key: K| #[trigger] map.contains_key(key) ==> met(all, all.len() as int, key)
 }
 
-proof fn pairs_walk<K, V>(all: Seq<(&K, &V)>, map: Map<K, V>)
+pub(super) proof fn pairs_walk<K, V>(all: Seq<(&K, &V)>, map: Map<K, V>)
     requires
         forall|k: int| 0 <= k < all.len() ==> #[trigger] map.contains_key(*all[k].0) && map[*all[k].0] == *all[k].1,
         forall|key: K| #[trigger] map.contains_key(key) ==> all.contains((&key, &map[key])),
@@ -77,7 +77,7 @@ spec fn half_joined<K, V, F: Fn(V, V) -> bool>(
     if met(all, upto, key) { picked(wins, at(ours, key), at(theirs, key), at(now, key)) } else { at(now, key) == at(ours, key) }
 }
 
-proof fn one_more_is_met<K, V>(all: Seq<(&K, &V)>, upto: int)
+pub(super) proof fn one_more_is_met<K, V>(all: Seq<(&K, &V)>, upto: int)
     requires 0 <= upto < all.len(),
     ensures forall|key: K| #[trigger] met(all, upto + 1, key) == (met(all, upto, key) || key == *all[upto].0),
 {
