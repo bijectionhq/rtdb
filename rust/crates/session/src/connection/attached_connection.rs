@@ -245,12 +245,12 @@ impl Node {
     /// for this call, resubmitting within `min(statement_timeout, the key's horizon)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.require_writable()?;
         let monotonic = self.monotonic();
         let started = monotonic.now();
         let sampled = monotonic.now();
         let now = self.now();
         let key = SubmissionKey::for_commit(commit.key, now, commit.statement_timeout);
+        self.require_writable().map_err(|error| key.unasked(error))?;
         let needed = session_rights(operations.row_use(|writes| self.row_use(writes)).map_err(|error| key.unasked(error))?);
         let operations = operations.into_inner();
         let namespace = principal.receipt_namespace().into_bytes();
