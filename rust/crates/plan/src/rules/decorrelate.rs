@@ -53,7 +53,7 @@ pub(crate) fn select_beneath_apply(query: &Arc<Relation>) -> Result<Option<Rewri
 
 /// Whether `query` selects on the mark of the apply `input`, which `select_applied_mark` then reads as it is written.
 pub(crate) fn selects_applied_mark(query: &Relation, input: &Relation) -> bool {
-    let RelationNode::Apply { output: Some(output), .. } = input.node() else { return false };
+    let RelationNode::Apply { output: Some(output), kind: ApplyKind::Exists | ApplyKind::Mark, .. } = input.node() else { return false };
     selection(query).is_some_and(|(_, predicate)| mark_test(&conjuncts(predicate.clone()), output.id).is_some())
 }
 
@@ -67,7 +67,6 @@ pub(crate) fn select_applied_mark(query: &Arc<Relation>) -> Result<Option<Rewrit
     let joined = match apply.kind {
         ApplyKind::Exists => exists_join(&apply, output, negated)?,
         ApplyKind::Mark => mark_apply_join(&apply, output, negated)?,
-        ApplyKind::Scalar => quantified_join(&apply, output, negated)?,
         _ => None,
     };
     let Some(joined) = joined else { return Ok(None) };
@@ -1172,7 +1171,8 @@ fn restore(relation: Arc<Relation>, schema: &Schema) -> Result<Option<Arc<Relati
 }
 
 /// `select-mark-join->semi-join` for an uncorrelated `Mark` relation: turns `σ mark (R mark_p,c E)` into `R ⋉_{p ∧ c} E`,
-/// and `σ ¬mark (R mark_p,true E)` into `R ▷_p E`.
+/// and `σ ¬mark (R mark_p,true E)` into `R ▷_p E`. A mark with a condition of its own, as `mark_as_join` leaves one, becomes
+/// `R ▷_{p ∧ ¬(c IS FALSE)} E`. Without one the mark stays, which looks its comparison up by the value.
 pub(crate) fn select_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((marked, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Mark { input: outer, dependent, arguments, condition, comparison, output } = marked.node() else { return Ok(None) };
@@ -1180,9 +1180,14 @@ pub(crate) fn select_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let mut kept = conjuncts(predicate.clone());
     let Some((position, negated)) = mark_test(&kept, output.id) else { return Ok(None) };
     let is_true_literal = *comparison == Expr::Literal(Value::Bool(true));
-    if !join_push::mark_joins(negated, is_true_literal) { return Ok(None); }
+    let unless_false = negated && condition.is_some();
+    if !join_push::mark_joins(negated, is_true_literal || unless_false) { return Ok(None); }
     let mut conditions = condition.clone().map(Tests::of).unwrap_or_default();
-    if !is_true_literal { conditions = conditions.then(Tests::of(comparison.clone())); }
+    if !is_true_literal {
+        let test = comparison.clone();
+        let test = if unless_false { Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, test)) } else { test };
+        conditions = conditions.then(Tests::of(test));
+    }
     let joined = Arc::new(Relation::join(
         Arc::clone(outer),
         Arc::clone(dependent),
@@ -1245,52 +1250,6 @@ fn mark_apply_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result
     };
     let conditions = lifted.filters.then(test.map(Tests::of).unwrap_or_default()).map(|test| correlation.substitute(test));
     let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conditions.condition())?);
-    let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
-    Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))
-}
-
-/// The comparison column and the rows it is computed over where `dependent` is a correlated quantified comparison as the
-/// SQL binder plans it: `CASE WHEN count(*) FILTER (c IS TRUE) > 0 THEN true WHEN count(*) FILTER (c IS UNKNOWN) > 0 THEN
-/// null ELSE false END` over an aggregate without groups.
-fn quantified(dependent: &Relation) -> Option<(ColumnId, &Arc<Relation>)> {
-    let RelationNode::Project { input, expressions } = dependent.node() else { return None };
-    let [NamedExpr { expr: Expr::Case { branches, otherwise }, .. }] = expressions.as_slice() else { return None };
-    let RelationNode::Aggregate { input: source, groups, aggregates } = input.node() else { return None };
-    let [(Expr::Binary { op: BinaryOp::Gt, left: truth, right: truth_zero }, Expr::Literal(Value::Bool(true))),
-        (Expr::Binary { op: BinaryOp::Gt, left: unknown, right: unknown_zero }, Expr::Literal(Value::Null))] = branches.as_slice() else { return None };
-    let zero = Expr::Literal(Value::I64(0));
-    if !groups.is_empty() || aggregates.len() != 2 || **otherwise != Expr::Literal(Value::Bool(false)) || **truth_zero != zero || **unknown_zero != zero {
-        return None;
-    }
-    let counted = |count: &Expr, test: UnaryOp| -> Option<ColumnId> {
-        let Expr::Column { id, .. } = count else { return None };
-        let aggregate = aggregates.iter().find(|aggregate| aggregate.field.id == *id)?;
-        if aggregate.function != AggregateFunction::CountStar || aggregate.distinct || !aggregate.order_by.is_empty() { return None; }
-        match aggregate.filter.as_ref()? {
-            Expr::Unary { op, expr } if *op == test => match expr.as_ref() { Expr::Column { id, .. } => Some(*id), _ => None },
-            _ => None,
-        }
-    };
-    let comparison = counted(truth.as_ref(), UnaryOp::IsTrue)?;
-    (counted(unknown.as_ref(), UnaryOp::IsUnknown)? == comparison).then_some((comparison, source))
-}
-
-/// A selection on a correlated quantified comparison as a semi-join on the candidates the comparison holds for, and its
-/// negation as an anti-join on those it doesn't hold false for: the comparison is true where some candidate compares
-/// true, and false only where every candidate compares false.
-fn quantified_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
-    let Applied { input: outer, dependent, ref correlation, .. } = *apply;
-    let Some((comparison, source)) = quantified(dependent) else { return Ok(None) };
-    let Some(lifted) = lift(source, correlation, Needed::Rows)? else { return Ok(None) };
-    if !outer.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
-    let comparison = match lifted.computed.iter().find(|named| named.field.id == comparison) {
-        Some(named) => named.expr.clone(),
-        None => match lifted.base.schema().get(comparison) { Some(field) => field.expression(), None => return Ok(None) },
-    };
-    let test = if negated { Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, comparison)) } else { comparison };
-    let conditions = lifted.filters.then(Tests::of(test)).map(|test| correlation.substitute(test));
-    let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conditions.condition())?);
-    // The comparison's column is nullable, as the apply's was.
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))
 }

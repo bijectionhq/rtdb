@@ -16,8 +16,8 @@ Where `on` is always true, the dependent plan reads no parameter at all (rule 1,
   An outer apply gives NULL where the dependent plan has no row, and a scalar one refuses two.
 * `exists_is_mark`, `in_is_mark`: the mark of `EXISTS` and of `IN` (`exists_mark`, `apply_mark`, `mark_as_join`).
   `selected_in_is_semi` and `selected_not_in_is_anti` are the joins that a selection on the mark becomes (`exists_join`,
-  `mark_apply_join`). `ANY` and `ALL` come as a case over two counts, which `counted_mark_is_mark` proves to be the mark,
-  so `selected_quantified_is_semi` and `selected_not_quantified_is_anti` give the same joins (`quantified_join`).
+  `mark_apply_join`, `select_mark`). `ANY` is the mark of its comparisons, and `ALL` is NOT of the mark of the opposite ones
+  (`Failures.allOf_opposite`).
 * `a_selection_leaves_an_inner_apply`, `a_projection_leaves_an_inner_apply`: rules 3 and 4 (`peel_inner`).
 * `a_projection_leaves_an_outer_apply`: a computed column stays NULL for a row without a match (`_dep_countable`).
 * `an_aggregate_is_one_row`, `aggregate_apply_is_grouped_join`: rule 9 (`ungrouped_aggregate`). A count over nothing is
@@ -229,39 +229,6 @@ theorem in_is_mark (p c : κ → β → Truth) (l : List κ) (r : List β) :
   exact (takes_all .mark rfl _ _ _).trans
     (congrArg some (one_cell (fun a => ((none : Option Truth), markOf c a (select (p a) r))) l))
 
-/-- `CASE WHEN trues > 0 THEN true WHEN unknowns > 0 THEN null ELSE false END`. -/
-def countCase : Nat → Nat → Truth
-  | 0, 0 => some false
-  | 0, _ + 1 => none
-  | _ + 1, _ => some true
-
-/-- What the SQL binder makes of a quantified comparison: the case over `count(*) FILTER (c IS TRUE)` and
-`count(*) FILTER (c IS UNKNOWN)`. -/
-def countedMark (truths : List Truth) : Truth :=
-  countCase (truths.filter fun t => admits t).length (truths.filter fun t => t.isNone).length
-
-private theorem case_true (n m : Nat) : countCase (n + 1) m = disj (some true) (countCase n m) := by
-  cases n <;> cases m <;> rfl
-
-private theorem case_unknown (n m : Nat) : countCase n (m + 1) = disj none (countCase n m) := by
-  cases n <;> cases m <;> rfl
-
-private theorem case_false (n m : Nat) : countCase n m = disj (some false) (countCase n m) := by
-  cases n <;> cases m <;> rfl
-
-/-- The case over the two counts is the mark. -/
-theorem counted_mark_is_mark : ∀ truths : List Truth, countedMark truths = markOfColumn truths
-  | [] => rfl
-  | t :: rest => by
-    have ih : countCase (rest.filter fun t => admits t).length (rest.filter fun t => t.isNone).length =
-        markOfColumn rest := counted_mark_is_mark rest
-    show countedMark (t :: rest) = disj t (markOfColumn rest)
-    rw [← ih]
-    rcases t with _ | (_ | _)
-    · exact case_unknown _ _
-    · exact case_false _ _
-    · exact case_true _ _
-
 /-- A selection on the mark is the semi join on the condition and the comparison. -/
 theorem selected_in_is_semi (p c : κ → β → Truth) (l : List κ) (r : List β) :
     l.filter (fun a => admits (markOf c a (select (p a) r))) = semiJoin (fun a b => conj (p a b) (c a b)) l r :=
@@ -272,24 +239,6 @@ theorem selected_not_in_is_anti (p c : κ → β → Truth) (l : List κ) (r : L
     l.filter (fun a => admits (neg (markOf c a (select (p a) r)))) =
       antiJoin (fun a b => conj (p a b) (unlessFalse c a b)) l r :=
   List.filter_congr fun a _ => (admits_negated_mark c a _).trans (congrArg (!·) (matched_where p (unlessFalse c) a r))
-
-private theorem counted_is_mark (p c : κ → β → Truth) (r : List β) (a : κ) :
-    countedMark ((select (p a) r).map (c a)) = markOf c a (select (p a) r) :=
-  (counted_mark_is_mark _).trans (mark_of_comparisons c a _)
-
-/-- A selection on a quantified comparison is the same semi join. `an_aggregate_is_one_row` says that the apply emits the
-case once for each input row. -/
-theorem selected_quantified_is_semi (p c : κ → β → Truth) (l : List κ) (r : List β) :
-    l.filter (fun a => admits (countedMark ((select (p a) r).map (c a)))) =
-      semiJoin (fun a b => conj (p a b) (c a b)) l r :=
-  (List.filter_congr fun a _ => congrArg admits (counted_is_mark p c r a)).trans (selected_in_is_semi p c l r)
-
-/-- A selection on its negation is the same anti join. -/
-theorem selected_not_quantified_is_anti (p c : κ → β → Truth) (l : List κ) (r : List β) :
-    l.filter (fun a => admits (neg (countedMark ((select (p a) r).map (c a))))) =
-      antiJoin (fun a b => conj (p a b) (unlessFalse c a b)) l r :=
-  (List.filter_congr fun a _ => congrArg (fun t => admits (neg t)) (counted_is_mark p c r a)).trans
-    (selected_not_in_is_anti p c l r)
 
 /-! ## Selections and projections above the source -/
 

@@ -390,23 +390,8 @@ impl ExpressionBinder<'_, '_> {
             Some(field) => field,
             None => self.materialize(needle, input)?,
         };
-        let (dependent, mut arguments) = self.dependent(query, input)?;
-        if arguments.is_empty() {
-            let [candidate] = dependent.schema().fields() else {
-                return Err(error(format!(
-                    "Subquery arity error: expected a single column, got {}",
-                    dependent.schema().len()
-                )));
-            };
-            let comparison = crate::expression::compared(op, needle.expression(), candidate.expression())?;
-            let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
-            let result = output.expression();
-            input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
-            return Ok(if negate { Expr::unary(UnaryOp::Not, result) } else { result });
-        }
-        let (needle, capture) = self.state.ids.parameter_capture(&needle)?;
-        arguments.push(capture);
-        self.quantified_result(needle, dependent, arguments, op, negate, input)
+        let (dependent, arguments) = self.dependent(query, input)?;
+        self.quantified(needle.expression(), dependent, arguments, op, negate, input)
     }
 
     pub(crate) fn quantified_array(
@@ -437,9 +422,18 @@ impl ExpressionBinder<'_, '_> {
         }
         let needle = self.materialize(needle, input)?;
         let array = self.expr_bound(array, input, replacements)?;
-        let array = self.materialize(array, input)?;
+        // An array that is the same for every row is unnested once. Another one is unnested for each row.
+        let mut varies = array.is_volatile();
+        array.visit(&mut |expression| varies |= matches!(expression, Expr::Column { .. } | Expr::Correlated { .. } | Expr::RowCopy(_)));
+        let (array, arguments) = if varies {
+            let array = self.materialize(array, input)?;
+            let (array, capture) = self.state.ids.parameter_capture(&array)?;
+            (array, vec![capture])
+        } else {
+            (array, Vec::new())
+        };
         let mut elements = Vec::new();
-        for leg in array.data_type.legs() {
+        for leg in array.data_type().legs() {
             match leg {
                 LogicalType::List { element, .. } => elements.push(*element),
                 LogicalType::Null | LogicalType::Nothing => {}
@@ -447,8 +441,6 @@ impl ExpressionBinder<'_, '_> {
             }
         }
         let element = self.hidden_field(LogicalType::join_all(&elements).maybe())?;
-        let (array, array_capture) = self.state.ids.parameter_capture(&array)?;
-        let (needle, needle_capture) = self.state.ids.parameter_capture(&needle)?;
         let expr = Expr::Coalesce(vec![array, Expr::List(vec![Expr::Literal(Value::Null)])]);
         let dependent = Arc::new(Relation::new(
             Schema::new(vec![element.clone()])?,
@@ -460,17 +452,12 @@ impl ExpressionBinder<'_, '_> {
                 outer: false,
             },
         )?);
-        self.quantified_result(
-            needle,
-            dependent,
-            vec![needle_capture, array_capture],
-            if all { negated_operator(op)? } else { op },
-            all,
-            input,
-        )
+        self.quantified(needle.expression(), dependent, arguments, if all { negated_operator(op)? } else { op }, all, input)
     }
 
-    fn quantified_result(
+    /// `needle op ANY (dependent)` as the mark of its comparisons, and NOT of it where `negate`. The mark takes them one by
+    /// one, so a comparison that is true wins over one that fails.
+    fn quantified(
         &mut self,
         needle: Expr,
         dependent: Arc<Relation>,
@@ -486,35 +473,9 @@ impl ExpressionBinder<'_, '_> {
             )));
         };
         let comparison = crate::expression::compared(op, needle, candidate.expression())?;
-        let comparison_field = self.hidden_field(comparison.data_type())?;
-        let dependent = Arc::new(dependent.project(vec![NamedExpr { field: comparison_field.clone(), expr: comparison }])?);
-        let true_count = self.hidden_field(LogicalType::Scalar(ScalarType::I64))?;
-        let unknown_count = self.hidden_field(LogicalType::Scalar(ScalarType::I64))?;
-        let (truth, unknown) = (true_count.expression(), unknown_count.expression());
-        let count = |field, operation| AggregateExpr {
-            field,
-            function: AggregateFunction::CountStar,
-            argument: None,
-            distinct: false,
-            filter: Some(Expr::unary(operation, comparison_field.expression())),
-            order_by: Vec::new(),
-        };
-        let aggregates = vec![count(true_count, UnaryOp::IsTrue), count(unknown_count, UnaryOp::IsUnknown)];
-        let schema = Schema::new(aggregates.iter().map(|aggregate| aggregate.field.clone()).collect())?;
-        let dependent = Arc::new(Relation::new(
-            schema,
-            RelationNode::Aggregate { input: dependent, groups: Vec::new(), aggregates },
-        )?);
-        let field = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
-        let expression = Expr::Case {
-            branches: vec![
-                (Expr::binary(BinaryOp::Gt, truth, Expr::Literal(Value::I64(0))), Expr::Literal(Value::Bool(true))),
-                (Expr::binary(BinaryOp::Gt, unknown, Expr::Literal(Value::I64(0))), Expr::Literal(Value::Null)),
-            ],
-            otherwise: Box::new(Expr::Literal(Value::Bool(false))),
-        };
-        let dependent = Arc::new(dependent.project(vec![NamedExpr { field, expr: expression }])?);
-        let result = self.apply_expression(input, dependent, arguments, ApplyKind::Scalar)?;
+        let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
+        let result = output.expression();
+        input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
         Ok(if negate { Expr::unary(UnaryOp::Not, result) } else { result })
     }
 }

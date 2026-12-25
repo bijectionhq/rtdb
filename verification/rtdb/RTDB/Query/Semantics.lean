@@ -686,7 +686,7 @@ theorem admits_negated_mark (on : α → β → Truth) (a : α) (r : List β) :
   · intro none b hb
     exact (unless_false_refuses _).mp (Bool.eq_false_iff.mpr (none b hb))
 
-/-- `NOT IN` is the anti join on `NOT (c IS FALSE)`. Rust `decorrelate::mark_apply_join` and `quantified_join` build it. -/
+/-- `NOT IN` is the anti join on `NOT (c IS FALSE)`. Rust `decorrelate::mark_apply_join` and `select_mark` build it. -/
 theorem negated_mark_is_anti_unless_false (on : α → β → Truth) (l : List α) (r : List β) :
     (select (fun x => neg x.2) (markJoin on l r)).map Prod.fst = antiJoin (unlessFalse on) l r := by
   have e : (fun a => admits (neg (markOf on a r))) = fun a => !matched (unlessFalse on) a r :=

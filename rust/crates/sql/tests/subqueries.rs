@@ -200,6 +200,22 @@ async fn quantified_subquery_truth_tables_keep_nulls_and_empty_sets() {
     assert_eq!(query("SELECT 1 IN (VALUES (1), (NULL)), 1 NOT IN (VALUES (2), (NULL)), 3 > ALL (VALUES (1), (2)), 1 <> SOME (VALUES (1), (2))", vec![]).await.unwrap(), vec![vec![Value::Bool(true), Value::Null, Value::Bool(true), Value::Bool(true)]]);
 }
 
+/// An interval with a month cannot be compared with a day. A comparison that is true decides ANY beside it, and one that is
+/// false decides ALL, whether the subquery reads the outer row or not.
+#[tokio::test]
+async fn a_comparison_that_decides_wins_over_one_that_fails() {
+    let rows = "(VALUES (INTERVAL 'P1M',1),(INTERVAL 'P2D',1),(INTERVAL 'P1M',2)) t(j,k)";
+    let outer = "FROM (VALUES (INTERVAL 'P1D',1)) o(i,k)";
+    for source in [format!("(SELECT t.j FROM {rows} WHERE t.k=o.k)"), format!("(SELECT t.j FROM {rows})"), "(ARRAY[INTERVAL 'P1M',INTERVAL 'P2D'])".to_owned()] {
+        let sql = format!("SELECT o.i < ANY {source}, o.i >= ALL {source} {outer}");
+        assert_eq!(query(&sql, vec![]).await.unwrap(), vec![vec![Value::Bool(true), Value::Bool(false)]], "{sql}");
+        let sql = format!("SELECT o.k {outer} WHERE o.i < ANY {source}");
+        assert_eq!(query(&sql, vec![]).await.unwrap(), vec![vec![Value::I64(1)]], "{sql}");
+        let sql = format!("SELECT o.i > ANY {source} {outer}");
+        assert_eq!(query(&sql, vec![]).await.unwrap_err().code.name, "rtdb.lang/cannot-compare-mdn-interval-with-months", "{sql}");
+    }
+}
+
 #[tokio::test]
 async fn quantified_arrays_keep_null_and_empty_distinct_and_capture_each_outer_row() {
     assert_eq!(query("SELECT 1 = ANY (ARRAY[]), 1 = ALL (ARRAY[]), 1 = ANY (NULL), 1 = ALL (NULL)", vec![]).await.unwrap(), vec![vec![Value::Bool(false), Value::Bool(true), Value::Null, Value::Null]]);

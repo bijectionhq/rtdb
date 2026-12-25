@@ -92,30 +92,20 @@ fn one(input: Arc<Relation>) -> Arc<Relation> {
     Arc::new(input.project(vec![NamedExpr { field: typed(10, "one", int()), expr: literal(1) }]).unwrap())
 }
 
-/// `c.id [NOT] IN (SELECT o.customer FROM o WHERE o.amount > c.region)` as the SQL binder plans a correlated quantified
-/// comparison, selected on where `filtered`, or projected.
+/// `c.id [NOT] IN (SELECT o.customer FROM o WHERE o.amount > c.region)` as the SQL binder plans it, selected on where
+/// `filtered`, or projected.
 fn quantified(negated: bool, filtered: bool) -> Arc<Relation> {
     let candidate = integer(14, "candidate");
-    let query = Arc::new(select(orders(), Expr::binary(BinaryOp::Gt, order_amount().expression(), parameter(1, &customer_region())))
+    let dependent = Arc::new(select(orders(), Expr::binary(BinaryOp::Gt, order_amount().expression(), parameter(1, &customer_region())))
         .project(vec![NamedExpr { field: candidate.clone(), expr: order_customer().expression() }]).unwrap());
-    let comparison = equals(parameter(2, &customer_id()), candidate.expression());
-    let compared = typed(15, "compared", comparison.data_type());
-    let compared_rows = Arc::new(query.project(vec![NamedExpr { field: compared.clone(), expr: comparison }]).unwrap());
-    let (truth, unknown) = (typed(16, "truth", int()), typed(17, "unknown", int()));
-    let counts = aggregate(compared_rows, vec![
-        counted(truth.clone(), AggregateFunction::CountStar, None, Some(Expr::unary(UnaryOp::IsTrue, compared.expression()))),
-        counted(unknown.clone(), AggregateFunction::CountStar, None, Some(Expr::unary(UnaryOp::IsUnknown, compared.expression()))),
-    ]);
-    let case = Expr::Case { branches: vec![
-        (Expr::binary(BinaryOp::Gt, truth.expression(), literal(0)), Expr::Literal(Value::Bool(true))),
-        (Expr::binary(BinaryOp::Gt, unknown.expression(), literal(0)), Expr::Literal(Value::Null)),
-    ], otherwise: Box::new(Expr::Literal(Value::Bool(false))) };
-    let dependent = Arc::new(counts.project(vec![NamedExpr { field: typed(18, "result", bool_type().maybe()), expr: case }]).unwrap());
     let output = typed(19, "_sq_19", bool_type().maybe());
-    let applied = apply(&customers(), dependent, vec![(1, customer_region().expression()), (2, customer_id().expression())], ApplyKind::Scalar, Some(output.clone()));
-    if !filtered { return applied; }
+    let marked = Arc::new(Relation::new(customers().schema().concat(&Schema::new(vec![output.clone()]).unwrap()).unwrap(), RelationNode::Mark {
+        input: customers(), dependent, arguments: vec![(1, customer_region().expression())], condition: None,
+        comparison: equals(customer_id().expression(), candidate.expression()), output: output.clone(),
+    }).unwrap());
+    if !filtered { return marked; }
     let test = if negated { Expr::unary(UnaryOp::Not, output.expression()) } else { output.expression() };
-    keep(select(applied, test), &[customer_id(), customer_region()])
+    keep(select(marked, test), &[customer_id(), customer_region()])
 }
 
 /// `SELECT c.*, (<dependent>) FROM c`.
