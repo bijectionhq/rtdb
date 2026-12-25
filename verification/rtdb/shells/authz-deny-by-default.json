@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/crypto/src/sign.rs"
+      ],
+      "require": {
+        "a certificate and a key are read by the proved steps": "\\.find\\(\\|algorithm\\| der_step::is_key\\(spki, algorithm\\.key_form\\(\\)\\)\\)[\\s\\S]+?\\.parse\\(\\)[\\s\\S]+?let spki = der_step::certified_key\\(cert_der\\)[\\s\\S]+?Self::from_spki\\(spki\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/crypto/src/signed.rs"
+      ],
+      "require": {
+        "a statement is opened only under the header of its domain and by the signature over it": "let header = protected\\(key\\.algorithm\\(\\), T::DOMAIN\\);[\\s\\S]+?let claim = self\\.claimed\\(&header\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]+?if !key\\.verify_cose_signature\\(&message\\(signed_bytes\\(&header, claim\\.payload\\)\\), signature\\) \\{[\\s\\S]+?return Err\\(invalid\\(\\)\\);[\\s\\S]+?Self::decode_payload\\(claim\\.payload\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/flight-sql/src/service.rs"
       ],
       "require": {

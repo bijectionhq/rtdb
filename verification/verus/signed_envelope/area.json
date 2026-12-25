@@ -1,0 +1,126 @@
+{
+  "summary": "A signed statement has one envelope. Its header names the algorithm and the domain, its signature covers the header and the payload, and an envelope under another header, with a payload that is too long or in any other form is refused before its signature is asked. That a signature holds is the promise of the cryptography.",
+  "caller_sources": [
+    "rust/crates/crypto/src/signed.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::envelope_step::header_of": "rust/crates/crypto/src/envelope_step.rs",
+    "proof::envelope_step::envelope": "rust/crates/crypto/src/envelope_step.rs",
+    "proof::envelope_step::signed_bytes": "rust/crates/crypto/src/envelope_step.rs",
+    "proof::envelope_step::parts": "rust/crates/crypto/src/envelope_step.rs",
+    "proof::envelope_step::claimed": "rust/crates/crypto/src/envelope_step.rs",
+    "proof::laws::one_header": "verification/verus/signed_envelope/laws.rs",
+    "proof::laws::one_envelope": "verification/verus/signed_envelope/laws.rs",
+    "proof::laws::a_signature_covers_one_statement": "verification/verus/signed_envelope/laws.rs",
+    "proof::laws::a_statement_of_another_domain_is_refused": "verification/verus/signed_envelope/laws.rs"
+  },
+  "controls": {
+    "the_algorithm_is_left_out": {
+      "defect": "Every header names Ed25519.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "out.i32(algorithm);",
+          "replace": "out.i32(-8);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "function": "header_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unprotected_entry": {
+      "defect": "An envelope is written with an entry that no signature covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "out.map(0);",
+          "replace": "out.map(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "function": "envelope",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_header_is_not_signed": {
+      "defect": "A signature does not cover the domain of its statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "    out.bytes(header);\n    out.bytes(none.as_slice());",
+          "replace": "    out.bytes(none.as_slice());\n    out.bytes(none.as_slice());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "function": "signed_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unsigned_entries_pass": {
+      "defect": "An envelope with entries that no signature covers is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "if input.map()? != 0 { return None; }",
+          "replace": "input.map()?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "function": "parts",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_header_passes": {
+      "defect": "A statement of any domain is read as one of this.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "!matches!(lex::compare(read.header, header), Ordering::Equal) || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "function": "claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_payload_of_any_length": {
+      "defect": "A payload of any length is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": " || payload.len() > most",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "function": "claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

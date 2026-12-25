@@ -3,6 +3,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod cbor;
+mod der_step;
+mod envelope_step;
 pub mod errors;
 pub mod keyed_message;
 pub mod row_iid;

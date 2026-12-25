@@ -1043,6 +1043,7 @@ The table says what is registered. A run record says what passed.
 | [`demand`](../verus/demand/area.json) | 4 | 5 | `rust/crates/value/src/demand.rs` |
 | [`demand_run`](../verus/demand_run/area.json) | 5 | 5 | `rust/crates/reclaim-ledger/src/collection/demand_run.rs` |
 | [`departure`](../verus/departure/area.json) | 1 | 2 | `rust/crates/cell-records/src/departure.rs` |
+| [`der_form`](../verus/der_form/area.json) | 20 | 11 | `rust/crates/crypto/src/der_step.rs` |
 | [`derived_run`](../verus/derived_run/area.json) | 5 | 15 | `rust/crates/writer/src/pipeline/flush/derived_run.rs` |
 | [`derived_step`](../verus/derived_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/derived_step.rs` |
 | [`desk_caller`](../verus/desk_caller/area.json) | 4 | 3 | `rust/crates/cell/src/lifecycle/caller_step.rs` |
@@ -1777,6 +1778,7 @@ The table says what is registered. A run record says what passed.
 | [`shown_rows`](../verus/shown_rows/area.json) | 10 | 8 | `rust/crates/typed/src/maintained/shown.rs` |
 | [`shown_run`](../verus/shown_run/area.json) | 5 | 10 | `rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs` |
 | [`shown_sum`](../verus/shown_sum/area.json) | 5 | 6 | `rust/crates/typed/src/shown_sum.rs` |
+| [`signed_envelope`](../verus/signed_envelope/area.json) | 9 | 6 | `rust/crates/crypto/src/envelope_step.rs` |
 | [`signed_header`](../verus/signed_header/area.json) | 57 | 37 | `rust/crates/history/src/frame_header/coordinates.rs`, `rust/crates/history/src/frame_header/header.rs`, `rust/crates/history/src/lineage/birth.rs` |
 | [`signed_link`](../verus/signed_link/area.json) | 6 | 7 | `rust/crates/trust/src/capability/link_step.rs` |
 | [`sketch_bytes`](../verus/sketch_bytes/area.json) | 5 | 4 | `rust/crates/format/src/hll/registers.rs` |

@@ -2,10 +2,9 @@ use std::marker::PhantomData;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{PublicKey, SignatureAlgorithm, Signer, cbor::{Reader, Writer}, sign::p256_der_to_raw};
+use crate::{PublicKey, SignatureAlgorithm, Signer, der_step, envelope_step::{self, Claimed, envelope, signed_bytes}};
 pub use crate::signing_domain::SigningDomain;
 
-const SIGN1: u64 = 18;
 const COSE_ES256: i32 = -7;
 const COSE_EDDSA: i32 = -8;
 const MAX_ENVELOPE_OVERHEAD: usize = 256;
@@ -55,7 +54,7 @@ impl<T: Signable> Prepared<T> {
         if self.algorithm != SignatureAlgorithm::EcdsaP256Sha256 {
             return Err(invalid());
         }
-        let raw = p256_der_to_raw(signature).ok_or_else(invalid)?;
+        let raw = der_step::raw_signature(signature).ok_or_else(invalid)?;
         self.attach(&raw)
     }
 }
@@ -73,7 +72,7 @@ impl<T: Signable> Signed<T> {
             return Err(invalid());
         }
         let header = protected(algorithm, T::DOMAIN);
-        let signing_bytes = signature_structure(&header, &payload);
+        let signing_bytes = signed_bytes(&header, &payload);
         Ok(Prepared { algorithm, header, payload, signing_bytes, value_type: PhantomData })
     }
 
@@ -83,7 +82,7 @@ impl<T: Signable> Signed<T> {
     }
 
     fn from_envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Result<Self> {
-        let bytes = envelope(header, payload, signature);
+        let bytes = envelope(header, Some(payload), signature);
         Self::check_size(bytes.len())?;
         Ok(Self { bytes, payload: PhantomData })
     }
@@ -105,68 +104,60 @@ impl<T: Signable> Signed<T> {
 
     /// Returns the canonical COSE_Sign1 envelope with a detached payload.
     pub fn into_detached(self) -> Result<Vec<u8>> {
-        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
-        if self.bytes != envelope(header, payload, signature) {
+        let parts = envelope_step::parts(&self.bytes, false).ok_or_else(invalid)?;
+        if parts.payload.is_none_or(|payload| payload.len() > T::MAX_PAYLOAD_BYTES) {
             return Err(invalid());
         }
-        Ok(encode_envelope(header, None, signature))
+        Ok(envelope(parts.header, None, parts.signature))
     }
 
     /// Attaches the shared canonical payload so ordinary signature verification can check it.
     pub fn attach(value: &T, detached: &[u8]) -> Result<Self> {
-        let mut decoder = Reader::new(detached);
-        let header = read_header(&mut decoder).ok_or_else(invalid)?;
-        decoder.null().ok_or_else(invalid)?;
-        let signature = read_signature(&mut decoder).ok_or_else(invalid)?;
-        if !decoder.finished() || detached != encode_envelope(header, None, signature) {
-            return Err(invalid());
-        }
+        let parts = envelope_step::parts(detached, true).ok_or_else(invalid)?;
+        let signature: &[u8; 64] = parts.signature.try_into().map_err(|_| invalid())?;
         let payload = value.encode_cbor();
         if payload.len() > T::MAX_PAYLOAD_BYTES {
             return Err(invalid());
         }
-        Self::from_envelope(header, &payload, signature)
+        Self::from_envelope(parts.header, &payload, signature)
     }
 
     pub fn verify(&self, key: &PublicKey) -> Result<T> {
-        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
-        if header != protected(key.algorithm(), T::DOMAIN).as_slice()
-            || self.bytes != envelope(header, payload, signature)
-            || !key.verify_cose_signature(&signature_structure(header, payload), signature)
-        {
-            return Err(invalid());
-        }
-        Self::decode_payload(payload)
+        self.opened(key, |statement| statement)
     }
 
     /// [`Self::verify`] for a key lent for one signing context only, whose signer signs `context ‖ Sig_structure`
     /// rather than the bare Sig_structure: a Logkeeper segment writer key signing a writer-tenure statement
     /// (`logkeeper/tenure/v1\0`). A signature over the bare Sig_structure, or under another context, does not verify.
     pub fn verify_in_context(&self, key: &PublicKey, context: &[u8]) -> Result<T> {
-        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
-        let structure = signature_structure(header, payload);
-        let message = [context, structure.as_slice()].concat();
-        if context.is_empty()
-            || header != protected(key.algorithm(), T::DOMAIN).as_slice()
-            || self.bytes != envelope(header, payload, signature)
-            || !key.verify_cose_signature(&message, signature)
-        {
+        if context.is_empty() {
             return Err(invalid());
         }
-        Self::decode_payload(payload)
+        self.opened(key, |statement| [context, statement.as_slice()].concat())
+    }
+
+    /// The value, if `key` signed what `message` makes of the statement.
+    fn opened(&self, key: &PublicKey, message: impl FnOnce(Vec<u8>) -> Vec<u8>) -> Result<T> {
+        let header = protected(key.algorithm(), T::DOMAIN);
+        let claim = self.claimed(&header).ok_or_else(invalid)?;
+        let signature: &[u8; 64] = claim.signature.try_into().map_err(|_| invalid())?;
+        if !key.verify_cose_signature(&message(signed_bytes(&header, claim.payload)), signature) {
+            return Err(invalid());
+        }
+        Self::decode_payload(claim.payload)
     }
 
     /// Reads the canonical payload with its expected signing domain, before a verification key is available.
     /// Use [`Self::verify`] before relying on any claims from the payload.
     pub fn unverified_payload(&self) -> Result<T> {
-        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
-        let algorithm = protected_algorithm(header).ok_or_else(invalid)?;
-        if header != protected(algorithm, T::DOMAIN).as_slice()
-            || self.bytes != envelope(header, payload, signature)
-        {
-            return Err(invalid());
-        }
-        Self::decode_payload(payload)
+        let claim = SignatureAlgorithm::ALL.into_iter()
+            .find_map(|algorithm| self.claimed(&protected(algorithm, T::DOMAIN)))
+            .ok_or_else(invalid)?;
+        Self::decode_payload(claim.payload)
+    }
+
+    fn claimed(&self, header: &[u8]) -> Option<Claimed<'_>> {
+        envelope_step::claimed(&self.bytes, header, T::MAX_PAYLOAD_BYTES)
     }
 
     fn decode_payload(payload: &[u8]) -> Result<T> {
@@ -175,15 +166,6 @@ impl<T: Signable> Signed<T> {
             return Err(invalid());
         }
         Ok(value)
-    }
-
-    fn parts(&self) -> Option<(&[u8], &[u8], &[u8; 64])> {
-        let mut decoder = Reader::new(&self.bytes);
-        let header = read_header(&mut decoder)?;
-        let payload = decoder.bytes()?;
-        let signature = read_signature(&mut decoder)?;
-        (decoder.finished() && payload.len() <= T::MAX_PAYLOAD_BYTES)
-            .then_some((header, payload, signature))
     }
 }
 
@@ -194,57 +176,13 @@ impl<T: Signable> PartialEq for Signed<T> {
 }
 
 impl<T: Signable> Eq for Signed<T> {}
+
 fn protected(algorithm: SignatureAlgorithm, domain: SigningDomain) -> Vec<u8> {
     let alg = match algorithm {
         SignatureAlgorithm::EcdsaP256Sha256 => COSE_ES256,
         SignatureAlgorithm::Ed25519 => COSE_EDDSA,
     };
-    let mut buffer = Writer::new();
-    buffer.map(2).u8(1).i32(alg).u8(3).str(domain.as_str());
-    buffer.finish()
-}
-
-fn protected_algorithm(header: &[u8]) -> Option<SignatureAlgorithm> {
-    let mut decoder = Reader::new(header);
-    if decoder.map()? != 2 || decoder.u8()? != 1 {
-        return None;
-    }
-    match decoder.i32()? {
-        COSE_ES256 => Some(SignatureAlgorithm::EcdsaP256Sha256),
-        COSE_EDDSA => Some(SignatureAlgorithm::Ed25519),
-        _ => None,
-    }
-}
-
-fn read_header<'a>(decoder: &mut Reader<'a>) -> Option<&'a [u8]> {
-    if decoder.tag()? != SIGN1 || decoder.array()? != 4 {
-        return None;
-    }
-    let header = decoder.bytes()?;
-    (decoder.map()? == 0).then_some(header)
-}
-
-fn read_signature<'a>(decoder: &mut Reader<'a>) -> Option<&'a [u8; 64]> {
-    decoder.bytes()?.try_into().ok()
-}
-
-fn envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Vec<u8> {
-    encode_envelope(header, Some(payload), signature)
-}
-fn encode_envelope(header: &[u8], payload: Option<&[u8]>, signature: &[u8; 64]) -> Vec<u8> {
-    let mut buffer = Writer::new();
-    buffer.tag(SIGN1).array(4).bytes(header).map(0);
-    match payload {
-        Some(payload) => buffer.bytes(payload),
-        None => buffer.null(),
-    };
-    buffer.bytes(signature);
-    buffer.finish()
-}
-fn signature_structure(header: &[u8], payload: &[u8]) -> Vec<u8> {
-    let mut buffer = Writer::new();
-    buffer.array(4).str("Signature1").bytes(header).bytes(&[]).bytes(payload);
-    buffer.finish()
+    envelope_step::header_of(alg, domain.as_str())
 }
 
 pub(crate) fn invalid() -> Anomaly {
@@ -254,6 +192,7 @@ pub(crate) fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cbor::{Reader, Writer};
     use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
     struct TestSigner {
@@ -431,8 +370,8 @@ mod tests {
         let signer = TestSigner::from_seed([7; 32]);
         let header = protected(signer.algorithm(), Statement::DOMAIN);
         let payload = [0x18, 0x07];
-        let signature = signer.sign_cose(&signature_structure(&header, &payload)).unwrap();
-        let bytes = envelope(&header, &payload, &signature);
+        let signature = signer.sign_cose(&signed_bytes(&header, &payload)).unwrap();
+        let bytes = envelope(&header, Some(&payload), &signature);
         assert!(Signed::<Statement>::from_bytes(&bytes).unwrap().verify(signer.public_key()).is_err());
     }
 }

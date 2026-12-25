@@ -3,6 +3,8 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
+use crate::der_step::{self, KeyForm};
+
 pub type KeyDigest = [u8; 32];
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -45,6 +47,16 @@ pub enum SignatureAlgorithm {
 }
 
 impl SignatureAlgorithm {
+    pub(crate) const ALL: [Self; 2] = [Self::EcdsaP256Sha256, Self::Ed25519];
+
+    /// A P-256 key is a point that is not compressed, which its first byte says.
+    fn key_form(self) -> KeyForm<'static> {
+        match self {
+            Self::EcdsaP256Sha256 => KeyForm { prefix: P256_SPKI, mark: Some(4), width: 64 },
+            Self::Ed25519 => KeyForm { prefix: ED25519_SPKI, mark: None, width: 32 },
+        }
+    }
+
     fn der_prefix(self) -> &'static [u8] {
         match self {
             Self::EcdsaP256Sha256 => P256_SPKI,
@@ -68,13 +80,8 @@ pub struct PublicKey {
 
 impl PublicKey {
     pub fn from_spki(spki: &[u8]) -> Result<Self> {
-        let algorithm = match spki {
-            spki if spki.strip_prefix(P256_SPKI).is_some_and(|point| matches!(point, [4, coordinates @ ..] if coordinates.len() == 64)) =>
-                SignatureAlgorithm::EcdsaP256Sha256,
-            spki if spki.strip_prefix(ED25519_SPKI).is_some_and(|point| point.len() == 32) =>
-                SignatureAlgorithm::Ed25519,
-            _ => return Err(refused("Expected canonical P-256 or Ed25519 SubjectPublicKeyInfo")),
-        };
+        let algorithm = SignatureAlgorithm::ALL.into_iter().find(|algorithm| der_step::is_key(spki, algorithm.key_form()))
+            .ok_or_else(|| refused("Expected canonical P-256 or Ed25519 SubjectPublicKeyInfo"))?;
         UnparsedPublicKey::new(algorithm.der_signature(), spki)
             .parse()
             .map_err(|_| refused("The SubjectPublicKeyInfo key is invalid"))?;
@@ -92,7 +99,7 @@ impl PublicKey {
     }
 
     pub fn from_x509_der(cert_der: &[u8]) -> Result<Self> {
-        let spki = extract_x509_spki(cert_der)
+        let spki = der_step::certified_key(cert_der)
             .ok_or_else(|| refused("Expected a DER X.509 certificate with canonical SubjectPublicKeyInfo"))?;
         Self::from_spki(spki)
     }
@@ -178,91 +185,6 @@ impl<'de> Deserialize<'de> for PublicKey {
         let wire = DecodedKeyFields::deserialize(deserializer)?;
         Self::from_raw(wire.algorithm, &wire.public_key).map_err(serde::de::Error::custom)
     }
-}
-
-fn read_der_tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8], &[u8])> {
-    let &tag = input.first()?;
-    let &first_len = input.get(1)?;
-    let (header, len) = if first_len < 0x80 {
-        (2usize, usize::from(first_len))
-    } else {
-        if first_len == 0x80 || first_len > 0x84 {
-            return None;
-        }
-        let count = usize::from(first_len & 0x7f);
-        let len_bytes = input.get(2..2 + count)?;
-        if len_bytes.first() == Some(&0) {
-            return None;
-        }
-        let mut len = 0usize;
-        for &byte in len_bytes {
-            len = (len << 8) | usize::from(byte);
-        }
-        if len < 0x80 {
-            return None;
-        }
-        (2 + count, len)
-    };
-    let end = header.checked_add(len)?;
-    let whole = input.get(..end)?;
-    let content = input.get(header..end)?;
-    let rest = input.get(end..)?;
-    Some((tag, whole, content, rest))
-}
-
-pub(crate) fn p256_der_to_raw(signature: &[u8]) -> Option<[u8; 64]> {
-    fn scalar<'a>(input: &'a [u8], output: &mut [u8]) -> Option<&'a [u8]> {
-        let (tag, _, bytes, rest) = read_der_tlv(input)?;
-        if tag != 0x02 {
-            return None;
-        }
-        let magnitude = match bytes {
-            [0, magnitude @ ..] if magnitude.first().is_some_and(|byte| *byte >= 0x80) => magnitude,
-            [1..=0x7f, ..] => bytes,
-            _ => return None,
-        };
-        let start = output.len().checked_sub(magnitude.len())?;
-        output.get_mut(start..)?.copy_from_slice(magnitude);
-        Some(rest)
-    }
-
-    let (tag, _, scalars, rest) = read_der_tlv(signature)?;
-    if tag != 0x30 || !rest.is_empty() {
-        return None;
-    }
-    let mut raw = [0; 64];
-    let (r, s) = raw.split_at_mut(32);
-    let rest = scalar(scalars, r)?;
-    scalar(rest, s)?.is_empty().then_some(raw)
-}
-
-fn extract_x509_spki(cert_der: &[u8]) -> Option<&[u8]> {
-    let (cert_tag, _, cert_body, cert_rest) = read_der_tlv(cert_der)?;
-    if cert_tag != 0x30 || !cert_rest.is_empty() {
-        return None;
-    }
-    let (tbs_tag, _, mut tbs, rest) = read_der_tlv(cert_body)?;
-    if tbs_tag != 0x30 {
-        return None;
-    }
-    let (sig_alg_tag, _, _, rest) = read_der_tlv(rest)?;
-    let (sig_val_tag, _, _, rest) = read_der_tlv(rest)?;
-    if sig_alg_tag != 0x30 || sig_val_tag != 0x03 || !rest.is_empty() {
-        return None;
-    }
-    if tbs.first() == Some(&0xa0) {
-        let (_, _, _, after_version) = read_der_tlv(tbs)?;
-        tbs = after_version;
-    }
-    for expected in [0x02u8, 0x30, 0x30, 0x30, 0x30] {
-        let (tag, _, _, next) = read_der_tlv(tbs)?;
-        if tag != expected {
-            return None;
-        }
-        tbs = next;
-    }
-    let (spki_tag, spki_tlv, _, _) = read_der_tlv(tbs)?;
-    (spki_tag == 0x30).then_some(spki_tlv)
 }
 
 fn refused(message: &str) -> Anomaly {

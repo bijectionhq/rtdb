@@ -15861,3 +15861,28 @@ verification/verus/fragment_source/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.Fil
 verification/verus/fragment_source/laws.rs	fragment_source	verus	keep	r-w4-query	RTDB.Read.FileReach: a scan gives the rows of a fragment once, from the node that answered or from its own snapshot, or ends with an error [spec/read.allium]	design	active
 verification/verus/fragment_source/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.FileReach: a scan gives the rows of a fragment once, from the node that answered or from its own snapshot, or ends with an error [spec/read.allium]	design	active
 verification/verus/fragment_source/proof.rs	fragment_source	verus	keep	r-w4-query	RTDB.Read.FileReach: a scan gives the rows of a fragment once, from the node that answered or from its own snapshot, or ends with an error [spec/read.allium]	design	active
+rust/crates/crypto/src/der_step.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+rust/crates/value/src/byte_reader.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+rust/crates/value/src/field.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+rust/crates/value/src/big_endian.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+rust/crates/crypto/src/sign.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+rust/crates/crypto/src/signed.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+verification/verus/der_form/area.json	-	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+verification/verus/der_form/area.json	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+verification/verus/der_form/laws.rs	-	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+verification/verus/der_form/laws.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+verification/verus/der_form/proof.rs	-	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+verification/verus/der_form/proof.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+rust/crates/crypto/src/envelope_step.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/crypto/src/cbor.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/value/src/byte_reader.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/value/src/field.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/value/src/big_endian.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/value/src/lex.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/crypto/src/signed.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+verification/verus/signed_envelope/area.json	-	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+verification/verus/signed_envelope/area.json	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+verification/verus/signed_envelope/laws.rs	-	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+verification/verus/signed_envelope/laws.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+verification/verus/signed_envelope/proof.rs	-	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+verification/verus/signed_envelope/proof.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active

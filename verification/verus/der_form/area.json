@@ -1,0 +1,223 @@
+{
+  "summary": "A certificate, a public key and a P-256 signature are each read from their one DER form. A certificate gives the one key that stands where its issuer signed it, a key has the prefix, the mark and the length of its algorithm and nothing behind it, and a signature has one DER form. That a key is a point of its curve is the promise of the cryptography.",
+  "caller_sources": [
+    "rust/crates/crypto/src/sign.rs",
+    "rust/crates/crypto/src/signed.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::der_step::a_length_shows_itself": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::one_length": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::behind_the_tag": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::one_item": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::length": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::read": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::expect": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::only": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::magnitude": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::placed": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::raw_signature": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::behind_version": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::certified_key": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::is_key": "rust/crates/crypto/src/der_step.rs",
+    "proof::laws::one_number": "verification/verus/der_form/laws.rs",
+    "proof::laws::a_signature_has_one_form": "verification/verus/der_form/laws.rs",
+    "proof::laws::one_version": "verification/verus/der_form/laws.rs",
+    "proof::laws::one_key": "verification/verus/der_form/laws.rs",
+    "proof::laws::a_certificate_stands_for_its_own_key": "verification/verus/der_form/laws.rs",
+    "proof::laws::a_key_has_one_algorithm": "verification/verus/der_form/laws.rs"
+  },
+  "controls": {
+    "a_longer_length": {
+      "defect": "A length in more bytes than it needs is read, so one certificate has many forms.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "if n <= 0xff { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_whole_without_its_tag": {
+      "defect": "An item is handed on without its tag and length.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "Some(Item { tag, whole, content, rest })",
+          "replace": "Some(Item { tag, whole: content, content, rest })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_tag": {
+      "defect": "An item of any kind passes for the one that was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "if front.tag != tag {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "expect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_behind": {
+      "defect": "Bytes behind the certificate are ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    if !front.rest.is_empty() {\n        return None;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "only",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_needless_zero": {
+      "defect": "A number with a needless zero in front is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "behind.is_empty() || behind[0] < 0x80",
+          "replace": "behind.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "magnitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_is_lost": {
+      "defect": "The bytes of a number stay zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "out[start + at] = number[at];",
+          "replace": "out[start + at] = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "placed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_halves_change_places": {
+      "defect": "The two halves of a signature change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "placed(placed([0u8; 64], r, 32), s, 64)",
+          "replace": "placed(placed([0u8; 64], s, 32), r, 64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "raw_signature",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_version_is_the_rest": {
+      "defect": "The content of the version is read for what follows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "Some(version.rest)",
+          "replace": "Some(version.content)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "behind_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_subject_is_the_key": {
+      "defect": "A certificate gives its subject, which the asker wrote, for its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "let key = expect(subject.rest, SEQUENCE)?;",
+          "replace": "let key = expect(validity.rest, SEQUENCE)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "certified_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_key_without_its_tag": {
+      "defect": "A certificate gives the content of its key without the tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "Some(key.whole)",
+          "replace": "Some(key.content)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "certified_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_mark": {
+      "defect": "A compressed point passes for a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "Some(mark) => spki[start] == mark,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "is_key",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
