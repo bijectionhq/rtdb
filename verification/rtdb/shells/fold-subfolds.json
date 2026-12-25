@@ -201,7 +201,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
       ],
       "require": {
-        "a rebuilt census counts every row of a table that survives a restore": "let last = if rtdb_value::id::survives_restore\\(table\\) \\{ head\\.cut\\(\\) \\} else \\{ cut \\};[\\s\\S]*?after_cut: event\\.system_from > last\\.system_time\\s*\\|\\|[^,]*?at > last\\.basis\\.position\\(\\)"
+        "a rebuilt census counts every row of a table that survives a restore": "let last = if rtdb_value::id::survives_restore\\(table\\) \\{ head\\.cut\\(\\) \\} else \\{ cut \\};[\\s\\S]*?after_cut: above\\(event, last\\.system_time, last\\.basis\\.position\\(\\)\\)\\?,"
       }
     },
     {

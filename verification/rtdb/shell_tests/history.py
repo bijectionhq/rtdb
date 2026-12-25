@@ -1703,7 +1703,7 @@ class HistoryShellTests(ShellCase):
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
              "if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }", ("",)),
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
-             "if weighed(&event, cut).after_cut { return Ok(()); }", ("",)),
+             "if above(&event, cut.system_time, cut.basis.position())? { return Ok(()); }", ("",)),
         ):
             self.check_rejected_replacements("version-time", law, original, mutants)
 

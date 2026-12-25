@@ -1,0 +1,154 @@
+{
+  "summary": "Which stored versions a rebuild at a cut takes: each selected one that stood at the cut, once, from the live index where that holds it too. A version whose transaction position is below zero refuses the rebuild. The census, the row deadlines and the rows of a fork ask the same step.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_at_cut::within": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+    "proof::row_at_cut::placed": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+    "proof::row_at_cut::answer": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+    "proof::laws::a_version_is_judged": "verification/verus/row_at_cut/laws.rs",
+    "proof::laws::each_version_at_the_cut_is_taken_once": "verification/verus/row_at_cut/laws.rs"
+  },
+  "controls": {
+    "a_version_at_the_cut_is_above_it": {
+      "defect": "The version of the cut's own commit is taken for a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "Some(at) => at <= position,",
+          "replace": "Some(at) => at < position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_time_of_the_cut_is_above_it": {
+      "defect": "A version with the system time of the cut is taken for a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "    from <= time && match at { Some(at) => at <= position",
+          "replace": "    from < time && match at { Some(at) => at <= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_position_is_taken": {
+      "defect": "A version with a position below zero is taken as one without a position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "        Some(at) if at < 0 => return Place::Damaged,\n        Some(at) =>",
+          "replace": "        Some(at) if at < 0 => None,\n        Some(at) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filed_version_is_taken_beside_the_live_one": {
+      "defect": "A version that is live too is taken from its file as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "if filed && live { Answer::Live }",
+          "replace": "if filed && live && !selected { Answer::Live }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_live_version_is_left_out": {
+      "defect": "The live version is left out because it is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "if filed && live { Answer::Live }",
+          "replace": "if live { Answer::Live }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_is_not_selected_is_taken": {
+      "defect": "A row that the selection leaves out is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "    if !selected { return Answer::Unselected; }\n",
+          "replace": "    let _ = selected;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_where_a_version_lies": {
+      "defect": "The law takes a version from above the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_at_cut/laws.rs",
+          "find": "        Place::Above => Some(false),",
+          "replace": "        Place::Above => Some(read.selected),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_at_cut/laws.rs",
+          "function": "a_version_is_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_reads_one_source_twice": {
+      "defect": "One file may give a version twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_at_cut/laws.rs",
+          "find": "    &&& forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len() && i != j\n        && (#[trigger] reads[i]).id == (#[trigger] reads[j]).id ==> reads[i].filed != reads[j].filed\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_at_cut/laws.rs",
+          "function": "each_version_at_the_cut_is_taken_once",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

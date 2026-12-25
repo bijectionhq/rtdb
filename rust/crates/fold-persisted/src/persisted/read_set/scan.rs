@@ -1,7 +1,7 @@
 #![allow(clippy::disallowed_types, reason = "The live versions are a membership test and are never walked.")]
 
 use super::*;
-use crate::persisted::{page_choice::Rows, page_fetch::halves};
+use crate::persisted::{page_choice::Rows, page_fetch::halves, row_at_cut::{Answer, Place, answer, placed, within}};
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_history::row_deadline::{ended_slot::{Slice, has_ended}, removal::ShownRow, restored_wake::may_have_consumed};
@@ -28,14 +28,24 @@ impl<'a> CountedTable<'a> {
     }
 }
 
-fn weighed(event: &StoredEvent, last: Cut) -> crate::census::CensusEvent {
-    crate::census::CensusEvent {
+/// Whether `event` was written after the cut at `time` and `position`. Every rebuild from a history asks here. A version whose
+/// position is below zero lies on neither side, so it refuses the rebuild.
+fn above(event: &StoredEvent, time: Timestamp, position: u64) -> Result<bool> {
+    match placed(event.system_from.0, event.position.map(|position| position.transaction.0), time.0, position) {
+        Place::Within => Ok(false),
+        Place::Above => Ok(true),
+        Place::Damaged => Err(crate::errors::CORRUPT_DATA_FILE.because(format!(
+            "A stored version of row {:?} has a transaction position below zero", event.iid))),
+    }
+}
+
+fn weighed(event: &StoredEvent, last: Cut) -> Result<crate::census::CensusEvent> {
+    Ok(crate::census::CensusEvent {
         erase: matches!(event.operation, StoredOperation::Erase),
         put: matches!(event.operation, StoredOperation::Put(_)),
-        after_cut: event.system_from > last.system_time
-            || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > last.basis.position())),
+        after_cut: above(event, last.system_time, last.basis.position())?,
         written: rtdb_format::event::written_basis(event).map(|basis| basis.position()),
-    }
+    })
 }
 
 /// Counts in `census`, which [`rebuild_census`] made of a fork at `cut`, the rows that `parent` erased after it, and gives
@@ -75,7 +85,7 @@ pub async fn count_rows_erased_after(
             let mut scratch = memory.reserve(held)?;
             let read = reader.visit(&table, (iid, iid), &mut |mut event| {
                 let slot = hidden(&event);
-                match returned(weighed(&event, last), generation, slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)) {
+                match returned(weighed(&event, last)?, generation, slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)) {
                     Returned::Out => return Ok(()),
                     Returned::Removal => event = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event },
                     Returned::Whole => {}
@@ -129,7 +139,7 @@ pub async fn rebuild_census(
             let mut scratch = memory.reserve(held)?;
             let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
             let visited = reader.visit(table, range, &mut |event| {
-                if !census::census_counts(weighed(&event, last), generation) { return Ok(()); }
+                if !census::census_counts(weighed(&event, last)?, generation) { return Ok(()); }
                 held = held.saturating_add(event_bytes(&event)?);
                 grow(&mut scratch, held)?;
                 events.push(event);
@@ -193,9 +203,7 @@ pub async fn folded_row_deadlines(
         let mut scratch = memory.reserve(4096)?;
         let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
         let visited = reader.visit(&table, range, &mut |event| {
-            if !matches!(event.operation, StoredOperation::Erase) && (event.system_from > cut.system_time
-                || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > cut.basis.position())))
-            {
+            if above(&event, cut.system_time, cut.basis.position())? && !matches!(event.operation, StoredOperation::Erase) {
                 return Ok(());
             }
             newest.take(event)?;
@@ -273,7 +281,7 @@ async fn rows_at_cut_of(
         let mut held = 4096_usize;
         let mut scratch = memory.reserve(held)?;
         let visited = reader.visit_selected(table, EventSelection::Selected(part), Some(&key_column), &mut |event| {
-            if weighed(&event, cut).after_cut { return Ok(()); }
+            if above(&event, cut.system_time, cut.basis.position())? { return Ok(()); }
             held = held.saturating_add(event_bytes(&event)?);
             grow(&mut scratch, held)?;
             rtdb_value::rows::push_under(&mut histories, event.iid, event);
@@ -456,10 +464,9 @@ async fn rows_at_cut(
     let mut sources = Sources::of(&resident, &reader, table).await?;
     let scope = RebuildScope { filtered: filter.is_some(), receipts: *table == receipts_table() };
     let span = EventSelection::Span(Iid::MIN, Iid::MAX);
-    let at_cut = |event: StoredEvent| {
-        let within = event.system_from <= time
-            && event.position.is_none_or(|event| u64::try_from(event.transaction.0).is_ok_and(|at| at <= position));
-        if within { Ok(event) } else { Err(RebuildReason::Above) }
+    let at_cut = |row: std::result::Result<StoredEvent, RebuildReason>| -> Result<std::result::Result<StoredEvent, RebuildReason>> {
+        let event = match row { Ok(event) => event, Err(why) => return Ok(Err(why)) };
+        Ok(if above(&event, time, position)? { Err(RebuildReason::Above) } else { Ok(event) })
     };
     let mut scratch = memory.reserve(4096)?;
     let mut held = 4096_usize;
@@ -477,13 +484,21 @@ async fn rows_at_cut(
     }
     let still_live = |event: &StoredEvent| live.contains(&event.header().version())
         || batch_times && rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_some_and(|at| batches.contains_key(&at));
+    let judged = |event: &StoredEvent, selected: bool, file: Option<&CatalogTrie>| {
+        let filed = file.is_some();
+        match answer(selected, filed, filed && still_live(event)) {
+            Answer::Taken => Ok(()),
+            Answer::Unselected => Err(RebuildReason::Unselected),
+            Answer::Live => Err(RebuildReason::Live),
+        }
+    };
     let mut by_row = filter.filter(|_| !batch_times).map(|filtered| Selector::of(filtered, table));
     if let Some(selector) = &mut by_row {
         let columns = selector.columns();
         // The account of a table of which the filter selects no row.
         let mut without = sources.clone();
         reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
-            let event = match row.and_then(at_cut) {
+            let event = match at_cut(row)? {
                 Ok(event) => event,
                 Err(why) => return without.leave(file, &why),
             };
@@ -499,13 +514,12 @@ async fn rows_at_cut(
             return Ok(AccountedRows { rows: LiveTable::new(table.clone(), TrieConfig::default()), account: without.settle(&scope)? });
         }
         // A put can select the versions of its row that were read before it, so they are counted once every put was read.
-        reader.visit_judged(table, span, Some(&columns), None, None, |file, row| match row.and_then(at_cut) {
-            Ok(event) if iids.contains(&event.iid) && selector.takes(&event) => {
-                if file.is_some() && still_live(&event) { return sources.leave(file, &RebuildReason::Live); }
-                sources.keep(file)
+        reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
+            let kept = at_cut(row)?.and_then(|event| judged(&event, iids.contains(&event.iid) && selector.takes(&event), file));
+            match kept {
+                Ok(()) => sources.keep(file),
+                Err(why) => sources.leave(file, &why),
             }
-            Ok(_) => sources.leave(file, &RebuildReason::Unselected),
-            Err(why) => sources.leave(file, &why),
         }).await?;
     }
 
@@ -514,19 +528,19 @@ async fn rows_at_cut(
     let selected = if by_row.is_none() { span } else { EventSelection::Selected(&iids) };
     let mut events = Vec::new();
     reader.visit_judged(table, selected, None, None, None, |file, row| {
-        let mut event = match row.and_then(at_cut) {
+        let taken = at_cut(row)?.and_then(|event| {
+            let selected = by_row.as_ref().is_none_or(|selector| selector.takes(&event));
+            judged(&event, selected, file).map(|()| event)
+        });
+        let mut event = match taken {
             Ok(event) => event,
             // The rows of a selection were counted above, over the whole of each file.
             Err(_) if by_row.is_some() => return Ok(()),
             Err(why) => return sources.leave(file, &why),
         };
-        if by_row.is_none() {
-            if file.is_some() && still_live(&event) { return sources.leave(file, &RebuildReason::Live); }
-            sources.keep(file)?;
-        }
-        if let Some(selector) = &by_row {
-            if file.is_some() && still_live(&event) || !selector.takes(&event) { return Ok(()); }
-            selector.settle(&mut event);
+        match &by_row {
+            Some(selector) => selector.settle(&mut event),
+            None => sources.keep(file)?,
         }
         held = held.saturating_add(event_bytes(&event)?);
         grow(&mut scratch, held)?;
@@ -537,7 +551,7 @@ async fn rows_at_cut(
     if batch_times {
         // A live batch is in no segment.
         for (&at, batch) in batches {
-            if at > position || batch.t > time {
+            if !within(batch.t.0, Some(at), time.0, position) {
                 sources.leave(None, &RebuildReason::Above)?;
                 continue;
             }

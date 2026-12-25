@@ -41,7 +41,7 @@ pub enum RebuildReason {
     Above,
     /// The fork's filter does not select it.
     Unselected,
-    /// The live index holds the version too, between its flush and its absorption. It is kept from there.
+    /// The live index holds the version too, and it is kept from there.
     Live,
 }
 

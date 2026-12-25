@@ -1392,6 +1392,7 @@ The table says what is registered. A run record says what passed.
 | [`root_frame`](../verus/root_frame/area.json) | 14 | 7 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`root_run`](../verus/root_run/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/flush/root_run.rs` |
 | [`root_step`](../verus/root_step/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
+| [`row_at_cut`](../verus/row_at_cut/area.json) | 5 | 8 | `rust/crates/fold-persisted/src/persisted/row_at_cut.rs` |
 | [`row_chains`](../verus/row_chains/area.json) | 22 | 17 | `rust/crates/query-operators/src/row_chains.rs` |
 | [`row_envelopes`](../verus/row_envelopes/area.json) | 7 | 6 | `rust/crates/typed/src/changes/envelope.rs`, `rust/crates/typed/src/changes/window_step.rs` |
 | [`row_estimate`](../verus/row_estimate/area.json) | 3 | 3 | `rust/crates/plan/src/row_estimate.rs` |

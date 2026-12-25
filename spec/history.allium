@@ -133,6 +133,8 @@
 -- At that position no transaction key can advance further.
 -- Replay requires the exact optional version and retains the selected key's local system time.
 -- An own cut records the nonnegative version of the completed live head.
+-- A rebuild from the stored history up to a cut (the census, the row deadlines, the rows of a fork or an import) takes each selected version that stood at the cut once.
+-- A stored version with a transaction position below zero lies on neither side of a cut, so it refuses each of these rebuilds.
 -- Replaying an unpublished own cut requires that same version and retains the matching local key, including its system time.
 -- A wrong head takes precedence over an already pending cut, and either refusal precedes seal decoding.
 -- Pending own replay requires a nonempty batch within the keeper append limit, ending at the physical predecessor and committed through that end.

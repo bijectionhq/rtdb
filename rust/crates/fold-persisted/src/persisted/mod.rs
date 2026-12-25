@@ -4,6 +4,7 @@ pub mod cold_manifests;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod first_ids;
 mod last_below;
+mod row_at_cut;
 mod open_basis;
 pub mod history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

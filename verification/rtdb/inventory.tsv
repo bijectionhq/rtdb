@@ -4971,6 +4971,14 @@ verification/verus/last_below/laws.rs	-	verus	keep	r-w2-fold	which stored batch 
 verification/verus/last_below/laws.rs	last_below	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
 verification/verus/last_below/proof.rs	-	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
 verification/verus/last_below/proof.rs	last_below	verus	keep	r-w2-fold	which stored batch is the last one at or below a position	design	active
+rust/crates/fold-persisted/src/persisted/row_at_cut.rs	row_at_cut	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+verification/verus/row_at_cut/area.json	-	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+verification/verus/row_at_cut/area.json	row_at_cut	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+verification/verus/row_at_cut/laws.rs	-	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+verification/verus/row_at_cut/laws.rs	row_at_cut	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+verification/verus/row_at_cut/proof.rs	-	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+verification/verus/row_at_cut/proof.rs	row_at_cut	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	row_at_cut	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	inferred	active
 rust/crates/cell/src/lifecycle/acts/pending_resume.rs	pending_resume	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
 rust/crates/cell/src/lifecycle/acts/suspension.rs	pending_resume	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
 verification/verus/pending_resume/area.json	-	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
