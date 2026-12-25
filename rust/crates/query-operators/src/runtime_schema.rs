@@ -366,18 +366,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
                 rtdb_plan::validate_equality_types(left, right)?;
             }
             if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
-            let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | SqlStr | StringToArray
-                | Format | SqlFormat | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
-                | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanPred | NumberPred
-                | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred)
-                && !rtdb_lang::FunctionCatalog::shared_builtins().skips_null(id);
-            if nullable_call && types.contains(&L::Null) { L::Null }
-            else if id == Nullif {
-                types.first().ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "NULLIF has no arguments"))?.clone().maybe()
-            }
-            else {
-                scalar_result_type(id, &types)?
-            }
+            // What a function gives beside NULL is in its own result rule, which every overload must have.
+            scalar_result_type(id, &types)?
         }
         Expr::Between { operand,low,high,symmetric,order } => {
             let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
@@ -442,6 +432,21 @@ mod parameter_tests {
     fn unknown_parameter_annotations_infer_the_admitted_cell_type() {
         let input = parameter(0, L::Null);
         assert_eq!(parameter_types(&input, &[Value::I64(7)], EmissionMode::Execution), [L::Scalar(ScalarType::I64)]);
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_function_that_tests_for_null_keeps_its_type_beside_a_null_parameter() {
+        for (id, expected) in [
+            (rtdb_plan::ScalarId::PgTableIsVisible, L::Scalar(ScalarType::Bool)), (rtdb_plan::ScalarId::IsNull, L::Scalar(ScalarType::Bool)),
+            (rtdb_plan::ScalarId::Abs, L::Null),
+        ] {
+            let call = Expr::call(id, vec![Expr::Parameter { index: 0, data_type: L::Nothing }]).unwrap();
+            let schema = Schema::new(vec![field(0, call.data_type())]).unwrap();
+            let relation = Arc::new(Relation::new(schema, RelationNode::Values { rows: vec![vec![call]] }).unwrap());
+            let emitted = EmittedRelation::derive(relation, &[L::Null], &MemoryBudget::new(1 << 20)).unwrap();
+            assert_eq!(emitted.schema().fields()[0].data_type, expected, "{id:?}");
+        }
     }
 
     /// (Unrun.)

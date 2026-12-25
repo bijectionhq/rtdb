@@ -718,12 +718,6 @@ impl FunctionCatalog {
     #[cfg(test)]
     pub(crate) fn scalar_defs(&self) -> impl Iterator<Item = &FunctionDef> { self.scalars.values() }
 
-    /// Whether a function can have a value beside an argument that is NULL, because it takes the ones that are present.
-    pub fn skips_null(&self, id: ScalarId) -> bool {
-        matches!(self.scalars.get(&id).map(|def| &def.body), Some(Body::Compute(overloads))
-            if overloads.iter().any(|overload| matches!(overload.result, ResultRule::PromotePresent)))
-    }
-
     /// Selects the overload(s) for `id` given argument logical types, handling union-typed arguments
     /// via `PerLeg` dispatch (Pass I §3.2, M4, M12a).
     pub fn select_scalar(&self, id: ScalarId, arg_types: &[LogicalType]) -> Result<Selected> {
