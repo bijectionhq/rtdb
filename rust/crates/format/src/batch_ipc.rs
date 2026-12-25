@@ -296,7 +296,6 @@ fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>
 }
 
 /// Fragment IPC and the reservation for the bytes it retains.
-#[derive(Debug)]
 pub struct FragmentBytes { bytes: PaidVec<u8> }
 
 impl FragmentBytes {

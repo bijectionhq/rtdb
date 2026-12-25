@@ -205,7 +205,7 @@ impl<'a> StreamAdmission<'a> {
         let grant = sole_grant(&mut charge)?;
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
         let mut dictionaries = StreamDictionaries::new();
-        let mut pages = Vec::with_capacity(self.pages);
+        let mut pages = Vec::with_capacity(self.cost.pages());
         for frame in frames {
             let frame_charge = grant.split_off(frame.storage)?;
             if let Some(page) = frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_charge, memory)? {
@@ -223,7 +223,7 @@ impl<'a> StreamAdmission<'a> {
         let grant = sole_grant(&mut charge)?;
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
         let mut dictionaries = StreamDictionaries::new();
-        let mut pages = Vec::with_capacity(self.pages);
+        let mut pages = Vec::with_capacity(self.cost.pages());
         for frame in frames {
             let frame_charge = grant.split_off(frame.storage)?;
             if let Some(page) = frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_charge, memory)? {
@@ -548,7 +548,7 @@ pub fn stream_allocation_bound(bytes: &[u8]) -> Result<usize> {
     stream_bound(bytes, false, row_descriptors)
 }
 
-fn stream_bound(bytes: &[u8], terminated: bool, field_bound: fn(usize) -> Result<usize>) -> Result<usize> {
+fn stream_bound(bytes: &[u8], terminated: bool, field_bound: fn(usize) -> Option<usize>) -> Result<usize> {
     let mut bound = 8192;
     visit_stream_frames(bytes, terminated, |frame| {
         if let Some(schema) = frame.message.header_as_schema() { validate_decimal_metadata(schema)?; }
