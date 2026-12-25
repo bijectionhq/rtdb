@@ -127,6 +127,8 @@
 -- A field of PATCH of two records is the one that the second names, a null too, and otherwise the one of the first.
 -- A length, a count of members and a place in a text or an array past INTEGER are refused as an overflow.
 -- A field that a record does not have, and a field, an element or a subscript of a value that is no record or no list, is null.
+-- COSINE_DISTANCE refuses a vector of zeros on either side, because it has no direction.
+-- COSINE_DISTANCE_F32 refuses a probe of zeros too, whatever the stored vector is, and is null for a stored vector of zeros, so one such row does not fail a search.
 -- HAS_TABLE_PRIVILEGE, HAS_ANY_COLUMN_PRIVILEGE and HAS_SCHEMA_PRIVILEGE answer for the user of the connection, and refuse another user.
 -- SELECT, and USAGE of a schema, are true for whatever the catalog shows, because whoever may run SQL may read that.
 -- INSERT, UPDATE, DELETE, and CREATE in a schema, are true where the connection may open a write transaction and the table or schema is not one of the system. A transaction that is read-only does not change the answer.
