@@ -11,9 +11,11 @@ use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use join_step::joins;
 use prepared_result::PreparedResult;
 use rebind_step::{Rebinds, plans_in_the_query, rebinds};
 
+mod join_step;
 mod prepared_result;
 mod rebind_step;
 
@@ -105,6 +107,16 @@ enum UseCheck {
     Parsed(RowUse),
 }
 
+impl UseCheck {
+    /// Whether the statement reads stored rows, where its syntax was looked at.
+    fn reads(self) -> Option<bool> {
+        match self {
+            Self::Inspect => None,
+            Self::Parsed(used) => Some(used.reads),
+        }
+    }
+}
+
 impl<T> From<T> for SessionWrites<T> {
     fn from(writes: T) -> Self { Self { writes, used: UseCheck::Inspect } }
 }
@@ -125,11 +137,9 @@ impl ScheduledWrite for SessionWrites<TxOp> {
     fn into_operation(self) -> TxOp { self.writes }
 
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>> {
+        if !joins(self.used.reads(), next.used.reads()) { return Ok(Some(next)); }
         // Only argument rows of identical SQL coalesce, leaving the original source intact.
         let remainder = self.writes.append_sql(next.writes)?;
-        if remainder.is_none() && matches!(next.used, UseCheck::Inspect) {
-            self.used = UseCheck::Inspect;
-        }
         Ok(remainder.map(|writes| Self { writes, used: next.used }))
     }
 }
@@ -158,6 +168,21 @@ impl Extend<SessionWrites<TxOp>> for SessionWrites<Vec<TxOp>> {
             };
             self.writes.push(operation.writes);
         }
+    }
+}
+
+/// Binds a write as it is prepared, with every table that its names reached, whichever front end asks. What is wrong with the
+/// statement is its first answer. A catalog that cannot be read is an error of the preparation, because nobody can say what
+/// the names meant.
+fn bind_write(
+    parsed: ParsedStatement<'_>, context: QueryBinding<'_>, options: &PrepareOptions,
+) -> Result<(Result<PreparedStatement>, Vec<(rtdb_value::id::TableRef, bool)>)> {
+    let recording = RecordingCatalog::new(context.catalog);
+    let bound = parsed.bind(&recording, options);
+    match (recording.finish(), bound) {
+        (Some(lookups), bound) => { let tables = lookups.reached_tables(bound.is_ok()); Ok((bound, tables)) }
+        (None, Err(unread)) => Err(unread),
+        (None, Ok(_)) => Err(Anomaly::from_code(rtdb_plan::errors::NAME_RESOLUTION, "A table that the write names could not be read")),
     }
 }
 
@@ -393,10 +418,11 @@ impl PreparedSql {
         let result = match parsed.kind() {
             StatementKind::Dml => {
                 let used = parsed.row_use();
-                let returning = if dml_notices || parsed.has_returning() {
-                    let recording = RecordingCatalog::new(context.catalog);
-                    let prepared = parsed.bind(&recording, &options)?;
-                    tables = recording.finish().map_or_else(Vec::new, |lookups| lookups.reached_tables());
+                let told = dml_notices || parsed.has_returning();
+                let (bound, named) = bind_write(parsed, context, &options)?;
+                tables = named;
+                let returning = if told {
+                    let prepared = bound?;
                     notices = prepared.notices;
                     for (index, ty) in prepared.parameter_types {
                         if !options.parameter_types.contains_key(&index) && let Some(parameter) = parameters.get_mut(index) { *parameter = ty; }
@@ -406,7 +432,7 @@ impl PreparedSql {
                         _ => None,
                     }
                 } else {
-                    tables = parsed.target_tables(context.catalog, &options);
+                    // The transaction that binds the write tells its client what is wrong with it.
                     None
                 };
                 PreparedResult::Dml { returning, used }

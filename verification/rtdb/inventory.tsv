@@ -14687,3 +14687,14 @@ verification/verus/session_floor/laws.rs	-	verus	keep	r-w4-query	Which floors a 
 verification/verus/session_floor/laws.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
 verification/verus/session_floor/proof.rs	-	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
 verification/verus/session_floor/proof.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+rust/crates/plan/src/names_once.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+rust/crates/session/src/statement/join_step.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+rust/crates/plan/src/catalog.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+rust/crates/session/src/statement.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+verification/verus/names_once/area.json	-	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+verification/verus/names_once/area.json	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+verification/verus/names_once/laws.rs	-	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+verification/verus/names_once/laws.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+verification/verus/names_once/proof.rs	-	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+verification/verus/names_once/proof.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
+rust/crates/resolve/src/resolver/transaction_sql.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active

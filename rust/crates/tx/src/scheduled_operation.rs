@@ -6,7 +6,8 @@ use crate::values::TxOp;
 pub trait ScheduledWrite: From<TxOp> + Send + Sync + 'static {
     fn operation(&self) -> &TxOp;
     fn into_operation(self) -> TxOp;
-    /// Coalesces consecutive equal SQL texts of one binding while preserving positional argument order.
+    /// Coalesces consecutive equal SQL texts of one binding while preserving positional argument order. A session does it only
+    /// for statements that read no stored rows, because the names of one operation are looked up once for all its rows.
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>>;
 }
 

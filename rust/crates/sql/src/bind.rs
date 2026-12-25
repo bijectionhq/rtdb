@@ -132,21 +132,6 @@ pub(crate) fn bind<'input>(
     })
 }
 
-/// The tables that the names of a write's target were looked up as, for a write that is not bound yet. An `INSERT` looks none
-/// up. A target that cannot be found or read gives none either, because the transaction that binds the write says so.
-pub(crate) fn target_tables(statement: &ast::Statement, catalog: &dyn Catalog, options: &PrepareOptions) -> Vec<(TableRef, bool)> {
-    let name = match statement {
-        ast::Statement::Update(update) => &update.table,
-        ast::Statement::Delete(delete) => &delete.table,
-        ast::Statement::Erase(erase) => &erase.table,
-        _ => return Vec::new(),
-    };
-    let scoped = TransactionCatalog(catalog);
-    let recording = RecordingCatalog::new(&scoped);
-    let found = resolve_table(&recording, &identifiers(name), &options.search_path).is_ok();
-    recording.finish().filter(|_| found).map_or_else(Vec::new, |lookups| lookups.reached_tables())
-}
-
 fn bind_using<'input, T>(
     parsed: impl Borrow<ParsedStatement<'input>>,
     catalog: &dyn Catalog,

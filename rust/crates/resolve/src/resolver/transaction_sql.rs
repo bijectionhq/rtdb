@@ -56,7 +56,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     #[cfg(test)]
     pub(super) async fn execute_sql(&mut self, sql: &str, arguments: Option<&[Value]>) -> Result<()> {
         let binding = SqlBinding::in_public();
-        self.execute_sql_typed(BoundSql { text: sql, binding: &binding }, arguments.map(|values| BoundArgumentRow::Values { values, types: None }), &mut None, None).await
+        self.execute_sql_typed(BoundSql { text: sql, binding: &binding }, arguments.map(|values| BoundArgumentRow::Values { values, types: None }), &mut StatementRun::default(), None).await
     }
 
     #[cfg(test)]
@@ -65,18 +65,18 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     pub(super) async fn execute_unparameterized(&mut self, sql: BoundSql<'_>) -> Result<()> {
-        self.execute_sql_typed(sql, None, &mut None, None).await
+        self.execute_sql_typed(sql, None, &mut StatementRun::default(), None).await
     }
 
     pub(super) async fn execute_returning(&mut self, sql: BoundSql<'_>, arguments: Option<&SqlArguments>) -> Result<ReturnedRows> {
         let mut returned = ReturnedRows::new(&self.reads.context.memory);
-        let mut planned = None;
+        let mut run = StatementRun::default();
         match arguments {
-            None => self.execute_sql_typed(sql, None, &mut planned, Some(&mut returned)).await?,
+            None => self.execute_sql_typed(sql, None, &mut run, Some(&mut returned)).await?,
             Some(arguments) => {
                 for indexed in arguments.indexed_bound_rows() {
                     let (index, row) = indexed?;
-                    self.execute_sql_typed(sql, Some(row), &mut planned, Some(&mut returned)).await
+                    self.execute_sql_typed(sql, Some(row), &mut run, Some(&mut returned)).await
                         .map_err(|error| error.with_context("arg-idx", index.into()))?;
                 }
             }
@@ -84,23 +84,25 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         Ok(returned)
     }
 
-    /// `planned` carries one operation's lowered statement from each argument row to the next, which reuses it while
-    /// the transaction's catalog answers the planning's lookups the same.
-    async fn execute_sql_typed(&mut self, sql: BoundSql<'_>, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>, returned: Option<&mut ReturnedRows>) -> Result<()> {
+    /// `run` carries what one operation's names reached, and its lowered statement, from each argument row to the next. A row
+    /// reuses the statement while the transaction's catalog answers the planning's lookups the same.
+    async fn execute_sql_typed(&mut self, sql: BoundSql<'_>, arguments: Option<BoundArgumentRow<'_>>, run: &mut StatementRun, returned: Option<&mut ReturnedRows>) -> Result<()> {
         // A statement runs once for each argument row, and a session cancels one only where it yields.
         rtdb_effects::consume_budget().await;
-        let (lowered, query, context) = self.plan_sql_statement(sql, arguments, planned).await?;
+        let (lowered, query, context) = self.plan_sql_statement(sql, arguments, run).await?;
         self.execute_lowered(lowered, query, context, arguments, None, returned).await.map_err(|error| error.with_context("sql", sql.text.into()))
     }
 
-    async fn plan_sql_statement(&self, sql: BoundSql<'_>, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>)
+    async fn plan_sql_statement(&self, sql: BoundSql<'_>, arguments: Option<BoundArgumentRow<'_>>, run: &mut StatementRun)
         -> Result<(Lowered, Option<PreparedQuery>, Arc<QueryContext>)> {
         self.reads.context.check_cancelled()?;
-        // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
-        let own = (!planned.as_ref().is_some_and(|planned| !planned.reads)).then_some(&*self.writes);
+        let StatementRun { names, planned } = run;
+        // A statement whose plan reads and names no table can't see the transaction's own writes, so it skips extending the snapshot with them.
+        let own = (!planned.as_ref().is_some_and(|planned| !planned.reads && !planned.lookups.names_tables())).then_some(&*self.writes);
         let BoundSql { text: sql, binding } = sql;
         let context = self.reads.context_with(own, self.decision_time, &binding.timezone, Arc::clone(&self.reads.context.side_indexes)).await?;
-        if planned.is_none() && !rtdb_plan::reaches_the_same(&binding.tables, &context.catalog)? {
+        // The names are looked up before the first row is applied, and hold for the rows that follow.
+        if !names.applied() && !rtdb_plan::reaches_the_same(&binding.tables, &context.catalog)? {
             return Err(Anomaly::from_code(crate::errors::NAMES_MOVED,
                 "A name of this write reaches another table than when the write was prepared: prepare it again").with_context("sql", sql.into()));
         }
@@ -116,15 +118,16 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             generate_series_end_exclusive: context.options.generate_series_end_exclusive,
         };
         let with_sql = |error: Anomaly| error.with_context("sql", sql.into());
+        let catalog = names.over(&context.catalog);
         if planned.is_none() && let Some(plans) = &self.plans { *planned = plans.get(sql); }
         let reused = match planned.as_ref().filter(|planned| planned.options == options) {
-            Some(planned) if planned.lookups.replay(&context.catalog).map_err(with_sql)? => Some((planned.lowered.clone(), planned.query.clone())),
+            Some(planned) if planned.lookups.replay(&catalog).map_err(with_sql)? => Some((planned.lowered.clone(), planned.query.clone())),
             _ => None,
         };
         let (lowered, query) = match reused {
             Some(reused) => reused,
             None => {
-                let recording = rtdb_plan::RecordingCatalog::new(&context.catalog);
+                let recording = rtdb_plan::RecordingCatalog::new(&catalog);
                 // Planning into its own scope shows whether the plan retains any memory, which would keep it to this transaction.
                 let planning = context.memory.scope();
                 let lowered = rtdb_sql::prepare_in(sql, &recording, &options, &planning)
@@ -135,6 +138,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 (lowered, None)
             }
         };
+        names.apply();
         Ok((lowered, query, context))
     }
 
@@ -576,6 +580,13 @@ fn cell_state(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> Ce
     }
     // An encoded column holds its nulls in its values.
     if column.logical_nulls().is_some_and(|nulls| nulls.is_null(row)) { CellState::Null } else { CellState::Value }
+}
+
+/// One operation on its way through its argument rows.
+#[derive(Default)]
+pub(super) struct StatementRun {
+    names: rtdb_plan::NamesOnce,
+    planned: Option<PlannedStatement>,
 }
 
 /// A statement planned and lowered for one argument row, and what its planning read from the catalog.

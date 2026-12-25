@@ -1,4 +1,5 @@
 use rtdb_format::SystemColumn;
+use crate::names_once::{reaches, stays_missing};
 use rtdb_value::ordered::StructFields;
 use crate::{ColumnId, Expr};
 use rtdb_value::{
@@ -659,13 +660,18 @@ impl CatalogLookups {
         Ok(bytes)
     }
 
+    /// Whether any table was looked up.
+    pub fn names_tables(&self) -> bool { self.0.iter().any(|lookup| matches!(lookup, Lookup::Table(..))) }
+
     /// Each table that a name of the statement reached, with the ones before it on the search path that were not there.
-    /// A name that reached nothing is left out: an `INSERT` makes its table, and XTQL reads a missing one as empty.
-    pub fn reached_tables(&self) -> Vec<(TableRef, bool)> {
+    /// A name that reached nothing is left out where the statement was `bound`, because XTQL reads a missing table as empty.
+    /// One that could not be bound may have stopped at that name, so it is kept as a table that was not there.
+    pub fn reached_tables(&self, bound: bool) -> Vec<(TableRef, bool)> {
         let mut reached = BTreeMap::new();
         let mut passed: Vec<&QualifiedTable> = Vec::new();
         for lookup in &self.0 {
             let Lookup::Table(name, binding) = lookup else { continue };
+            if !bound && binding.is_none() { reached.entry(name.table.clone()).or_insert(false); }
             passed.retain(|earlier| earlier.table.table == name.table.table && earlier.database == name.database);
             if binding.is_none() { passed.push(name); continue; }
             reached.insert(name.table.clone(), true);
@@ -691,6 +697,37 @@ pub fn reaches_the_same(tables: &[(TableRef, bool)], catalog: &dyn Catalog) -> R
         let name = QualifiedTable { database: catalog.default_database().to_owned(), table: table.clone() };
         Ok(catalog.table(&name)?.is_some() == *stood)
     })
+}
+
+/// The names that one statement looks up, for all its argument rows. A name that reached nothing before the first row was
+/// applied reaches nothing for the later ones either.
+#[derive(Default)]
+pub struct NamesOnce { missing: std::cell::RefCell<BTreeSet<QualifiedTable>>, applied: bool }
+
+impl NamesOnce {
+    /// Whether a row of the statement was planned already.
+    pub fn applied(&self) -> bool { self.applied }
+
+    /// The first row is planned, and what follows applies it.
+    pub fn apply(&mut self) { self.applied = true; }
+
+    /// `catalog`, as the statement's names reach it.
+    pub fn over<'a>(&'a self, catalog: &'a dyn Catalog) -> StatementCatalog<'a> { StatementCatalog { catalog, names: self } }
+}
+
+pub struct StatementCatalog<'a> { catalog: &'a dyn Catalog, names: &'a NamesOnce }
+
+impl Catalog for StatementCatalog<'_> {
+    fn default_database(&self) -> &str { self.catalog.default_database() }
+    fn databases(&self) -> BTreeSet<String> { self.catalog.databases() }
+    fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
+        let now = self.catalog.table(name)?;
+        let mut missing = self.names.missing.borrow_mut();
+        if stays_missing(self.names.applied, now.is_some()) { missing.insert(name.clone()); }
+        Ok(reaches(missing.contains(name), now))
+    }
+    fn tables(&self, database: &str) -> Result<Vec<TableBinding>> { self.catalog.tables(database) }
+    fn transaction_scoped(&self) -> bool { self.catalog.transaction_scoped() }
 }
 
 /// A catalog that records each answer it gives; a lookup that fails leaves nothing to replay, so `finish` returns none.

@@ -14,6 +14,7 @@ mod catalog;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lookup_replay;
+mod names_once;
 mod expr;
 mod relation;
 mod physical;

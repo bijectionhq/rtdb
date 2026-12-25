@@ -833,6 +833,24 @@ async fn a_prepared_write_is_refused_once_its_name_reaches_another_table() {
     running.stop().await;
 }
 
+/// Row 1 makes app.docs, which stands before public.docs on the path. Row 2 still reads public.docs.
+#[tokio::test]
+async fn a_write_means_one_table_for_all_its_argument_rows() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO public.docs (_id, v) VALUES (1, 1)", None).await;
+    client.update("SET search_path = 'app, public'", None).await;
+    let prepared = client.prepare("INSERT INTO docs (_id, v) SELECT _id + ?, v FROM docs WHERE _id = 1", None).await;
+    let command = CommandPreparedStatementUpdate { prepared_statement_handle: prepared.prepared_statement_handle };
+    client.upload(command.clone(), vec![arguments(vec![10, 20])]).await;
+    let refused = client.try_upload(command, vec![arguments(vec![30])]).await.unwrap_err();
+    assert!(refused.message().contains("prepare it again"), "the table that it reads has moved: {}", refused.message());
+    for (table, rows) in [("app.docs", 2), ("public.docs", 1)] {
+        assert_eq!(integer(&client.query(&format!("SELECT count(*) AS n FROM {table}")).await[0], 0, 0), rows, "{table}");
+    }
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_keeps_old_bind() {
     let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
@@ -1068,7 +1086,7 @@ async fn prepared_query_computes_arrow_arguments_and_returns_a_nested_column() {
 }
 
 #[tokio::test]
-async fn prepared_updates_coalesce_compatible_parameter_layouts_across_uploads() {
+async fn prepared_updates_keep_the_parameter_layout_of_each_upload() {
     use rtdb_value::value::Value;
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;

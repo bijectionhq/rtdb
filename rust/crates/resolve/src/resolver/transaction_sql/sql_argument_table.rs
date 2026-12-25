@@ -29,7 +29,7 @@ enum ArgumentTable {
 impl TransactionSql<'_, '_> {
     pub(in crate::resolver) async fn execute_sql_arguments(&mut self, sql: BoundSql<'_>, arguments: &SqlArguments) -> Result<()> {
         let mut rows = arguments.indexed_bound_rows();
-        let mut planned = None;
+        let mut run = super::StatementRun::default();
         if let Some(page) = arguments.single_arrow_page()
             && page.as_record_batch().num_rows() > 1
             && page
@@ -46,7 +46,7 @@ impl TransactionSql<'_, '_> {
             && let Some((index, first)) = rows.next().transpose()?
         {
             let at_argument = |error: Anomaly| error.with_context("arg-idx", index.into());
-            let (lowered, query, context) = self.plan_sql_statement(sql, Some(first), &mut planned).await.map_err(at_argument)?;
+            let (lowered, query, context) = self.plan_sql_statement(sql, Some(first), &mut run).await.map_err(at_argument)?;
             if let Lowered::Rows(RowWrite { table, input, kind: RowKind::Put { read_at }, returning: None }) = &lowered
                 && table.database == self.reads.context.database
                 && input.parameter_count() == page.as_record_batch().num_columns()
@@ -78,7 +78,7 @@ impl TransactionSql<'_, '_> {
         }
         for row in rows {
             let (index, row) = row?;
-            self.execute_sql_typed(sql, Some(row), &mut planned, None)
+            self.execute_sql_typed(sql, Some(row), &mut run, None)
                 .await
                 .map_err(|error| error.with_context("arg-idx", index.into()))?;
         }

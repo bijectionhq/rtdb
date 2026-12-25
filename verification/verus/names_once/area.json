@@ -1,0 +1,122 @@
+{
+  "summary": "The names of a write are looked up once for all its argument rows: a table that an earlier row made is not reached by a later one. Two executions are kept as one operation only if their statement reads no stored rows. That each lookup of a row goes through this catalog is read.",
+  "caller_sources": [
+    "rust/crates/plan/src/catalog.rs",
+    "rust/crates/session/src/statement.rs",
+    "rust/crates/resolve/src/resolver/transaction_sql.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::names_once::reaches": "rust/crates/plan/src/names_once.rs",
+    "proof::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
+    "proof::join_step::joins": "rust/crates/session/src/statement/join_step.rs",
+    "proof::laws::a_later_row_reaches_no_table_that_an_earlier_one_made": "verification/verus/names_once/laws.rs",
+    "proof::laws::a_reading_execution_stays_its_own": "verification/verus/names_once/laws.rs"
+  },
+  "controls": {
+    "a_later_row_sees_what_an_earlier_one_made": {
+      "defect": "Row 1 reads public.docs and makes app.docs, which row 2 then reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/names_once.rs",
+          "find": "if missing { None } else { now }",
+          "replace": "now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/names_once.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_name_is_forgotten": {
+      "defect": "A name that reached nothing before the first row is not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/names_once.rs",
+          "find": "-> bool { !applied && !found }",
+          "replace": "-> bool { applied && !found }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/names_once.rs",
+          "function": "stays_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_two_executions_join": {
+      "defect": "Two executions of an INSERT that reads its own table become one statement, whose second row no longer reads what the first made.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/join_step.rs",
+          "find": "!earlier && !next",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/join_step.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uninspected_write_joins": {
+      "defect": "A write that nobody looked at is taken for one that reads nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/join_step.rs",
+          "find": "_ => false",
+          "replace": "_ => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/join_step.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_row_found_it": {
+      "defect": "The law holds for a name that was found before the first row.",
+      "mutate": [
+        {
+          "file": "verification/verus/names_once/laws.rs",
+          "find": "stays_missing(false, false)",
+          "replace": "stays_missing(false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/names_once/laws.rs",
+          "function": "a_later_row_reaches_no_table_that_an_earlier_one_made",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_without_reads_is_kept_apart": {
+      "defect": "The law holds for a statement that reads nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/names_once/laws.rs",
+          "find": "joins(Some(true), next)",
+          "replace": "joins(Some(false), next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/names_once/laws.rs",
+          "function": "a_reading_execution_stays_its_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
