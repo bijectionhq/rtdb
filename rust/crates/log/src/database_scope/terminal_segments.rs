@@ -122,6 +122,8 @@ impl DatabaseLog {
             (release_step::Newest::Unconfirmed | release_step::Newest::Last | release_step::Newest::OfCheckpoint, ..) =>
                 return Ok(TerminalSegments::Unconfirmed),
         };
+        // One log has one replication policy, so only the newest segment can tell that another one wrote this log.
+        if let Some(LocalLink::Opened(newest)) = &segment { self.verifier.now().replication().refuse_other(newest.members())?; }
         let mut through = end;
         let mut local = Vec::new();
         while let Some(link) = segment {
@@ -133,7 +135,6 @@ impl DatabaseLog {
                     break;
                 }
             };
-            self.verifier.now().replication().refuse_other(current.members())?;
             if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.now().replication())
                 || !current.db().same_database(&self.db)
                 || through < current.genesis.predecessor_end()

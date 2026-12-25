@@ -185,7 +185,8 @@ pub fn fence_refused() -> Anomaly {
 }
 
 /// Refuses evidence whose segment has `members` of another replication policy than this node runs. It is sound, so whoever goes
-/// on to call it damaged asks this first.
+/// on to call it damaged asks this first. Ask it of the newest segment of a chain alone: one log has one policy, so another one
+/// further down is damage.
 pub fn same_policy(verifier: &dyn EvidenceVerifier, members: &[Member]) -> Result<()> {
     verifier.now().replication().refuse_other(members).map_err(log_error)
 }

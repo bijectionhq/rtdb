@@ -35,7 +35,7 @@ impl SegmentShipper {
     ) -> Result<()> {
         let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &successor.genesis.predecessor
         else { return Err(crate::log_error(Refusal::InvalidBasis)); };
-        for named in [segment, successor] { crate::same_policy(verifier, named.members())?; }
+        crate::same_policy(verifier, successor.members())?;
         let replication = verifier.now().replication();
         let sound = segment.consistent() && segment.genesis.well_formed_with_replication(replication)
             && successor.consistent() && successor.genesis.well_formed_with_replication(replication);

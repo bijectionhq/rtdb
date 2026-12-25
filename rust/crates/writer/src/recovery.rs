@@ -252,11 +252,9 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
     match &image.basis {
         RootBasis::Checkpoint(cp) | RootBasis::Lost { durable: DurablePoint::Checkpoint(cp), .. } => {
             if !cp.db.same_database(&log.db) { return Err(invalid()); }
-            rtdb_log::same_policy(log.verifier.as_ref(), &cp.genesis().members)?;
             cp.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
         }
         RootBasis::Fork { parent, .. } | RootBasis::Lost { durable: DurablePoint::Fork { parent, .. }, .. } => {
-            rtdb_log::same_policy(log.verifier.as_ref(), &parent.genesis().members)?;
             parent.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
         }
         RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => Ok(()),
@@ -264,7 +262,8 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
 }
 
 /// Establish the anchor without relying on any older genesis still being
-/// readable. In particular this must precede every subtraction from base.
+/// readable. In particular this must precede every subtraction from base. Only here can a log of another replication policy
+/// show: one log has one policy, so other evidence of another one is damage.
 fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis) -> Result<()> {
     let verifier = log.verifier.as_ref();
     rtdb_log::same_policy(verifier, &genesis.members)?;
@@ -282,7 +281,6 @@ fn check_predecessor(log: &DatabaseLog, segment: &SegmentRef, older: &SegmentRef
     if !older.consistent() {
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The predecessor disagrees with its genesis"));
     }
-    for named in [segment, older] { rtdb_log::same_policy(log.verifier.as_ref(), named.members())?; }
     let fenced = segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref())).map_err(|reason| {
         Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The segment's recorded predecessor evidence failed verification"))
             .with_context("reason", format!("{reason:?}").into())
@@ -436,7 +434,6 @@ async fn walk_from(
             (Step::Open | Step::ReadParked | Step::Missing, ..) => return Err(missing()),
         };
         if let Predecessor::Checkpoint(cp) = predecessor {
-            rtdb_log::same_policy(verifier, &cp.genesis().members)?;
             if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
                 || cp.verify_evidence(verifier).is_err()
             {

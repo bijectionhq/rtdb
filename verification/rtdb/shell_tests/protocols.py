@@ -1156,7 +1156,6 @@ class ProtocolsShellTests(ShellCase):
             ("recovery requires the shared check before following a predecessor without a root",
              "check_predecessor(log, &segment, &older)?;", ""),
             ("replay checks the declared segment and placement before using a covering root", "check_anchor(log, &current.genesis)?;", ""),
-            ("replay checks the declared segment and placement before using a covering root", "rtdb_log::same_policy(verifier, &cp.genesis().members)?;", ""),
             ("replay checks the declared segment and placement before using a covering root", "if !current.consistent() {", "if false {"),
             ("replay checks the declared segment and placement before using a covering root", "Some(current.genesis.predecessor_end())", "None"),
             ("replay checks the declared segment and placement before using a covering root", "|| cp.verify_evidence(verifier).is_err()", ""),

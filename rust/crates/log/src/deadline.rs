@@ -386,7 +386,6 @@ pub(crate) async fn decided_row_deadline_roots(
     // the seal independently, including for alternate SegmentReads providers.
     let seal = batch.seal();
     let commit = batch.commit(append.at).ok_or(Refusal::Corrupted)?;
-    replication.refuse_other(segment.members())?;
     if !segment.genesis.well_formed_with_replication(replication)
         || segment_end.is_some_and(|end| seal.last > end)
         || VerifiedSeal::verify(&segment.genesis, &seal).is_err()
