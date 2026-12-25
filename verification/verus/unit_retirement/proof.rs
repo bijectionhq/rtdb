@@ -41,6 +41,8 @@ mod gate;
 mod pay_run;
 #[path = "../../../rust/crates/unit-store/src/retirement/close_run.rs"]
 mod close_run;
+#[path = "../../../rust/crates/unit-store/src/retirement/send_run.rs"]
+mod send_run;
 
 mod laws;
 

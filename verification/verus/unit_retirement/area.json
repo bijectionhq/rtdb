@@ -1,5 +1,5 @@
 {
-  "summary": "The retirement of one unit. A name closes only on evidence that is about it and was read after its register was sampled, and an unanswered send holds a readable name open. A closed name is paid for in one order: the copy in the recovery bucket, the object, a read that finds nothing, and last the register. A refused or lost answer of the store is told as neither gone nor closed.",
+  "summary": "The retirement of one unit. A name closes only on evidence that is about it and was read after its register was sampled, and an unanswered send holds a readable name open. A closed name is paid for in one order: the copy in the recovery bucket, the object, a read that finds nothing, and last the register. A refused or lost answer of the store is told as neither gone nor closed. An object is announced, asked for, stored and counted off, in that order, and only then is a caller told of it, so nothing names an object that does not stand. A send whose fate is unknown stays counted.",
   "flags": [
     "--edition",
     "2024",
@@ -8,12 +8,12 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/unit-store/src/retirement.rs"
+    "rust/crates/unit-store/src/retirement.rs",
+    "rust/crates/unit-store/src/unit_store.rs"
   ],
   "required_functions": {
     "proof::gate::admits": "rust/crates/unit-store/src/retirement/gate.rs",
     "proof::gate::late_send": "rust/crates/unit-store/src/retirement/gate.rs",
-    "proof::gate::is_over": "rust/crates/unit-store/src/retirement/gate.rs",
     "proof::gate::listed_settled": "rust/crates/unit-store/src/retirement/gate.rs",
     "proof::admission::Admission::state": "rust/crates/unit-store/src/retirement/gate.rs",
     "proof::admission::Admission::ships_to": "rust/crates/unit-store/src/retirement/gate.rs",
@@ -30,7 +30,11 @@
     "proof::laws::a_held_name_loses_nothing": "verification/verus/unit_retirement/laws.rs",
     "proof::laws::no_name_closes_on_early_evidence": "verification/verus/unit_retirement/laws.rs",
     "proof::laws::an_unanswered_send_holds_a_readable_name": "verification/verus/unit_retirement/laws.rs",
-    "proof::laws::a_closed_name_has_a_closed_register": "verification/verus/unit_retirement/laws.rs"
+    "proof::laws::a_closed_name_has_a_closed_register": "verification/verus/unit_retirement/laws.rs",
+    "proof::send_run::begin": "rust/crates/unit-store/src/retirement/send_run.rs",
+    "proof::send_run::SendRun::step": "rust/crates/unit-store/src/retirement/send_run.rs",
+    "proof::laws::an_object_is_told_of_only_after_it_stands": "verification/verus/unit_retirement/laws.rs",
+    "proof::laws::a_send_that_may_still_arrive_stays_counted": "verification/verus/unit_retirement/laws.rs"
   },
   "controls": {
     "a_store_that_the_right_does_not_cover_is_deleted_from": {
@@ -63,23 +67,6 @@
         {
           "file": "rust/crates/unit-store/src/retirement/gate.rs",
           "function": "late_send",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_send_is_counted_as_answered": {
-      "defect": "A send whose fate nobody knows no longer holds the name open.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/retirement/gate.rs",
-          "find": "{ !matches!(unknown, Some(true)) }",
-          "replace": "{ true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/retirement/gate.rs",
-          "function": "is_over",
           "category": "postcondition not satisfied"
         }
       ]
@@ -489,6 +476,113 @@
         {
           "file": "verification/verus/unit_retirement/laws.rs",
           "function": "a_closed_name_has_a_closed_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_send_leaves_unannounced": {
+      "defect": "The bytes are sent before the register counts the send.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "{ Next::Ask(Ask::Announce, SendRun::Announcing) }",
+          "replace": "{ Next::Ask(Ask::Send, SendRun::Sending) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_of_a_disposal_is_not_asked": {
+      "defect": "The bytes are sent although a disposal may have ended the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "(SendRun::Announcing, Told::Done) => Next::Ask(Ask::Admit, SendRun::Admitting),",
+          "replace": "(SendRun::Announcing, Told::Done) => Next::Ask(Ask::Send, SendRun::Sending),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_object_is_told_of_before_the_name_was_looked_at": {
+      "defect": "A caller names an object although its name may have closed under the send.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "(SendRun::Sending, Told::Stored(receipt)) => Next::Ask(Ask::CountOff, SendRun::CountingOff(Ok(receipt))),",
+          "replace": "(SendRun::Sending, Told::Stored(receipt)) => Next::Done(Ok(receipt)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_send_is_counted_off": {
+      "defect": "A send whose fate nobody knows no longer holds the name open.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "                if unknown { return Next::Done(Err(Refusal::Failed(error))); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_may_come_before_the_bytes": {
+      "defect": "The contract of a send no longer says that the bytes stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "announced() && admitted() && stands(receipt) && counted_off()",
+          "replace": "announced() && admitted() && counted_off()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "an_object_is_told_of_only_after_it_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_send_may_be_counted_off": {
+      "defect": "Code and contract count off a send whose fate nobody knows.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "                if unknown { return Next::Done(Err(Refusal::Failed(error))); }\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "                Err(_) => never_sent() || refused(),",
+          "replace": "                Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "a_send_that_may_still_arrive_stays_counted",
           "category": "postcondition not satisfied"
         }
       ]

@@ -15687,3 +15687,5 @@ verification/verus/image_names/laws.rs	-	verus	keep	r-w1-core	An image names eve
 verification/verus/image_names/laws.rs	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
 verification/verus/image_names/proof.rs	-	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
 verification/verus/image_names/proof.rs	image_names	verus	keep	r-w1-core	An image names every erase whose rows an entry of its source's ledger names, so a replacement that answers for the image masks them all	design	active
+rust/crates/unit-store/src/retirement/send_run.rs	unit_retirement	verus	keep	r-w3-reclaim	An object is told of only after it stands, and a lost send stays counted	design	active
+rust/crates/unit-store/src/unit_store.rs	unit_retirement	verus	keep	r-w3-reclaim	An object is told of only after it stands, and a lost send stays counted	design	active

@@ -13,6 +13,7 @@ mod codec;
 mod gate;
 mod pay_run;
 mod permanent;
+mod send_run;
 pub(crate) use permanent::FLOOR;
 pub use gate::RetirementState;
 use admission::{Admission, Change, Request};
@@ -22,7 +23,7 @@ use crate::unit_store::UnitStore;
 use std::{convert::Infallible, sync::Arc};
 
 use rtdb_blob::{Dated, EraseOutcome, RetirementHandle, key::ObjectKey};
-use rtdb_effects::plan::drive;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_reclaim::{Abandoned, Unneeded, decide_abandoned};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
@@ -311,21 +312,6 @@ impl RetirementProbe {
     }
 }
 
-/// One permit per physical create. Cancellation, process loss and unknown
-/// replies leave the count outstanding. A later successful retry accounts
-/// only for its own send, even when it found the expected bytes.
-pub(crate) struct PendingCreate<'a> {
-    store: &'a UnitStore,
-    object: &'a ObjectKey,
-}
-
-impl PendingCreate<'_> {
-    pub(crate) async fn answer(self, error: Option<&Error>) -> StorageResult<()> {
-        if !gate::is_over(error.map(Error::is_unknown_write)) { return Ok(()); }
-        self.store.change_admission(self.object, Change::Answer).await
-    }
-}
-
 impl UnitStore {
     pub async fn retirement_state(&self, object: &ObjectKey) -> StorageResult<RetirementState> {
         let register = admission_key(object)?;
@@ -395,17 +381,34 @@ impl UnitStore {
         mount.namespace() == other.namespace() && mount.prefix() == other.prefix()
     }
 
-    /// Announces one send under `object`. Every object that has an admission is created through this. A name that is its own
-    /// announcement is asked for the mark of its database afterwards, so a disposal that wrote the mark lists the name or
-    /// this refuses. A refused send never leaves, so it is answered.
-    pub(crate) async fn begin_create<'a>(&'a self, object: &'a ObjectKey) -> StorageResult<PendingCreate<'a>> {
-        self.change_admission(object, Change::Send).await?;
-        let pending = PendingCreate { store: self, object };
-        if let Err(refused) = require_open_name_owner(self, object).await {
-            pending.answer(None).await?;
-            return Err(refused);
-        }
-        Ok(pending)
+    /// Stores an object under `object` by `send`, which sends once and only when it is polled ([`send_run`]). Every object that
+    /// has an admission is created through this. A name that is its own announcement is asked for the mark of its database after
+    /// it is announced, so a disposal that wrote the mark lists the name or this refuses.
+    /// Cancellation, process loss and an unknown reply leave the send counted. A later successful retry accounts only for its
+    /// own send, even when it found the expected bytes.
+    pub(crate) async fn store_announced<T, F: Future<Output = StorageResult<T>>>(&self, object: &ObjectKey, send: F) -> StorageResult<T> {
+        use send_run::{Ask, Refusal, Told};
+        let lost = || Error::Remote { key: object.to_string(), message: "the send of this object lost its place".into() };
+        let port = |(ask, mut send): (Ask, Option<F>)| async move {
+            let told = match ask {
+                Ask::Announce => self.change_admission(object, Change::Send).await.map(|()| Told::Done),
+                Ask::Admit => require_open_name_owner(self, object).await.map(|()| Told::Done),
+                Ask::Send => Ok(match send.take() {
+                    Some(send) => match send.await {
+                        Ok(receipt) => Told::Stored(receipt),
+                        Err(error) => Told::NotStored { unknown: error.is_unknown_write(), error },
+                    },
+                    None => Told::NotStored { error: lost(), unknown: true },
+                }),
+                Ask::CountOff => self.change_admission(object, Change::Answer).await.map(|()| Told::Done),
+            };
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), send))
+        };
+        let Ok((end, _)) = drive(lent(send_run::begin(), Some(send)), port).await;
+        end.map_err(|refusal| match refusal {
+            Refusal::Failed(error) => error,
+            Refusal::Stray => lost(),
+        })
     }
 
     /// Every admission, including the first, installs a positive revision.
@@ -458,6 +461,20 @@ impl UnitStore {
         if Admission::retired(&Admission::read(self, &key).await?) { return Err(closed_name(object)); }
         Ok(())
     }
+}
+
+/// A send that says when it left, and that the provider answers when the test replies.
+#[cfg(test)]
+pub(crate) fn held_send() -> (
+    impl Future<Output = StorageResult<()>>, futures::channel::oneshot::Receiver<()>, futures::channel::oneshot::Sender<()>,
+) {
+    let ((left, sent), (reply, replied)) = (futures::channel::oneshot::channel(), futures::channel::oneshot::channel());
+    let send = async move {
+        left.send(()).unwrap();
+        replied.await.unwrap();
+        Ok(())
+    };
+    (send, sent, reply)
 }
 
 #[cfg(test)]
@@ -541,20 +558,26 @@ mod tests {
         assert!(matches!(store.admission_mount().create(&key, bytes).await.unwrap(), CreateOutcome::Created(_)));
 
         let stale = RetirementProbe::begin(&store, &object).await.unwrap();
-        let send = store.begin_create(&object).await.unwrap();
+        let (send, sent, reply) = held_send();
+        let mut send = std::pin::pin!(store.store_announced(&object, send));
+        tokio::select! {
+            _ = &mut send => panic!("the send has no reply yet"),
+            reached = sent => reached.unwrap(),
+        }
         let active = RetirementProbe::begin(&store, &object).await.unwrap();
         assert!(active.has_pending_send());
         assert!(!active.close(&store).await.unwrap());
-        assert!(store.begin_create(&object).await.is_err());
+        assert!(store.store_announced(&object, async { Ok(()) }).await.is_err());
         assert!(store.admit_object(&object).await.is_err());
         assert!(store.register_transfer(&object, "other").await.is_err());
-        send.answer(None).await.unwrap();
+        reply.send(()).unwrap();
+        send.await.unwrap();
         assert!(matches!(
             Admission::read(&store, &key).await.unwrap(),
             Some((Admission::Open { revision: u64::MAX, sends: 0, .. }, _))
         ));
         assert!(!stale.close(&store).await.unwrap());
-        assert!(matches!(store.begin_create(&object).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(store.store_announced(&object, async { Ok(()) }).await, Err(Error::ConflictingObject(_))));
         assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
         assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
         assert_eq!(Anomaly::from(store.admit_object(&object).await.unwrap_err()).code, ADMISSION_CLOSED);
@@ -589,7 +612,7 @@ mod tests {
             for error in [
                 store.require_open_name(&object).await.unwrap_err(),
                 store.admit_object(&object).await.unwrap_err(),
-                store.begin_create(&object).await.err().unwrap(),
+                store.store_announced(&object, async { Ok(()) }).await.unwrap_err(),
             ] {
                 assert!(!error.is_unknown_write());
                 assert_eq!(Anomaly::from(error).code, ADMISSION_CLOSED);
@@ -721,6 +744,6 @@ mod tests {
         assert_eq!(reopened.unsettled_admissions(&directory).await.unwrap(), [object.clone()]);
         retirement.retire(&reopened, &object).await.unwrap();
         assert!(open().unsettled_admissions(&directory).await.unwrap().is_empty());
-        assert!(reopened.begin_create(&object).await.is_err());
+        assert!(reopened.store_announced(&object, async { Ok(()) }).await.is_err());
     }
 }

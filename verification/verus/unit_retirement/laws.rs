@@ -7,6 +7,7 @@ use crate::{
     family::KeyFamily,
     gate::{admits, unread, Job},
     pay_run::{self, absent, copy_gone, erased, settled, PayRun},
+    send_run::{self, admitted, announced, counted_off, never_sent, refused, stands, SendRun},
 };
 use vstd::prelude::*;
 
@@ -69,6 +70,23 @@ fn an_unanswered_send_holds_a_readable_name(family: KeyFamily, state: Admission)
 proof fn a_closed_name_has_a_closed_register<T, E>()
     requires <CloseRun as Law<Compare<T>, close_run::Told<E>, close_run::End<E>>>::meets((), Ok(true)),
     ensures close_run::closed(),
+{
+}
+
+/// A caller that hears of an object, and may name it, hears so after the provider stored the bytes, and the name was still open
+/// after that.
+proof fn an_object_is_told_of_only_after_it_stands<T, E>(receipt: T)
+    requires <SendRun<T, E> as Law<send_run::Ask, send_run::Told<T, E>, send_run::End<T, E>>>::meets((), Ok(receipt)),
+    ensures announced(), admitted(), stands(receipt), counted_off(),
+{
+}
+
+/// The register counts a send off only where the bytes stand, were refused for good, or never left. So a name can't be closed
+/// for a reader's bytes that may still arrive.
+proof fn a_send_that_may_still_arrive_stays_counted<T, E>(run: SendRun<T, E>)
+    requires
+        <SendRun<T, E> as Law<send_run::Ask, send_run::Told<T, E>, send_run::End<T, E>>>::awaits(&run, send_run::Ask::CountOff),
+    ensures (exists|receipt: T| #[trigger] stands(receipt)) || refused() || never_sent(),
 {
 }
 

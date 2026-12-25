@@ -695,12 +695,12 @@ impl UnitStore {
         let key = unit.name.key();
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let entropy = self.keys.entropy().as_ref();
-        let pending = self.begin_create(key).await?;
-        let written = match &unit.body {
-            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging, entropy).await,
-            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging, entropy).await,
-        };
-        pending.answer(written.as_ref().err()).await?;
+        let written = self.store_announced(key, async {
+            match &unit.body {
+                SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging, entropy).await,
+                SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging, entropy).await,
+            }
+        }).await;
         Ok(match unless(written, |error| matches!(error, Error::ConflictingObject(_)))? {
             Some(()) => UnitCreate::Created(unit.stored),
             None => UnitCreate::Occupied(unit.layout),
@@ -819,10 +819,8 @@ impl UnitStore {
         if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
         let Some(sealed) = history.read(key).await? else { return Ok(false) };
         self.open_sealed(key, &sealed).await?;
-        let pending = self.begin_create(key).await?;
-        let written = self.inner.put_sealed(key, sealed, UploadStaging::Plain, self.keys.entropy().as_ref()).await;
-        pending.answer(written.as_ref().err()).await?;
-        written.map(|()| true)
+        self.store_announced(key, self.inner.put_sealed(key, sealed, UploadStaging::Plain, self.keys.entropy().as_ref())).await?;
+        Ok(true)
     }
 
     /// `range` of `view`: each page its overlay names read from the patch page in its place, every other page from
@@ -1321,10 +1319,7 @@ impl UnitStore {
         if self.fork_staging.is_some() {
             return Err(Error::InvalidKey(key.to_string()));
         }
-        let pending = self.begin_create(key).await?;
-        let written = self.inner.immutable.create(key, bytes).await;
-        pending.answer(written.as_ref().err()).await?;
-        written
+        self.store_announced(key, self.inner.immutable.create(key, bytes)).await
     }
 
     /// Publishes the plaintext-family object `key`, accepting an identical existing object as a completed retry; a
@@ -1335,12 +1330,11 @@ impl UnitStore {
             if !crate::unit_name::exclusive_database(key).is_some_and(|db| fork.is_for(db)) {
                 return Err(Error::InvalidKey(key.to_string()));
             }
-            let pending = self.begin_create(key).await?;
-            let written = crate::publication::publish_fork_staged_bytes(
-                &self.inner.immutable.fork_uploads(), key, bytes, fork, self.keys.entropy().as_ref(),
-            ).await.map(drop);
-            pending.answer(written.as_ref().err()).await?;
-            return written;
+            return self.store_announced(key, async {
+                crate::publication::publish_fork_staged_bytes(
+                    &self.inner.immutable.fork_uploads(), key, bytes, fork, self.keys.entropy().as_ref(),
+                ).await.map(drop)
+            }).await;
         }
         if family == KeyFamily::RootOfPositions {
             // ImmutableSpace::publish can resend after an unknown result.
@@ -2210,14 +2204,20 @@ mod tests {
         let (_, store, _, _) = provider_store().await;
         let key = ObjectKey::new("data/d/erase-ledger/00000000000000000000000000000001/9").unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
-        let unknown = store.begin_create(&key).await.unwrap();
+        let (send, sent, reply) = crate::retirement::held_send();
+        let mut unknown = std::pin::pin!(store.store_announced(&key, send));
+        tokio::select! {
+            _ = &mut unknown => panic!("the send has no reply yet"),
+            reached = sent => reached.unwrap(),
+        }
         assert!(!old.close(&store).await.unwrap());
-        store.begin_create(&key).await.unwrap().answer(None).await.unwrap();
+        store.store_announced(&key, async { Ok(()) }).await.unwrap();
         let restart = store.clone();
         assert!(!RetirementProbe::begin(&restart, &key).await.unwrap().close(&restart).await.unwrap());
-        unknown.answer(None).await.unwrap();
+        reply.send(()).unwrap();
+        unknown.await.unwrap();
         assert!(RetirementProbe::begin(&restart, &key).await.unwrap().close(&restart).await.unwrap());
-        assert!(store.begin_create(&key).await.is_err());
+        assert!(store.store_announced(&key, async { Ok(()) }).await.is_err());
     }
 
     fn opens_to(key: &ObjectKey, plaintext: &[u8]) -> Reached {
@@ -2366,7 +2366,7 @@ mod tests {
         for store in [&reopened, &wrong] {
             retirement.retire(store, &key).await.unwrap();
             assert!(store.register_transfer(&key, history.bucket_name()).await.is_err());
-            assert!(store.begin_create(&key).await.is_err());
+            assert!(store.store_announced(&key, async { Ok(()) }).await.is_err());
         }
         assert!(replacement.copies.lock().is_empty());
     }
@@ -2435,10 +2435,11 @@ mod tests {
         let (_, store, _, handle) = provider_store().await;
         let key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/3").unwrap();
         let body = Bytes::from_static(b"root");
-        let pending = store.begin_create(&key).await.unwrap();
-        store.inner.immutable.create(&key, body.clone()).await.unwrap();
-        let lost = Error::Remote { key: key.to_string(), message: "lost reply".into() };
-        pending.answer(Some(&lost)).await.unwrap();
+        let lost = store.store_announced(&key, async {
+            store.inner.immutable.create(&key, body.clone()).await?;
+            Err::<(), _>(Error::Remote { key: key.to_string(), message: "lost reply".into() })
+        }).await.unwrap_err();
+        assert!(lost.is_unknown_write());
         store.put(&key, body.clone()).await.unwrap();
         assert!(!store.name_is_closed(&key).await.unwrap());
         let retirement = ObjectRetirement::new(Arc::new(handle));

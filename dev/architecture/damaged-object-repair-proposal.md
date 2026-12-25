@@ -64,7 +64,7 @@ The same bytes under the same name repair all of them at once, so this page reco
 
 - **The bytes are the same.** The copy holds the sealed bytes that the catalog recorded. A puncture destroys the key of a page in both regions, so an erased page stays closed in the restored file as it was in the damaged one. The repair never seals plaintext again.
 - **Only an existing object is replaced.** The put needs the tag of the damaged object. Where collection deleted it, the put fails. A missing object is never created by a repair.
-- **Collection wins.** The writer passes the admission register of the name (`begin_create`), which a retirement closes for good. A retirement sees the send that is pending and waits for its answer.
+- **Collection wins.** The writer passes the admission register of the name (`store_announced`), which a retirement closes for good. A retirement sees the send that is pending and waits for its answer.
 - **The recovery copy goes first.** A retirement replaces the copy with a tombstone, and a tombstone is no copy.
 - **Only the newest root counts.** A name that an erase replaced is not reached from it.
 
@@ -96,7 +96,7 @@ The serving node passes it to the seated writer of the database, and no other pr
 
 **What it writes.**
 A damaged object is replaced by `replace_damaged(key, tag, bytes)`, only while its tag is that of the damaged bytes that the writer read.
-A missing object is created through `begin_create`, so a retirement that runs beside it sees the send, and a closed name takes nothing.
+A missing object is created through `store_announced`, so a retirement that runs beside it sees the send, and a closed name takes nothing.
 A repair from the recovery copy never creates an object. This request may, because a person says that the loss is one.
 The same check then runs on the recovery copy, and the next pass ships the object again.
 

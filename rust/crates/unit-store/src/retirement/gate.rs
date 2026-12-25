@@ -90,11 +90,6 @@ pub(super) fn late_send(family: KeyFamily) -> LateSend {
     }
 }
 
-/// Whether a send is over, so that its register counts it no longer. `unknown` is `None` for a send that the provider carried
-/// out or that never left, and otherwise says whether its failure leaves open what became of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (unknown != Some(true)),))]
-pub(super) fn is_over(unknown: Option<bool>) -> bool { !matches!(unknown, Some(true)) }
-
 /// Whether a listed register of `size` bytes is a settled one. `header` is the length of the format tag before the record. No
 /// edit leaves that state, so an older listing is right about it too.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

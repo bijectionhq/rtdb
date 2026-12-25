@@ -105,7 +105,7 @@ mod tests {
                 require_open(&store, OTHER, kind).await.unwrap();
             }
             for (kind, object) in names(DATABASE) {
-                let sent = store.begin_create(&object).await.map(drop);
+                let sent = store.store_announced(&object, async { Ok(()) }).await;
                 if kind.ended_by() == mark {
                     assert_eq!(Anomaly::from(sent.unwrap_err()).code, crate::errors::CLAIMS_CLOSED, "{object}");
                     let probe = crate::retirement::RetirementProbe::begin(&store, &object).await.unwrap();
@@ -114,7 +114,7 @@ mod tests {
                     sent.unwrap();
                 }
             }
-            for (_, object) in names(OTHER) { store.begin_create(&object).await.map(drop).unwrap(); }
+            for (_, object) in names(OTHER) { store.store_announced(&object, async { Ok(()) }).await.unwrap(); }
         }
     }
 }

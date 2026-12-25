@@ -18,7 +18,7 @@ structure Name where
   revision : Nat → Nat
 
 /-- What the writers owe. The admission never goes back, and whoever protects an unprotected name moves it first
-(`UnitStore::admit_object`, and the send that `begin_create` counts). -/
+(`UnitStore::admit_object`, and the send that `store_announced` counts). -/
 structure Guarded (name : Name) : Prop where
   grows : ∀ a b, a ≤ b → name.revision a ≤ name.revision b
   moved : ∀ a b, a ≤ b → ¬ name.held a → name.held b → name.revision a < name.revision b
