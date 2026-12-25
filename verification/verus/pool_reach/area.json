@@ -1,0 +1,89 @@
+{
+  "summary": "Whether a pool answers a read of a database: only while the database's own name serves it there, or, without a name, while its route says so. A caller hears that a database exists elsewhere only if its audience and its capability reach it.",
+  "caller_sources": [
+    "rust/crates/cell/src/pool_reads.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::reach_step::serves_here": "rust/crates/cell/src/pool_reads/reach_step.rs",
+    "proof::reach_step::may_hear": "rust/crates/cell/src/pool_reads/reach_step.rs",
+    "proof::laws::one_name_reads_one_database": "verification/verus/pool_reach/laws.rs",
+    "proof::laws::no_audience_makes_up_for_the_capability": "verification/verus/pool_reach/laws.rs"
+  },
+  "controls": {
+    "a_name_that_serves_another_database_is_enough": {
+      "defect": "A database is read here because its old name serves another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "find": "Placed::Name(Some(served)) => served == database,",
+          "replace": "Placed::Name(Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "function": "serves_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_that_left_is_read_here": {
+      "defect": "A database without a name is read in a pool that its route does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "find": "Placed::Route { here } => here,",
+          "replace": "Placed::Route { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "function": "serves_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stranger_hears_that_a_database_exists": {
+      "defect": "A caller outside the audience is told where the database went.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "find": "admitted && !hidden",
+          "replace": "!hidden"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "function": "may_hear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_capability_for_another_database_hears_of_it": {
+      "defect": "A capability that does not cover the database is told where it went.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "find": "Some(false) => false,\n        Some(true) | None =>",
+          "replace": "Some(_) | None =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/reach_step.rs",
+          "function": "may_hear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

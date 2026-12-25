@@ -14618,6 +14618,14 @@ verification/verus/pool_envelope/laws.rs	-	verus	keep	r-w1-core	An envelope name
 verification/verus/pool_envelope/laws.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/proof.rs	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/proof.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/pool_reach/area.json	-	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
+verification/verus/pool_reach/area.json	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
+verification/verus/pool_reach/laws.rs	-	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
+verification/verus/pool_reach/laws.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
+verification/verus/pool_reach/proof.rs	-	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
+verification/verus/pool_reach/proof.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
+rust/crates/cell/src/pool_reads.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	inferred	active
+rust/crates/cell/src/pool_reads/reach_step.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	inferred	active
 rust/crates/keys/src/pool_lineage/envelope.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 rust/crates/value/src/format_tag.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 rust/crates/keys/src/pool_lineage.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active

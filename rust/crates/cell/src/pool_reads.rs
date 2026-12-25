@@ -29,8 +29,10 @@ use rtdb_cell_due::due_store::DueStore;
 
 mod family;
 mod family_step;
+mod reach_step;
 mod still_head;
 pub use family::{FamilyMember, FamilyRoster};
+use reach_step::{Placed, may_hear, serves_here};
 use still_head::{Found, still_head};
 
 /// What a pool member's reads are built over.
@@ -116,9 +118,8 @@ impl PoolReads {
         let route = self.route_elsewhere(db).await?;
         let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(not_bound()) };
         let birth_key = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
-        if binding.access.is_hidden() || !binding.access.admits(user)
-            || capability.is_some_and(|capability| !self.covers(capability, DatabaseId::from(db.0), &birth_key))
-        {
+        let covered = capability.map(|capability| self.covers(capability, DatabaseId::from(db.0), &birth_key));
+        if !may_hear(binding.access.is_hidden(), binding.access.admits(user), covered) {
             return Ok(not_bound());
         }
         self.left_here(db, route.filter(|route| capability.is_none_or(|capability| covers_pool(capability.pool_ceiling(), &route.pool)))).await
@@ -276,10 +277,12 @@ impl PoolReads {
         if binding.access.is_hidden() {
             return Ok(binding.access);
         }
-        let bound = match binding.birth.name.as_deref() {
-            Some(name) => records.name(&self.pool, name).await?.and_then(|name| NameRecord::serving(&name.value)) == Some(db),
-            None => records.read_route(&self.cell, db).await?.is_some_and(|route| route.value.pool == self.pool),
+        let placed = match binding.birth.name.as_deref() {
+            Some(name) => Placed::Name(records.name(&self.pool, name).await?
+                .and_then(|name| NameRecord::serving(&name.value)).map(|served| served.0.as_u128())),
+            None => Placed::Route { here: records.read_route(&self.cell, db).await?.is_some_and(|route| route.value.pool == self.pool) },
         };
+        let bound = serves_here(db.0.as_u128(), placed);
         Ok(if bound { binding.access } else { AttachmentAccess::default() })
     }
 }
