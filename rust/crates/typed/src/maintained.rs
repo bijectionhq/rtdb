@@ -2,6 +2,8 @@
 //! Apply consolidated changes under exclusive access. Discard the whole
 //! circuit on error, including any output already produced in this step.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bags;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod byte_sums;
@@ -85,8 +87,9 @@ pub use vector_top_k::{
     exact_cosine_distance, exact_vector_state, exact_vector_state_from_stored,
 };
 
+use bags::{MapMutation, adjust, consolidate_entry};
+use counts::{advance, checked_add_u64, checked_mul_u64, next_count};
 use failed_pairs::FailedPairs;
-use counts::{advance, checked_add_u64, checked_mul_u64};
 use publication::{Move, Standing, Update, changes, staged};
 
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
@@ -99,54 +102,6 @@ impl std::fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
-
-enum MapMutation {
-    Unchanged,
-    Inserted,
-    Removed,
-}
-
-fn adjust_map<V: Ord>(bag: &mut BTreeMap<V, i64>, value: V, delta: i64) -> Result<MapMutation, Refusal> {
-    if let Some(count) = bag.get_mut(&value) {
-        advance(count, delta)?;
-        if *count == 0 {
-            let _ = bag.remove_entry(&value);
-            return Ok(MapMutation::Removed);
-        }
-        return Ok(MapMutation::Unchanged);
-    }
-    let mut count = 0i64;
-    advance(&mut count, delta)?;
-    if count == 0 {
-        return Ok(MapMutation::Unchanged);
-    }
-    bag.insert(value, count);
-    Ok(MapMutation::Inserted)
-}
-
-fn adjust<T: Ord>(bag: &mut BTreeMap<T, i64>, value: T, delta: i64) -> Result<(), Refusal> {
-    let mut count = bag.get(&value).copied().unwrap_or_default();
-    advance(&mut count, delta)?;
-    if count == 0 {
-        bag.remove(&value);
-    } else {
-        bag.insert(value, count);
-    }
-    Ok(())
-}
-
-fn consolidate_entry<T: Ord>(bag: &mut BTreeMap<T, i64>, value: T, delta: i64) -> Result<(), Refusal> {
-    if delta == 0 {
-        return Ok(());
-    }
-    let next = bag.get(&value).copied().unwrap_or(0).checked_add(delta).ok_or(Refusal::Overflow)?;
-    if next == 0 {
-        bag.remove(&value);
-    } else {
-        bag.insert(value, next);
-    }
-    Ok(())
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Join {
@@ -305,7 +260,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                 Some(key) => self.matches(side, key).and_then(|rows| rows.get(&row)),
                 None => unkeyed.get(&row),
             };
-            coverage::next_count(prior.copied().unwrap_or_default(), delta)?;
+            next_count(prior.copied().unwrap_or_default(), delta)?;
             admitted.push((key, row, i64::try_from(delta).map_err(|_| Refusal::Overflow)?));
         }
         Ok(admitted)
@@ -680,7 +635,7 @@ impl<V: Ord + Clone> Accumulator<V> {
                 Ok(None)
             },
             (Self::Distinct(values), Cell::Ordered(value)) => {
-                adjust_map(values, value, delta).map(Some)
+                adjust(values, value, delta).map(Some)
             },
             // Signed intermediate sums stay exact; only a negative multiplicity refuses.
             (Self::Numeric(sum), Cell::Integer(n)) => {
@@ -772,7 +727,7 @@ impl<V: Ord + Clone> Accumulator<V> {
                 Ok(None)
             },
             (Self::Extreme(values), Cell::Ordered(value)) => {
-                adjust_map(values, value, delta).map(Some)
+                adjust(values, value, delta).map(Some)
             },
             _ => Err(Refusal::InvalidMeasure),
         }

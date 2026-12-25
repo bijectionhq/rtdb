@@ -37,6 +37,27 @@ pub(super) fn counted(count: i64, delta: i64) -> Result<i64, Refusal> {
     }
 }
 
+/// The multiplicity after all changes of a batch, whose sum may lie outside of what a count holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(next) ==> next == prior + delta,
+        out is Ok == (0 <= prior + delta <= i64::MAX),
+))]
+pub(super) fn next_count(prior: i64, delta: i128) -> Result<i64, Refusal> {
+    match (prior as i128).checked_add(delta) {
+        Some(next) => {
+            if next < 0 {
+                Err(Refusal::InvalidMultiplicity)
+            } else if next > i64::MAX as i128 {
+                Err(Refusal::Overflow)
+            } else {
+                Ok(next as i64)
+            }
+        },
+        None => Err(Refusal::Overflow),
+    }
+}
+
 /// The rows that a relation holds, copies counted, against the most that it may hold.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

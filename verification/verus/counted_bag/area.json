@@ -1,0 +1,166 @@
+{
+  "summary": "The bags of a maintained view. A change adds its copies to one value and touches no other, whatever tells equal values apart. No entry stands for nothing, so an empty bag holds nothing. A row of a stored relation leaves no more often than it came.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained.rs",
+    "rust/crates/typed/src/maintained/relational.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::comparison::comparison": "rust/crates/value/src/comparison.rs",
+    "proof::lookup::at": "rust/crates/value/src/lookup.rs",
+    "proof::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::bags::an_entry_has_the_copies": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::one_value_has_one_count": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::one_entry_moves": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::nothing_is_held_below_zero": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::a_count_fits": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::the_change_is_added": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::held": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::settle": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::adjust": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::consolidate_entry": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::laws::two_changes_in_either_order": "verification/verus/counted_bag/laws.rs",
+    "proof::laws::an_empty_bag_holds_nothing": "verification/verus/counted_bag/laws.rs",
+    "proof::laws::a_row_that_leaves_leaves_nothing": "verification/verus/counted_bag/laws.rs"
+  },
+  "controls": {
+    "a_value_that_is_not_there_has_a_copy": {
+      "defect": "A value without an entry counts as one copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_copy_is_not_written": {
+      "defect": "A value that has one copy is left out of the bag.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "    let had = if count == 0 {",
+          "replace": "    if count == 1 { return; }\n    let had = if count == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_is_inserted": {
+      "defect": "A change of nothing is told as a new entry, and the bound of distinct values counts it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "if next == 0 { MapMutation::Unchanged } else { MapMutation::Inserted }",
+          "replace": "MapMutation::Inserted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "adjust",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_leaves_in_silence": {
+      "defect": "The last copy leaves, and the bound of distinct values still counts the entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "        MapMutation::Removed\n",
+          "replace": "        MapMutation::Unchanged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "adjust",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_that_does_not_fit_is_dropped": {
+      "defect": "A change that no count holds is taken as done.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "None => return Err(Refusal::Overflow)",
+          "replace": "None => return Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "consolidate_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_change_is_told_once": {
+      "defect": "The second order forgets one of the two changes.",
+      "mutate": [
+        {
+          "file": "verification/verus/counted_bag/laws.rs",
+          "find": "    if consolidate_entry(other, again.0, first.1).is_err() { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counted_bag/laws.rs",
+          "function": "two_changes_in_either_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_full_bag_is_dropped": {
+      "defect": "A bag is dropped whatever it holds.",
+      "mutate": [
+        {
+          "file": "verification/verus/counted_bag/laws.rs",
+          "find": "    empty\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counted_bag/laws.rs",
+          "function": "an_empty_bag_holds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_stays_behind": {
+      "defect": "The row comes and never leaves.",
+      "mutate": [
+        {
+          "file": "verification/verus/counted_bag/laws.rs",
+          "find": "    if adjust(bag, again, -delta).is_err() { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counted_bag/laws.rs",
+          "function": "a_row_that_leaves_leaves_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

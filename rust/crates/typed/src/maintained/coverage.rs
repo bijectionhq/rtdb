@@ -5,15 +5,7 @@
 use std::collections::BTreeMap;
 use imbl::OrdMap;
 
-use super::Refusal;
-
-pub(super) fn next_count(prior: i64, delta: i128) -> Result<i64, Refusal> {
-    let next = i128::from(prior).checked_add(delta).ok_or(Refusal::Overflow)?;
-    if next < 0 {
-        return Err(Refusal::InvalidMultiplicity);
-    }
-    i64::try_from(next).map_err(|_| Refusal::Overflow)
-}
+use super::counts::next_count;
 
 /// Publish the new dependencies only when their observation is accepted.
 /// Missing evidence and a certified empty change have different outcomes.

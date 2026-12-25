@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::counts::next_count": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::advance": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::checked_add_u64": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::checked_mul_u64": "rust/crates/typed/src/maintained/counts.rs",
@@ -57,6 +58,23 @@
     "proof::counts::HeldRows::take": "rust/crates/typed/src/maintained/counts.rs"
   },
   "controls": {
+    "a_batch_takes_one_row_too_many": {
+      "defect": "A batch may take one row more than there is, and the count falls below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "            if next < 0 {\n                Err(",
+          "replace": "            if next < -1 {\n                Err("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "next_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_carry_is_lost": {
       "defect": "A sum drops the carry between two limbs.",
       "mutate": [
