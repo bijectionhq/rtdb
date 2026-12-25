@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// The cut that a read asks for.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ReadCut {
     Head,
     Exact(u64),
@@ -41,7 +42,8 @@ pub(crate) struct ReadAsks {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ReadFault {
     ScanNeedsOneCommittedQuery,
     SpeculationProvesNothing,
@@ -77,7 +79,8 @@ pub(crate) fn judge(cut: ReadCut, asks: ReadAsks) -> Result<bool, ReadFault> {
 
 /// Who may answer a read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ReadSeat {
     /// The writer of the database alone.
     Writer,

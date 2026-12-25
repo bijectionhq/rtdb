@@ -19,7 +19,8 @@ use vstd::arithmetic::div_mod::lemma_fundamental_div_mod;
 pub const PART: u128 = 4503599627370496;
 
 /// How far the two sums and the quotient of a variance are shifted.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Places {
     /// The shift of the sum of squares.
     pub squares: u64,

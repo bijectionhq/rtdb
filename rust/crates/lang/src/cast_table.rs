@@ -17,6 +17,7 @@ use vstd::prelude::*;
 /// A scalar type, as far as a cast tells two of them apart.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Kind {
     Bool,
     Signed(Width),
@@ -44,6 +45,7 @@ pub enum Kind {
 /// What a cast does to the values of its source type.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Cast {
     /// There is none: every value is refused.
     Missing,

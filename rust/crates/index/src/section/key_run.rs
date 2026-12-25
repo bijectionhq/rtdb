@@ -15,7 +15,8 @@ use rtdb_value::{index_key::ends_above, lex};
 use vstd::prelude::*;
 
 /// A restart whose key is known.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub(super) struct Fence {
     pub slot: u64,
     pub offset: u64,

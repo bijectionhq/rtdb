@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// Inclusive raw bounds of the leaf cells a typed point posting is keyed by.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LeafRange {
     pub first: u64,
     pub last: u64,

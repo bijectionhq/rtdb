@@ -16,6 +16,7 @@ pub mod fences;
 pub mod fields;
 pub mod errors;
 pub mod interests;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod lapse_step;
 pub mod lifecycle;
 pub mod pages;
@@ -24,13 +25,16 @@ mod native;
 pub use native::decode_client_admission_tag;
 pub(crate) use native::decode_generation_lease;
 mod ports;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod read_step;
 mod verb;
 pub mod read_cursors;
 pub mod release;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod renewal_step;
 pub(crate) mod renewed;
 pub(crate) mod requirement;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod requirement_step;
 pub mod seal_evidence;
 pub mod status;

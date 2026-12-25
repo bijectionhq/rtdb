@@ -34,6 +34,7 @@ use vstd::prelude::*;
 /// A value that an operator of a row computed.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Computed {
     Integer { width: Width, value: i64 },
     Duration { value: i64, unit: TimeUnit },
@@ -46,6 +47,7 @@ pub enum Computed {
 /// What the caller computes.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Elsewhere {
     Floats,
     Decimals,
@@ -56,6 +58,7 @@ pub enum Elsewhere {
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Outcome {
     Done(Computed),
     Elsewhere { by: Elsewhere, gives: Kind },
@@ -63,6 +66,7 @@ pub enum Outcome {
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Fault {
     /// The table has no such operator for these types.
     NoOperator,

@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// The bounds of one run, or of several together.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Span {
     pub(super) least_from: i64,
     pub(super) most_from: i64,

@@ -1979,14 +1979,19 @@ where
     }.boxed()
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod acknowledge_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_step;
 pub(crate) mod data;
 pub(crate) mod directory;
 pub(crate) mod lifecycle;
 pub(crate) mod submitted;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submitted_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod watch_step;
 
 #[cfg(test)]

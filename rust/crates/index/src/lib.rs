@@ -14,11 +14,14 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod activation_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_rules;
 pub mod coverage;
 pub mod derive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod direction;
 pub mod encoding;
 pub mod errors;
@@ -26,18 +29,22 @@ pub mod generation;
 pub mod kept_total;
 pub mod lifecycle;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod moved_entry;
 pub mod occupancy;
 pub mod projection;
 pub mod router;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod router_rules;
 pub mod section;
 pub mod spatial;
 pub mod ranked_sections;
 pub mod read_token;
 #[cfg(any(test, feature = "token-sealing"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod token_place;
 pub mod total;
 pub mod zone_map;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod zone_rules;

@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use rtdb_value::{coord::{Lsn, Version}, timestamp::Timestamp};
@@ -77,7 +77,7 @@ pub(crate) struct SuccessorFields<'a> {
     pub(crate) settled: &'a Option<ColdEraseSettlement>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub open spec fn version_told(at: Option<u64>) -> Option<Version> {
@@ -94,32 +94,32 @@ pub open spec fn time_told(at: Option<i64>) -> Option<Timestamp> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == version_told(at)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == version_told(at)))]
 fn version(at: Option<u64>) -> Option<Version> {
     match at { Some(at) => Some(Version(at)), None => None }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == position_told(at)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == position_told(at)))]
 fn position(at: Option<u64>) -> Option<Lsn> {
     match at { Some(at) => Some(Lsn(at)), None => None }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == time_told(at)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == time_told(at)))]
 fn time(at: Option<i64>) -> Option<Timestamp> {
     match at { Some(at) => Some(Timestamp(at)), None => None }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures version_told(out) == at))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures version_told(out) == at))]
 fn version_message(at: Option<Version>) -> Option<u64> {
     match at { Some(at) => Some(at.0), None => None }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures time_told(out) == at))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures time_told(out) == at))]
 fn time_message(at: Option<Timestamp>) -> Option<i64> {
     match at { Some(at) => Some(at.0), None => None }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.base == position_told(wire.base), out.absorbs_erase == version_told(wire.absorbs_erase),
     out.horizon == time_told(wire.horizon), out.pruning_horizon == time_told(wire.pruning_horizon),
     out.dropped_below == (match version_told(wire.dropped_below) { Some(at) => Some(DroppedBelow(at)), None => None }),
@@ -138,7 +138,7 @@ pub(crate) fn bounds(wire: &Publication) -> Bounds {
 }
 
 /// `wire` planned over `bounds`, in place of any that it carried.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     position_told(out.base) == bounds.base, version_told(out.absorbs_erase) == bounds.absorbs_erase,
     time_told(out.horizon) == bounds.horizon, time_told(out.pruning_horizon) == bounds.pruning_horizon,
     bounds.dropped_below == (match version_told(out.dropped_below) { Some(at) => Some(DroppedBelow(at)), None => None }),
@@ -164,7 +164,7 @@ pub(crate) fn planned_over(wire: Publication, bounds: Bounds) -> Publication {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     *out.plan.database == wire.database, *out.plan.schema == wire.schema, *out.plan.table == wire.table, *out.plan.root == wire.root,
     out.plan.through == position_told(wire.through), out.plan.frontier == version_told(wire.frontier),
     *out.plan.manifest_key == wire.manifest_key, *out.plan.manifest == wire.manifest, *out.planned == wire.planned,
@@ -178,7 +178,7 @@ pub(crate) fn replacement(wire: &ColdReplacement) -> ReplacementFields<'_> {
     ReplacementFields { plan, planned, asked }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.database == Some(plan.database), out.schema == Some(plan.schema), out.table == Some(plan.table), out.root == Some(plan.root),
     out.through == Some(plan.through.0), out.frontier == Some(plan.frontier.0), out.manifest_key == Some(plan.manifest_key),
     out.manifest == Some(plan.manifest), out.planned == Some(planned), out.asked == asked,
@@ -192,7 +192,7 @@ pub(crate) fn replacement_message(plan: ColdPlanRow, planned: PlannedMark, asked
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     *out.plan.database == wire.database, *out.plan.schema == wire.schema, *out.plan.table == wire.table, *out.plan.root == wire.root,
     out.plan.through == position_told(wire.through), out.plan.frontier == version_told(wire.frontier),
     *out.plan.manifest_key == wire.manifest_key, *out.plan.manifest == wire.manifest,
@@ -208,7 +208,7 @@ pub(crate) fn successor(wire: &ColdSuccessor) -> SuccessorFields<'_> {
     SuccessorFields { plan, successor_key, runs, settled }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.database == Some(plan.database), out.schema == Some(plan.schema), out.table == Some(plan.table), out.root == Some(plan.root),
     out.through == Some(plan.through.0), out.frontier == Some(plan.frontier.0), out.manifest_key == Some(plan.manifest_key),
     out.manifest == Some(plan.manifest), out.successor_key == Some(successor_key), out.runs == runs, out.settled == settled,

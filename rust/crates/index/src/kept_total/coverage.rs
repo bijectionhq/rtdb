@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, laws_cmp::{obeys_cmp, obeys_cmp_deep_eq}, std_specs::btree::btree_set_inv};
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub enum SumColumn {
     Int64(String),
     Decimal { column: String, precision: u8, scale: u8 },

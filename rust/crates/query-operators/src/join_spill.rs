@@ -18,6 +18,7 @@ use crate::join_storage::partition_count;
 
 const FRAME_ROWS: usize = 1024;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_stats;
 pub use replay_stats::ReplayStats;
 

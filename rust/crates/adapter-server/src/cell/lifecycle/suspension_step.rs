@@ -8,14 +8,14 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
 
 /// How a database stands that has not ended.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Debug, PartialEq, Eq))]
 pub(super) enum Stands {
     Serving,
     /// A suspension of `epoch` began and is not sealed.
@@ -25,7 +25,7 @@ pub(super) enum Stands {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Debug, PartialEq, Eq))]
 pub(super) enum ScopeAnswer {
     /// A resume or a restore retired the epoch. `in_force` is a later one, and its answer names no further epoch.
     Retired { in_force: u64 },
@@ -42,7 +42,7 @@ pub(super) enum ScopeAnswer {
     NoWriter,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The epoch of the suspension that stands or begins.
@@ -68,7 +68,7 @@ pub(super) open spec fn standing_epoch(current: u64, stands: Stands) -> u64 {
 /// suspension each raise `retired_through`. A suspension begins only at an epoch above it (`suspend_writer_step`), so a later
 /// epoch that is retired while the suspension stands was an erase's own, or is one that the resume under way retires.
 /// Neither ended the suspension, so the answer is the suspension.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Retired == (asked <= retired_through && asked < standing_epoch(current, stands)),
         out matches ScopeAnswer::Retired { in_force } ==> in_force == standing_epoch(current, stands),
@@ -106,7 +106,7 @@ pub(super) fn scope_answer(asked: u64, current: u64, retired_through: u64, stand
 
 /// What a page of forks says of forks that it does not name.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Debug, PartialEq, Eq))]
 pub(super) enum MoreForks {
     Never,
     /// None while the suspension of the receipt stands.
@@ -116,7 +116,7 @@ pub(super) enum MoreForks {
 
 /// `receipt` is whether the page has the receipt of the suspension that it was asked for. Without one the caller could not
 /// tell which suspension keeps the list complete, so the page says that a fork can begin.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Never == (growth is Never),
         out is WhileSuspended == (growth is Paused && receipt),

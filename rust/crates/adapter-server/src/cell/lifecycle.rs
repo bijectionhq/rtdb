@@ -1,8 +1,10 @@
 mod hosted;
 mod loss_holds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
 mod reads;
 mod suspension_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verb_step;
 
 use hosted::LifecycleApi;

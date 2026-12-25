@@ -8,21 +8,21 @@
 
 use rtdb_history::basis::{RestoreBoundary, RestoreStep};
 use rtdb_history::frame_header::RestoredControlFields;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_history::frame_header::restored::{caps, decided, edge, extend, linked, linked_prefix, remains};
 use rtdb_value::coord::DatabaseId;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// Local state issued by a nonempty verified page. Send only the marker
 /// in the next request. Keep the continuation to verify its reply.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq))]
 pub struct RestoreContinuation {
     database: DatabaseId,
     boundary: RestoreBoundary,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq))]
 pub enum VerifiedChainEnd {
     More(RestoreContinuation),
     Birth,
@@ -30,7 +30,7 @@ pub enum VerifiedChainEnd {
 }
 
 /// How a client anchors the first entry of a `RestoreChainPage`.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq))]
 pub enum RestoreChainStart<'a> {
     /// Page requested with `from_marker: None`, bound to the `HeadEvidence.last_restore`
     /// the client verified (`None` when the verified head carried no restore).
@@ -79,7 +79,7 @@ pub struct ChainPage<'a> {
     entries: Vec<RestoredControlFields>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 type Fields = RestoredControlFields;
@@ -220,16 +220,16 @@ pub proof fn prefix(origin: Origin, rows: Seq<Fields>, count: int)
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RestoreContinuation {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.next()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.next()))]
     pub fn marker(&self) -> u64 { self.boundary.marker() }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<'a> ChainPage<'a> {
     /// Bind a page to its database and to the walk it starts or resumes.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|origin: Origin, before: Seq<Fields>| #[trigger] start.after(origin, before) ==> {
                 &&& (out is Some <==> starts(origin, before) && start.for_database(database))
@@ -255,14 +255,14 @@ impl<'a> ChainPage<'a> {
             }
             RestoreChainStart::Continue(next) => {
                 let same = next.database.0 == database.0;
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { if same { assert(next.database.0 =~= database.0); } }
                 if !same { return None; }
                 ExpectedLink::Earlier(next.boundary)
             }
         };
         let page = Self { database, expected, entries: Vec::new() };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|origin: Origin, before: Seq<Fields>| #[trigger] start.after(origin, before) implies {
                 &&& starts(origin, before) && start.for_database(database)
@@ -277,7 +277,7 @@ impl<'a> ChainPage<'a> {
     }
 
     /// A server's own reply to a request without a marker, where no verified head is in scope.
-    #[cfg_attr(verus_keep_ghost, verus_spec(page =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(page =>
         ensures
             page.holds(Origin::Unbound, Seq::empty()),
             page.owner() == database,
@@ -288,7 +288,7 @@ impl<'a> ChainPage<'a> {
     }
 
     /// Accept the next older entry against everything newer in the walk.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires exists|origin: Origin, before: Seq<Fields>| self.holds(origin, before),
         ensures
             forall|origin: Origin, before: Seq<Fields>| #[trigger] self.holds(origin, before) ==> {
@@ -304,12 +304,12 @@ impl<'a> ChainPage<'a> {
         self, fields: RestoredControlFields,
     ) -> Option<Self> {
         let Self { database, expected, mut entries } = self;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost (w_origin, w_before) = choose|origin: Origin, before: Seq<Fields>| self.holds(origin, before);
             let ghost w_rows = w_before + entries@;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             extend_chain(w_origin, w_rows, fields);
             assert(w_before + entries@.push(fields) =~= w_rows.push(fields));
@@ -328,12 +328,12 @@ impl<'a> ChainPage<'a> {
             ExpectedLink::Earlier(boundary) => Some(boundary),
             ExpectedLink::Birth => return None,
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { decided(newer, w_rows, fields); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost all = caps(w_rows); }
-        let step = fields.backlink(newer, #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(all)));
-        #[cfg(verus_keep_ghost)]
+        let step = fields.backlink(newer, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] verus_exec_expr!(Ghost(all)));
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|origin: Origin, before: Seq<Fields>| #[trigger] self.holds(origin, before) implies {
                 let rows = before + entries@;
@@ -382,7 +382,7 @@ impl<'a> ChainPage<'a> {
     }
 
     /// Open and check every record in page order. None is skipped.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires
             exists|origin: Origin, before: Seq<Fields>| self.holds(origin, before),
             forall|i: int| 0 <= i < records@.len() ==> #[trigger] call_requires(open, (&records@[i],)),
@@ -400,16 +400,16 @@ impl<'a> ChainPage<'a> {
     pub(super) fn read<R, E, Open: Fn(&R) -> Result<RestoredControlFields, E>>(
         self, records: &[R], open: Open,
     ) -> Result<Self, Refused<E>> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost first = self.read_so_far();
             let ghost mut taken: Seq<Fields> = Seq::empty();
         }
         let mut page = self;
         let mut i = 0;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(first + taken =~= first); }
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= records@.len(),
                 forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_requires(open, (&records@[j],)),
@@ -427,7 +427,7 @@ impl<'a> ChainPage<'a> {
             let fields = match open(&records[i]) {
                 Ok(fields) => fields,
                 Err(error) => {
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
                         assert forall|origin: Origin, before: Seq<Fields>, rows: Seq<Option<Fields>>|
                             #[trigger] self.holds(origin, before) && #[trigger] opens(records@, open, rows)
@@ -441,7 +441,7 @@ impl<'a> ChainPage<'a> {
             page = match page.take(fields) {
                 Some(page) => page,
                 None => {
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
                         assert forall|origin: Origin, before: Seq<Fields>, rows: Seq<Option<Fields>>|
                             #[trigger] self.holds(origin, before) && #[trigger] opens(records@, open, rows)
@@ -463,7 +463,7 @@ impl<'a> ChainPage<'a> {
                     return Err(Refused::Chain);
                 }
             };
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 taken = taken.push(fields);
                 assert(first + taken =~= (first + taken.drop_last()).push(fields));
@@ -472,7 +472,7 @@ impl<'a> ChainPage<'a> {
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|origin: Origin, before: Seq<Fields>, rows: Seq<Option<Fields>>|
                 #[trigger] self.holds(origin, before) && #[trigger] opens(records@, open, rows) implies {
@@ -493,7 +493,7 @@ impl<'a> ChainPage<'a> {
     }
 
     /// Check the claimed end. A continuation needs progress on this page.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.holds(origin@, before@),
         ensures
             out is Some <==> ends(origin@, before@ + self.read_so_far(), claimed)
@@ -514,8 +514,8 @@ impl<'a> ChainPage<'a> {
     ))]
     pub(super) fn finish(
         self, claimed: ClaimedEnd,
-        #[cfg(verus_keep_ghost)] origin: Ghost<Origin>,
-        #[cfg(verus_keep_ghost)] before: Ghost<Seq<Fields>>,
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] origin: Ghost<Origin>,
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] before: Ghost<Seq<Fields>>,
     ) -> Option<(Vec<RestoredControlFields>, VerifiedChainEnd)> {
         let Self { database, expected, entries } = self;
         let end = match claimed {

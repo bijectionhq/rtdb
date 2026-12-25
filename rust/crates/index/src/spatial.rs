@@ -11,7 +11,9 @@ use rtdb_geometry::{
 use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leaf_range;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reaching;
 use leaf_range::{first_meeting, joined};
 pub use leaf_range::{LeafRange, canonical_meeting, clip, intersect, settles, uncovered};

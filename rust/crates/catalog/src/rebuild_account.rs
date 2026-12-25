@@ -19,7 +19,8 @@
 use vstd::prelude::*;
 
 /// The rows of one source, by what became of them.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RebuildTally {
     pub read: u64,
     pub kept: u64,
@@ -31,7 +32,8 @@ pub struct RebuildTally {
 }
 
 /// Why a rebuild leaves out a row of a source. Each has its count in [`RebuildTally`].
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RebuildReason {
     /// The cap of a fork or a restore hides the row.
     Capped,
@@ -46,7 +48,8 @@ pub enum RebuildReason {
 }
 
 /// What the rebuild is of. It decides which reasons may leave out a row.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RebuildScope {
     /// A filter selects the rows of a fork. Any other rebuild takes them all.
     pub filtered: bool,
@@ -55,8 +58,9 @@ pub struct RebuildScope {
 }
 
 /// The sources of one table settled so far, of those it has, and the rows kept of them. Only [`Self::settle`] adds one.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[must_use = "rows without a closed account may be missing some"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RebuildAccount {
     sources: usize,
     settled: usize,

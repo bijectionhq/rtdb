@@ -22,6 +22,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::error::{Anomaly, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod config;
 pub use config::{DEFAULT_MIN_PARALLEL_ROWS, DEFAULT_MORSEL_ROWS, MorselConfig};
 

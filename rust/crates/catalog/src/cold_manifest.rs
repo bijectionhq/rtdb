@@ -46,9 +46,12 @@ use sha2::{Digest as _, Sha256};
 use crate::{Admission, CatalogTrie, ForkCap, RunsThrough, TrieCatalog};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recorded_sections;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod span;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing;
 
 pub use standing::holds_none_below;

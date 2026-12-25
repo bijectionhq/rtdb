@@ -17,6 +17,7 @@ use rtdb_text_epochs::epochs::{EpochSelection, TextEpochs};
 mod parts;
 pub use parts::DerivedFootprint;
 use parts::{ProjectionFootprint, Sections, census_alone, earliest};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_stay;
 use summary_stay::{Stay, SummaryWindow, stay};
 

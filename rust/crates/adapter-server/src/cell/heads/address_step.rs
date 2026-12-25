@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// How the check of a capability on a database ended.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Confirmed {
     Admitted,
     /// The audience or the grant does not admit the caller.
@@ -31,7 +32,8 @@ pub(super) fn asks_elsewhere(confirmed: Confirmed) -> bool {
 
 /// Why the registers bind an id to nothing that the caller may read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unbound {
     /// No database has the id, its audience does not hold the caller, or nothing tells how it ended.
     Unknown,
@@ -52,7 +54,8 @@ pub(super) fn tells(unbound: Unbound) -> bool {
 
 /// What a capability is told of the pool that serves a database which it may read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PoolTold {
     /// Its name and route generation.
     Named,
@@ -72,7 +75,8 @@ pub(super) fn pool_told(ceiling: Option<bool>) -> PoolTold {
 
 /// How the grants of a configured account answer for the name of a database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum NameGrant {
     /// The database has no name that a grant could hold.
     Unnamed,

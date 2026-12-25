@@ -12,31 +12,46 @@
 //! - Single [`Kernel`], [`Operand`], and generic lifts returning `ChargedColumn` in [`kernel`] and
 //!   [`lift`].
 //! - Non-optional [`EvalContext`] and [`StatementInstant`] in [`context`].
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod aggregate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aggregate_absence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod aggregate_inputs;
 mod arrow_kernel;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bits;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod calendar_fields;
 pub mod cast;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cast_table;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod integer_result;
 mod interval_cast;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_fields;
 pub mod catalog;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod common_type;
 pub mod context;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod date_shift;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_digits;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_row;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod decimal_shape;
 mod declared_integers;
 pub mod env;
@@ -44,24 +59,34 @@ pub mod functions;
 pub mod kernel;
 pub mod lift;
 pub mod like;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod like_runs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_row;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_type;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overload_choice;
 pub mod pg_catalog;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod places;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod privilege_words;
 pub mod regex;
 mod row_codes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_failure;
 pub mod series;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_members;
 pub mod text_kernel;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod wide;
 pub mod errors;
 

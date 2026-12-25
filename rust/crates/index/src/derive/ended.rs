@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// The slices `start..end` end. Of them, `left` and `right` survive outside the edit.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Ended {
     pub start: usize,
     pub end: usize,
@@ -40,7 +41,8 @@ pub open spec fn after(slices: Seq<(i64, i64)>, ended: Ended) -> Seq<(i64, i64)>
 
 impl Ended {
     /// The surviving slices in ascending order.
-    #[cfg(not(verus_keep_ghost))]
+    #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
     pub fn surviving(self) -> impl Iterator<Item = (i64, i64)> + Clone { self.left.into_iter().chain(self.right) }
 
     /// The edit ends all of a version that held `slices` slices.

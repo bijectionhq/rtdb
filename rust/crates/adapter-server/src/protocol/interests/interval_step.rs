@@ -19,7 +19,8 @@ pub(super) fn all_end_before(to_end: Option<Ordering>) -> bool {
 
 /// What a probe takes at one node.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Reached {
     /// The interval of the node holds the key.
     pub(super) here: bool,
@@ -40,7 +41,8 @@ pub(super) fn reached(to_start: Option<Ordering>, to_end: Option<Ordering>) -> R
 
 /// The further of two ends.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Further {
     Held,
     Child,
@@ -63,7 +65,8 @@ pub(super) fn further(ends: Option<Ordering>) -> Further {
 
 /// What a page touched of a table.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Touch {
     Definition,
     /// The router of a place, on which only some witnesses depend.
@@ -73,7 +76,8 @@ pub(super) enum Touch {
 
 /// Which postings of the table earlier touches of the page selected.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Told {
     pub(super) all: bool,
     pub(super) whole: bool,
@@ -83,7 +87,8 @@ pub(super) struct Told {
 
 /// Which postings a touch selects.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Selects {
     pub(super) all: bool,
     pub(super) whole: bool,

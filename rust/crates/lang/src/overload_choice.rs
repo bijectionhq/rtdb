@@ -7,7 +7,8 @@ use vstd::prelude::*;
 
 /// How an overload that the plan names fits the types of a row's arguments.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Fit {
     /// It was planned for these types.
     Planned,

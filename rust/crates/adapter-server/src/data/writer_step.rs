@@ -12,7 +12,8 @@ use crate::protocol::Verb;
 
 /// A call that opens the writer of its database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum WriterVerb {
     /// `binds_unit` says that the key is the address of a unit binding that the caller may write.
     Place { binds_unit: bool },
@@ -33,7 +34,8 @@ pub(super) enum WriterVerb {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Grant {
     Read,
     Write,
@@ -43,7 +45,8 @@ pub(super) enum Grant {
 
 /// What a writer is asked for. The node that holds the database decides what that wakes.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WriterPurpose {
     Serving,
     /// Wakes a suspended database, for its erasure alone.
@@ -53,7 +56,8 @@ pub enum WriterPurpose {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Needs {
     pub(super) grant: Grant,
     /// The call moves the writer, or tells or changes what every reader holds, so it needs a caller that sees every row.
@@ -63,7 +67,8 @@ pub(super) struct Needs {
 
 /// What the first check of a data call answers. It knows only the request and the caller.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Entry {
     Admitted,
     LacksRight,

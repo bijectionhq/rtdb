@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// The fields as they are written. One that is not written is 0. `billionths` is the part of a second behind the point.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Fields {
     pub years: i64,
     pub months: i64,
@@ -22,7 +23,8 @@ pub struct Fields {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct IntervalParts { pub months: i32, pub days: i32, pub nanos: i64 }
 
 #[cfg(verus_keep_ghost)]

@@ -6,15 +6,15 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Ranked {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<T> Ranked for T {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// Whether the key of the left row stands after the key of the right one.
@@ -140,10 +140,10 @@ proof fn merge_ends(later: Later, runs: Seq<usize>, now: Seq<usize>, from: int, 
 }
 
 /// Reads the keys of rows. The first failure ends the sort.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Ranks<E>: Ranked {
     /// Whether row `left` stands after row `right` by their keys alone.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         final(self).later() == old(self).later(),
         out matches Ok(stands) ==> stands == (old(self).later())(left, right),
     ))]
@@ -151,14 +151,14 @@ pub trait Ranks<E>: Ranked {
 }
 
 /// Rows `0..len` in the order of their keys, where rows of equal keys keep their order.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful(old(ranks).later()),
     ensures out matches Ok(rows) ==> rows@.len() == len && placed(old(ranks).later(), rows@, 0, len as int),
 ))]
 pub fn stable_order<E, R: Ranks<E>>(len: usize, ranks: &mut R) -> Result<Vec<usize>, E> {
     let mut rows: Vec<usize> = Vec::with_capacity(len);
     let mut row = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant row == rows@.len(), row <= len, forall|p: int| 0 <= p < row ==> #[trigger] rows@[p] == p,
         decreases len - row,
     ))]
@@ -172,7 +172,7 @@ pub fn stable_order<E, R: Ranks<E>>(len: usize, ranks: &mut R) -> Result<Vec<usi
 }
 
 /// Orders the rows `from..to`, which stand at their own places.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         lawful(old(ranks).later()), from <= to <= old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
         forall|p: int| from <= p < to ==> #[trigger] old(rows)@[p] == p,
@@ -187,16 +187,16 @@ fn sort<E, R: Ranks<E>>(rows: &mut Vec<usize>, scratch: &mut Vec<usize>, from: u
     if to - from < 2 { return Ok(()); }
     let mid = from + (to - from) / 2;
     match sort(rows, scratch, from, mid, ranks) { Ok(()) => {}, Err(error) => return Err(error) }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost half = rows@; }
     match sort(rows, scratch, mid, to, ranks) { Ok(()) => {}, Err(error) => return Err(error) }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { kept(old(ranks).later(), half, rows@, from as int, mid as int); }
     merge(rows, scratch, from, mid, to, ranks)
 }
 
 /// Merges two runs that stand beside each other. A row of the left run goes first when the keys tie.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         lawful(old(ranks).later()), from <= mid <= to <= old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
         placed(old(ranks).later(), old(rows)@, from as int, mid as int),
@@ -211,7 +211,7 @@ fn merge<E, R: Ranks<E>>(
     rows: &mut Vec<usize>, scratch: &mut Vec<usize>, from: usize, mid: usize, to: usize, ranks: &mut R,
 ) -> Result<(), E> {
     let mut at = from;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             from <= at <= mid <= rows@.len(), scratch@.len() == rows@.len(), old(scratch)@.len() == rows@.len(),
             forall|p: int| from <= p < at ==> #[trigger] scratch@[p] == rows@[p],
@@ -224,7 +224,7 @@ fn merge<E, R: Ranks<E>>(
     let mut left = from;
     let mut right = mid;
     // The right run is read from where it stands: a row is written below every row of it that is still to be read.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             ranks.later() == old(ranks).later(), lawful(old(ranks).later()),
             scratch@.len() == old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
@@ -241,7 +241,7 @@ fn merge<E, R: Ranks<E>>(
         } else {
             false
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             merge_takes(old(ranks).later(), old(rows)@, rows@, from as int, mid as int, to as int, left as int, right as int, takes_right);
         }
@@ -253,7 +253,7 @@ fn merge<E, R: Ranks<E>>(
             left += 1;
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { merge_ends(old(ranks).later(), old(rows)@, rows@, from as int, mid as int, to as int, right as int); }
     Ok(())
 }

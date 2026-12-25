@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// A call of `rtdb.cell.v1.Cell`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CellCall {
     WatchSession,
     Heads,
@@ -52,7 +53,8 @@ pub(super) enum CellCall {
 
 /// Who a call is for.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum OpenTo {
     /// Anybody. The call reads public material, or carries its own signatures.
     Anybody,
@@ -66,7 +68,8 @@ pub(super) enum OpenTo {
 
 /// How the listener admits a call.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Carriage {
     /// A long session on a direct connection with a client certificate.
     Watch,
@@ -77,7 +80,8 @@ pub(super) enum Carriage {
 
 /// What a capability gets from a call that is not a lifecycle order.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ToCapability {
     Served,
     NeedsRead,

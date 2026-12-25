@@ -48,6 +48,7 @@ use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_HEADER, autho
 
 mod cursor;
 mod descendant;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 use member_step::{ActorKey, ClientClaim, Next, Reply, Seat, Stands, Work, admits_client, admits_delegate, answers, completes, position_fits, reads_at, stands, work};
 use cursor::{Cursor, MAX_MEMBERS, Progress};

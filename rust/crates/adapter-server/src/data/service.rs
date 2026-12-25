@@ -23,7 +23,9 @@ mod recovery;
 mod family;
 pub(in crate::data) mod page_release;
 mod unary;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
 mod directory;
 use call_step::{Carried, Leaves, Listener, Needed, PageWitness, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, page_witness, reads_parked, sweeps_on};

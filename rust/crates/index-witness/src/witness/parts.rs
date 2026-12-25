@@ -11,31 +11,31 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_index::section::SectionKey;
 use rtdb_text_epochs::epochs::TextEpochs;
 use rtdb_value::{error::Result, timestamp::Timestamp};
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 
 use super::{MembershipRange, PlaceCensusPremise, PlaceCensusRangePremise, TotalTime};
 use crate::footprint::Footprint;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// The signed-section dependencies of one read.
 ///
 /// A place census is judged by its own rule and not by the signed matcher, so its premise is always the only projection
 /// ([`census_alone`]). Every way to add a projection checks it, and so does a decode.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 pub struct DerivedFootprint<A> {
-    #[cfg_attr(not(verus_keep_ghost), serde(deserialize_with = "super::decode_projections", bound(deserialize = "A: Deserialize<'de>")))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), serde(deserialize_with = "super::decode_projections", bound(deserialize = "A: Deserialize<'de>")))]
     pub(super) projections: Vec<ProjectionFootprint<A>>,
     pub(super) total_time: Option<TotalTime>,
     /// The instant that a place selection judged expiry at, where it is later than the cut.
     /// It stands in the filter of the recorded answer, and whoever opens the answer for a live reader sets it here.
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), serde(skip))]
     pub(super) selection_live_at: Option<Timestamp>,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 pub struct ProjectionFootprint<A> {
     pub sections: Arc<Sections<A>>,
     pub keys: Arc<Footprint>,
@@ -44,7 +44,7 @@ pub struct ProjectionFootprint<A> {
     pub live_at: Option<Timestamp>,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus")), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 pub enum Sections<A> {
     /// The ranges themselves delimit the selection of places.
     OrderedRanges(SectionKey),
@@ -63,7 +63,7 @@ pub enum Sections<A> {
     ExactVector(SectionKey),
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 impl<A> Sections<A> {
@@ -158,7 +158,7 @@ impl<A> DerivedFootprint<A> {
 
 /// The first of the instants at which the parts of one section were judged. A part without one was judged at the cut, which is
 /// earlier than all of them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is None ==> instants@.len() == 0 || exists|i: int| 0 <= i < instants@.len() && #[trigger] instants@[i] is None,
     out matches Some(first) ==> {
         &&& instants@.contains(Some(first))
@@ -169,7 +169,7 @@ pub(super) fn earliest(instants: &[Option<Timestamp>]) -> Option<Timestamp> {
     if instants.is_empty() { return None; }
     let mut first = instants[0]?;
     let mut i: usize = 1;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             1 <= i <= instants@.len(), instants@.contains(Some(first)),
             forall|j: int| 0 <= j < i ==> (#[trigger] instants@[j] matches Some(at) && first.0 <= at.0),
@@ -177,7 +177,7 @@ pub(super) fn earliest(instants: &[Option<Timestamp>]) -> Option<Timestamp> {
     ))]
     while i < instants.len() {
         let at = instants[i]?;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(instants@[i as int] == Some(at)); }
         if at.0 < first.0 { first = at; }
         i += 1;
@@ -186,11 +186,11 @@ pub(super) fn earliest(instants: &[Option<Timestamp>]) -> Option<Timestamp> {
 }
 
 /// Whether no census premise stands beside another projection.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == alone(projections@)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == alone(projections@)))]
 pub(super) fn census_alone<A>(projections: &[ProjectionFootprint<A>]) -> bool {
     if projections.len() <= 1 { return true; }
     let mut i: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             projections@.len() > 1, i <= projections@.len(),
             forall|j: int| 0 <= j < i ==> !(*(#[trigger] projections@[j]).sections).censused(),
@@ -198,7 +198,7 @@ pub(super) fn census_alone<A>(projections: &[ProjectionFootprint<A>]) -> bool {
     ))]
     while i < projections.len() {
         if projections[i].sections.is_census() {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert((*projections@[i as int].sections).censused()); }
             return false;
         }
@@ -207,21 +207,21 @@ pub(super) fn census_alone<A>(projections: &[ProjectionFootprint<A>]) -> bool {
     true
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<A> Sections<A> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self).censused()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (*self).censused()))]
     pub fn is_census(&self) -> bool { matches!(self, Self::PlaceCensus(_) | Self::PlaceCensusRange(_)) }
 
     /// Whether wider ranges only judge the read more often. The ranges of a summary are the domain of its arithmetic, and
     /// those of a registry name its grants.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == !(*self is Summary || *self is Membership || *self is Rows),
     ))]
     pub fn allows_coalescing(&self) -> bool {
         matches!(self, Self::OrderedRanges(_) | Self::ExactVector(_) | Self::Partitioned(_) | Self::PlaceCensus(_) | Self::PlaceCensusRange(_))
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == (*self matches Sections::OrderedRanges(key) && key.names() == section.names()),
     ))]
     fn orders(&self, section: &SectionKey) -> bool {
@@ -231,7 +231,7 @@ impl<A> Sections<A> {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is Some) == (self.ranges_of() is Some), out matches Some(key) ==> self.ranges_of() == Some(*key),
     ))]
     pub(super) fn ranged(&self) -> Option<&SectionKey> {
@@ -243,7 +243,7 @@ impl<A> Sections<A> {
 
     /// The rows that a commit keeps in this part without their entries. They were counted for one section, and a part over
     /// another one, or over another generation of the same index, has none of them.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == (match (kept, self.ranges_of()) {
             (Some((section, rows)), Some(key)) => if key.names() == section.names() { rows } else { 0 },
             _ => 0,
@@ -257,7 +257,7 @@ impl<A> Sections<A> {
     }
 
     /// The summary that a live reader folds each commit into. A guard, and a part without a summary, judge the candidate keys.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(summary) ==> live && (*self matches Sections::Summary(_, held) && *summary == held),
         out is None ==> !live || !(*self is Summary),
     ))]
@@ -269,20 +269,20 @@ impl<A> Sections<A> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<A> DerivedFootprint<A> {
     /// An answer evaluated from row histories instead of a signed section.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.parts().len() == 0, out.clock() is None, out.selected_at() is None,
     ))]
     pub fn place_selection() -> Self {
         Self { projections: Vec::new(), total_time: None, selection_live_at: None }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.parts().len() == 0)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.parts().len() == 0)))]
     pub fn is_place_selection(&self) -> bool { self.projections.is_empty() }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(premise) ==> self.parts().len() == 1 && *self.parts()[0].sections == Sections::<A>::PlaceCensus(*premise),
         out is None ==> !(self.parts().len() == 1 && *self.parts()[0].sections is PlaceCensus),
     ))]
@@ -294,7 +294,7 @@ impl<A> DerivedFootprint<A> {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(premise) ==> self.parts().len() == 1 && *self.parts()[0].sections == Sections::<A>::PlaceCensusRange(*premise),
         out is None ==> !(self.parts().len() == 1 && *self.parts()[0].sections is PlaceCensusRange),
     ))]
@@ -306,13 +306,13 @@ impl<A> DerivedFootprint<A> {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(i) ==> first_rowed(self.parts(), i as int),
         out is None ==> none_rowed(self.parts()),
     ))]
     fn first_rows(&self) -> Option<usize> {
         let mut i: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.projections@.len(),
                 forall|j: int| 0 <= j < i ==> !(*(#[trigger] self.projections@[j]).sections is Rows),
@@ -325,13 +325,13 @@ impl<A> DerivedFootprint<A> {
         None
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(i) ==> first_summed(self.parts(), i as int),
         out is None ==> none_summed(self.parts()),
     ))]
     fn first_summary(&self) -> Option<usize> {
         let mut i: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.projections@.len(),
                 forall|j: int| 0 <= j < i ==> !(*(#[trigger] self.projections@[j]).sections is Summary),
@@ -345,7 +345,7 @@ impl<A> DerivedFootprint<A> {
     }
 
     /// The places whose row histories the read took, with the first expiry among those rows.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is None ==> none_rowed(self.parts()),
         out matches Some(taken) ==> exists|i: int| #[trigger] first_rowed(self.parts(), i)
             && *self.parts()[i].sections == (Sections::<A>::Rows { places: *taken.0, expiry: taken.1 }),
@@ -354,7 +354,7 @@ impl<A> DerivedFootprint<A> {
         let i = self.first_rows()?;
         match &*self.projections[i].sections {
             Sections::Rows { places, expiry } => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(first_rowed(self.parts(), i as int)); }
                 Some((places, *expiry))
             }
@@ -364,17 +364,17 @@ impl<A> DerivedFootprint<A> {
 
     /// An answer guard compares a digest after a candidate change. It needs the ranges and clocks,
     /// while live summary inputs belong to the separate subscription witness.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.parts().len() == self.parts().len(), none_summed(out.parts()),
         forall|i: int| 0 <= i < self.parts().len() ==> (#[trigger] out.parts()[i]).answers(self.parts()[i]),
         out.clock() == self.clock(), out.selected_at() == self.selected_at(),
     ))]
     pub fn into_answer_ranges(mut self) -> Self {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost live = self; }
         let count = self.projections.len();
         let mut i: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= count, count == live.projections@.len(), self.projections@.len() == count,
                 self.total_time == live.total_time, self.selection_live_at == live.selection_live_at,
@@ -392,7 +392,7 @@ impl<A> DerivedFootprint<A> {
         self
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is None ==> none_summed(self.parts()),
         out matches Some(live) ==> exists|i: int| #[trigger] first_summed(self.parts(), i)
             && *self.parts()[i].sections == Sections::Summary(*live.0, *live.1),
@@ -401,7 +401,7 @@ impl<A> DerivedFootprint<A> {
         let i = self.first_summary()?;
         match &*self.projections[i].sections {
             Sections::Summary(section, summary) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(first_summed(self.parts(), i as int)); }
                 Some((section, summary))
             }
@@ -410,7 +410,7 @@ impl<A> DerivedFootprint<A> {
     }
 
     /// The section of the live summary, with the ranges that it was read over.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is None ==> none_summed(self.parts()),
         out matches Some(live) ==> exists|i: int| #[trigger] first_summed(self.parts(), i)
             && (*self.parts()[i].sections matches Sections::Summary(section, _) && section == *live.0)
@@ -420,7 +420,7 @@ impl<A> DerivedFootprint<A> {
         let i = self.first_summary()?;
         match &*self.projections[i].sections {
             Sections::Summary(section, _) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(first_summed(self.parts(), i as int)); }
                 Some((section, &self.projections[i].keys))
             }
@@ -430,7 +430,7 @@ impl<A> DerivedFootprint<A> {
 
     /// Restore the value matcher on the exact ranges already authenticated by the held answer.
     /// It is refused where no part, or more than one, has ranges over the section.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is Err ==> *final(self) == *old(self) && forall|at: int| !only_ranges(old(self).parts(), section, at),
         out is Ok ==> exists|at: int| #[trigger] only_ranges(old(self).parts(), section, at)
             && matched_at(old(self).parts(), final(self).parts(), at, section, summary),
@@ -439,7 +439,7 @@ impl<A> DerivedFootprint<A> {
     pub fn restore_live_summary(&mut self, section: SectionKey, summary: A) -> Result<()> {
         let mut selected: Option<usize> = None;
         let mut i: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 *self == *old(self), i <= self.projections@.len(),
                 selected matches Some(at) ==> at < i && self.projections@[at as int].ranges_over(section),
@@ -450,7 +450,7 @@ impl<A> DerivedFootprint<A> {
         while i < self.projections.len() {
             if self.projections[i].sections.orders(&section) {
                 if selected.is_some() {
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
                         let (parts, first) = (self.parts(), selected->0 as int);
                         assert(parts[first].ranges_over(section) && parts[i as int].ranges_over(section));
@@ -465,7 +465,7 @@ impl<A> DerivedFootprint<A> {
             i += 1;
         }
         let Some(at) = selected else {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|at: int| !only_ranges(self.parts(), section, at) by {
                     if 0 <= at < self.parts().len() { assert(!self.projections@[at].ranges_over(section)); }
@@ -473,7 +473,7 @@ impl<A> DerivedFootprint<A> {
             }
             return Err(super::refused());
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|j: int| 0 <= j < self.parts().len() && j != at as int
                 implies !(#[trigger] self.parts()[j]).ranges_over(section) by {
@@ -489,7 +489,7 @@ impl<A> DerivedFootprint<A> {
 
     /// Records that the read judged the rows of its own table at `instant`, after its cut.
     /// It read the grants of a registry at the cut.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         ensures
             final(self).parts().len() == old(self).parts().len(),
             forall|i: int| 0 <= i < old(self).parts().len()
@@ -501,7 +501,7 @@ impl<A> DerivedFootprint<A> {
         let count = self.projections.len();
         if count == 0 { self.selection_live_at = Some(instant); }
         let mut i: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= count, count == old(self).projections@.len(), self.projections@.len() == count,
                 self.total_time == old(self).total_time,
@@ -518,7 +518,7 @@ impl<A> DerivedFootprint<A> {
     }
 
     /// The instant at which a read that took its rows from their histories judged expiry, where it is later than the cut.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures ({
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures ({
         ||| self.parts().len() == 0 && out == self.selected_at()
         ||| self.parts().len() > 0 && none_rowed(self.parts()) && out is None
         ||| exists|i: int| #[trigger] first_rowed(self.parts(), i) && out == self.parts()[i].live_at
@@ -526,7 +526,7 @@ impl<A> DerivedFootprint<A> {
     pub fn rows_live_at(&self) -> Option<Timestamp> {
         if self.is_place_selection() { return self.selection_live_at; }
         let i = self.first_rows()?;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(first_rowed(self.parts(), i as int)); }
         self.projections[i].live_at
     }

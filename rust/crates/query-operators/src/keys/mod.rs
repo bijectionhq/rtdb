@@ -6,8 +6,11 @@ use rtdb_columnar::BatchWork;
 
 mod batch;
 mod equality;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_hash;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod number_word;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purpose;
 mod selection;
 

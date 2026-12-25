@@ -17,7 +17,8 @@ use vstd::prelude::*;
 const MOST: usize = 0x7fff_ffff;
 
 /// How many groups there are, and which one is that of NULL.
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Numbers {
     len: usize,
     null: Option<usize>,
@@ -38,7 +39,8 @@ pub struct Head<'a> {
 }
 
 /// The groups of all workers on their way into one table.
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Merge<'a> {
     heads: Vec<Head<'a>>,
     last: Option<usize>,

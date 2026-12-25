@@ -10,6 +10,7 @@ use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
 use super::CatalogEvent;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed;
 pub use owed::{Erase, OwedErase};
 

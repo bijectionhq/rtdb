@@ -12,7 +12,8 @@ use vstd::prelude::*;
 use rtdb_trust::access::AccessVerb;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Verb {
     Create,
     Drop,
@@ -35,7 +36,8 @@ pub enum Verb {
 
 /// What the grant of a caller gets for a verb.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Gate {
     Admitted,
     /// The grant shapes, but it does not recover. It copies a database only with the Export right over the parent, which is

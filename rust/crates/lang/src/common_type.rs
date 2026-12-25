@@ -20,6 +20,7 @@ use vstd::prelude::*;
 /// A type of numbers.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Number {
     Signed(Width),
     Unsigned(Width),
@@ -35,6 +36,7 @@ pub enum Number {
 /// Which zone the common type of two timestamps has.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CommonZone {
     /// None: both are local times.
     Local,

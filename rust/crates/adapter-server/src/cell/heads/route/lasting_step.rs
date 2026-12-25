@@ -15,7 +15,8 @@ pub(super) const APART_SECONDS: u64 = 600;
 
 /// Since when pages name a database without a longer pause, when the last one did, and whether an operator was told.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Named {
     pub(super) since: u64,
     pub(super) last: u64,

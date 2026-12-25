@@ -19,7 +19,8 @@ use vstd::prelude::*;
 /// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
 /// capped inputs, so an output is never capped.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ForkCap {
     /// The basis root's log position for a fork, or the `Restored` record's version for a restore. It is compared with
     /// versions (file admissions, `ForkMaterialized`), so it stays untyped until a split stream gives a fork's cap the

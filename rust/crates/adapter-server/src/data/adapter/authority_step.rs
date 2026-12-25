@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// What the principal of a call holds on its database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Held {
     pub(super) reads: bool,
     pub(super) writes: bool,
@@ -29,7 +30,8 @@ pub(super) fn reads_every_place(at_epoch: bool, held: Held) -> bool {
 
 /// How a Submit guards the places that it read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Guard {
     /// The writer epoch or a stated place admits the guard.
     Plain,
@@ -101,7 +103,8 @@ pub(super) fn submits(writes: bool, erases_only: bool) -> bool {
 }
 
 /// The client gave a tag to record beside its grant, and the caller has no grant to record.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct TagWithoutGrant;
 
 /// The grant and the client's tag that a write records. A tag is recorded beside a grant or refused, never dropped.

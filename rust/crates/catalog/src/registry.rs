@@ -8,7 +8,9 @@ use rtdb_typed::{client_write::untyped_may_write, seek::is_units};
 use serde::{Deserialize, Serialize};
 use id_rule::Adoption;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id_rule;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sketch_drop;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

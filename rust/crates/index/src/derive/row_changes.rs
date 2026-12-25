@@ -19,7 +19,8 @@ use vstd::prelude::*;
 
 /// What the erases a history was read under leave of one version.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: unchanged_guard
 pub enum Left {
     Whole,
@@ -31,7 +32,8 @@ pub enum Left {
 
 /// One version of a row.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: unchanged_guard
 pub struct Past {
     pub lo: i64,
@@ -46,7 +48,8 @@ pub struct Past {
 
 /// A slice of valid time that shows the version at `version`, counted from the oldest.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: unchanged_guard
 pub struct Span {
     pub lo: i64,
@@ -56,7 +59,8 @@ pub struct Span {
 
 /// A slice that changed, and the position of the change.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: unchanged_guard
 pub struct Image {
     pub slice: Span,

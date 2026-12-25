@@ -8,7 +8,8 @@ use std::sync::Arc;
 use vstd::prelude::*;
 
 /// One folded erase and its place among the others.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Erase<T> {
     /// The position of its record.
     pub at: u64,
@@ -21,7 +22,8 @@ pub struct Erase<T> {
 }
 
 /// The newest erase folded, or none.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct OwedErase<T> {
     newest: Option<Arc<Erase<T>>>,
 }

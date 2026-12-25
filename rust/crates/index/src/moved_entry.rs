@@ -23,7 +23,8 @@ pub const VERSION: usize = 40;
 
 /// A log position and the system time of its record.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Stamp {
     pub position: u64,
     pub time: i64,
@@ -31,7 +32,8 @@ pub struct Stamp {
 
 /// The two stamps of an entry.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct EntryStamps {
     /// The record that wrote the entry.
     pub written: Stamp,

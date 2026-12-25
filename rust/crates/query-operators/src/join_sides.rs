@@ -22,8 +22,9 @@ use vstd::prelude::*;
 
 /// The family of a hash join key column, as an anti join's direct bucket probe reads it. Lean
 /// `RTDB.Query.OuterJoin.KeyFamily`.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyFamily {
     Null,
     Bool,
@@ -33,8 +34,9 @@ pub enum KeyFamily {
 }
 
 /// The reader a typed key column binds (`ScalarColumn`'s variants): which keys it yields is `reader_rank`.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyReader {
     Null,
     Bool,

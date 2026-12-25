@@ -11,6 +11,7 @@ use rtdb_value::{
 
 use super::{InterestId, interval_step::{Told, Touch}, posting_step::Found, recheck_step::{Due, Roll, all_again, earliest, enter, judged, leave, no_roll, to_judge}, witness_step::{Depends, Watchers, disturbed, no_watchers, unwatch, watch as watch_table}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod premise;
 
 /// A redeemed witness with its conservative table and place postings.

@@ -27,7 +27,8 @@ pub(super) fn in_pool(bound: &str, asked: &str) -> bool {
 
 /// A capability that asks for a read of one pool, compared with this node.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct PoolHeld {
     /// It is of the cell of this node.
     pub(super) cell: bool,
@@ -39,7 +40,8 @@ pub(super) struct PoolHeld {
 
 /// Whether a read of the feed or of the deadlines of a pool is served.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PoolReach {
     Served,
     /// The request names another pool than the one that this node serves.
@@ -66,7 +68,8 @@ pub(super) fn pool_reach(asks_this_pool: bool, held: Option<PoolHeld>) -> PoolRe
 
 /// A read that any node of the cell answers.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CellRead {
     /// The sizes that the pool of this node states.
     Envelope,
@@ -80,7 +83,8 @@ pub(super) enum CellRead {
 
 /// A capability that asks for a read of the cell, compared with this node.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct CellHeld {
     pub(super) cell: bool,
     /// Its ceiling is no pool but the whole cell.
@@ -125,7 +129,8 @@ pub(super) fn stands_without_epoch(writer_epoch: Option<u64>) -> bool {
 
 /// Where the owner of a feed's cells has its seat.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum SeatReach {
     Here,
     /// The caller is sent to the pool of the seat.

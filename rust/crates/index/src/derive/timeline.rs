@@ -13,7 +13,8 @@ use rtdb_value::valid_coverage::{held, separate};
 use vstd::prelude::*;
 
 /// One version of a row as the timeline reads it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Edit {
     pub lo: i64,
     pub hi: i64,
@@ -48,7 +49,8 @@ impl Timeline {
 }
 
 /// The versions of one row taken so far, newest first.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct Timeline {
     covered: ValidCoverage,
     erased: bool,

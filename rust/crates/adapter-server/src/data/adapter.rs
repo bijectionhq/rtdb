@@ -64,6 +64,7 @@ use tonic::Status;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::chain::ChainAdmission;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod authority_step;
 mod change_port;
 mod publication;

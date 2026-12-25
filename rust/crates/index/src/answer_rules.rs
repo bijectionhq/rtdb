@@ -31,7 +31,8 @@ pub(crate) struct Needs {
 }
 
 /// The entry that a SQL row has at the generation in which each row has one, or in a learned one.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Posting {
     /// By the cell of its vector.
     Cell,

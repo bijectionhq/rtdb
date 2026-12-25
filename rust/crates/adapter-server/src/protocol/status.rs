@@ -27,7 +27,9 @@ pub use rtdb_adapter_api::data::v1::RefusalEffect;
 pub use rtdb_adapter_api::status::reason_for_anomaly;
 use rtdb_adapter_api::status::busy_refusal;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod class;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect;
 mod order;
 mod write;

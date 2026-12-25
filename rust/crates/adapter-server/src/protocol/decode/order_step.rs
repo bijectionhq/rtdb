@@ -31,7 +31,8 @@ pub(super) struct FeedAsk {
 
 /// Why a feed is not opened.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum FeedFault {
     Event,
     EndsBeforeStart,
@@ -77,7 +78,8 @@ pub(super) struct ArchiveAsk {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ArchiveFault {
     EndsBeforeStart,
     OwnerAtEpoch,
@@ -106,7 +108,8 @@ pub(super) fn archive_fault(ask: ArchiveAsk) -> Option<ArchiveFault> {
 
 /// What a page of fired deadlines lists.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Fired {
     Table,
     Prefix,
@@ -132,7 +135,8 @@ pub(super) fn fired(table: bool, prefix: bool, one_per_database: bool, narrowed:
 
 /// For whom an attached fork is.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Audience {
     /// The one of its parent, or a part of it that the request names.
     Inherited,
@@ -165,7 +169,8 @@ pub(super) fn splits(children: usize, of_split: bool) -> bool {
 
 /// Why a read that redeems a count is refused.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RedemptionFault {
     /// The contributors are those of one count, at the cut that the count was taken at.
     NotTheCount,
@@ -210,7 +215,8 @@ pub(super) struct ReplayEnd {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ReplayFault {
     OtherSelection,
     NoStart,
@@ -231,7 +237,8 @@ pub(super) fn replay_fault(after: ReplayEnd, through: ReplayEnd) -> Option<Repla
 
 /// Why the cursor of one database in a pool watch is refused.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CursorFault {
     NoEvidence,
     Seal,
@@ -260,7 +267,8 @@ pub(super) struct ArmedAsk {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ArmedFault {
     Prefix,
     Purpose,
@@ -283,7 +291,8 @@ pub(super) fn armed_fault(ask: ArmedAsk) -> Option<ArmedFault> {
 
 /// What a request to pin a feed makes.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PinOrder {
     Record,
     MissingExpiry,

@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// How many values a header has.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Values {
     None,
     One,
@@ -19,7 +20,8 @@ pub(super) enum Values {
 
 /// What a read carries of the certificate of the writer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Carried {
     Nothing,
     /// One certificate, and the signed cut with it if `signed`.
@@ -63,7 +65,8 @@ pub(super) fn carried(relayed: bool, certificates: Values, covers: Values, takes
 
 /// What a reply to a read is.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ReplyKind {
     Page,
     Refusal,
@@ -73,7 +76,8 @@ pub(super) enum ReplyKind {
 
 /// How a reply leaves.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Leaves {
     /// Under the grant that was taken for it.
     Granted,
@@ -98,7 +102,8 @@ pub(super) fn leaves(granted: bool, kind: ReplyKind) -> Leaves {
 
 /// What a feature needs of the listener that serves it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Needed {
     /// Every data listener serves it.
     Nothing,
@@ -109,7 +114,8 @@ pub(super) enum Needed {
 
 /// What a listener has beside the common features.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Listener {
     pub(super) owner_feeds: bool,
     pub(super) family_subjects: bool,
@@ -163,7 +169,8 @@ pub(super) fn sweeps_on(same_life: bool, sealed: Sweep, now: Sweep) -> bool {
 
 /// The keeper witness that a page of a subscription leaves with.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PageWitness {
     /// The page goes to its reader, so it carries none.
     Nothing,
@@ -199,7 +206,8 @@ pub(super) fn time_left(left: Option<u128>) -> bool {
 
 /// How a call goes on that may have ended before its work began.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Opening {
     Runs,
     Cancelled,
@@ -218,7 +226,8 @@ pub(super) fn opening(cancelled: bool, in_time: bool) -> Opening {
 
 /// Which lane a call runs in.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum LaneNamed {
     /// It names none.
     Interactive,

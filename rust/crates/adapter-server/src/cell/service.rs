@@ -48,6 +48,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, PoolLifecycle};
 use call_step::{Carriage, CellCall, ToCapability, carriage, to_capability};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;
 
 /// The largest request or reply message the service decodes or encodes.

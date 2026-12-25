@@ -37,9 +37,13 @@ mod pool_envelope;
 mod pool_watch;
 pub use pool_watch::PoolWatch;
 use super::collaborators::CellHeadsCollaborators;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lasting_step;
 mod unjudged;
 mod database_end;

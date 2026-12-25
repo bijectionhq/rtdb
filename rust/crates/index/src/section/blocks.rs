@@ -15,7 +15,8 @@ pub(super) const BLOCK: usize = 128;
 
 /// The entries of one block that lie in a range.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Clip {
     pub first: usize,
     pub past: usize,
@@ -25,7 +26,8 @@ pub(super) struct Clip {
 
 /// Bounds of the entries of one block, of either sign.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Reach {
     pub first_at: u64,
     pub last_at: u64,

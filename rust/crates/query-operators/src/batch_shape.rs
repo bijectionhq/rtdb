@@ -7,7 +7,8 @@ use vstd::prelude::*;
 
 /// How SQL operators read dates from a stream of batches.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(PartialEq, Eq, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum BatchShape {
     Native,
     Projected,

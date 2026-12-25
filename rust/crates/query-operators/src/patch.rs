@@ -13,6 +13,7 @@ use rtdb_value::{
 
 use crate::{expression_execution::ExpressionExecution, invalid};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeline;
 use timeline::{PatchSpan, PatchTimeline};
 

@@ -1,3 +1,4 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address_step;
 pub mod collaborators;
 

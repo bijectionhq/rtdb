@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// Compact per-[`Section`](crate::section::Section) summary enabling O(1) skipping of unreadable or out-of-window index sections.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SectionZoneMap {
     pub place_bloom_or_bitset: u64,
     pub min_valid_from: i64,

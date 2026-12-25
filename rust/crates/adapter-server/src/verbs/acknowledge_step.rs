@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// How the event that one cursor ends at stands to the event of another cursor in the same commit.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Reach {
     /// The first cursor ends its commit.
     Whole,
@@ -22,7 +23,8 @@ pub(super) enum Reach {
 
 /// The event that an acknowledged cursor ends at.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Event {
     /// None. The cursor ends its commit.
     None,

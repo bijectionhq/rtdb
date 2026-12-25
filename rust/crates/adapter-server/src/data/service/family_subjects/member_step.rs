@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// Which authority a request to a member stands on.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Stands {
     Delegated,
     Client,
@@ -60,7 +61,8 @@ pub(super) fn admits_client(claim: ClientClaim) -> bool {
 
 /// The key that the actor of a delegation is named by, against the key of the chain that it carries.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ActorKey {
     /// The actor is an account, and no key.
     Unnamed,
@@ -78,7 +80,8 @@ pub(super) fn admits_delegate(of_pool: bool, holds_right: bool, key: ActorKey) -
 
 /// Where a member is open.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Seat {
     Here,
     /// A peer of the pool serves the writer.
@@ -101,7 +104,8 @@ pub(super) fn reads_at(seat: Seat, through_peer: bool) -> bool {
 
 /// What a page asks of a member.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Work {
     /// The cut that the scan of the member then keeps to.
     Intake,
@@ -124,7 +128,8 @@ pub(super) fn work(ceiling: Option<u64>, rows: u32, resumes: bool, most: u32) ->
 
 /// Where the reply says that the scan of the member goes on.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Next {
     /// The member is read to its end.
     End,

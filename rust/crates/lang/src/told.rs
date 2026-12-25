@@ -8,7 +8,8 @@
 use vstd::prelude::*;
 
 /// Nothing is known to tell: the statement runs for no account, or for no session.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Unknown;
 
 /// What the session holds, and nothing in its place where it holds nothing.

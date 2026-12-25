@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod batch_input;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_shape;
 pub use batch_input::BatchInput;
 pub use batch_shape::BatchShape;
@@ -13,6 +14,7 @@ mod compiled;
 mod runtime_schema;
 mod row_batch_policy;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_chains;
 
 pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, Projections, StackedFilters};
@@ -48,23 +50,33 @@ fn field_at(schema: &rtdb_plan::Schema, position: usize) -> rtdb_value::error::R
 }
 
 pub mod spill;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spill_frames;
 mod hash_spill;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hash_split;
 pub mod expression_execution;
 pub mod expressions;
 pub mod morsel;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_slice;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_tiles;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod truth_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_scan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod flat_scan;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_fill;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_table;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod take_once;
 mod flat_keys;
 mod group_table;
@@ -84,15 +96,24 @@ pub mod patch;
 pub mod effect;
 pub mod materialized;
 pub mod mark;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_kind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark_pairs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod part_merge;
 pub mod join_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_sides;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod run_starts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod variance_places;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_target;
 mod join_storage;
 pub mod theta;
@@ -120,7 +141,9 @@ pub use reduction::{
 pub mod sort;
 
 pub mod aggregate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aggregate_rules;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aggregate_types;
 pub mod apply;
 #[cfg(test)]

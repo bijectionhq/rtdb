@@ -13,6 +13,7 @@ use vstd::prelude::*;
 /// The operators that the scale of a result depends on.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DecimalOp {
     /// `+` and `-`.
     Sum,
@@ -23,6 +24,7 @@ pub enum DecimalOp {
 /// The digits of a decimal type and its width in bits.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DecimalShape {
     pub precision: i32,
     pub scale: i32,

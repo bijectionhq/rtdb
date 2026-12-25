@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// What a sealed database says of a cut that a read asks for.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum SealedCut {
     Answers,
     /// The cut lies above the terminal cut, so nothing ever seals it here.
@@ -44,7 +45,8 @@ pub(super) fn beyond_terminal(after: u64, through: Option<u64>, terminal: u64) -
 
 /// What a page does with the next item.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Room {
     Takes,
     /// The item waits for the next page.
@@ -96,7 +98,8 @@ pub(super) const PENDING_WATERMARK: u8 = 2;
 
 /// How a list of pending deadlines resumes.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Resumes {
     Cursor,
     Watermark,

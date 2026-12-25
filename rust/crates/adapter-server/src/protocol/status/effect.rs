@@ -95,7 +95,8 @@ pub(crate) fn ends_session(unbound: bool, may_have_applied: bool, retry_is_final
 
 /// The cursor pin that an open of Changes asks its writer for. The verb reads, but an open that enrols a pin changes state.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum FeedPin {
     Unasked,
     /// The writer may have enrolled the pin.

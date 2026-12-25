@@ -9,7 +9,7 @@
 
 use std::{cmp::Ordering, sync::Arc};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::interval_step::{Further, all_end_before, further, reached};
@@ -35,12 +35,12 @@ pub(super) struct Node<T> {
 /// The entries stand by their start and then by their id.
 pub(super) type Tree<T> = Option<Box<Node<T>>>;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub(super) trait Ranked<T> {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<T, O> Ranked<T> for O {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// How two bounds compare.
@@ -300,24 +300,24 @@ pub(super) proof fn pushed(s: Seq<u64>, x: u64)
 }
 
 /// Compares two bounds.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub(super) trait Order<T>: Ranked<T> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.rank(*a, *b)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.rank(*a, *b)))]
     fn compare(&self, a: &T, b: &T) -> Ordering;
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *end))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == *end))]
 pub(super) fn copied<T>(end: &End<T>) -> End<T> {
     match end { None => None, Some(at) => Some(Arc::clone(at)) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures tree is None ==> out == 0))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures tree is None ==> out == 0))]
 fn height<T>(tree: &Tree<T>) -> u32 {
     match tree { None => 0, Some(node) => node.height }
 }
 
 /// How the key lies to a bound, and nothing where the interval is open.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out == match *bound { None => None::<Ordering>, Some(at) => Some(by.rank(*key, *at)) },
 ))]
 fn lies<T, O: Order<T>>(by: &O, key: &T, bound: &End<T>) -> Option<Ordering> {
@@ -325,7 +325,7 @@ fn lies<T, O: Order<T>>(by: &O, key: &T, bound: &End<T>) -> Option<Ordering> {
 }
 
 /// Where `a` stands beside `b`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful::<T, O>(*by),
     ensures
         out == Ordering::Less <==> precedes(*by, *a, *b),
@@ -339,7 +339,7 @@ fn stands<T, O: Order<T>>(by: &O, a: &Entry<T>, b: &Entry<T>) -> Ordering {
         (None, Some(_)) => Ordering::Less,
         (Some(_), None) => Ordering::Greater,
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { two_starts(*by, a.after, b.after); }
     match said {
         Ordering::Equal => if a.id < b.id { Ordering::Less } else if a.id == b.id { Ordering::Equal } else { Ordering::Greater },
@@ -347,7 +347,7 @@ fn stands<T, O: Order<T>>(by: &O, a: &Entry<T>, b: &Entry<T>) -> Ordering {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == with_part(*by, *end, *part)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out == with_part(*by, *end, *part)))]
 fn furthest<'a, T, O: Order<T>>(by: &O, end: &'a End<T>, part: &'a Tree<T>) -> &'a End<T> {
     let Some(node) = part else { return end };
     let ends = match (end, &node.most) { (Some(held), Some(most)) => Some(by.compare(held, most)), _ => None };
@@ -359,7 +359,7 @@ fn furthest<'a, T, O: Order<T>>(by: &O, end: &'a End<T>, part: &'a Tree<T>) -> &
 }
 
 /// Writes the height and the furthest end of a node whose parts are right.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out.entry == node.entry, out.left == node.left, out.right == node.right,
         forall|e: Entry<T>| #[trigger] has(Some(out), e) == has(Some(node), e),
@@ -372,7 +372,7 @@ fn settled<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
     out.height = if tall < u32::MAX { tall + 1 } else { tall };
     let most = copied(furthest(by, furthest(by, &out.entry.through, &out.left), &out.right));
     out.most = most;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         opened(Some(node));
         opened(Some(out));
@@ -381,7 +381,7 @@ fn settled<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
 }
 
 /// Puts the right child of a node in its place.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful::<T, O>(*by), rooted(*by, *node),
     ensures sound(*by, Some(out)), forall|e: Entry<T>| #[trigger] has(Some(out), e) == has(Some(node), e),
 ))]
@@ -389,7 +389,7 @@ fn turned_left<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
     let mut low = node;
     let Some(right) = low.right.take() else { return settled(by, low) };
     let mut high = right;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         opened(Some(node));
         opened(Some(right));
@@ -399,19 +399,19 @@ fn turned_left<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
     }
     low.right = high.left.take();
     let low = settled(by, low);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         opened(Some(low));
         assert forall|e: Entry<T>| #[trigger] has(Some(low), e) implies precedes(*by, e, right.entry) by {}
     }
     high.left = Some(low);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { opened(Some(high)); }
     settled(by, high)
 }
 
 /// Puts the left child of a node in its place.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful::<T, O>(*by), rooted(*by, *node),
     ensures sound(*by, Some(out)), forall|e: Entry<T>| #[trigger] has(Some(out), e) == has(Some(node), e),
 ))]
@@ -419,7 +419,7 @@ fn turned_right<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
     let mut high = node;
     let Some(left) = high.left.take() else { return settled(by, high) };
     let mut low = left;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         opened(Some(node));
         opened(Some(left));
@@ -429,32 +429,32 @@ fn turned_right<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
     }
     high.left = low.right.take();
     let high = settled(by, high);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         opened(Some(high));
         assert forall|e: Entry<T>| #[trigger] has(Some(high), e) implies precedes(*by, left.entry, e) by {}
     }
     low.right = Some(high);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { opened(Some(low)); }
     settled(by, low)
 }
 
 /// Turns a node whose one side is more than one higher than the other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful::<T, O>(*by), rooted(*by, *node),
     ensures sound(*by, Some(out)), forall|e: Entry<T>| #[trigger] has(Some(out), e) == has(Some(node), e),
 ))]
 fn balanced<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
     let mut out = node;
     let (left, right) = (height(&out.left), height(&out.right));
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { opened(Some(node)); }
     if left > right && left - right > 1 {
         if let Some(low) = out.left.take() {
             out.left = Some(if height(&low.right) > height(&low.left) { turned_left(by, low) } else { low });
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { opened(Some(out)); }
         return turned_right(by, out);
     }
@@ -462,7 +462,7 @@ fn balanced<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
         if let Some(high) = out.right.take() {
             out.right = Some(if height(&high.left) > height(&high.right) { turned_right(by, high) } else { high });
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { opened(Some(out)); }
         return turned_left(by, out);
     }
@@ -470,7 +470,7 @@ fn balanced<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
 }
 
 /// Adds an entry. One with the same id and an equal start gives way to it, and no other does.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful::<T, O>(*by), sound(*by, tree),
     ensures
         sound(*by, Some(out)),
@@ -478,11 +478,11 @@ fn balanced<T, O: Order<T>>(by: &O, node: Box<Node<T>>) -> Box<Node<T>> {
     decreases tree,
 ))]
 pub(super) fn insert<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: Entry<T>) -> Box<Node<T>> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { opened(tree); }
     let Some(whole) = tree else {
         let out = Box::new(Node { most: copied(&entry.through), entry, height: 1, left: None, right: None });
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             opened(Some(out));
             opened(out.left);
@@ -503,7 +503,7 @@ pub(super) fn insert<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: Entry<T>) -> 
         }
         Ordering::Equal => node.entry = entry,
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         two_starts(*by, entry.after, whole.entry.after);
         assert forall|e: Entry<T>| #[trigger] has(whole.left, e) implies precedes(*by, e, node.entry) && (said != Ordering::Less ==> !level(*by, e, entry)) by {
@@ -535,7 +535,7 @@ pub(super) fn insert<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: Entry<T>) -> 
 }
 
 /// Takes the first entry out of a tree: its node, and the rest.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful::<T, O>(*by), sound(*by, Some(tree)),
     ensures
         sound(*by, out.1),
@@ -545,7 +545,7 @@ pub(super) fn insert<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: Entry<T>) -> 
 ))]
 fn first_taken<T, O: Order<T>>(by: &O, tree: Box<Node<T>>) -> (Box<Node<T>>, Tree<T>) {
     let mut node = tree;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         opened(Some(tree));
         opened(tree.left);
@@ -556,7 +556,7 @@ fn first_taken<T, O: Order<T>>(by: &O, tree: Box<Node<T>>) -> (Box<Node<T>>, Tre
     };
     let (first, rest) = first_taken(by, left);
     node.left = rest;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(has(tree.left, first.entry));
         assert forall|e: Entry<T>| #[trigger] has(rest, e) implies precedes(*by, e, tree.entry) by { assert(has(tree.left, e)); }
@@ -569,7 +569,7 @@ fn first_taken<T, O: Order<T>>(by: &O, tree: Box<Node<T>>) -> (Box<Node<T>>, Tre
 }
 
 /// Removes the entry with the id and the start of `entry`, and no other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires lawful::<T, O>(*by), sound(*by, tree),
     ensures
         sound(*by, out),
@@ -577,12 +577,12 @@ fn first_taken<T, O: Order<T>>(by: &O, tree: Box<Node<T>>) -> (Box<Node<T>>, Tre
     decreases tree,
 ))]
 pub(super) fn remove<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: &Entry<T>) -> Tree<T> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { opened(tree); }
     let Some(whole) = tree else { return None };
     let mut node = whole;
     let said = stands(by, entry, &node.entry);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         two_starts(*by, entry.after, whole.entry.after);
         assert forall|e: Entry<T>| #[trigger] has(whole.left, e) implies said == Ordering::Less || !level(*by, e, *entry) by {
@@ -620,17 +620,17 @@ pub(super) fn remove<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: &Entry<T>) ->
         Ordering::Equal => {
             let left = node.left.take();
             let Some(right) = node.right.take() else {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { opened(whole.right); }
                 return left;
             };
             if left.is_none() {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { opened(whole.left); }
                 return Some(right);
             }
             let (first, rest) = first_taken(by, right);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(has(whole.right, first.entry));
                 assert forall|e: Entry<T>| #[trigger] has(whole.left, e) implies precedes(*by, e, first.entry) by {
@@ -642,7 +642,7 @@ pub(super) fn remove<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: &Entry<T>) ->
             node.right = rest;
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         opened(Some(node));
         assert(parted(*by, node.left, node.entry, node.right));
@@ -656,7 +656,7 @@ pub(super) fn remove<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: &Entry<T>) ->
 }
 
 /// Adds the id of every interval that holds the key to `found`, and no other id.
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     requires lawful::<T, O>(*by), sound(*by, *tree),
     ensures
         forall|e: Entry<T>| #[trigger] has(*tree, e) && holds(*by, e, *key) ==> final(found)@.contains(e.id),
@@ -666,11 +666,11 @@ pub(super) fn remove<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: &Entry<T>) ->
     decreases tree,
 ))]
 pub(super) fn probe<T, O: Order<T>>(by: &O, tree: &Tree<T>, key: &T, found: &mut Vec<u64>) {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { opened(*tree); }
     let Some(node) = tree else { return };
     if all_end_before(lies(by, key, &node.most)) {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|e: Entry<T>| #[trigger] has(*tree, e) implies !holds(*by, e, *key) by {
                 nothing_ends_later(*by, *tree, e);
@@ -680,11 +680,11 @@ pub(super) fn probe<T, O: Order<T>>(by: &O, tree: &Tree<T>, key: &T, found: &mut
         return;
     }
     probe(by, &node.left, key, found);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost before = found@; }
     let takes = reached(lies(by, key, &node.entry.after), lies(by, key, &node.entry.through));
     if takes.here { found.push(node.entry.id); }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         pushed(before, node.entry.id);
         assert(takes.here == holds(*by, node.entry, *key));

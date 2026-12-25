@@ -16,6 +16,7 @@ use rtdb_value::coord::Version;
 
 use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WatchedHead, subscription_event::Event};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening;
 
 #[derive(Clone, PartialEq, Message)]

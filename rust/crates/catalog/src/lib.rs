@@ -7,7 +7,9 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod account;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod rebuild_account;
 pub mod cold_manifest;
 mod named;
@@ -17,8 +19,10 @@ pub mod errors;
 pub mod io;
 mod publication;
 mod erasure_behind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erasure_stage_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_cap;
 mod page_view;
 mod pressure;

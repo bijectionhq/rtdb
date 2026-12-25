@@ -6,12 +6,15 @@
 //! time, charges interests and their shared authorities to feed memory; a sealed read builds one
 //! for its request alone, every interest under the request's authority.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod admission_step;
 mod held_keys;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_step;
 mod interval_tree;
 mod place;
 mod posting_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
 mod recheck_step;
 mod witness_step;

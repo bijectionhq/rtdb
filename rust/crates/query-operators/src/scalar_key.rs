@@ -11,6 +11,7 @@ use crate::join_sides::KeyReader;
 use flat_key::FlatKey;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod flat_key;
 
 /// The catalog that an object id names an object of. Ids of two catalogs are never equal, nor is an id and a number.

@@ -1,6 +1,8 @@
 //! RPCs whose refusal effects use the shared verb policy.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod ingress_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table;
 
 pub use table::Verb;

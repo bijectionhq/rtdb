@@ -7,6 +7,7 @@ use tonic::Status;
 
 use super::status::{RefusalEffect, status_from_anomaly};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod size_step;
 
 /// Charges a request's bytes, `expansion` times over, to the call's memory scope for as long as the reservation lives.

@@ -25,11 +25,13 @@ use vstd::prelude::*;
 /// The five operators of arithmetic.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Arithmetic { Add, Subtract, Multiply, Divide, Remainder }
 
 /// The parts that an interval type has.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Span {
     /// Months only.
     Months,
@@ -44,6 +46,7 @@ pub enum Span {
 /// A type that an operator takes or gives. The width of a time and the name of a zone decide nothing here.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Kind {
     Number(Number),
     Date,
@@ -56,6 +59,7 @@ pub enum Kind {
 /// The computations behind the operators.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Computation {
     /// Whole numbers, exact up to BIGINT.
     Integers,
@@ -84,6 +88,7 @@ pub enum Computation {
 /// An operator over two types: what computes it, and the type of the result.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Operator {
     pub computation: Computation,
     pub gives: Kind,

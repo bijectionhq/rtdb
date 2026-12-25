@@ -60,7 +60,8 @@ pub(super) fn raise_fits(asked: u64, raise: Raise) -> bool {
 
 /// What a page of a feed does to the cursor of its reader.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Progress {
     Stays,
     Advances,
@@ -92,7 +93,8 @@ pub(super) fn completes(progress: Progress, end: Option<u64>, through: u64, whol
 
 /// What a feed does after a step of its loop.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Next {
     /// A page read is owed.
     ReadOn,

@@ -14,7 +14,8 @@ use rtdb_value::ending::WriteState;
 use crate::protocol::Verb;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum RouteRefusal {
     /// Only an ingress drives the path.
     Private,
@@ -60,7 +61,8 @@ pub(crate) fn handed_on(changes: Option<bool>) -> WriteState {
 
 /// What a refusal of the ingress says of the retry key of the call. The ingress never compares the receipt of a key.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum KeyClaim {
     Unkeyed,
     Unsettled,
@@ -83,7 +85,8 @@ pub(crate) fn key_claim(keyed: bool, sent: bool) -> KeyClaim {
 
 /// A unary read that the port of a writer serves.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WriterRead {
     ReadFences,
     OwnerCounterPage,
