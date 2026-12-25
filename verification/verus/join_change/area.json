@@ -209,6 +209,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_row_without_a_weight_counts": {
+      "defect": "A step that gives a row no weight counts it once.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1,9 +1,12 @@
 //! What the contracts of a ranked window say of the change of one key.
 
 use crate::production::{without, Window};
-use crate::window_maps::{key_of, order, RankedKey, RefillReason};
+use crate::comparison::comparison;
+use crate::ranked_key::{clones_keep, RankedKey};
+use crate::ranked_plan::RefillReason;
+use crate::window_maps::{lawful, order};
 use crate::window_step::{answers, grown};
-use vstd::prelude::*;
+use vstd::{laws_cmp::group_laws_cmp, prelude::*};
 
 verus! {
 
@@ -13,11 +16,13 @@ fn a_changed_key_is_answered<S: Ord + Clone, K: Ord + Clone, R>(
     window: &mut Window<S, K, R>, rank: RankedKey<S, K>, row: R, bytes: Option<u64>, limit: usize,
     source: Ghost<spec_fn(RankedKey<S, K>) -> bool>,
 ) -> (out: bool)
-    requires old(window).sound(), old(window).stands(source@),
-    ensures out ==> answers(order::<S, K>(), final(window).seen(), grown(without(source@, key_of(rank)), rank), limit as int),
+    requires lawful::<S, K>(), old(window).sound(), old(window).stands(source@), rank.order == old(window).direction(),
+    ensures out ==> answers(
+        order::<S, K>(), final(window).seen(), grown(order::<S, K>(), without(source@, rank.key), rank), limit as int),
 {
+    proof { comparison::<K>(); }
     window.retract(&rank.key);
-    let ghost left = without(source@, key_of(rank));
+    let ghost left = without(source@, rank.key);
     assert(!left(rank));
     if !window.offer(rank, row, bytes) { return false; }
     window.is_certified(limit)
@@ -27,10 +32,21 @@ fn a_changed_key_is_answered<S: Ord + Clone, K: Ord + Clone, R>(
 fn an_ended_window_shows_nothing<S: Ord + Clone, K: Ord + Clone, R>(
     window: &mut Window<S, K, R>, reason: RefillReason, key: &K, limit: usize,
 ) -> (out: bool)
+    requires lawful::<S, K>(), old(window).sound(),
     ensures !out,
 {
     window.end(reason);
     window.is_whole() || window.knows(key) || window.runs_past(limit)
+}
+
+/// RANKED-WINDOW-5: the window asks of scores and keys what numbers give. So its contracts speak of a window that there is.
+proof fn numbers_are_lawful()
+    ensures lawful::<u64, u64>(),
+{
+    broadcast use group_laws_cmp;
+    comparison::<u64>();
+    assert forall|a: u64, b: u64| #[trigger] cloned(a, b) implies a == b by {}
+    assert(clones_keep::<u64>());
 }
 
 }

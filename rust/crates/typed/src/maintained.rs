@@ -30,6 +30,8 @@ mod prior;
 mod publication;
 mod ranked_answer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ranked_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
@@ -40,7 +42,9 @@ mod seed_tranche;
 mod signed384;
 pub mod text_top_k;
 pub mod top_k;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_maps;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_step;

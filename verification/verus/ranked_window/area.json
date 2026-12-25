@@ -1,8 +1,7 @@
 {
-  "summary": "A maintained ranked window keeps exactly the entries of its source that rank before its cutoff, whatever is offered or retracted, and it answers only where its first entries are those of the source. A window that gave up its entries shows none, and is not taken for a whole one. The two maps are taken as ordered maps.",
+  "summary": "A maintained ranked window keeps exactly the entries of its source that rank before its cutoff, whatever is offered or retracted, and it answers only where its first entries are those of the source. A window that gave up its entries shows none, and is not taken for a whole one. Its two maps and the order of the ranks are proved over the ordered map of the library. Asked of the types of scores and keys, and not shown of those that the service uses: a lawful order, and clones that compare equal to their original.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained/top_k.rs",
-    "rust/crates/typed/src/maintained/window_maps.rs"
+    "rust/crates/typed/src/maintained/top_k.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -30,7 +29,45 @@
     "proof::production::Window::runs_past": "rust/crates/typed/src/maintained/window.rs",
     "proof::production::Window::score": "rust/crates/typed/src/maintained/window.rs",
     "proof::production::Window::knows": "rust/crates/typed/src/maintained/window.rs",
-    "proof::laws::an_ended_window_shows_nothing": "verification/verus/ranked_window/laws.rs"
+    "proof::laws::an_ended_window_shows_nothing": "verification/verus/ranked_window/laws.rs",
+    "proof::window_step::a_grown_source_is_closed": "rust/crates/typed/src/maintained/window_step.rs",
+    "proof::production::Window::take_all": "rust/crates/typed/src/maintained/window.rs",
+    "proof::production::Window::is_sound_without": "rust/crates/typed/src/maintained/window.rs",
+    "proof::ranked_key::a_lawful_order_compares_three": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::not_after": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::lawful_where_three_are": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::three_ranks_compare": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::ranks_are_ordered": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::a_tie_is_one_of_all_parts": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::RankedKey::new": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::RankedKey::again": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::RankedKey::cmp": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::RankedKey::partial_cmp": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::RankedKey::eq": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::Worst::cmp": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::Worst::partial_cmp": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::ranked_key::Worst::eq": "rust/crates/typed/src/maintained/ranked_key.rs",
+    "proof::window_maps::ranks_have_a_weak_order": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::one_last_entry": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::one_place": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::a_placed_key_is_held": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::one_key_has_one_place": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::an_entry_leaves": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::a_key_is_gone": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::no_entries": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::no_places": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::precedes": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::len": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::last": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::put": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::take": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::take_last": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::score": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::note": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::forget": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::recall": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::window_maps::a_tie_is_as_last": "rust/crates/typed/src/maintained/window_maps.rs",
+    "proof::laws::numbers_are_lawful": "verification/verus/ranked_window/laws.rs"
   },
   "controls": {
     "a_full_window_forgets_what_it_refused": {
@@ -89,8 +126,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/window.rs",
-          "find": "                    maps::forget(&mut self.places, &last);\n",
-          "replace": ""
+          "find": "let _ = maps::forget(&mut self.places, &last.key);\n",
+          "replace": "\n"
         }
       ],
       "expect": [
@@ -140,8 +177,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/window.rs",
-          "find": "        self.places = maps::no_places();\n        self.retained_bytes = 0;\n",
-          "replace": "        self.retained_bytes = 0;\n"
+          "find": "        self.places = maps::no_places();\n        self.retained_bytes = 0;\n        self.cutoff = None;\n",
+          "replace": "        self.retained_bytes = 0;\n        self.cutoff = None;\n"
         }
       ],
       "expect": [
@@ -352,6 +389,380 @@
         {
           "file": "verification/verus/ranked_window/laws.rs",
           "function": "an_ended_window_shows_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_directions_have_no_order": {
+      "defect": "Two ranks of different directions both rank before the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "(TopKOrder::Descending, TopKOrder::Ascending) => return Ordering::Greater,",
+          "replace": "(TopKOrder::Descending, TopKOrder::Ascending) => return Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_descending_window_ranks_the_smallest_first": {
+      "defect": "A window by descending score ranks the smallest score first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "=> other.score.cmp(&self.score),",
+          "replace": "=> self.score.cmp(&other.score),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rank_is_partly_ordered": {
+      "defect": "Two ranks that have an order show none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == Some(rank_order(*self, *other)),\n    ))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == Some(rank_order(*self, *other)),\n    ))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_better_rank_is_equal": {
+      "defect": "A rank equals each one that it does not rank after.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == (rank_order(*self, *other) is Equal),\n    ))]\n    fn eq(&self, other: &Self) -> bool { matches!(self.cmp(other), Ordering::Equal) }",
+          "replace": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == (rank_order(*self, *other) is Equal),\n    ))]\n    fn eq(&self, other: &Self) -> bool { !matches!(self.cmp(other), Ordering::Greater) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_worst_rank_stands_last": {
+      "defect": "The map of the entries lists the best one first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "{ other.0.cmp(&self.0) }",
+          "replace": "{ self.0.cmp(&other.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_worst_rank_is_partly_ordered": {
+      "defect": "Two entries of the map that have an order show none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == Some(rank_order(other.0, self.0)),\n    ))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == Some(rank_order(other.0, self.0)),\n    ))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_better_entry_is_equal": {
+      "defect": "An entry of the map equals each one that it does not stand after.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == (rank_order(other.0, self.0) is Equal),\n    ))]\n    fn eq(&self, other: &Self) -> bool { matches!(self.cmp(other), Ordering::Equal) }",
+          "replace": "        S::obeys_cmp_spec() && K::obeys_cmp_spec() ==> out == (rank_order(other.0, self.0) is Equal),\n    ))]\n    fn eq(&self, other: &Self) -> bool { !matches!(self.cmp(other), Ordering::Greater) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_rank_has_one_direction": {
+      "defect": "Each new rank is an ascending one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "-> Self { Self { order, score, key } }",
+          "replace": "-> Self { Self { order: TopKOrder::Ascending, score, key } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copied_rank_has_one_direction": {
+      "defect": "The copy of a rank is an ascending one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "find": "        Self { order: self.order, score, key }",
+          "replace": "        Self { order: TopKOrder::Ascending, score, key }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_key.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_rank_precedes": {
+      "defect": "A rank precedes one that it ties with.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "    matches!(left.cmp(right), Ordering::Less)",
+          "replace": "    !matches!(left.cmp(right), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entries_are_not_counted": {
+      "defect": "The entries have no number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "-> usize { entries.len() }",
+          "replace": "-> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_entry_is_the_last": {
+      "defect": "A window with entries shows no last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "        Some((worst, _)) => Some(&worst.0),",
+          "replace": "        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_is_not_put": {
+      "defect": "An entry that the window takes is not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "    let had = entries.insert(Worst(rank), (row, bytes));",
+          "replace": "    let had: Option<(R, u64)> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "put",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_absent_entry_leaves": {
+      "defect": "An entry that was not there gives its bytes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "        Some((_, bytes)) => Some(bytes),\n        None => None,",
+          "replace": "        Some((_, bytes)) => Some(bytes),\n        None => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_entry_leaves_unseen": {
+      "defect": "The last entry leaves, and the window is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "        Some(bytes) => Some((rank, bytes)),",
+          "replace": "        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "take_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_has_no_score": {
+      "defect": "A key with an entry shows no score.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "    lookup::at(places, key)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_not_noted": {
+      "defect": "A new entry leaves no place for its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "    let had = places.insert(key, score);",
+          "replace": "    let had: Option<S> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "note",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_forgotten_key_shows_no_score": {
+      "defect": "A key that leaves had an entry, and that is not said.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "        }\n    }\n    score\n}",
+          "replace": "        }\n    }\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "forget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recalled_rank_has_one_direction": {
+      "defect": "The rank of a key that leaves is an ascending one, whatever the window ranks by.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "RankedKey::new(order, score, key.clone())",
+          "replace": "RankedKey::new(TopKOrder::Ascending, score, key.clone())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "recall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "emptied_window_keeps_its_places": {
+      "defect": "A window whose entries are taken out to rank anew still finds their keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "        self.places = maps::no_places();\n        self.retained_bytes = 0;\n        taken\n",
+          "replace": "        self.retained_bytes = 0;\n        taken\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "take_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_entries_promise_nothing": {
+      "defect": "The contract of `no_entries` no longer says that it keeps no entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "    forall|rank: RankedKey<S, K>| !#[trigger] kept(out)(rank),\n    ordered",
+          "replace": "    ordered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_places_promise_nothing": {
+      "defect": "The contract of `no_places` no longer says that no key has a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "    forall|key: K| !#[trigger] has(out, key),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

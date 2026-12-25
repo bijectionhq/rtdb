@@ -13,26 +13,15 @@
 //! * Approximate vector and fused-approximate plans are explicitly classified
 //!   as [`RankedMaintenance::RecomputeOnly`] and never enter top-k maintenance.
 
-use std::{
-    cmp::Ordering,
-    collections::BTreeMap,
-};
+use std::collections::BTreeMap;
 
 use crate::model::F64;
-use super::{ranked_plan::kept_window, window::Window};
+use super::{ranked_key::Worst, ranked_plan::kept_window, window::Window};
+pub use super::ranked_key::{RankedKey, TopKOrder};
 pub use super::ranked_plan::{
     MAX_MAINTAINED_TOP_K, RankedMaintenance, RankedPlanEligibility, RankedPlanKind, RefillReason, classify_ranked_maintenance,
 };
 pub use crate::query::{Rank, SpatialRowScorer};
-
-/// Rank direction before deterministic tiebreaking on `K`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TopKOrder {
-    /// Smaller scores rank first (spatial distance, spatial leaf order, vector cosine distance).
-    Ascending,
-    /// Larger scores rank first (BM25 text score, RRF fused score).
-    Descending,
-}
 
 impl RefillReason {
     /// Stable diagnostic code for structured logs and query profiles.
@@ -138,37 +127,6 @@ impl ExactVectorCounter {
             self.beyond = self.beyond.checked_sub(1).ok_or(RefillReason::Poisoned)?;
         }
         Ok(())
-    }
-}
-
-/// Deterministic rank key ordered by `order` on `score` and ascending on `key`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RankedKey<S, K> {
-    order: TopKOrder,
-    pub score: S,
-    pub key: K,
-}
-
-impl<S, K> RankedKey<S, K> {
-    pub fn new(order: TopKOrder, score: S, key: K) -> Self {
-        Self { order, score, key }
-    }
-}
-
-impl<S: Ord, K: Ord> Ord for RankedKey<S, K> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        debug_assert_eq!(self.order, other.order, "ranked keys in one window share one direction");
-        let score_cmp = match self.order {
-            TopKOrder::Ascending => self.score.cmp(&other.score),
-            TopKOrder::Descending => other.score.cmp(&self.score),
-        };
-        score_cmp.then_with(|| self.key.cmp(&other.key))
-    }
-}
-
-impl<S: Ord, K: Ord> PartialOrd for RankedKey<S, K> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
     }
 }
 
@@ -281,12 +239,12 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
     /// Iterate every resident entry in deterministic rank order (`entries[..]` including lookahead).
     pub fn resident_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
-        self.window.entries.iter().map(|(rk, (row, _))| (&rk.key, &rk.score, row))
+        self.window.entries.iter().rev().map(|(Worst(rk), (row, _))| (&rk.key, &rk.score, row))
     }
 
     /// Borrow the current certified top-`limit` entries in rank order without cloning. Empty if poisoned.
     pub fn top_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
-        self.window.entries.iter().take(self.limit).map(|(rk, (row, _))| (&rk.key, &rk.score, row))
+        self.window.entries.iter().rev().take(self.limit).map(|(Worst(rk), (row, _))| (&rk.key, &rk.score, row))
     }
 
     pub fn cutoff(&self) -> Option<(&S, &K)> {
@@ -302,8 +260,9 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     pub fn snapshot(&self) -> Vec<(K, S, R)> {
         self.window.entries
             .iter()
+            .rev()
             .take(self.limit)
-            .map(|(rk, (row, _))| (rk.key.clone(), rk.score.clone(), row.clone()))
+            .map(|(Worst(rk), (row, _))| (rk.key.clone(), rk.score.clone(), row.clone()))
             .collect()
     }
 
@@ -314,7 +273,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         F: Fn(&K, &S, &R) -> u64,
     {
         let mut total = 0u64;
-        for (rk, (row, _)) in self.window.entries.iter().take(self.limit) {
+        for (Worst(rk), (row, _)) in self.window.entries.iter().rev().take(self.limit) {
             let one = checked_entry_bytes(&measure_bytes, &rk.key, &rk.score, row)?;
             total = total.checked_add(one).ok_or(RefillReason::MemoryBound)?;
         }
@@ -361,10 +320,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         let prev_top = self.snapshot();
         let prev_truncated = self.truncated();
 
-        let old_entries = std::mem::take(&mut self.window.entries);
-        self.window.places.clear();
-        self.window.retained_bytes = 0;
-        for (old_rk, (row, _)) in old_entries {
+        for (Worst(old_rk), (row, _)) in self.window.take_all().into_iter().rev() {
             let new_score = rescore(&old_rk.key, &row);
             if let Err(reason) = self.offer(RankedKey::new(self.order, new_score, old_rk.key), row, &measure_bytes) {
                 self.window.end(reason);

@@ -11,16 +11,6 @@
         "a batch answers only from a certified window": "if !self\\.window\\.is_certified\\(self\\.limit\\) \\{\\s*let reason = if dropped_below_cutoff",
         "a seed answers only from a certified window": "if !top\\.window\\.is_certified\\(limit\\) \\{\\s*return Err\\(RefillReason::LookaheadExhausted\\);"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/maintained/window_maps.rs"
-      ],
-      "require": {
-        "the maps order entries by rank": "left < right",
-        "the last entry is the greatest": "entries\\.last_key_value\\(\\)\\.map\\(\\|\\(rank, _\\)\\| rank\\)",
-        "the last entry is the one that leaves": "entries\\.pop_last\\(\\)\\.map\\("
-      }
     }
   ]
 }

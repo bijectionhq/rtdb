@@ -73,22 +73,7 @@ verification/verus/ranked_answer/proof.rs	maintained::fused_top_k::FusedTopEntry
 verification/verus/ranked_answer/proof.rs	model::F64	model	crate	The real `F64` holds one `f64`, and here its bits
 verification/verus/ranked_answer/proof.rs	model::Row	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
 verification/verus/ranked_answer/proof.rs	model::TableName	model	crate	The real type has the same shape, with `String` for its bytes
-verification/verus/ranked_window/window_maps.rs	window_maps::Entries	model	law	`BTreeMap` with the order of `Ord` for its keys; its `Ord` is a strict total order
-verification/verus/ranked_window/window_maps.rs	window_maps::Places	model	law	`BTreeMap` with the order of `Ord` for its keys
-verification/verus/ranked_window/window_maps.rs	window_maps::RankedKey	model	law	The real key has the field `order` too, and one window uses one order
-verification/verus/ranked_window/window_maps.rs	window_maps::RefillReason	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
-verification/verus/ranked_window/window_maps.rs	window_maps::forget	model	law	`BTreeMap::remove` takes that key and no other
-verification/verus/ranked_window/window_maps.rs	window_maps::last	model	law	`BTreeMap::last_key_value` gives the greatest key
-verification/verus/ranked_window/window_maps.rs	window_maps::len	model	law	`BTreeMap::len` counts the entries
-verification/verus/ranked_window/window_maps.rs	window_maps::no_entries	model	law	`BTreeMap::new` is empty
-verification/verus/ranked_window/window_maps.rs	window_maps::no_places	model	law	`BTreeMap::new` is empty
-verification/verus/ranked_window/window_maps.rs	window_maps::note	model	law	`BTreeMap::insert` sets that key and no other, and a clone equals its source
-verification/verus/ranked_window/window_maps.rs	window_maps::precedes	model	law	`<` on the real key is the order of the proof
-verification/verus/ranked_window/window_maps.rs	window_maps::put	model	law	`BTreeMap::insert` of a key that is absent adds one entry
-verification/verus/ranked_window/window_maps.rs	window_maps::recall	model	law	`BTreeMap::remove` gives and takes that key and no other, and the caller passes the window's own order
-verification/verus/ranked_window/window_maps.rs	window_maps::score	model	law	`BTreeMap::get` finds the score of that key
-verification/verus/ranked_window/window_maps.rs	window_maps::take	model	law	`BTreeMap::remove` gives and takes that entry and no other
-verification/verus/ranked_window/window_maps.rs	window_maps::take_last	model	law	`BTreeMap::pop_last` gives and takes the greatest entry
+verification/verus/ranked_window/proof.rs	ranked_plan::RefillReason	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
 verification/verus/read_selection/proof.rs	carried::Followed	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/read_selection/proof.rs	carried::UnopenedHead	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/rebuildable/proof.rs	Db	model	crate	`Uuid` is a number of 128 bits
