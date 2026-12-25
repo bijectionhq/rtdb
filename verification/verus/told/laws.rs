@@ -388,7 +388,7 @@ fn a_cold_plan_names_its_root(
     let ghost sent = row;
     let ghost wanted = next;
     let ghost key = successor_key;
-    let wire = publication_fields::replacement_message(row, planned);
+    let wire = publication_fields::replacement_message(row, planned, None);
     let told = publication_fields::replacement(&wire);
     assert(told.plan.through == Some(sent.through) && told.plan.frontier == Some(sent.frontier));
     assert(*told.plan.root == Some(sent.root) && *told.plan.manifest == Some(sent.manifest));

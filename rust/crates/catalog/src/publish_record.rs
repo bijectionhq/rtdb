@@ -622,9 +622,25 @@ pub struct ColdReplacement {
     pub root: PlannedRoot,
     pub manifest: crate::ColdManifest,
     pub summary: crate::ColdManifestSummary,
+    /// The proof that no run holds a row which an erase after the oldest admission among them named, through the erase that the
+    /// manifest is settled through. Runs that were all admitted after that erase need none.
+    asked: Option<ColdEraseSettlement>,
 }
 
 impl ColdReplacement {
+    /// The erase through which every run was asked about each erase that followed its admission.
+    pub fn asked_through(&self) -> Option<Version> { self.asked.as_ref().map(ColdEraseSettlement::through) }
+
+    /// Refuses a proof that ends at another erase than the manifest is settled through, or that has a line at or before the
+    /// oldest admission among the runs: it was not made for these runs.
+    fn check_asked(asked: &ColdEraseSettlement, manifest: &crate::ColdManifest, settled: Version) -> Result<()> {
+        let oldest = manifest.oldest_admission().ok_or_else(|| missing("cold input admission"))?;
+        if asked.through != settled || asked.lines.first().is_none_or(|(position, _)| Version(*position) <= oldest) {
+            return Err(invalid_publication("A cold replacement's erases are those after its oldest input, through its settlement"));
+        }
+        Ok(())
+    }
+
     fn check_entry(run: &crate::ColdRunEntry) -> Result<()> {
         let source = run.source.as_ref().ok_or_else(|| missing("cold input descriptor"))?;
         let descriptor = publication::File::decode_descriptor_body(&source.descriptor)?;
@@ -650,7 +666,7 @@ impl ColdReplacement {
     }
 
     fn decode(cold: &publication::ColdReplacement, p: &Publication) -> Result<Self> {
-        let ReplacementFields { plan, planned } = fields::replacement(cold);
+        let ReplacementFields { plan, planned, asked } = fields::replacement(cold);
         let (database, table, root) = planned_at(&plan)?;
         let planned = planned.as_ref().ok_or_else(|| missing("cold erase basis"))?;
         let mut previous: Option<&[u8]> = None;
@@ -683,7 +699,9 @@ impl ColdReplacement {
         {
             return Err(invalid_publication("Cold replacement is not an exact retirement of its manifest inputs"));
         }
-        Ok(Self { database, table, root, manifest, summary })
+        let asked = asked.as_ref().map(ColdEraseSettlement::decode).transpose()?;
+        if let Some(asked) = &asked { Self::check_asked(asked, &manifest, summary.erase_settled_through)?; }
+        Ok(Self { database, table, root, manifest, summary, asked })
     }
 }
 
@@ -951,15 +969,17 @@ impl PublishRecord {
 
     /// The record of an offload: `inputs` leave the live files as they are, for the runs of the manifest of `plan`,
     /// which was made under the erase ledgers `planned`. It writes no file and reads no row, so it is the one record with inputs
-    /// that needs no [`KeptRows`].
+    /// that needs no [`KeptRows`]. An input older than the table's latest erase needs `asked`, the proof that it holds no row
+    /// which an erase since then named.
     pub fn offload(
         table_oid: u32, base: Lsn, inputs: &[ObjectName], plan: ColdPlan<'_>, planned: publication::PlannedMark,
+        asked: Option<&ColdEraseSettlement>,
     ) -> Result<Self> {
         Self::try_from(proto::Publication {
             table_oid: Some(table_oid),
             base: Some(base.0),
             inputs: inputs.iter().map(|name| (*name).into()).collect(),
-            cold_replacement: Some(fields::replacement_message(plan.row()?, planned)),
+            cold_replacement: Some(fields::replacement_message(plan.row()?, planned, asked.map(ColdEraseSettlement::encode))),
             ..Default::default()
         })
     }

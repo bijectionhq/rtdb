@@ -48,7 +48,7 @@ pub use cold_erasure::ErasureCoverage;
 use crate::compact::cold_tier::{
     ColdTierPolicy, publish_cold_manifest_offload, select_offloadable_cold_runs, table_cold_profile,
 };
-use crate::compact::offload_step::{Run, may_leave};
+use crate::compact::offload_step::{Run, answers_for, may_leave};
 #[cfg(test)]
 use crate::job::available_jobs_purging;
 use crate::failure::{RemovalBehind, RemovalState};
@@ -279,6 +279,16 @@ impl DerivedPublisher for Planned<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         self.writer.publish_job(&self.root, record, self.planned.clone()).await
     }
+}
+
+/// Runs that leave for the archive together.
+struct Picked {
+    runs: Vec<rtdb_catalog::ColdRunEntry>,
+    inputs: Vec<rtdb_value::object::ObjectName>,
+    /// The admission of the oldest input that predates the table's latest erase.
+    oldest: Option<rtdb_value::coord::Version>,
+    /// The proof that every erase since `oldest` was asked about the inputs.
+    asked: Option<rtdb_catalog::ColdEraseSettlement>,
 }
 
 impl DomainJobs {
@@ -589,24 +599,52 @@ impl DomainJobs {
             if table.schema.len().saturating_add(table.table.len()).saturating_add(ledger.0.len().saturating_mul(40)) > 256 * 1024 {
                 continue;
             }
-            if self.select_table_cold_offload(&head, table, policy, now, &hits, root.turn).await?.is_some() {
+            if self.select_table_cold_offload(db_id, &head, table, policy, now, &hits, root.turn).await?.is_some() {
                 requests.push(JobRequest::cold_offload(*db_id.as_bytes(), root, ledger.clone(), table.clone()));
             }
         }
         Ok(requests)
     }
 
+    /// The runs of `table` that leave for the archive ([`Self::pick_cold_offload`]), and the proof of the erases for the ones
+    /// that were admitted before the table's latest. The archive counts its runs as settled through that erase from the start, so
+    /// each erase since the admission of a file must have been asked about it. While one was not, or its answer cannot be read,
+    /// the older files stay and the others leave.
+    #[expect(clippy::too_many_arguments, reason = "the job's coordinates")]
+    async fn select_table_cold_offload(
+        &self, db_id: Uuid, head: &HeadState, table: &TableRef, policy: ColdTierPolicy, now: rtdb_value::timestamp::Timestamp,
+        hits: &UnitHits, turn: u64,
+    ) -> Result<Option<Picked>> {
+        let last = head.catalog().last_erase(table).unwrap_or(rtdb_value::coord::Version(0));
+        let supposed = Some((rtdb_value::coord::Version(0), last));
+        let Some(mut picked) = self.pick_cold_offload(head, table, policy, now, hits, turn, supposed).await? else { return Ok(None) };
+        let Some(oldest) = picked.oldest else { return Ok(Some(picked)) };
+        let lines = self.coverage.lines(self.store.as_ref(), self.domain.as_str(), db_id, table, oldest, last).await;
+        match lines.and_then(|lines| rtdb_catalog::ColdEraseSettlement::settle(last, lines)) {
+            Ok(Some(asked)) => {
+                picked.asked = Some(asked);
+                return Ok(Some(picked));
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(database = %db_id, %table, code = %error.code.name,
+                "The erases that older files wait for could not be read, so those files stay in the hot catalog"),
+        }
+        self.pick_cold_offload(head, table, policy, now, hits, turn, None).await
+    }
+
     /// Selects aged compacted cold Parquet runs of `table` in `head` ready to offload out of the hot
     /// `CatalogTrie` into an immutable [`rtdb_catalog::ColdManifest`], returning the cold run entries
-    /// and the exact catalog input object names retired from `BoundedCatalog`.
-    async fn select_table_cold_offload(
+    /// and the exact catalog input object names retired from `BoundedCatalog`. Each erase in `answered`, after the first
+    /// version and through the second, counts as asked about every file.
+    #[expect(clippy::too_many_arguments, reason = "the job's coordinates and what the erases answered")]
+    async fn pick_cold_offload(
         &self,
         head: &HeadState,
         table: &TableRef,
         policy: ColdTierPolicy,
         now: rtdb_value::timestamp::Timestamp,
-        hits: &UnitHits, turn: u64,
-    ) -> Result<Option<(Vec<rtdb_catalog::ColdRunEntry>, Vec<rtdb_value::object::ObjectName>)>> {
+        hits: &UnitHits, turn: u64, answered: Option<(rtdb_value::coord::Version, rtdb_value::coord::Version)>,
+    ) -> Result<Option<Picked>> {
         let catalog = head.catalog();
         if catalog.retirement(table).is_some() {
             return Ok(None);
@@ -628,6 +666,7 @@ impl DomainJobs {
         let mut manifest = rtdb_value::budget::ByteBudget::new(512 * 1024);
         let mut runs = Vec::new();
         let mut inputs = Vec::new();
+        let mut oldest: Option<rtdb_value::coord::Version> = None;
         for file in crate::job::planning_order(tries.files(), turn / 2) {
             let starts = file.descriptor.summary.as_ref().and_then(|summary| summary.metadata.as_ref())
                 .and_then(|metadata| metadata.temporal_metadata.as_ref()).and_then(|temporal| temporal.min_system_from);
@@ -636,6 +675,8 @@ impl DomainJobs {
                 // Warm Arrow IPC outputs keep their run index until they graduate.
                 warm: file.descriptor.run_index.is_some(),
                 tainted: file.tainted,
+                patched: file.is_patched(),
+                asked: answered.is_some_and(|(after, through)| answers_for(file.admitted.0, after.0, through.0, erase_settled_through.0)),
                 closed_unit: hits.get(&file.meta.object.name).is_some(),
                 dropped: hidden.is_some_and(|below| file.first < below),
                 masked: head.meta.inherited_file_cap(table, file.capped_at).is_some()
@@ -666,6 +707,7 @@ impl DomainJobs {
                 sections_view: None,
             });
             if !run.fits_offload(&mut manifest)? { continue; }
+            if file.tainted { oldest = Some(oldest.map_or(file.admitted, |oldest| oldest.min(file.admitted))); }
             inputs.push(file.meta.object.name);
             runs.push(run);
             // Alternate packing with a single-run attempt so a bad companion cannot
@@ -673,7 +715,7 @@ impl DomainJobs {
             if turn % 2 == 1 || runs.len() == rtdb_catalog::MAX_COLD_MANIFEST_RUNS { break; }
         }
         if runs.is_empty() { return Ok(None); }
-        Ok(Some((runs, inputs)))
+        Ok(Some(Picked { runs, inputs, oldest, asked: None }))
     }
 
     /// `db_id` and every database whose erase reaches it, from the ancestors `catalog`'s fold records and the declared
@@ -745,7 +787,8 @@ impl DomainJobs {
         let catalog = head.catalog();
         let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None); };
         let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await?;
-        let Some((runs, inputs)) = self.select_table_cold_offload(head, table, policy, now, &hits, request.root.turn).await? else {
+        let database = Uuid::from_bytes(request.database_id);
+        let Some(Picked { runs, inputs, asked, .. }) = self.select_table_cold_offload(database, head, table, policy, now, &hits, request.root.turn).await? else {
             return Ok(None);
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -769,7 +812,7 @@ impl DomainJobs {
             ledgers: request.ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger {
                 issuer: Some(issuer.to_vec()), newest: *newest,
             }).collect(),
-        })?;
+        }, asked.as_ref())?;
         Ok(Some(ColdOffloadRecord { publication }))
     }
 
@@ -1668,7 +1711,7 @@ mod tests {
             let raised = catalog2.with_head_image_with(&raised_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
             let raised = jobs.root_head(database, &raised).await?;
             let none = UnitHits::none();
-            let offered = jobs.select_table_cold_offload(&raised, &archive_table, ColdTierPolicy::default(), now, &none, 0).await?;
+            let offered = jobs.select_table_cold_offload(database, &raised, &archive_table, ColdTierPolicy::default(), now, &none, 0).await?;
             assert_eq!(offered.is_some(), leaves, "a floor raised to {time}");
         }
 

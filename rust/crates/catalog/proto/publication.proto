@@ -216,6 +216,10 @@ message Publication {
         optional string manifest_key = 7;
         optional bytes manifest = 8;
         optional PlannedMark planned = 9;
+        // Set where an input was admitted before the table's latest erase: that erase, and one proved line for each erase of the
+        // database's ledger that names the table and follows the oldest admission among the inputs. No input holds a row that one
+        // of them named, so the runs are settled through the latest one from the start.
+        optional ColdEraseSettlement asked = 10;
     }
     optional ColdReplacement cold_replacement = 14;
     // The successor of the manifest `manifest_key` of the table's cold archive, whose ordered bytes `manifest` it carries,

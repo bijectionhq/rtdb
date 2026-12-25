@@ -31,7 +31,7 @@ pub trait ErasureCoverage: Send + Sync {
     /// latest erase: each erase of `database`'s ledger at a position in `(after, through]` that names `table` (an erase
     /// whose entry retirement already collected owes no line: only a landed purge receipt retires it), and `through` itself, in increasing
     /// position order. Each carries the keeper-witnessed time the erase job's audit settled the erase with `database`
-    /// covered, or `None` while it has not. Refuses a ledger that lacks an entry in that range.
+    /// covered, or `None` while it has not. An offload asks the same for files admitted at `after` or later. Refuses a ledger that lacks an entry in that range.
     async fn lines(
         &self, store: &UnitStore, domain: &str, database: Uuid, table: &TableRef, after: Version, through: Version,
     ) -> Result<Vec<(u64, Option<Timestamp>)>>;

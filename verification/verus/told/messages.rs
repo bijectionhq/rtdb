@@ -455,7 +455,7 @@ pub mod folded {
         pub struct ColdReplacement {
             pub database: Option<Vec<u8>>, pub schema: Option<String>, pub table: Option<String>, pub root: Option<Vec<u8>>,
             pub through: Option<u64>, pub frontier: Option<u64>, pub manifest_key: Option<String>, pub manifest: Option<Vec<u8>>,
-            pub planned: Option<PlannedMark>,
+            pub planned: Option<PlannedMark>, pub asked: Option<ColdEraseSettlement>,
         }
         pub struct ColdSuccessor {
             pub database: Option<Vec<u8>>, pub schema: Option<String>, pub table: Option<String>, pub root: Option<Vec<u8>>,

@@ -359,6 +359,8 @@ rule PublishColdReplacement {
     requires: not cat.retired
         and replacement.table == cat.table
         and replacement.erase_settled_through == cat.last_erase
+        -- An input older than the latest erase leaves only with a proved line for each erase of the table since its admission.
+        and (for inp in replacement.inputs: cat.tries[inp].admitted >= cat.last_erase or replacement.asked_through == cat.last_erase)
         and replacement.inputs.non_empty
         and (for inp in replacement.inputs: cat.tries.contains(inp) and cat.tries[inp].state == live)
         and not cat.cold_manifests.contains(replacement.key)

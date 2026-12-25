@@ -4039,6 +4039,48 @@ pub(super) mod publication_tests {
         assert_eq!(count(&both).await, alone);
     }
 
+    /// Unrun. An erase that names no row of an aged file makes the file older than the table's latest erase. The file leaves for the
+    /// archive once the audit of that erase passed, and not before. The record names the erase, and the archive is settled through it.
+    #[tokio::test]
+    async fn an_aged_file_leaves_only_after_the_erase_that_followed_it_was_asked() {
+        use crate::pipeline::tests::erase;
+
+        const DAY: i64 = 86_400_000_000;
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+        cell.at(10 * DAY);
+        writer.apply_transaction(&put(1, 1, "v1")).await.unwrap();
+        cell.at(11 * DAY);
+        writer.apply_transaction(&put(2, 1, "v2")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        cell.at(40 * DAY);
+        writer.apply_transaction(&put(3, 2, "fresh")).await.unwrap();
+        cell.at(40 * DAY + 120_000_000);
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        compact_all(&cell, &mut writer).await;
+
+        cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        let last = writer.head().catalog().last_erase(&table()).expect("the erase is the table's latest");
+        let offered = async |writer: &WriterCore| {
+            let root = writer.flush_read().job_root().unwrap();
+            cell.jobs.cold_offload_requests(DATABASE, root).await.unwrap().into_iter()
+                .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table()))
+        };
+        assert!(offered(&writer).await.is_none(), "no audit of the erase passed yet");
+
+        rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+        let request = offered(&writer).await.expect("the erase was asked about the file");
+        let reply = cell.jobs.build_reply(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap();
+        let JobReply::ColdOffloaded(offload) = &reply else { panic!("an offload was asked for") };
+        assert_eq!(offload.publication.cold_replacement().unwrap().asked_through(), Some(last));
+        assert_eq!(writer.flush_writer().accept_job(&request, reply).await.unwrap(), Some(Decision::Applied));
+        let archive = writer.head().cold_archive(&table()).cloned().expect("the aged file is archived");
+        assert!(archive.manifests.iter().all(|manifest| manifest.erase_settled_through == last));
+    }
+
     /// A restore below an offloaded run rewrites no archive, so the archive still needs the restore's cap after every hot
     /// file was rewritten. The run holds the end of row 1's first version, which the restore undid.
     #[tokio::test]

@@ -3,9 +3,9 @@
 //! Without an end to this, neighbours of like size would merge again and again, until one file held all rows of its date. So a
 //! file that has reached the target size is full, and is merged with no neighbour again. A merge that deals its rows out by date
 //! ends an output that has reached the target, and begins another of that date. The erase itself takes its rows out of every
-//! file, of whatever size and form. What stays is that the catalog holds the file for older than the erase, and such a file does
-//! not leave for the cold archive. A merge ends that for a small file, and a full cold one is rewritten alone, if the erase
-//! patched it. Verus area `merge_target`.
+//! file, of whatever size and form. What stays is that the catalog holds the file for older than the erase, and such a file leaves
+//! for the cold archive only once every such erase answered that the file holds none of its rows (`offload_step`). A merge ends
+//! the wait of a small file that an erase patched, and a full cold one is rewritten alone. Verus area `merge_target`.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]

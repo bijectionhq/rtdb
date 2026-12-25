@@ -310,6 +310,11 @@ pub struct ColdManifest {
 }
 
 impl ColdManifest {
+    /// The version that the oldest of the runs was admitted at, where each run names its source.
+    pub fn oldest_admission(&self) -> Option<Version> {
+        self.entries.iter().map(|run| run.source.as_ref().map(|source| source.admitted)).min()?
+    }
+
     /// Constructs a canonical [`ColdManifest`], enforcing `1..=MAX_COLD_MANIFEST_RUNS`,
     /// per-entry invariants, canonical sort order, and unique `(trie_key, data_key)` pairs.
     pub fn new(mut entries: Vec<ColdRunEntry>) -> Result<Self> {

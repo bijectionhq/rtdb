@@ -364,7 +364,10 @@ impl TableCat {
     /// (`HeadState::check_cold_successor`).
     fn decide_files(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
         let p = record.publication();
-        let plan = rule::Plan { at, base: p.base_version(), witness: p.absorbs_erase };
+        // An offload rewrites no row. An input older than the latest erase leaves only with the proof that each erase since its
+        // admission was asked about it, and `ColdReplacement` holds that proof to be made for these inputs.
+        let witness = p.absorbs_erase.or_else(|| record.cold_replacement()?.asked_through());
+        let plan = rule::Plan { at, base: p.base_version(), witness };
         if let Some(cold) = record.cold_successor() {
             let settles = cold.erase_settlement().map(crate::ColdEraseSettlement::through);
             return self.told(rule::judge_successor(

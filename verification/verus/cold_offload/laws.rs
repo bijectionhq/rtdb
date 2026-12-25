@@ -1,4 +1,4 @@
-use crate::offload_step::{self, leaves, Run};
+use crate::offload_step::{self, leaves, within, Run};
 use vstd::prelude::*;
 
 verus! {
@@ -26,7 +26,7 @@ enum Rewrite {
 /// Whether the plans of today or of a later day can owe the rewrite.
 spec fn owed(rewrite: Rewrite, run: Run) -> bool {
     match rewrite {
-        Rewrite::Erase => run.tainted,
+        Rewrite::Erase => run.tainted && (run.patched || !run.asked),
         Rewrite::Purge => run.closed_unit,
         Rewrite::Drop => run.dropped,
         Rewrite::Materialize => run.masked,
@@ -42,6 +42,15 @@ fn no_owed_rewrite_leaves_the_plans(run: Run, Ghost(rewrite): Ghost<Rewrite>) ->
     ensures owed(rewrite, run) ==> !out,
 {
     offload_step::may_leave(run)
+}
+
+/// No file leaves with an erase that it was not asked about: each erase of the table since its admission lies in the answer.
+fn no_file_leaves_with_an_erase_unasked(run: Run, admitted: u64, after: u64, through: u64, last: u64, Ghost(erase): Ghost<u64>) -> (out: bool)
+    requires run.tainted == (admitted < last),
+    ensures out && admitted < erase <= last ==> within(erase, after, through) && !run.patched,
+{
+    let asked = offload_step::answers_for(admitted, after, through, last);
+    offload_step::may_leave(Run { asked, ..run })
 }
 
 /// A historical run that nothing owes leaves, so the hot catalog does not grow without an end.

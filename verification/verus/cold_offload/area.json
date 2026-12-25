@@ -9,7 +9,9 @@
   "required_functions": {
     "proof::offload_step::may_leave": "rust/crates/maintenance/src/compact/offload_step.rs",
     "proof::laws::no_owed_rewrite_leaves_the_plans": "verification/verus/cold_offload/laws.rs",
-    "proof::laws::a_run_that_nothing_owes_leaves": "verification/verus/cold_offload/laws.rs"
+    "proof::laws::a_run_that_nothing_owes_leaves": "verification/verus/cold_offload/laws.rs",
+    "proof::offload_step::answers_for": "rust/crates/maintenance/src/compact/offload_step.rs",
+    "proof::laws::no_file_leaves_with_an_erase_unasked": "verification/verus/cold_offload/laws.rs"
   },
   "controls": {
     "an_owed_run_leaves": {
@@ -85,8 +87,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
-          "replace": "let settled = !run.tainted && !run.dropped && !run.masked;"
+          "find": "let settled = clear && !run.closed_unit && !run.dropped && !run.masked;",
+          "replace": "let settled = clear && !run.dropped && !run.masked;"
         }
       ],
       "expect": [
@@ -102,7 +104,7 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
+          "find": "let settled = clear && !run.closed_unit && !run.dropped && !run.masked;",
           "replace": "let settled = !run.closed_unit && !run.dropped && !run.masked;"
         }
       ],
@@ -119,8 +121,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
-          "replace": "let settled = !run.tainted && !run.closed_unit && !run.masked;"
+          "find": "let settled = clear && !run.closed_unit && !run.dropped && !run.masked;",
+          "replace": "let settled = clear && !run.closed_unit && !run.masked;"
         }
       ],
       "expect": [
@@ -136,8 +138,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
-          "replace": "let settled = !run.tainted && !run.closed_unit && !run.dropped;"
+          "find": "let settled = clear && !run.closed_unit && !run.dropped && !run.masked;",
+          "replace": "let settled = clear && !run.closed_unit && !run.dropped;"
         }
       ],
       "expect": [
@@ -195,6 +197,74 @@
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
           "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unasked_erase_is_left_behind": {
+      "defect": "A file leaves although an erase since its admission was not asked about it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "!run.tainted || (run.asked && !run.patched);",
+          "replace": "!run.tainted || !run.patched;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_patched_file_leaves": {
+      "defect": "A file that an erase patched leaves before it is rewritten.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "!run.tainted || (run.asked && !run.patched);",
+          "replace": "!run.tainted || run.asked;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_erase_after_the_admission_is_missed": {
+      "defect": "An answer that begins after the admission of a file counts for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "admitted >= last || (after <= admitted && last <= through)",
+          "replace": "admitted >= last || last <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "answers_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_supposes_every_answer": {
+      "defect": "The law takes each erase as asked.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_offload/laws.rs",
+          "find": "Run { asked, ..run }",
+          "replace": "Run { asked: true, ..run }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_offload/laws.rs",
+          "function": "no_file_leaves_with_an_erase_unasked",
           "category": "postcondition not satisfied"
         }
       ]

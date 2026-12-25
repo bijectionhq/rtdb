@@ -888,7 +888,8 @@ const FULL_FILE_REWRITES_PER_PLAN: usize = 4;
 /// Pure planner for the cold files that no merge takes any more because they are full, and that an erase patched
 /// ([`rewritten_alone`]). Each is rewritten alone under the next epoch of its trie key and witnesses the erase. The new file has
 /// no patch, so a later erase makes it due only if it has rows there. Without this a patched full file would keep its taint, and
-/// a tainted file never leaves the hot catalog. A full file that no erase patched keeps its taint, and stays there.
+/// a patched file never leaves the hot catalog. A full file that no erase patched keeps its taint, and leaves once every erase
+/// since its admission answered that it holds none of its rows.
 #[expect(clippy::too_many_arguments, reason = "pure planner inputs mirror plan_receipt_reclamation_jobs")]
 pub(crate) fn plan_full_file_jobs(
     tries: &TableTries, base: Version, witness: Version, mask: Option<&Arc<LineageErasures>>,

@@ -64,6 +64,8 @@ pub(crate) struct ReplacementFields<'a> {
     pub(crate) plan: ColdPlanFields<'a>,
     /// The erase ledgers that the change was planned under.
     pub(crate) planned: &'a Option<PlannedMark>,
+    /// The erases that the runs were asked about.
+    pub(crate) asked: &'a Option<ColdEraseSettlement>,
 }
 
 /// A cold manifest that takes the place of the one that `plan` names.
@@ -171,25 +173,27 @@ pub(crate) fn planned_over(wire: Publication, bounds: Bounds) -> Publication {
     *out.plan.database == wire.database, *out.plan.schema == wire.schema, *out.plan.table == wire.table, *out.plan.root == wire.root,
     out.plan.through == position_told(wire.through), out.plan.frontier == version_told(wire.frontier),
     *out.plan.manifest_key == wire.manifest_key, *out.plan.manifest == wire.manifest, *out.planned == wire.planned,
+    *out.asked == wire.asked,
 ))]
 pub(crate) fn replacement(wire: &ColdReplacement) -> ReplacementFields<'_> {
-    let ColdReplacement { database, schema, table, root, through, frontier, manifest_key, manifest, planned } = wire;
+    let ColdReplacement { database, schema, table, root, through, frontier, manifest_key, manifest, planned, asked } = wire;
     let plan = ColdPlanFields {
         database, schema, table, root, through: position(*through), frontier: version(*frontier), manifest_key, manifest,
     };
-    ReplacementFields { plan, planned }
+    ReplacementFields { plan, planned, asked }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.database == Some(plan.database), out.schema == Some(plan.schema), out.table == Some(plan.table), out.root == Some(plan.root),
     out.through == Some(plan.through.0), out.frontier == Some(plan.frontier.0), out.manifest_key == Some(plan.manifest_key),
-    out.manifest == Some(plan.manifest), out.planned == Some(planned),
+    out.manifest == Some(plan.manifest), out.planned == Some(planned), out.asked == asked,
 ))]
-pub(crate) fn replacement_message(plan: ColdPlanRow, planned: PlannedMark) -> ColdReplacement {
+pub(crate) fn replacement_message(plan: ColdPlanRow, planned: PlannedMark, asked: Option<ColdEraseSettlement>) -> ColdReplacement {
     let ColdPlanRow { database, schema, table, root, through, frontier, manifest_key, manifest } = plan;
     ColdReplacement {
         database: Some(database), schema: Some(schema), table: Some(table), root: Some(root), through: Some(through.0),
         frontier: Some(frontier.0), manifest_key: Some(manifest_key), manifest: Some(manifest), planned: Some(planned),
+        asked,
     }
 }
 

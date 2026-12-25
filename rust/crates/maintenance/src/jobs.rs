@@ -916,7 +916,7 @@ use std::sync::Mutex;
         let planned = publication::PlannedMark {
             ledgers: vec![publication::PlannedLedger { issuer: Some(vec![1; 16]), newest: None }],
         };
-        let expected = ColdOffloadRecord { publication: PublishRecord::offload(1, Lsn(9), &[input_name], plan, planned).unwrap() };
+        let expected = ColdOffloadRecord { publication: PublishRecord::offload(1, Lsn(9), &[input_name], plan, planned, None).unwrap() };
         let mut wrong = cold_req.clone();
         wrong.root.digest = [3; 32];
         assert!(JobReply::ColdOffloaded(expected.clone()).check_request(&wrong).is_err());

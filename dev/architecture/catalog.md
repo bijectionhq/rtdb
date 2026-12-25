@@ -181,6 +181,7 @@ Each table retains only a compact `ColdArchiveRoot` of `ColdManifestSummary` rec
 The worker builds a candidate in `TrieCatalog`.
 The ordered `PublishRecord` binds the immutable name, canonical manifest bytes, database, table, planning root, base, frontier, inputs and ledger mark.
 The catalog checks each original descriptor and admission before retiring the exact input set.
+An input that was admitted before the table's latest erase leaves only with a proof in the record (`ColdReplacement::asked_through`): one proved line for each erase that names the table since the oldest admission, made as for a settlement of the archive. A file that an erase patched stays until its rewrite. While a line is owed, the older files stay and the others leave.
 The head fold adds the derived summary to the same successor, including SHA-256 over the canonical bytes.
 Only live admission consults the planning ledger and checks the immutable upload.
 Replay folds the ordered bytes even if storage later loses the manifest.
