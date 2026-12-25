@@ -1,0 +1,126 @@
+{
+  "summary": "What a probe of the interval index may leave out, and which postings a touched page selects.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/interests/intervals.rs",
+    "rust/crates/adapter-server/src/protocol/interests/witnesses.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::interval_step::all_end_before": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+    "proof::interval_step::reached": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+    "proof::interval_step::further": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+    "proof::interval_step::selects": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+    "proof::laws::a_skipped_part_holds_no_key": "verification/verus/interest_reach/laws.rs",
+    "proof::laws::a_node_is_found_by_its_keys": "verification/verus/interest_reach/laws.rs",
+    "proof::laws::the_kept_end_covers_both": "verification/verus/interest_reach/laws.rs",
+    "proof::laws::a_router_hides_no_place": "verification/verus/interest_reach/laws.rs"
+  },
+  "controls": {
+    "a_key_at_the_last_end_is_skipped": {
+      "defect": "A part of the index is skipped although one of its intervals ends at the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "find": "matches!(to_end, Some(Ordering::Greater))\n}\n\n/// What a probe",
+          "replace": "matches!(to_end, Some(Ordering::Greater | Ordering::Equal))\n}\n\n/// What a probe"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "function": "all_end_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_start_reaches_nothing": {
+      "defect": "An interval without a start is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "find": "None | Some(Ordering::Greater) => true, Some(Ordering::Less | Ordering::Equal) => false",
+          "replace": "Some(Ordering::Greater) => true, None | Some(Ordering::Less | Ordering::Equal) => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_is_exclusive": {
+      "defect": "An interval that ends at the key is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "find": "later && !matches!(to_end, Some(Ordering::Greater))",
+          "replace": "later && !matches!(to_end, Some(Ordering::Greater | Ordering::Equal))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_nearer_end_is_kept": {
+      "defect": "A node keeps the nearer of two ends, so the further interval is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "find": "Some(Ordering::Less) => Further::Child,",
+          "replace": "Some(Ordering::Less) => Further::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "function": "further",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_end_is_forgotten": {
+      "defect": "A node forgets that an interval below it is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "find": "None => Further::Open,",
+          "replace": "None => Further::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "function": "further",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_router_stands_for_a_place": {
+      "defect": "After the router of a table changed, a changed place no longer selects the witnesses of the whole table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "find": "Touch::Place => Selects { all: false, whole: !told.all && !told.whole, place",
+          "replace": "Touch::Place => Selects { all: false, whole: !told.all && !told.whole && !told.routed, place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/interval_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

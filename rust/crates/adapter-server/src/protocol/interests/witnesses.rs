@@ -9,7 +9,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::InterestId;
+use super::{InterestId, interval_step::{Selects, Told, Touch, selects}};
 
 mod premise;
 
@@ -150,29 +150,34 @@ impl Witnesses {
         let mut whole = BTreeSet::new();
         let mut routed = BTreeSet::new();
         for touch in activity.touches() {
+            let (FeedTouch::Table(table) | FeedTouch::Router(table, _) | FeedTouch::Place(table, _)) = touch;
+            let Some(watchers) = self.tables.get(table) else { continue; };
+            let told = Told { all: all.contains(table), whole: whole.contains(table), routed: routed.contains(table) };
             match touch {
-                FeedTouch::Table(table) => {
-                    if let Some(watchers) = self.tables.get(table) {
+                FeedTouch::Table(_) => {
+                    if selects(Touch::Definition, told).all {
                         all.insert(table);
                         ids.extend(watchers.all.keys().copied());
                     }
                 }
-                FeedTouch::Router(table, place) => {
-                    if all.contains(table) { continue; }
-                    let Some(watchers) = self.tables.get(table) else { continue; };
+                FeedTouch::Router(_, place) => {
+                    let selected: Selects = selects(Touch::Router, told);
                     let depends = |id: &&InterestId| watchers.all.get(*id) == Some(&true);
-                    if !whole.contains(table) && routed.insert(table) {
+                    if selected.whole {
+                        routed.insert(table);
                         ids.extend(watchers.whole.iter().filter(depends).copied());
                     }
-                    if let Some(matches) = watchers.places.get(place) {
+                    if selected.place && let Some(matches) = watchers.places.get(place) {
                         ids.extend(matches.iter().filter(depends).copied());
                     }
                 }
-                FeedTouch::Place(table, place) => {
-                    if all.contains(table) { continue; }
-                    let Some(watchers) = self.tables.get(table) else { continue; };
-                    if whole.insert(table) { ids.extend(&watchers.whole); }
-                    if let Some(matches) = watchers.places.get(place) { ids.extend(matches); }
+                FeedTouch::Place(_, place) => {
+                    let selected = selects(Touch::Place, told);
+                    if selected.whole {
+                        whole.insert(table);
+                        ids.extend(&watchers.whole);
+                    }
+                    if selected.place && let Some(matches) = watchers.places.get(place) { ids.extend(matches); }
                 }
             }
         }

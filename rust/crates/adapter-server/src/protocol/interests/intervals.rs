@@ -4,7 +4,7 @@ use std::{cmp::Ordering, collections::BTreeSet, sync::Arc};
 
 use rtdb_typed::filter::{Keyset, OrderKey};
 
-use super::InterestId;
+use super::{InterestId, interval_step::{Further, all_end_before, further, reached}};
 
 #[derive(Default)]
 pub(super) struct Intervals(Option<Box<Node>>);
@@ -102,26 +102,23 @@ impl Node {
     }
 
     fn probe(&self, order: &[OrderKey], key: &Keyset, ids: &mut BTreeSet<InterestId>) {
-        if self.max_through.as_ref().is_some_and(|end| Keyset::compare(order, key, end).is_gt()) {
-            return;
-        }
+        let to = |bound: &Option<Arc<Keyset>>| bound.as_ref().map(|bound| Keyset::compare(order, key, bound));
+        if all_end_before(to(&self.max_through)) { return; }
         if let Some(left) = &self.left { left.probe(order, key, ids); }
-        if self.bounds.after.as_ref().is_none_or(|start| Keyset::compare(order, key, start).is_gt()) {
-            if self.bounds.through.as_ref().is_none_or(|end| Keyset::compare(order, key, end).is_le()) {
-                ids.insert(self.id);
-            }
-            if let Some(right) = &self.right { right.probe(order, key, ids); }
-        }
+        let reached = reached(to(&self.bounds.after), to(&self.bounds.through));
+        if reached.here { ids.insert(self.id); }
+        if reached.later && let Some(right) = &self.right { right.probe(order, key, ids); }
     }
 
     fn update(&mut self, order: &[OrderKey]) {
         self.height = 1 + height(&self.left).max(height(&self.right));
         let mut end = self.bounds.through.as_ref();
         for child in [&self.left, &self.right].into_iter().flatten() {
-            match (end, child.max_through.as_ref()) {
-                (_, None) => end = None,
-                (Some(held), Some(child)) if Keyset::compare(order, held, child).is_lt() => end = Some(child),
-                _ => {}
+            let child = child.max_through.as_ref();
+            match further(end.zip(child).map(|(held, child)| Keyset::compare(order, held, child))) {
+                Further::Held => {}
+                Further::Child => end = child,
+                Further::Open => end = None,
             }
         }
         self.max_through = end.cloned();
