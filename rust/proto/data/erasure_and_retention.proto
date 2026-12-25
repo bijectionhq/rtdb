@@ -99,9 +99,14 @@ message EraseStatusRequest {
   bytes erasure = 2;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 3;
-  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
-  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
-  optional uint64 writer_epoch = 4;
+  // Required.
+  oneof bound {
+    // The writer epoch the call is bound to. It must match the current writer epoch: a retired epoch is refused Gone and
+    // any other mismatch WriterEpochStale.
+    uint64 writer_epoch = 4;
+    // The call stands under the database's own authority, whichever writer serves it. It wakes a suspended database.
+    Empty any_epoch = 5;
+  }
 }
 
 // One place the store or its operator manages erased bytes.

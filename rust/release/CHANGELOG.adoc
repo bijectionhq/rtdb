@@ -141,7 +141,7 @@ A field that was left out used to read as zero, and zero is a valid version, gen
 * "Everything" and "without a limit" are said by the sender, and silence is refused.
 `SubmitRequest.within` and `PublishRequest.within` are required, and `HistoryWindow` names both its ends (`start` and `end`, numbers 3 to 6; 1 and 2 are reserved). `HistoryWindow::open()` is the window of a write that may land at any time.
 `Retract.from` and `Retract.to` are required, with `ValidTimeBound.unbounded`. `ReactionEdit.Enroll.members` is required, with `every_place`. `ChangesOpen.until` is `through` or `live`, and `SealedChangesRequest.until` is `through` or `terminal`.
-`HandoffRequest.predecessor` is `from_epoch` or `current`. Until now a handoff that lost its epoch handed off whichever one was current.
+`EraseStatusRequest.bound` and `PublicationTarget.bound` are `writer_epoch` or `any_epoch`. `HandoffRequest.predecessor` is `from_epoch` or `current`. Until now a handoff that lost its epoch handed off whichever one was current.
 * `CreateRequest.class` and the `mode` of a fork, a restore and a terminal seal are required. `DATABASE_CLASS_DATA` and `LIFECYCLE_MODE_ORDER` have the number 2, and 0 is `UNSPECIFIED`, which is refused.
 * `UnitBindingRef.must_exist` and `UnitBindingRef.attach_only` have presence and are required. An `EpochMismatch` whose cut is above 0 says the time of that cut.
 

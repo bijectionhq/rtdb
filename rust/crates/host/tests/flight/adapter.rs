@@ -2316,7 +2316,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     async fn status(client: &mut Data, erasure: &Bytes) -> erase_status_reply::Outcome {
         let request = client.request(proto::EraseStatusRequest {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), erasure: erasure.clone(), writer_epoch: None,
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), erasure: erasure.clone(),
+            bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
         });
         client.client.erase_status(request).await.unwrap().into_inner().outcome.unwrap()
     }
@@ -2657,7 +2658,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
 
         let target = proto::PublicationTarget {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)),
             publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }),
             expected_incarnation: None,
         };
@@ -2728,7 +2729,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
+            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
             expected_incarnation: None,
         };
         let candidate = puts(13, &[row_at(b"0", b"already occupied by another row")]);
@@ -2785,7 +2786,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         })], vec![]);
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }), expected_incarnation: None,
+            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }), expected_incarnation: None,
         };
         let part = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"global"),
@@ -2876,7 +2877,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(publication_count(&running.server, None).await, 0);
 
         let target = |retry| proto::PublicationTarget {
-            database: "tenant".into(), database_id: database_id.clone(), writer_epoch: Some(epoch),
+            database: "tenant".into(), database_id: database_id.clone(), bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)),
             publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }), expected_incarnation: None,
         };
         let stage = |retry, part| proto::AdmitPublicationPartRequest {
@@ -3035,7 +3036,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let target = |key| proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
+            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
             expected_incarnation: None,
         };
         let stage = |publication, name: &'static [u8], row: Row| proto::AdmitPublicationPartRequest {
@@ -3297,7 +3298,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }), expected_incarnation: None,
+            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }), expected_incarnation: None,
         };
         let definitions = definition();
         let data = typed_rows::encode(&definitions, &[row(b"b", &kept_unit)], None).unwrap();
@@ -3826,7 +3827,7 @@ async fn a_publish_refused_before_the_receipt_lookup_leaves_its_key_unsettled() 
     let target = proto::PublicationTarget {
         database: "tenant".into(),
         database_id: running.database_id("tenant").to_vec().into(),
-        writer_epoch: Some(running.seat("tenant").handle().adapter_writer().await.unwrap().epoch),
+        bound: Some(proto::publication_target::Bound::WriterEpoch(running.seat("tenant").handle().adapter_writer().await.unwrap().epoch)),
         publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }),
         expected_incarnation: None,
     };
@@ -3971,7 +3972,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
     let epoch = fixture.seat.handle().adapter_writer().await.unwrap().epoch;
     let target = |key| proto::PublicationTarget {
         database: "tenant".into(), database_id: Bytes::from_static(&TENANT.0),
-        writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }), expected_incarnation: None,
+        bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }), expected_incarnation: None,
     };
     let request = fixture.request(proto::AdmitPublicationPartRequest {
         target: Some(target(1)),

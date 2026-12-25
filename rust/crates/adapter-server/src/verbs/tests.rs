@@ -2950,6 +2950,7 @@ fn erase_status_request(erasure: &'static [u8]) -> proto::EraseStatusRequest {
     proto::EraseStatusRequest {
         database_id: Bytes::from_static(&DATABASE),
         erasure: Bytes::from_static(erasure),
+        bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
         ..Default::default()
     }
 }

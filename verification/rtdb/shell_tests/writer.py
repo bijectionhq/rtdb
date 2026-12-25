@@ -3755,9 +3755,9 @@ class WriterShellTests(ShellCase):
              "match self.writer(&admitted, &name, writer_epoch, WriterVerb::Submit { writes: false }).await? {"),
             # or an erase status bound to a writer epoch wakes for erasure, or one under the database's own authority
             # does not.
-            ("verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },",
+            ("verb: WriterVerb::EraseStatus { at_epoch: decoded.writer_epoch.is_some() },",
              "verb: WriterVerb::EraseStatus { at_epoch: false },"),
-            ("verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },",
+            ("verb: WriterVerb::EraseStatus { at_epoch: decoded.writer_epoch.is_some() },",
              "verb: WriterVerb::EraseStatus { at_epoch: true },"),
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
             ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",

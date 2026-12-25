@@ -440,8 +440,11 @@ impl TryFrom<&proto::HandoffRequest> for DecodedHandoff {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct DecodedEraseStatus {
     pub database: DatabaseId,
+    /// None only where the sender said that the call is bound to no writer epoch.
+    pub writer_epoch: Option<u64>,
     pub operation: Option<(Version, u32)>,
 }
 
@@ -452,7 +455,13 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
         let database = database(&request.database_id)?;
         let erasure = rtdb_typed::submit::erasure_bytes(&request.erasure)
             .ok_or_else(|| invalid_request_status("an erasure id is 16 bytes"))?;
-        Ok(Self { database, operation: rtdb_typed::submit::erasure_of(erasure) })
+        use proto::erase_status_request::Bound;
+        let told = request.bound.as_ref().map(|bound| match bound {
+            Bound::WriterEpoch(epoch) => Reach::To(*epoch),
+            Bound::AnyEpoch(_) => Reach::Everything,
+        });
+        let writer_epoch = limit_of("erase_status.bound", told).map_err(field_refused)?;
+        Ok(Self { database, writer_epoch, operation: rtdb_typed::submit::erasure_of(erasure) })
     }
 }
 
@@ -1328,6 +1337,8 @@ mod tests {
             database_id: Bytes::from_static(&[6; 16]), erasure: Bytes::copy_from_slice(&erasure),
             ..Default::default()
         };
+        assert!(DecodedEraseStatus::try_from(&request).is_err(), "a request that says nothing of the writer");
+        request.bound = Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {}));
         let decoded = DecodedEraseStatus::try_from(&request).unwrap();
         assert_eq!(decoded.database, DatabaseId([6; 16]));
         assert_eq!(decoded.operation, Some((Version(12), 7)));

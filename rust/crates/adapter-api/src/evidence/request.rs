@@ -53,7 +53,7 @@ pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
             expected_incarnation: target.expected_incarnation.clone(),
             publication_identity: target.publication_identity.clone(),
             database: Default::default(),
-            writer_epoch: Default::default(),
+            bound: Default::default(),
         }),
         manifest: request.manifest.clone(),
         within: request.within,
@@ -127,14 +127,14 @@ mod tests {
     fn a_publish_digest_changes_with_the_write_and_not_with_the_attempt() {
         let request = proto::PublishRequest {
             target: Some(proto::PublicationTarget {
-                database: "app".into(), writer_epoch: Some(2), database_id: Bytes::from_static(&[1; 16]), ..Default::default()
+                database: "app".into(), bound: Some(proto::publication_target::Bound::WriterEpoch(2)), database_id: Bytes::from_static(&[1; 16]), ..Default::default()
             }),
             manifest: Bytes::from_static(&[2; 32]), within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let digest = publish_digest(&request);
         let attempts: [fn(&mut proto::PublishRequest); 5] = [
             |request| request.target.as_mut().unwrap().database = "renamed".into(),
-            |request| request.target.as_mut().unwrap().writer_epoch = Some(3),
+            |request| request.target.as_mut().unwrap().bound = Some(proto::publication_target::Bound::WriterEpoch(3)),
             |request| request.dedicated_turn = Some(Default::default()),
             |request| request.reserve_dedicated_turn_before_micros = Some(4),
             |request| request.generation_lease = Bytes::from_static(b"lease"),

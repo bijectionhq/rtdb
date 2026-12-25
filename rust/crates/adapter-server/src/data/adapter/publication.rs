@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::{status::invalid_request_status, told::reach::{Reach, limit_of}};
 use rtdb_auth::{RightSet, WritePath, WriteUse};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartKey, PublicationId, StageLease}};
@@ -30,6 +30,7 @@ use crate::protocol::{
 
 pub(in crate::data) struct PublicationTarget {
     pub(in crate::data) name: String,
+    /// None only where the sender said that the call is for whichever writer serves.
     pub(in crate::data) writer_epoch: Option<u64>,
     database: DatabaseId,
     key: RetryIdentity,
@@ -43,9 +44,14 @@ pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Resu
     let key = fields::retry_identity(target.publication_identity.as_ref())?;
     let expected_incarnation = target.expected_incarnation.as_deref()
         .map(rtdb_adapter_api::typed::fences::incarnation).transpose()?;
+    let told = target.bound.as_ref().map(|bound| match bound {
+        proto::publication_target::Bound::WriterEpoch(epoch) => Reach::To(*epoch),
+        proto::publication_target::Bound::AnyEpoch(_) => Reach::Everything,
+    });
+    let writer_epoch = limit_of("publication_target.bound", told).map_err(rtdb_adapter_api::status::field_refused)?;
     Ok(PublicationTarget {
         name: target.database.clone(),
-        writer_epoch: target.writer_epoch,
+        writer_epoch,
         database,
         key,
         expected_incarnation,
@@ -364,7 +370,7 @@ mod tests {
         let database = DatabaseId([6; 16]);
         let key = RetryIdentity::perpetual([7; 16]).unwrap();
         let mut wire = proto::PublicationTarget {
-            database: "orders".into(), database_id: to_wire(database), writer_epoch: Some(12),
+            database: "orders".into(), database_id: to_wire(database), bound: Some(proto::publication_target::Bound::WriterEpoch(12)),
             publication_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&key)),
             expected_incarnation: None,
         };
@@ -382,6 +388,10 @@ mod tests {
         wire.database_id = Bytes::from_static(&[6; 15]);
         assert!(target(&Some(wire.clone())).is_err());
         wire.database_id = to_wire(database);
+        assert_eq!(target(&Some(proto::PublicationTarget {
+            bound: Some(proto::publication_target::Bound::AnyEpoch(proto::Empty {})), ..wire.clone()
+        })).unwrap().writer_epoch, None);
+        assert!(target(&Some(proto::PublicationTarget { bound: None, ..wire.clone() })).is_err(), "silence names no writer");
         wire.publication_identity = None;
         assert!(target(&Some(wire)).is_err());
     }

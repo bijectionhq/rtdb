@@ -1974,16 +1974,16 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
         request.admitted.principal().require_erasure(&body.database).map_err(pre)?;
+        let decoded = DecodedEraseStatus::try_from(body)?;
         let route = WriterRoute {
-            verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },
-            name: body.database.clone(), epoch: body.writer_epoch,
+            verb: WriterVerb::EraseStatus { at_epoch: decoded.writer_epoch.is_some() },
+            name: body.database.clone(), epoch: decoded.writer_epoch,
         };
         self.unary_writer_write(
             request, route,
-            move |call, body, _, _| async move {
+            move |call, _, _, _| async move {
                 let bound = call.database_id();
-                let request = DecodedEraseStatus::try_from(&body)?;
-                verbs::erase_status(bound, request, |request| call.erase_status(request)).await
+                verbs::erase_status(bound, decoded, |request| call.erase_status(request)).await
             },
             |mut client, request| async move { client.erase_status(request).await },
         ).await
