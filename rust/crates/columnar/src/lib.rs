@@ -8,10 +8,12 @@
 pub mod builders;
 mod cell;
 mod client_input;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod column_type;
 pub mod conform;
 mod decimal;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared_places;
 pub mod documents;
 mod entity_id;
@@ -25,32 +27,46 @@ pub mod kernel;
 mod hash;
 pub mod memory;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod picks;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_ranges;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod one_type;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_window;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page;
 pub mod parts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unnest_runs;
 mod read_allocation;
 mod read_check;
 mod rows_only;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod run_ends;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod run_slice;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scalar_table;
 mod raw_cell;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe_rows;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_runs;
 pub mod arguments;
 mod schema;
 mod text;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod union_places;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod union_legs;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod under_null;
 mod values;
 mod values_funded;

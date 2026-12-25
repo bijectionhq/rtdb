@@ -369,7 +369,8 @@ impl ProbeRows {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl ProbeRows {
     /// The memory of one run.
     pub const RUN_BYTES: usize = RowRuns::<usize>::RUN_BYTES;

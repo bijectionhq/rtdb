@@ -6,6 +6,7 @@ use crate::ordered::{StructFields, OrderedSet};
 pub mod decimal_join;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_unit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scalar_type;
 
 pub use scalar_type::{IntervalUnit, ScalarType};

@@ -24,6 +24,9 @@ use super::{Instant, PutRow, Term};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod live_items;
+use live_items::{all_live, every_item};
 use placed::placed;
 
 /// Metadata key marking columns whose Arrow data type alone does not distinguish their RTDB type.
@@ -321,7 +324,7 @@ pub fn row_units(units: &ListArray, index: usize) -> Result<BTreeSet<Vec<u8>>, &
 /// Every item of an array that has no null.
 fn items_of(items: &BinaryArray) -> Result<Vec<&[u8]>, &'static str> {
     let rows = texts(items, 0..items.len()).map_err(|_| "typed units are not binary")?;
-    (0..items.len()).map(|at| rows.get(at).flatten().ok_or("a typed list contains a null item")).collect()
+    every_item(rows).ok_or("a typed list contains a null item")
 }
 
 /// The bytes of a row that is no null.
@@ -528,8 +531,7 @@ fn vector_items(array: &dyn Array, index: usize, dims: u16) -> Result<&[f32], &'
     if list.value_length() != i32::from(dims) { return Err(mismatch); }
     let items = list.values().as_any().downcast_ref::<Float32Array>().ok_or(mismatch)?;
     let span = fixed_span(index, usize::from(dims), items.len()).ok_or(mismatch)?;
-    let rows = page(items).ok().and_then(|items| items.slice(span.start, span.end)).ok_or(mismatch)?;
-    if items.null_count() != 0 && !(0..rows.len()).all(|at| rows.get(at).flatten().is_some()) { return Err(mismatch); }
+    if !all_live(page(items).map_err(|_| mismatch)?, span.start, span.end) { return Err(mismatch); }
     items.values().get(span).ok_or(mismatch)
 }
 

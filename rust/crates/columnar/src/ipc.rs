@@ -16,7 +16,9 @@ use crate::funded::{
 };
 
 pub mod framing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod message_frame;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod message_place;
 
 /// Funded [`BufferAllocator`] for `arrow-ipc` decoding.

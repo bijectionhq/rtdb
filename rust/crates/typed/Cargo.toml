@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
+verus = ["rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-array.workspace = true
