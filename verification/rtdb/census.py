@@ -621,7 +621,8 @@ def read_premises(text: str, items: list[dict] = ()) -> dict | None:
     """What a file says of the types that its contracts hold for."""
     code = blank(text)
     return premises.read(code, item_end, [(i["at"], i["line"], i["name"], attributes_before(code, i["at"])[1])
-                                          for i in items if i["kind"] == "fn" and i["contract"] and not i["test"]])
+                                          for i in items if i["kind"] == "fn" and i["contract"] and not i["test"]],
+                         [(i["at"], item_end(code, i["at"])[1]) for i in items if i["kind"] == "fn" and i["test"]])
 
 
 # ---------------------------------------------------------------- repository model
@@ -1129,9 +1130,11 @@ def take_census(repo: Repo):
             holders[directory] = [key for key in gate_keys(directory) if key in gated_files]
         return next((gated_files[key] for key in holders[directory]), None)
 
+    told = {path: said for path in files if (said := sources.part(path, PREMISES))}
+    ungiven = premises.ungiven({path: said for path, said in told.items() if not path_is_test(path) and gate_of(path) != "test"},
+                               repo.crate_of)
     unmet = premises.unmet(
-        repo.root, HERE / premises.LAWS, repo.scope.get("verus_areas", []), repo.scope.get("in_place_controls"),
-        {path: said for path in files if (said := sources.part(path, PREMISES))}, repo.crate_of,
+        repo.root, HERE / premises.LAWS, repo.scope.get("verus_areas", []), repo.scope.get("in_place_controls"), told, repo.crate_of,
         lambda path: read_premises((repo.root / path).read_text()) if (repo.root / path).is_file() else None, repo.drifted)
 
     rows = []
@@ -1204,6 +1207,8 @@ def take_census(repo: Repo):
             reviewed = None
             if status in ("verified", "linked") and (path, item["line"], name) in unmet:
                 status, basis = HELD_OPEN, premises.UNMET
+            elif status in ("verified", "linked") and (path, item["line"], name) in ungiven:
+                status, basis = HELD_OPEN, premises.UNGIVEN
             shut = (gates.of_item(path, item["line"], name)
                     if key in marked and item["kind"] == "fn" and status != "out-of-scope" else [])
             if shut:
@@ -1360,6 +1365,7 @@ def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
             f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}; {order_board(rows)}; "
             f"{ASSUMED_OWN} {assumed(rows)}; "
             f"contracts for types that no law names {sum(r['basis'] == premises.UNMET for r in rows)}; "
+            f"contracts on arguments that not every caller gives {sum(r['basis'] == premises.UNGIVEN for r in rows)}; "
             f"in-place contracts that no run names {sum(r['basis'] == UNNAMED_IN_PLACE for r in rows)}, "
             f"named by a run of older source {outdated}"
             + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"

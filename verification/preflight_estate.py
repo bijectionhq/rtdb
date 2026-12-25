@@ -7,6 +7,7 @@
     gate         a file with contracts lacks a line that Cargo Verus needs, in a crate that it checks whole
     plan-rule    a rewrite of a query plan has no row in `plan_rules.tsv`, or its contract or law is not there
     fold         a commit that is not pushed yet changes code of the fold, raises no `FOLD_ENCODER` and doesn't say why
+    ungiven      (advice) a new contract asks something of an argument that only Verus sees, and a shipped caller gives none
     source       a manifest or lock file of the product names Verus, so that every clean machine would clone it
 
 Each rule calls the checker that owns it, so none is stated twice. The rest stays with those checkers:
@@ -89,7 +90,7 @@ class Repository(Estate):
         "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
     )
     ghost_reviews = "verification/ghost_cfg.tsv"
-    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census", "plan_rules", "fold")
+    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census", "plan_rules", "fold", "ungiven")
 
     def census(self, files):
         return census_findings("verification/rtdb", reader(self.root))
@@ -293,6 +294,13 @@ class Repository(Estate):
                     found.append(Finding(file, 1, "fold", f"{f'commit {new[:10]}' if new else 'an edit without a commit'} changes the fold: "
                                          "raise `FOLD_ENCODER`, or write `Fold: unchanged, <reason>` in the commit message"))
         return found
+
+    def ungiven(self, files):
+        """New contracts that rest on an argument which only Verus sees and which a shipped caller leaves out."""
+        census = self.owner("census")
+        return [Finding(path, line, "ungiven", f"the contract of `{name}` asks something of an argument that only Verus sees, and a shipped "
+                        "call leaves it out: it counts as open. Speak of what the function that ships gets, or verify the callers")
+                for path, line, name in census.premises.fresh(self.root, lambda text: census.read_premises(text, census.scan(text)["items"]))]
 
     def plan_rules(self, files):
         """Each rewrite of a query plan stands in one row of `plan_rules.tsv`, beside the function whose contract says which

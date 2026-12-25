@@ -13,6 +13,10 @@ since the text of a call does not say its types.
 A premise is found by its words: vstd's `obeys_...` about a type parameter, or a specification `lawful` of one with a
 trait bound, both also through the specifications that a contract names. Not found is a premise on what a closure
 answers, and one in the contract of a trait.
+
+A contract can also ask something of an argument that only Verus sees: `with Ghost(x)`, or a parameter under
+`cfg(verus_keep_ghost)`. The function that ships has no such argument, so a caller that Verus doesn't read is told by nobody
+what it owes. Such a function counts as open until every shipped call that is surely one of it gives the argument.
 """
 
 from __future__ import annotations
@@ -20,16 +24,26 @@ from __future__ import annotations
 import csv
 import json
 import re
+import subprocess
 from collections import defaultdict
 from pathlib import Path
 
 LAWS = "census-premises.tsv"
+UNGIVEN = "its contract asks something of an argument that no shipped caller gives, or not every one"
 UNMET = "its contract holds for lawful types only, and no law names those that ship"
 WORD = re.compile(r"\b(obeys_(?:eq|cmp|partial_cmp|concrete_eq|deep_eq|key_model|clone)\w*)\b")
 SPEC = re.compile(r"\b(spec|proof)\s+fn\s+(\w+)\s*")
 IMPL = re.compile(r"\bimpl\s*(?=<)")
 CALL = re.compile(r"\b(\w+)\s*(?:::\s*<[^;{}()]*>)?\s*\(")
 USE = re.compile(r"\buse\b[^;]*;")
+GHOST = r"(?:\w+\s*::\s*)*(?:Ghost|Tracked)"
+WITH = re.compile(rf"\b(?:Ghost|Tracked)\s*\(\s*(?:mut\s+)?(\w+)\s*\)\s*:")
+UNDER = re.compile(rf"#\s*\[\s*cfg\s*\(\s*verus_keep_ghost\s*\)\s*\]\s*(\w+)\s*:\s*{GHOST}\b")
+CLAUSE = re.compile(r"\b(requires|ensures|decreases|returns|opens_invariants|no_unwind)\b")
+GIVES = re.compile(r"\bproof_with!\s*[({\[]|\bverus_spec\s*\(\s*(?:\w+\s*=>\s*)?with\b")
+GIVEN = re.compile(rf"verus_keep_ghost|\b{GHOST}\s*\(")
+CALLED = re.compile(r"(?<![\w.])(?:(\w+)\s*::\s*)?([a-z_]\w*)\s*(?:::\s*<[^;(){}]{0,80}>\s*)?\(")
+METHOD = re.compile(r"\.\s*([a-z_]\w*)\s*(?:::\s*<[^;(){}]{0,80}>\s*)?\(")
 # What an order that obeys all of vstd's laws gives besides.
 STRONGER = {"obeys_cmp": {"obeys_cmp_spec", "obeys_partial_cmp_spec", "obeys_eq_spec", "obeys_cmp_ord", "obeys_cmp_partial_ord",
                           "obeys_eq_spec_properties", "obeys_partial_cmp_spec_properties"}}
@@ -89,10 +103,9 @@ def called(path: str) -> str:
     return here.parent.name if here.stem in ("mod", "lib", "main") else here.stem
 
 
-def read(code: str, item_end, functions) -> dict | None:
-    """What a file says of premises. `functions` are the (position, line, name, attributes) of those with a contract."""
-    if "obeys_" not in code and "ensures" not in code and "requires" not in code:
-        return None
+def read(code: str, item_end, functions, tests=()) -> dict | None:
+    """What a file says of premises. `functions` are the (position, line, name, attributes) of those with a contract, and
+    `tests` the spans of code that ships in no build."""
     around = []
     for m in IMPL.finditer(code):
         brace, end = item_end(code, m.end())
@@ -109,19 +122,113 @@ def read(code: str, item_end, functions) -> dict | None:
             specs[m[2]] = ({**outer(m.start()), **parameters(code, m.end())}, code[brace:end] if brace >= 0 else "")
         else:
             laws[m[2]] = (bool(parameters(code, m.end())), code[m.end():brace if brace >= 0 else end])
-    contracts = {}
+    contracts, verus_only = {}, []
     for at, line, name, attrs in functions:
         signature = re.compile(r"\bfn\s+\w+\s*").match(code, at)
         brace, end = item_end(code, signature.end())
+        told = code[signature.end():brace if brace >= 0 else end]
+        if asked_of_verus(attrs, told):
+            verus_only.append((line, name, not re.search(r"^[^(]*\(\s*(?:&\s*(?:'\w+\s+)?)?(?:mut\s+)?self\b", told[generics_end(told, 0) if told[:1] == "<" else 0:])))
         if types := {**outer(at), **parameters(code, signature.end())}:
-            contracts[line, name] = (types, attrs + " " + code[signature.end():brace if brace >= 0 else end])
+            contracts[line, name] = (types, attrs + " " + told)
     used = defaultdict(set)
     for use in USE.findall(code):
         imported(use[3:-1], "", used)
     for module, name in re.findall(r"\b(\w+)\s*::\s*(\w+)", code):
         used[name].add(module)
     used = {name: frozenset(modules) for name, modules in used.items()}
-    return {"specs": specs, "laws": laws, "contracts": contracts, "used": used} if specs or laws or contracts else None
+    return {"specs": specs, "laws": laws, "contracts": contracts, "used": used, "verus_only": verus_only, "calls": calls(code, tests)}
+
+
+def asked_of_verus(attrs: str, signature: str) -> list[str]:
+    """The arguments of a function that only Verus sees and that its `requires` names."""
+    first = CLAUSE.search(attrs)
+    names = [*(WITH.findall(attrs[:first.start()]) if first else ()), *UNDER.findall(signature)]
+    asked, at = "", None
+    for clause in [*CLAUSE.finditer(attrs), None]:
+        if at is not None:
+            asked += attrs[at:clause.start() if clause else len(attrs)]
+        at = clause.end() if clause and clause[1] == "requires" else None
+    return [name for name in names if re.search(rf"\b{name}\b", asked)]
+
+
+def closing(code: str, at: int) -> int:
+    """The end of the bracket that opens at `at`."""
+    depth = 0
+    for i in range(at, len(code)):
+        depth += (code[i] in "([{") - (code[i] in ")]}")
+        if not depth:
+            return i + 1
+    return len(code)
+
+
+def calls(code: str, tests: list[tuple[int, int]]) -> dict:
+    """The names that are called with an argument that only Verus sees, the (module, name) called without one, and the names
+    of the functions of the file."""
+    gave, plain = set(), set()
+    # `proof_with!` and an attribute give the argument to a call of the statement that follows.
+    spans = []
+    for m in GIVES.finditer(code):
+        start = closing(code, m.end() - 1) if code[m.end() - 1] in "({[" else closing(code, code.index("(", m.start()))
+        end = code.find(";", start)
+        spans.append((start, end if end >= 0 else len(code)))
+    for pattern in (CALLED, METHOD):
+        for m in pattern.finditer(code):
+            if any(a <= m.start() < b for a, b in tests) or re.search(r"\bfn\s*$", code[max(0, m.start() - 8):m.start()]):
+                continue
+            module, name = m.groups() if pattern is CALLED else (None, m[1])
+            if any(a <= m.start() < b for a, b in spans) or GIVEN.search(code, m.end(), closing(code, m.end() - 1)):
+                gave.add(name)
+            elif pattern is CALLED:
+                plain.add((module or "", name))
+    own = frozenset(re.findall(r"\bfn\s+(\w+)", code))
+    return {"gave": frozenset(gave), "plain": frozenset(plain), "own": own}
+
+
+def ungiven(files: dict[str, dict], crate_of) -> set[tuple[str, int, str]]:
+    """The (path, line, name) of each function whose contract asks something of an argument that only Verus sees, which no
+    shipped call gives, or which one that is surely a call of it leaves out. A call is surely one of it when it names the
+    function's module, or stands bare in the same file, or beside an import from that module where no function of the file has the name."""
+    gave = set().union(*(said["calls"]["gave"] for said in files.values()))
+    found = set()
+    for path, said in files.items():
+        here = called(path)
+        for line, name, free in said["verus_only"]:
+            if name in gave and not (free and any(
+                    crate_of(at) == crate_of(path) and ((here, name) in other["calls"]["plain"] or ("", name) in other["calls"]["plain"]
+                                                        and (at == path or here in other["used"].get(name, ()) and name not in other["calls"]["own"]))
+                    for at, other in files.items())):
+                continue
+            found.add((path, line, name))
+    return found
+
+
+def fresh(root: Path, read_file) -> list[tuple[str, int, str]]:
+    """The functions of `ungiven` whose premise no pushed commit holds. `read_file` is `read` of a file's text. Only the crates
+    of the changed files are read, so a call from another crate is not seen."""
+    def git(*arguments: str) -> str:
+        return subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True, check=False).stdout
+
+    def content(path: str) -> str:
+        return (root / path).read_text(encoding="utf-8") if (root / path).is_file() else ""
+
+    commits = git("rev-list", "--no-merges", "HEAD", "--not", "--remotes").split()
+    base = f"{commits[-1]}^" if commits else "HEAD"
+    changed = git("diff", "--name-only", "--no-renames", "-z", base, "--", "*.rs").split("\0")
+    changed += git("ls-files", "-z", "--others", "--exclude-standard", "--", "*.rs").split("\0")
+    new = {}
+    for path in filter(None, changed):
+        if "/src/" in path and ((text := content(path)) and ("Ghost" in text or "Tracked" in text)):
+            before = git("show", f"{base}:{path}")
+            old = {name for _, name, _ in read_file(before)["verus_only"]} if before else set()
+            if names := {name for _, name, _ in read_file(text)["verus_only"]} - old:
+                new[path] = names
+    found = []
+    for crate in {path.partition("/src/")[0] for path in new}:
+        files = {path: read_file(text) for path in git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", f"{crate}/src").split("\0")
+                 if path.endswith(".rs") and not re.search(r"(?:^|/)tests(?:/|\.rs$)|_tests\.rs$", path) and (text := content(path))}
+        found += [(path, line, name) for path, line, name in ungiven(files, lambda path: crate) if name in new.get(path, ())]
+    return sorted(found)
 
 
 class Premises:

@@ -48,7 +48,7 @@ import time
 import traceback
 
 HERE = Path(__file__).resolve().parent
-ADVICE = {"fuel"}
+ADVICE = {"fuel", "ungiven"}
 
 
 @dataclass(frozen=True, order=True)

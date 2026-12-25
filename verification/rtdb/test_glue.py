@@ -1235,6 +1235,39 @@ class LawfulTypes(unittest.TestCase):
         self.assertIn("no contract there", "".join(self.unmet("src/lib.rs\tfree\tkeys::keys_stand\tKey")[1]))
 
 
+class VerusOnlyArguments(unittest.TestCase):
+    """A contract that asks something of an argument that only Verus sees counts when every shipped call gives the argument."""
+
+    WITH = ("#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    with Ghost(at): Ghost<int>\n    requires at < 3,\n    ensures out,\n))]\n"
+            "pub fn told(key: u8) -> bool { true }\n")
+    UNDER = ("#[cfg_attr(verus_keep_ghost, verus_spec(out => requires at@ < 3, ensures out))]\n"
+             "pub fn told(key: u8, #[cfg(verus_keep_ghost)] at: Ghost<int>) -> bool { true }\n")
+    CALLS = "fn near(at: u8) -> bool {\n    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(2) }\n    let said = told(at);\n    said\n}\n"
+
+    def ungiven(self, step: str, caller: str = ""):
+        said = {path: census.read_premises(text, census.scan(text)["items"])
+                for path, text in (("a/src/step.rs", step), ("a/src/lib.rs", caller))}
+        return sorted(name for _, _, name in census.premises.ungiven(said, lambda path: path.partition("/")[0]))
+
+    def test_both_spellings_are_found_and_a_call_that_gives_the_argument_settles_them(self):
+        self.assertEqual(self.ungiven(self.WITH), ["told"])
+        self.assertEqual(self.ungiven(self.UNDER), ["told"])
+        self.assertEqual(self.ungiven(self.WITH + self.CALLS), [])
+        self.assertEqual(self.ungiven(self.UNDER, "fn far() -> bool { step::told(1, #[cfg(verus_keep_ghost)] Ghost(2)) }\n"), [])
+
+    def test_one_call_that_leaves_it_out_opens_the_function_again(self):
+        for caller in ("fn far() -> bool { step::told(1) }\n", "use step::told;\nfn far() -> bool { told(1) }\n"):
+            self.assertEqual(self.ungiven(self.WITH + self.CALLS, caller), ["told"])
+
+    def test_a_call_in_a_test_or_of_another_function_says_nothing(self):
+        for caller in ("#[cfg(test)]\nmod tests {\n    #[test]\n    fn far() { step::told(1); }\n}\n", "fn far() -> bool { other::told(1) }\n",
+                       "fn told() -> bool { step::told(1, #[cfg(verus_keep_ghost)] Ghost(2)) }\nfn far() -> bool { told(1) }\n"):
+            self.assertEqual(self.ungiven(self.WITH + self.CALLS, caller), [])
+
+    def test_an_argument_that_nothing_is_asked_of_is_free(self):
+        self.assertEqual(self.ungiven(self.WITH.replace("requires at < 3,", "requires key < 3,")), [])
+
+
 class NotShipped(unittest.TestCase):
     """A package that a rule keeps out of every production build has a line of its own beside the total."""
 
