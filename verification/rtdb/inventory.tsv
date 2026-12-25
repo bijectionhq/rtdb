@@ -15008,3 +15008,11 @@ rust/crates/blob/src/read_back.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1
 rust/crates/blob/src/object.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2, RANGE-1, DELETE-1, WALK-1/2: what an answer about an object proves of its content, of its removal, of the bytes asked for and of a name that a walk did not meet	design	active
 rust/crates/blob/src/publish.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2, RANGE-1, DELETE-1, WALK-1/2: what an answer about an object proves of its content, of its removal, of the bytes asked for and of a name that a walk did not meet	design	active
 rust/crates/blob/src/spaces.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2, RANGE-1, DELETE-1, WALK-1/2: what an answer about an object proves of its content, of its removal, of the bytes asked for and of a name that a walk did not meet	design	active
+rust/crates/fold-core/src/each_step.rs	each_entry	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+rust/crates/fold-core/src/erasure/mask.rs	each_entry	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+verification/verus/each_entry/area.json	-	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+verification/verus/each_entry/area.json	each_entry	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+verification/verus/each_entry/laws.rs	-	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+verification/verus/each_entry/laws.rs	each_entry	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+verification/verus/each_entry/proof.rs	-	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active
+verification/verus/each_entry/proof.rs	each_entry	verus	keep	r-w2-fold	A step for one entry of a map is asked once about each	design	active

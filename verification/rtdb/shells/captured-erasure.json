@@ -5,7 +5,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie": "let binding = Binding \\{ receiving, shared: shared_prefix, seen: reflection \\};\\s*let mut tables = self\\.local\\.clone\\(\\);\\s*for \\(table, rows\\) in &self\\.boundaries \\{\\s*binding\\.bind_table\\(tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\), rows, self\\.found_postings\\.contains\\(table\\)\\);\\s*\\}\\s*next\\.projected = Some\\(Arc::new\\(tables\\)\\);",
+        "a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie": "let binding = Binding \\{ receiving, shared: shared_prefix, seen: reflection \\};\\s*let Ok\\(tables\\) = each_entry\\(&self\\.boundaries, self\\.local\\.clone\\(\\), \\|mut tables: BTreeMap<TableRef, ErasedIids>, \\(table, rows\\)\\| \\{\\s*binding\\.bind_table\\(tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\), rows, self\\.found_postings\\.contains\\(table\\)\\);\\s*Ok::<_, Infallible>\\(tables\\)\\s*\\}\\);\\s*next\\.projected = Some\\(Arc::new\\(tables\\)\\);",
         "every entry of a ledger stands on the receiving history as the same binding says": "self\\.entries\\.iter\\(\\)\\s*\\.map\\(\\|&\\(issuer, version\\)\\| \\(\\(issuer, version\\), binding\\.standing\\(issuer, version\\.0\\)\\)\\)\\.collect\\(\\)"
       }
     },

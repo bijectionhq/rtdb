@@ -9,6 +9,8 @@
 use rtdb_value::timestamp::Timestamp;
 
 pub mod digest;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod each_step;
 pub mod erasure;
 pub mod publish;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

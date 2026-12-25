@@ -1066,6 +1066,7 @@ The table says what is registered. A run record says what passed.
 | [`due_scan`](../verus/due_scan/area.json) | 3 | 2 | `rust/crates/cell-due/src/scan_step.rs` |
 | [`due_tenure`](../verus/due_tenure/area.json) | 3 | 12 | `rust/crates/cell-due/src/due_runner/tenure.rs`, `rust/crates/effects/src/actor/exclusive.rs` |
 | [`due_units`](../verus/due_units/area.json) | 3 | 3 | `rust/crates/maintenance/src/held_step.rs` |
+| [`each_entry`](../verus/each_entry/area.json) | 8 | 4 | `rust/crates/fold-core/src/each_step.rs` |
 | [`effect_kind`](../verus/effect_kind/area.json) | 11 | 14 | `rust/crates/tx/src/record_effect/kind.rs` |
 | [`element_place`](../verus/element_place/area.json) | 9 | 6 | `rust/crates/format/src/metadata/element_place.rs` |
 | [`empty_range`](../verus/empty_range/area.json) | 4 | 3 | `rust/crates/typed/src/read/empty_range/occupied.rs` |

@@ -1,0 +1,93 @@
+{
+  "summary": "A walk that asks one step about each entry of a map, once and in order, and hands the state on. What the step gives an entry and never takes away then holds of every entry. The drivers over the tables of a mask go through it. That a driver hands over the map that it means stays with the driver.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::each_step::nothing_led": "rust/crates/fold-core/src/each_step.rs",
+    "proof::each_step::one_more_step": "rust/crates/fold-core/src/each_step.rs",
+    "proof::each_step::each_is_served": "rust/crates/fold-core/src/each_step.rs",
+    "proof::each_step::each_counts_once": "rust/crates/fold-core/src/each_step.rs",
+    "proof::each_step::a_walk_has_each_entry": "rust/crates/fold-core/src/each_step.rs",
+    "proof::each_step::each_entry": "rust/crates/fold-core/src/each_step.rs",
+    "proof::laws::a_rule_for_one_entry_holds_for_every_one": "verification/verus/each_entry/laws.rs",
+    "proof::laws::the_step_is_asked_once_for_each_entry": "verification/verus/each_entry/laws.rs"
+  },
+  "controls": {
+    "the_walk_ends_after_the_first_entry": {
+      "defect": "The answer is given once the first entry was asked about.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "            assert(all.take(upto).push(entry) =~= all.take(upto + 1));\n        }\n",
+          "replace": "            assert(all.take(upto).push(entry) =~= all.take(upto + 1));\n        }\n        if map.len() > 1 { return Ok(state); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "function": "each_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_entry_is_asked_about": {
+      "defect": "The answer is the state that the walk began with.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "find": "    let walk = map.iter();\n",
+          "replace": "    if map.len() > 1 { return Ok(start); }\n    let walk = map.iter();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/each_step.rs",
+          "function": "each_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_lets_a_later_step_take_away": {
+      "defect": "The law no longer says that a step leaves the other entries served.",
+      "mutate": [
+        {
+          "file": "verification/verus/each_entry/laws.rs",
+          "find": "btree_map_inv(map), serves_each(step, served),",
+          "replace": "btree_map_inv(map),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/each_entry/laws.rs",
+          "function": "a_rule_for_one_entry_holds_for_every_one",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_law_does_not_count": {
+      "defect": "The step does not count the entry.",
+      "mutate": [
+        {
+          "file": "verification/verus/each_entry/laws.rs",
+          "find": "{ Ok(asked + 1) }",
+          "replace": "{ Ok(asked) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/each_entry/laws.rs",
+          "function": "the_step_is_asked_once_for_each_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

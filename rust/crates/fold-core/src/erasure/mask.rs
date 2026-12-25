@@ -20,11 +20,11 @@
 //! then owes its own erase a resolution too ([`LineageErasures::owe_rows`]). The last of those entries resolves it, and
 //! each one before it is a part ([`LineageErasures::record_part`]).
 
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallible, sync::Arc};
 
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
-use crate::ancestry::Ancestor;
+use crate::{ancestry::Ancestor, each_step::each_entry};
 use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, all_lacking, earlier, further, join, lacks, later, note, sooner, wider}, left_walk::{LeftInLedger, LeftKey, LeftOut, all_left, first_left}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}, named_walk::{all_named, any, first_named}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
@@ -515,10 +515,10 @@ impl LineageErasures {
             return Cow::Owned(next);
         }
         let binding = Binding { receiving, shared: shared_prefix, seen: reflection };
-        let mut tables = self.local.clone();
-        for (table, rows) in &self.boundaries {
+        let Ok(tables) = each_entry(&self.boundaries, self.local.clone(), |mut tables: BTreeMap<TableRef, ErasedIids>, (table, rows)| {
             binding.bind_table(tables.entry(table.clone()).or_default(), rows, self.found_postings.contains(table));
-        }
+            Ok::<_, Infallible>(tables)
+        });
         next.projected = Some(Arc::new(tables));
         next.projected_entries = Some(Arc::new(self.entries.iter()
             .map(|&(issuer, version)| ((issuer, version), binding.standing(issuer, version.0))).collect()));
@@ -584,15 +584,17 @@ impl LineageErasures {
         };
         let mut closed = ClosedDependencies::default();
         for &(issuer, version) in &self.entries { closed.close_any(standing(issuer, version).below); }
-        for (table, rows) in &self.boundaries {
+        let Ok(closed) = each_entry(&self.boundaries, closed, |mut closed: ClosedDependencies, (table, rows)| {
             closed.close(dependency::aggregate_digest(table), rows, |iid| dependency::subject_digest(table, *iid), |_, row| row_bound(row, &standing));
-        }
+            Ok::<_, Infallible>(closed)
+        });
         // An erase the receiving history authored itself is at its own coordinate.
-        for (table, rows) in &self.local {
+        let Ok(closed) = each_entry(&self.local, closed, |mut closed: ClosedDependencies, (table, rows)| {
             let aggregate = dependency::aggregate_digest(table);
             closed.close(aggregate, &rows.erased, |iid| dependency::subject_digest(table, *iid), |_, mark| Some(mark.version));
             closed.close(aggregate, &rows.versions, |(iid, _)| dependency::subject_digest(table, *iid), |_, &(_, version)| Some(version));
-        }
+            Ok::<_, Infallible>(closed)
+        });
         closed
     }
 
@@ -943,25 +945,25 @@ impl LineageErasures {
 
     fn earliest_missed(&self, held: &Self) -> Result<Option<Timestamp>, Unrecorded> {
         let recorded = &self.inflight_until;
-        let mut earliest = earliest_of(&self.closed, None, |unit, deadline| Ok((!held.closes_in_memory(unit)).then_some(*deadline)))?;
-        for (table, rows) in &self.boundaries {
+        let earliest = earliest_of(&self.closed, None, |unit, deadline| Ok((!held.closes_in_memory(unit)).then_some(*deadline)))?;
+        let earliest = each_entry(&self.boundaries, earliest, |earliest, (table, rows)| {
             let known = held.boundaries.get(table);
-            earliest = earliest_of(rows, earliest, |iid, boundaries| {
+            earliest_of(rows, earliest, |iid, boundaries| {
                 let known = known.and_then(|rows| rows.get(iid));
                 earliest_in(boundaries, |boundary| if known.is_some_and(|known| known.contains(boundary)) { Ok(None) } else {
                     recorded.get(&boundary.time).copied().map(Some).ok_or(Unrecorded)
                 })
-            })?;
-        }
-        let mut missed = BTreeMap::new();
-        for (table, iids) in &self.tables {
+            })
+        })?;
+        let missed = each_entry(&self.tables, BTreeMap::new(), |mut missed, (table, iids)| {
             let held = held.tables.get(table);
             missed_spans(&mut missed, &iids.erased, |iid, mark| mark_span(*mark, held.and_then(|held| held.mark(*iid))));
             // An exact version `held` does not mask is missed since no erase of it at all.
             missed_spans(&mut missed, &iids.versions, |version, (t_e, _)| {
                 (!held.is_some_and(|held| held.versions.contains_key(version))).then_some((None, *t_e))
             });
-        }
+            Ok::<_, Unrecorded>(missed)
+        })?;
         earliest_of(&missed, earliest, |span, ()| span_deadline(recorded, *span).map(Some))
     }
 
