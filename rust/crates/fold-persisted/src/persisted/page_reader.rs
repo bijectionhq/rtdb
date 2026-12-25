@@ -1487,8 +1487,6 @@ pub struct RoutedPages {
     pub file: PageReader,
     /// Each data page whose metadata path an admitted IID range meets, with that path's IID bounds and its published row count.
     pub pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>,
-    /// Whether the trie's metadata holds a page index; without one, no page is routed and every page may hold any IID.
-    indexed: bool,
     pub(super) branch_depth: usize,
     _compact: Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>,
     _full: Option<OpenedTrieMetadata>,
@@ -1592,9 +1590,6 @@ impl RoutedPages {
         }
         skipped
     }
-
-    /// With no page index, every page may hold a matching IID.
-    pub fn is_indexed(&self) -> bool { self.indexed }
 }
 
 pub async fn route_pages(
@@ -1624,22 +1619,19 @@ pub async fn route_pages(
         (None, Some(full)) => Topology::Full(full.file.nodes()),
         (None, None) => Topology::Full(&[]),
     };
-    let root = topology.root();
+    // Every writer writes a root, over a file without a row too. Without one no page is routed, and a read would find nothing.
+    let root = topology.root().ok_or_else(|| file.damaged("The page index of a trie has no root"))?;
     let mut pages = BTreeMap::new();
-    let mut branch_depth = 0;
-    if let Some(root) = root {
-        let reached = page_walk::walk(&topology, root, &RouteRead { check: check_cancelled, admits })?;
-        branch_depth = reached.depth;
-        for (leaf, bounds) in reached.leaves {
-            if let Some((page, rows)) = topology.published_page(leaf)? { pages.entry(page).or_insert((bounds, rows)); }
-        }
+    let page_walk::Reached { leaves, depth: branch_depth } = page_walk::walk(&topology, root, &RouteRead { check: check_cancelled, admits })?;
+    for (leaf, bounds) in leaves {
+        if let Some((page, rows)) = topology.published_page(leaf)? { pages.entry(page).or_insert((bounds, rows)); }
     }
     let membership = point.and_then(|point| {
         let length = trie.metadata_file_size.or_else(|| full.as_ref().map(|metadata| metadata.length))?;
         let digest = trie.metadata_file.expected.as_ref().map(|expected| expected.sha256);
         MembershipReader::new(metadata_key, length, point, digest)
     });
-    Ok(RoutedPages { membership, file, pages, branch_depth, indexed: root.is_some(), _compact: compact, _full: full })
+    Ok(RoutedPages { membership, file, pages, branch_depth, _compact: compact, _full: full })
 }
 
 /// `file`, the Arrow data file of `trie`, opened for an erase to read every page of.
@@ -1668,8 +1660,8 @@ pub struct ErasedPages {
 }
 
 /// The pages of one persisted trie's data object holding a version of one of `iids` ordered at or below `t_e` and the
-/// ordinal `iids` gives its erase there. With `routed`, only the pages its page index routes a subject to are read, or
-/// every page of a trie without one; without, every page is read. A file whose metadata no longer opens is still read
+/// ordinal `iids` gives its erase there. With `routed`, only the pages its page index routes a subject to are read;
+/// without, every page is read. A file whose metadata no longer opens is still read
 /// ([`every_page_of`]). A page that does not open because its key is punctured is counted, not
 /// read; a data file whose footer does not open holds no page that opens.
 #[doc(hidden)]
@@ -1700,9 +1692,7 @@ pub async fn erased_pages_of(
         )
         .await
         {
-            Ok(RoutedPages { file, pages, indexed, .. }) => {
-                (file, indexed.then(|| pages.into_keys().collect::<Vec<usize>>()))
-            }
+            Ok(RoutedPages { file, pages, .. }) => (file, Some(pages.into_keys().collect::<Vec<usize>>())),
             // spec/erasure.allium: if punctured routing metadata prevents an audit from routing
             // the file, read its exact data pages using the footer instead of aborting the pass.
             Err(error) if unreadable(&error) => (every_page_of(reader, trie, memory).await?, None),

@@ -451,9 +451,6 @@ impl<'a> Reader<'a> {
             check()?;
             let mut routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
                 |first, last| selected.meets(first, last)).await?;
-            if captured_cold.is_some() && !routed.is_indexed() {
-                return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Feed history requires a complete page directory"));
-            }
             if let EventSelection::Intervals { keys, .. } = selected {
                 routed.retain_feed_keys(trie, &self.memory, keys).await?;
             }
@@ -1762,7 +1759,7 @@ pub(super) fn learned_route(
     files: Option<crate::persisted::point_routes::Files>, file: &CatalogTrie, routed: &crate::persisted::page_reader::RoutedPages,
 ) -> Option<crate::persisted::point_routes::Learning> {
     let (iid, files) = selected.point().zip(files)?;
-    if !routed.is_indexed() || file.run_index.is_none() { return None; }
+    file.run_index.as_ref()?;
     let rows = routed.pages.values().try_fold(0usize, |total, (_, rows)| total.checked_add((*rows)?))?;
     evidence.learn(pool, files, iid, routed.branch_depth, rows)
 }

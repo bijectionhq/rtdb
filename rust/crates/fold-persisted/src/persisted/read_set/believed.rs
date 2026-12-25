@@ -165,16 +165,13 @@ impl Reader<'_> {
         let learning = learned_route(evidence, pool, selected, files, file, &routed);
         if let Some(route) = routed.retain_points(&self.memory, check, &open, learning).await? { evidence.publish(route); }
         if rows.opening.page {
-            if !routed.is_indexed() {
-                return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Feed history requires a complete page directory"));
-            }
             if routed.pages.len() <= open.len() {
                 return visit_routed_pages(
                     routed, &self.memory, &self.cancellation, rows.opening.columns, None, self.prefetch,
                     |_, events| self.take_page(table, file, (events, false, None), rows, charge),
                 ).await;
             }
-        } else if routed.is_indexed() && routed.pages.len() <= open.len() {
+        } else if routed.pages.len() <= open.len() {
             let pages: Vec<usize> = routed.pages.keys().copied().collect();
             for page in pages {
                 check()?;
