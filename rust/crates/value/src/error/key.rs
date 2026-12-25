@@ -24,6 +24,7 @@ pub enum Key {
     Compared,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Key {
     /// What the writer's own refusal says of the key. `in_doubt` is its mark that an earlier send may stand.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
