@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
       ],
       "require": {
-        "a series read shows the standing slot of its own cut": "_ => self\\.store\\.block\\(index\\)\\.retractions\\.is_retracted_at\\(slot, self\\.cut\\),\\s*\\};\\s*let created = \\|index: usize\\| self\\.store\\.block\\(index\\)\\.created_at;\\s*let Some\\(\\(index, slot\\)\\) = super::standing\\(chain, created, hidden, self\\.cut\\) else \\{ continue \\};",
+        "a series read shows the standing slot of its own cut": "_ => self\\.store\\.block\\(index\\)\\.retractions\\.at\\(self\\.cut\\)\\.hides\\(slot\\),\\s*\\};\\s*let created = \\|index: usize\\| self\\.store\\.block\\(index\\)\\.created_at;\\s*let Some\\(\\(index, slot\\)\\) = super::standing\\(chain, created, hidden, self\\.cut\\.version\\(\\)\\) else \\{ continue \\};",
         "a feed counts a sample whose end the floor folded in": "let folded = absorbs\\(self\\.manifest\\.retained_floor\\(\\), at\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let hidden = folded\\.then\\(\\|\\| \\(block\\.retractions\\.base\\(\\), false\\)\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?ended\\.into_iter\\(\\)\\.chain\\(hidden\\)"
       }
     }

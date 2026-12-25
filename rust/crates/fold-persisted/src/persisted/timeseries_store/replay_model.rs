@@ -123,11 +123,12 @@ fn commit(version: u64, edits: &[(u8, Op)]) -> InstantSeriesDelta {
 /// What the masks of the blocks leave open at `cut`, in the order of the starts.
 fn by_masks(manifest: &InstantSeriesManifest, key: &InstantSeriesKey, cut: Version) -> Result<Vec<(Version, Sample)>> {
     let mut open = Vec::new();
+    let admitted = manifest.check_retained_version(cut)?;
     for block in manifest.series_store(key).into_iter().flat_map(|store| store.blocks()) {
         if block.created_at > cut { continue; }
-        let mask = block.retractions.effective_at(cut);
+        let mask = block.retractions.at(admitted).all();
         for (slot, row) in (0u32..).zip(block.versioned_samples(|_| Ok(()))?) {
-            assert_eq!(mask.contains(slot), block.retractions.is_retracted_at(slot, cut), "one row and the whole mask");
+            assert_eq!(mask.contains(slot), block.retractions.at(admitted).hides(slot), "one row and the whole mask");
             if !mask.contains(slot) { open.push(row); }
         }
     }
@@ -141,7 +142,7 @@ fn by_cursor(manifest: &InstantSeriesManifest, key: &InstantSeriesKey, cut: Vers
     let Some(store) = manifest.series_store(key) else { return Ok(found) };
     let (zones, none) = (ZoneMapQuery::unrestricted(), Reduction::default());
     let (mut scratch, mut budget) = (0, Workspace::unlimited());
-    let mut cursor = Cursor::new(store, cut, &zones);
+    let mut cursor = Cursor::new(store, manifest.check_retained_version(cut)?, &zones);
     let [forward, backward, walk] = &mut found;
     for start in STARTS {
         for (reverse, rows) in [(false, &mut *forward), (true, &mut *backward)] {

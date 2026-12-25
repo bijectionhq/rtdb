@@ -45,11 +45,16 @@ use super::page_reader::ZoneMapPruningStats;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admitted_cut;
+pub use admitted_cut::AdmittedCut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_dates;
 use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat, succeeds};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_entry;
 mod root_bytes;
+mod series_masks;
+pub use series_masks::{MasksAt, SeriesMasks};
 #[cfg(any(test, feature = "test-support"))]
 mod catalog;
 #[cfg(any(test, feature = "test-support"))]
@@ -81,7 +86,7 @@ pub enum BlockSource {
 }
 
 /// Metadata for one immutable persisted `RTDBTS03` [`TimeSeriesBlock`] object plus its MVCC
-/// cut-stamped [`VersionedRetractions`].
+/// cut-stamped [`SeriesMasks`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistedTimeSeriesBlock {
     pub block_id: [u8; 32],
@@ -92,7 +97,7 @@ pub struct PersistedTimeSeriesBlock {
     pub zone_map_salt: [u8; 32],
     pub zone_map: PageZoneMap,
     /// MVCC cut-stamped retractions (base + per-Version roaring deltas) without rewriting the immutable block.
-    pub retractions: VersionedRetractions,
+    pub retractions: SeriesMasks,
 }
 
 impl PersistedTimeSeriesBlock {
@@ -311,7 +316,8 @@ impl InlineEvidence {
             // Admission requires the previous incarnation masked by this
             // creation. Its own last_change already included that mask,
             // or incremental displacement removed it before this append.
-            if !entry.retractions.is_retracted_at(slot as u32, self.since) {
+            // `since` lies at or after every mask of the entry.
+            if !entry.retractions.ever_hides(slot as u32) {
                 self.index.put(origin, sample);
             }
         }
@@ -356,12 +362,11 @@ const SAMPLE_COLUMNS: [(&str, TimeSeriesValueType); 4] = [
 /// refuse them. What they decode is bounded by the record that carried the samples and by [`SAMPLE_COLUMNS`].
 fn held_by_the_head(_bytes: usize) -> Result<()> { Ok(()) }
 
-fn admit_cut(floor: u64, cut: Version) -> Result<()> {
-    if rtdb_value::cut_selection::cut_retired(floor, cut.0) {
-        return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The series cut is below the retained floor")
-            .with_context("position", cut.0.into()).with_context("floor", floor.into()));
-    }
-    Ok(())
+fn admit_cut(floor: u64, cut: Version) -> Result<AdmittedCut> {
+    admitted_cut::admit(floor, cut).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::CUT_RETIRED, "The series cut is below the retained floor")
+            .with_context("position", cut.0.into()).with_context("floor", floor.into())
+    })
 }
 
 impl PersistedTimeSeriesStore {
@@ -376,6 +381,9 @@ impl PersistedTimeSeriesStore {
     pub fn is_empty(&self) -> bool {
         self.blocks.is_empty()
     }
+
+    /// `cut` for a read of the masks, or the refusal of a cut below the floor of this series.
+    pub fn admit(&self, cut: Version) -> Result<AdmittedCut> { admit_cut(self.retained_floor, cut) }
 
     /// A block numbered by `by_id` or `slots`.
     #[allow(clippy::indexing_slicing, reason = "`append_registered` numbers a block as it adds it, and `rewind` drops the numbers of the blocks it drops.")]
@@ -480,7 +488,7 @@ impl PersistedTimeSeriesStore {
             }
             for sample in &samples {
                 let before = self.slots.get(&sample.at_micros).and_then(|chain| chain.last());
-                let hidden = before.map(|&(prior, slot)| self.block(prior).retractions.is_retracted_at(slot, entry.created_at));
+                let hidden = before.map(|&(prior, slot)| self.block(prior).retractions.hid_for_successor(slot, entry.created_at));
                 if !succeeds(hidden) {
                     return Err(invalid("Overlapping instant series incarnations"));
                 }
@@ -521,7 +529,7 @@ impl PersistedTimeSeriesStore {
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
-        admit_cut(self.retained_floor, cut)?;
+        let admitted = self.admit(cut)?;
         if filter.valid_range.is_some_and(|range| t < range.from || t >= range.to) {
             return Ok(None);
         }
@@ -540,7 +548,7 @@ impl PersistedTimeSeriesStore {
                 s.record_decoded();
             }
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            if let Some(row) = block.point_entry_at_cut(t, &entry.retractions, cut) {
+            if let Some(row) = entry.retractions.at(admitted).point_entry(&block, t) {
                 return Ok(row.map(|value| value.to_owned()));
             }
         }
@@ -560,7 +568,7 @@ impl PersistedTimeSeriesStore {
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
-        admit_cut(self.retained_floor, cut)?;
+        let admitted = self.admit(cut)?;
         let (t0, t1) = match filter.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -586,7 +594,7 @@ impl PersistedTimeSeriesStore {
                 s.record_decoded();
             }
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            for (ts, val) in block.range_scan_at(t0, t1, &entry.retractions, cut) {
+            for (ts, val) in entry.retractions.at(admitted).range_scan(&block, t0, t1) {
                 results.push((ts, val.map(|v| v.to_owned())));
             }
         }
@@ -669,7 +677,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
-        admit_cut(self.retained_floor, cut)?;
+        let admitted = self.admit(cut)?;
         if query.valid_range.is_some_and(|range| t < range.from || t >= range.to) {
             return Ok(None);
         }
@@ -688,7 +696,7 @@ impl PersistedTimeSeriesStore {
                 s.record_decoded();
             }
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            if let Some(row) = block.point_entry_at_cut(t, &entry.retractions, cut) {
+            if let Some(row) = entry.retractions.at(admitted).point_entry(&block, t) {
                 return Ok(row.map(|value| value.to_owned()));
             }
         }
@@ -707,7 +715,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
-        admit_cut(self.retained_floor, cut)?;
+        let admitted = self.admit(cut)?;
         let (t0, t1) = match query.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -732,7 +740,7 @@ impl PersistedTimeSeriesStore {
                 s.record_decoded();
             }
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            for (ts, val) in block.range_scan_at(t0, t1, &entry.retractions, cut) {
+            for (ts, val) in entry.retractions.at(admitted).range_scan(&block, t0, t1) {
                 results.push((ts, val.map(|v| v.to_owned())));
             }
         }
@@ -753,7 +761,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
-        admit_cut(self.retained_floor, cut)?;
+        let admitted = self.admit(cut)?;
         let (t0, t1) = match query.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -778,7 +786,7 @@ impl PersistedTimeSeriesStore {
                 s.record_decoded();
             }
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            let batch = block.to_record_batch_range_renamed_at(t0, t1, value_col_name, &entry.retractions, cut)?;
+            let batch = entry.retractions.at(admitted).renamed_batch(&block, t0, t1, value_col_name)?;
             if batch.num_rows() > 0 {
                 batches.push(batch);
             }
@@ -800,7 +808,7 @@ impl PersistedTimeSeriesStore {
         query: &ZoneMapQuery,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<RecordBatch>> {
-        admit_cut(self.retained_floor, cut)?;
+        let admitted = self.admit(cut)?;
         let (t0, t1) = match query.valid_range {
             Some(range) if range.from >= range.to => return Ok(Vec::new()),
             Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
@@ -825,10 +833,7 @@ impl PersistedTimeSeriesStore {
                 s.record_decoded();
             }
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            let batch = match projection {
-                Some(cols) => block.to_record_batch_projected_range_at(t0, t1, &entry.retractions, cut, cols)?,
-                None => block.to_record_batch_range_at(t0, t1, &entry.retractions, cut)?,
-            };
+            let batch = entry.retractions.at(admitted).batch(&block, t0, t1, projection)?;
             if batch.num_rows() > 0 {
                 batches.push(batch);
             }
@@ -1179,7 +1184,7 @@ impl InstantSeriesManifest {
     pub fn retained_floor(&self) -> Version { Version(self.retained_floor) }
 
     /// A replay needs the original basis as well as today's selection.
-    pub fn check_retained_version(&self, cut: Version) -> Result<()> {
+    pub fn check_retained_version(&self, cut: Version) -> Result<AdmittedCut> {
         admit_cut(self.retained_floor, cut)
     }
 
@@ -1194,7 +1199,7 @@ impl InstantSeriesManifest {
         closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
         purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
-        self.check_retained_version(at)?;
+        let at = self.check_retained_version(at)?;
         let mut zones = ZoneMapQuery::unrestricted();
         if visibility == Some("label") && let rtdb_value::labels::RowAccess::Labels(labels) = access {
             zones = zones.with_labels(rtdb_format::zone_map::LabelDomain::Any, labels.iter().cloned());
@@ -1336,7 +1341,7 @@ impl InstantSeriesManifest {
     }
 
     /// Returns a cut-capped copy for fork inheritance at `cut`: retains only blocks created at or
-    /// before `cut` and caps every block's [`VersionedRetractions`] at `cut`.
+    /// before `cut` and caps every block's [`SeriesMasks`] at `cut`.
     pub fn through(&self, cut: Version) -> Result<Self> {
         let mut capped = self.clone();
         capped.rewind(cut)?;
@@ -1396,7 +1401,7 @@ impl InstantSeriesManifest {
 
     /// Returns block/row/retraction statistics for `key` as observed at MVCC `cut`.
     pub fn series_stats_at(&self, key: &InstantSeriesKey, cut: Version) -> Result<Option<InstantSeriesStats>> {
-        admit_cut(self.retained_floor, cut)?;
+        let admitted = admit_cut(self.retained_floor, cut)?;
         let Some(store) = self.series.get(key) else { return Ok(None) };
         let mut stats = InstantSeriesStats::default();
         for block in store.blocks() {
@@ -1405,7 +1410,7 @@ impl InstantSeriesManifest {
             }
             stats.blocks += 1;
             stats.total_rows += block.row_count;
-            stats.retracted_rows += block.retractions.retracted_count_at(cut);
+            stats.retracted_rows += block.retractions.at(admitted).count();
             stats.encoded_bytes += block.encoded_bytes;
         }
         stats.live_rows = stats.total_rows.saturating_sub(stats.retracted_rows);
@@ -1715,7 +1720,7 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
         flags,
         single_unit_salted_tag,
     };
-    let retractions = VersionedRetractions::decode_exact(&entry.versioned_retractions)?;
+    let retractions = SeriesMasks::from(VersionedRetractions::decode_exact(&entry.versioned_retractions)?);
     let block = PersistedTimeSeriesBlock {
         block_id,
         source,
@@ -2316,7 +2321,7 @@ impl PersistedTimeSeriesBlock {
             block_id, created_at, encoded_bytes: bytes.len() as u64, row_count: samples.len(),
             source: BlockSource::Inline(bytes), zone_map_salt,
             zone_map: block.to_zone_map(&zone_map_salt, &labels, &units),
-            retractions: VersionedRetractions::empty(),
+            retractions: SeriesMasks::default(),
         }
     }
 
@@ -2430,7 +2435,7 @@ fn a_repeated_block_never_drops_an_undated_mask() -> Result<()> {
     let block = PersistedTimeSeriesBlock::from_samples(Version(1), &[sample(0), sample(8)])?;
     let hiding = |slot: u32| {
         let mut entry = block.clone();
-        entry.retractions = VersionedRetractions::new([slot].into_iter().collect());
+        entry.retractions = VersionedRetractions::new([slot].into_iter().collect()).into();
         entry
     };
     let mut store = PersistedTimeSeriesStore { retained_floor: 1, ..Default::default() };

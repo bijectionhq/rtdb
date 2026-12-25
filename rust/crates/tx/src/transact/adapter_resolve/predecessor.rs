@@ -695,17 +695,16 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let Some((first, last)) = edit.op.extent() else { return Ok(()); };
-        let cut = self.head.cut.through;
         let manifest = self.view.meta().instant_series();
-        manifest.check_retained_version(cut).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let cut = manifest.check_retained_version(self.head.cut.through).map_err(|_| Refusal::EvidenceUnavailable)?;
         let Some(store) = manifest.series_store(&key) else { return Ok(()); };
-        for block in store.blocks().iter().filter(|block| block.created_at <= cut) {
+        for block in store.blocks().iter().filter(|block| block.created_at <= cut.version()) {
             // The judge has no budget to refuse with: a refusal here would answer for the labels.
             let samples = block.samples(|_| Ok(())).map_err(|_| Refusal::EvidenceUnavailable)?;
             let start = samples.partition_point(|sample| sample.at_micros < first);
             let end = samples.partition_point(|sample| sample.at_micros <= last);
             for (i, sample) in samples.iter().enumerate().take(end).skip(start) {
-                if !block.retractions.is_retracted_at(i as u32, cut) && !admits(sample) {
+                if !block.retractions.at(cut).hides(i as u32) && !admits(sample) {
                     return Err(Refusal::ProtectedRowUnreadable);
                 }
             }

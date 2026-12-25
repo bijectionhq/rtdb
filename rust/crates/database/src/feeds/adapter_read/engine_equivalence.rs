@@ -2167,8 +2167,9 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
         assert_eq!(merged.blocks()[0].retractions.deltas().len(), 1);
         let scan = |cut| {
             let block = &merged.blocks()[0];
+            let hidden = block.retractions.at(merged.admit(cut).unwrap());
             block.versioned_samples(|_| Ok(())).unwrap().into_iter().enumerate()
-                .filter(|(slot, (_, row))| (10..=39).contains(&row.at_micros) && !block.retractions.is_retracted_at(*slot as u32, cut))
+                .filter(|(slot, (_, row))| (10..=39).contains(&row.at_micros) && !hidden.hides(*slot as u32))
                 .map(|(_, (origin, row))| (row.at_micros, origin)).collect::<Vec<_>>()
         };
         assert_eq!(scan(cuts[2]), [(10, cuts[0]), (20, cuts[1])]);

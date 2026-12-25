@@ -10,8 +10,8 @@ class TransactionShellTests(ShellCase):
     def test_a_series_read_takes_its_slot_and_mask_from_the_proved_steps(self):
         for law, before, after in (
             ("a row is hidden by the base and by the deltas that name it", "masked_at(self.base.contains(row_idx), ", "masked_at(false, "),
-            ("a series read shows the standing slot of its own cut", "super::standing(chain, created, hidden, self.cut)",
-             "super::standing(chain, created, |_| false, self.cut)"),
+            ("a series read shows the standing slot of its own cut", "super::standing(chain, created, hidden, self.cut.version())",
+             "super::standing(chain, created, |_| false, self.cut.version())"),
             ("a feed counts a sample whose end the floor folded in", "folded.then(||", "false.then(||"),
             ("a feed counts a sample whose end the floor folded in", "ended.into_iter().chain(hidden)", "ended.into_iter()"),
         ):

@@ -23,7 +23,7 @@ use super::{
 #[cfg(test)]
 impl PersistedTimeSeriesStore {
     /// Encodes and persists one [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`,
-    /// recording its salted `PageZoneMap` and initial [`VersionedRetractions`].
+    /// recording its salted `PageZoneMap` and initial [`super::SeriesMasks`].
     #[allow(clippy::too_many_arguments)]
     pub async fn persist_block(
         &mut self,
@@ -50,7 +50,7 @@ impl PersistedTimeSeriesStore {
             created_at: committed_at,
             zone_map_salt,
             zone_map,
-            retractions: VersionedRetractions::new(block.retractions().as_roaring().clone()),
+            retractions: VersionedRetractions::new(block.retractions().as_roaring().clone()).into(),
         };
         self.append_entry(entry.clone())?;
         Ok(entry)
@@ -212,7 +212,7 @@ impl InstantSeriesCatalog {
             created_at: committed_at,
             zone_map_salt,
             zone_map,
-            retractions: VersionedRetractions::new(block.retractions().as_roaring().clone()),
+            retractions: VersionedRetractions::new(block.retractions().as_roaring().clone()).into(),
         };
 
         let delta = InstantSeriesDelta::AppendBlock { key, block: entry };

@@ -6549,6 +6549,10 @@
         "rtdb_fold_persisted::persisted::row_at_cut::answer": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
         "rtdb_fold_persisted::persisted::row_at_cut::placed": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
         "rtdb_fold_persisted::persisted::row_at_cut::within": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::AdmittedCut::version": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::a_retired_cut_can_miss_a_sample": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::admit": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::an_admitted_cut_misses_no_sample": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::block_dates::mask_refusal": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::block_dates::origin_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::block_dates::repeat": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
@@ -7116,6 +7120,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
           "find": "stands: false, erased: false,",
           "replace": "stands: false, erased: true,"
+        },
+        "a_cut_below_the_floor_is_admitted": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::admit",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+          "find": "if cut_retired(floor, cut.0) { None }",
+          "replace": "if cut_retired(floor, cut.0) && floor == 0 { None }"
+        },
+        "an_admitted_cut_reads_as_its_floor": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::admitted_cut::AdmittedCut::version",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+          "find": "{ self.at }",
+          "replace": "{ self.floor }"
         }
       }
     },

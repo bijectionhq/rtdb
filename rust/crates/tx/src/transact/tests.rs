@@ -3985,9 +3985,8 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     assert_eq!(InstantSeriesManifest::decode_standalone(&manifest.encode_standalone()?)?, manifest);
     let blocks = manifest.series_store(&key).unwrap().blocks();
     assert_eq!(blocks.len(), 2);
-    assert!(!blocks[0].retractions.is_retracted_at(0, Position(2)));
-    assert!(blocks[0].retractions.is_retracted_at(0, Position(3)));
-    assert!(!blocks[0].retractions.is_retracted_at(1, Position(3)));
+    let hides = |slot, cut| blocks[0].retractions.at(manifest.check_retained_version(Position(cut)).unwrap()).hides(slot);
+    assert_eq!((hides(0, 2), hides(0, 3), hides(1, 3)), (false, true, false));
     assert_eq!(blocks[1].created_at, receipt.basis.version());
     let rows = blocks[1].samples(|_| Ok(()))?;
     assert_eq!(rows.len(), 1);
@@ -4012,7 +4011,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     assert_eq!(cleaned, seats.follower.head().meta.instant_series());
     let remaining = cleaned.series_store(&key).unwrap().blocks();
     assert_eq!(remaining.len(), 1);
-    assert!(remaining[0].retractions.is_retracted_at(0, Position(4)));
+    assert!(remaining[0].retractions.at(cleaned.check_retained_version(Position(4))?).hides(0));
     assert_eq!(remaining[0].samples(|_| Ok(()))?[1].value, [2]);
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! Transaction blocks live inside the sealed head. Rebuild a replacement off to the
 //! side so a failed decode or encode never installs a prefix of a rewrite.
 
-use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
+use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_typed::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op, Sample}};
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
@@ -19,21 +19,21 @@ use displaced::{Ended, Found, absorbs};
 /// One block of decode scratch per read, even for interleaved valid-time ranges.
 pub(super) struct Cursor<'a> {
     store: &'a super::PersistedTimeSeriesStore,
-    cut: Version,
+    cut: AdmittedCut,
     zones: &'a super::ZoneMapQuery,
     decoded: Option<(usize, super::TimeSeriesBlock, Option<RoaringBitmap>)>,
     sample: Option<Sample>,
 }
 
 impl<'a> Cursor<'a> {
-    pub(super) fn new(store: &'a super::PersistedTimeSeriesStore, cut: Version, zones: &'a super::ZoneMapQuery) -> Self {
+    pub(super) fn new(store: &'a super::PersistedTimeSeriesStore, cut: AdmittedCut, zones: &'a super::ZoneMapQuery) -> Self {
         Self { store, cut, zones, decoded: None, sample: None }
     }
 }
 
 impl rtdb_typed::read::series::Seek for Cursor<'_> {
     fn index(&self) -> Option<&rtdb_typed::read::series::range::Index> {
-        self.store.evidence.as_ref().filter(|view| self.cut >= view.since).map(|view| &view.index)
+        self.store.evidence.as_ref().filter(|view| self.cut.version() >= view.since).map(|view| &view.index)
     }
 
     fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction, lo: i64, hi: i64, reverse: bool,
@@ -48,10 +48,10 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
         for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
             let hidden = |(index, slot): (usize, u32)| match &self.decoded {
                 Some((held, _, Some(mask))) if *held == index => mask.contains(slot),
-                _ => self.store.block(index).retractions.is_retracted_at(slot, self.cut),
+                _ => self.store.block(index).retractions.at(self.cut).hides(slot),
             };
             let created = |index: usize| self.store.block(index).created_at;
-            let Some((index, slot)) = super::standing(chain, created, hidden, self.cut) else { continue };
+            let Some((index, slot)) = super::standing(chain, created, hidden, self.cut.version()) else { continue };
             let block = self.store.block(index);
             let opened = match self.decoded.take() {
                 Some(opened) if opened.0 == index => opened,
@@ -70,7 +70,7 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
                         }
                         Ok(())
                     })?;
-                    let mask = (!reverse && lo < hi).then(|| block.retractions.effective_at(self.cut));
+                    let mask = (!reverse && lo < hi).then(|| block.retractions.at(self.cut).all());
                     (index, decoded, mask)
                 }
             };
@@ -147,12 +147,12 @@ impl InstantSeriesManifest {
     fn live_samples(
         &self, key: &InstantSeriesKey, at: Version, closed: impl Fn(&UnitDigest) -> bool,
     ) -> Result<BTreeMap<i64, (Version, Sample)>> {
-        super::admit_cut(self.retained_floor, at)?;
+        let cut = super::admit_cut(self.retained_floor, at)?;
         let mut live = BTreeMap::new();
         let Some(store) = self.series_store(key) else { return Ok(live) };
         for block in store.blocks().iter().filter(|block| block.created_at <= at) {
             for (slot, (origin, sample)) in block.versioned_samples(held_by_the_head)?.into_iter().enumerate() {
-                if block.retractions.is_retracted_at(slot as u32, at) || sample.is_erased(&closed) {
+                if block.retractions.at(cut).hides(slot as u32) || sample.is_erased(&closed) {
                     continue;
                 }
                 if live.insert(sample.at_micros, (origin, sample)).is_some() {
@@ -394,7 +394,7 @@ impl PersistedTimeSeriesBlock {
         let mut suffix = BTreeMap::<Version, RoaringBitmap>::new();
         for (at, slot) in masks.later { suffix.entry(at).or_default().insert(slot); }
         let mut block = Self::from_versioned_samples(created, &samples, origins)?;
-        block.retractions = VersionedRetractions::new(masks.sealed.into_iter().collect());
+        block.retractions = VersionedRetractions::new(masks.sealed.into_iter().collect()).into();
         for (at, bits) in suffix { block.retractions.record_delta(at, bits); }
         Ok(block)
     }
@@ -591,7 +591,7 @@ mod tests {
         let blocks = packed.series[&key].blocks();
         assert_eq!(blocks.len(), 3);
         assert!(blocks[0].retractions.base().contains(1));
-        assert!(blocks[0].retractions.is_retracted_at(2, Version(4)));
+        assert!(blocks[0].retractions.at(packed.check_retained_version(Version(4))?).hides(2));
         let mut weaker = source.through(Version(2))?;
         weaker.apply_delta(&tx(3, vec![first.clone(), put(30, 4)]))?;
         weaker.apply_delta(&tx(4, vec![Edit { op: Op::Point(40), ..first.clone() }, put(5, 5)]))?;
@@ -1214,7 +1214,7 @@ mod tests {
             let mut bad = good.clone();
             let mut masks = VersionedRetractions::new([sealed].into_iter().collect());
             masks.record_delta(Version(at), [displaced].into_iter().collect());
-            bad.series.get_mut(&key).unwrap().blocks[0].retractions = masks;
+            bad.series.get_mut(&key).unwrap().blocks[0].retractions = masks.into();
             assert!(reopen(bad).is_err());
         }
         let mut missing = good.clone();
