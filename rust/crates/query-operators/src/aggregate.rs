@@ -21,6 +21,7 @@ use crate::{decimal128_value, vector_float};
 use rtdb_plan::EmissionMode;
 use crate::keys::{BatchKeyIndex, KeyColumns, KeyHash, compact_group_key_columns};
 use crate::morsel::MorselConfig;
+use crate::group_admission::Admission;
 use crate::group_table::GroupTable;
 use crate::vectorized_agg::{
     ParallelAggTarget, VectorizedAccumulator, try_accumulate_counts,
@@ -228,17 +229,17 @@ impl<W: AggregateWork> AggregateCursor<W> {
             None => GroupIndex::General(BatchKeyIndex::groups(context)?),
         };
         let (mut columns, reservation) = self.accumulators()?;
+        let mut admission = if spill.is_some() { Admission::Room(0) } else { Admission::Free };
         loop {
-            let mut allowance = spill.as_ref().map(|spill| {
-                if spill.writer.is_some() { 0 }
-                else { spill.limit.saturating_sub(memory.used_bytes().saturating_sub(spill.baseline)) }
-            });
+            if let Some(spill) = &spill {
+                admission = admission.measured(spill.limit.saturating_sub(memory.used_bytes().saturating_sub(spill.baseline)));
+            }
             let Some(batch) = rtdb_columnar::poll_nested_batch(batches.as_mut()).await? else { break; };
             context.check_cancelled()?;
             crate::keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }
             if self.morsel_config.should_parallelize(batch.len)
-                && spill.as_ref().is_none_or(|s| s.writer.is_none())
+                && !admission.is_closed()
                 && columns.iter().all(|c| {
                     c.distinct.is_none()
                         && matches!(c.accumulation, Accumulation::Counts(_) | Accumulation::Vectorized(_))
@@ -287,7 +288,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                         group_positions,
                         table,
                         &mut targets,
-                        allowance,
+                        admission.room(),
                         context,
                         self.morsel_config,
                     )? {
@@ -301,15 +302,16 @@ impl<W: AggregateWork> AggregateCursor<W> {
             let mut admitted = Vec::with_capacity(batch.len);
             let num_aggs = self.aggregates.len();
             let mut admit_row = |row: usize, ordinal: usize, first: bool| -> Result<bool> {
-                // Once a key is deferred, freeze admissions so its later rows also go to spill.
-                let keep = if let Some(allowance) = &mut allowance && first {
-                    let bytes = group_positions.iter().try_fold(192 + 64 * num_aggs, |bytes, &position| {
-                        Ok::<_, rtdb_value::error::Anomaly>(bytes.saturating_add(2usize.saturating_mul(crate::column_at(&batch, position)?.bound(row)?)))
-                    })?;
-                    let keep = ordinal == 0 || bytes <= *allowance;
-                    *allowance = if keep { allowance.saturating_sub(bytes) } else { 0 };
-                    keep
-                } else { true };
+                if first {
+                    let bytes = match admission {
+                        Admission::Room(_) => group_positions.iter().try_fold(192 + 64 * num_aggs, |bytes, &position| {
+                            Ok::<_, rtdb_value::error::Anomaly>(bytes.saturating_add(2usize.saturating_mul(crate::column_at(&batch, position)?.bound(row)?)))
+                        })?,
+                        Admission::Free | Admission::Closed => 0,
+                    };
+                    admission = admission.after(ordinal == 0, bytes);
+                }
+                let keep = !(first && admission.is_closed());
                 admitted.push(keep);
                 if keep {
                     if ordinal >= i32::MAX as usize {

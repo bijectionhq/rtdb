@@ -12200,3 +12200,11 @@ verification/verus/time_bins/area.json	-	verus	keep	r-w4-query	The bins of a ran
 verification/verus/time_bins/area.json	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
 verification/verus/time_bins/proof.rs	-	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
 verification/verus/time_bins/proof.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+rust/crates/query-operators/src/group_admission.rs	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+rust/crates/query-operators/src/aggregate.rs	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+verification/verus/group_admission/area.json	-	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+verification/verus/group_admission/area.json	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+verification/verus/group_admission/laws.rs	-	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+verification/verus/group_admission/laws.rs	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+verification/verus/group_admission/proof.rs	-	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
+verification/verus/group_admission/proof.rs	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
