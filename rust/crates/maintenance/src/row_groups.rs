@@ -1,0 +1,198 @@
+//! A stored Parquet file rewritten one row group at a time.
+//!
+//! The old file and the new one stand in scratch files, and memory holds one row group. So a file is rewritten in a budget
+//! that has room for its largest row group, however many it has.
+
+use std::sync::Arc;
+
+use arrow_array::RecordBatch;
+use rtdb_blob::key::ObjectKey;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_catalog::io::open_event_input_with_format;
+use rtdb_format::{DataFormat, EventFile, batch::EventBatch, parquet::{ParquetEventWriter, ParquetWriteOptions}};
+use rtdb_scratch::{ScratchFile, ScratchRegion};
+use rtdb_store::ExpectedObject;
+use rtdb_unit_store::{artefact_io::download_to, unit_store::UnitStore};
+use rtdb_value::error::Result;
+use sha2::{Digest as _, Sha256};
+use tokio_util::sync::CancellationToken;
+
+/// A stored Parquet file to rewrite.
+pub struct RowGroupRewrite {
+    scratch: Arc<ScratchRegion>,
+    stored: ScratchFile,
+    memory: Arc<MemoryBudget>,
+}
+
+impl RowGroupRewrite {
+    /// Copies the `length` bytes of `key` to a scratch file in small parts and holds them to `published`, what the catalog
+    /// records of the stored bytes.
+    pub async fn of(
+        store: &UnitStore, key: &ObjectKey, published: Option<&ExpectedObject>, length: u64, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let scratch = ScratchRegion::new(u64::MAX).map_err(crate::invalid)?;
+        let mut copy = scratch.create().map_err(crate::invalid)?;
+        download_to(store, memory, key, published, &mut copy, length, &CancellationToken::new()).await?;
+        let stored = copy.finish().map_err(crate::invalid)?;
+        Ok(Self { scratch, stored, memory: Arc::clone(memory) })
+    }
+
+    /// The file with each row group replaced by what `patch` makes of it, or as it was where `patch` makes nothing. The new
+    /// file is read back from its first row group to its last before it is given: it has the same row groups, each has the
+    /// rows written to it, and `settled` holds of each. Otherwise there is no new file, and the scratch files go.
+    pub fn rewrite(
+        self, mut patch: impl FnMut(usize, &RecordBatch) -> Result<Option<RecordBatch>>,
+        settled: impl Fn(&RecordBatch) -> Result<bool>,
+    ) -> Result<ScratchFile> {
+        let Self { scratch, stored, memory } = self;
+        let mut written = Vec::new();
+        let file = {
+            let (mut reader, _opened) = open(&stored, &memory)?;
+            let sink = scratch.create().map_err(crate::invalid)?;
+            let mut writer = ParquetEventWriter::new_reserved_sink(
+                sink, reader.schema().as_ref(), ParquetWriteOptions::indexed_cold(), &memory,
+            )?;
+            for page in 0..reader.page_count() {
+                let (_held, batch) = read(&mut reader, page, &memory)?;
+                let patched = patch(page, &batch)?;
+                let next = patched.as_ref().unwrap_or(&batch);
+                written.push(rows_of(next)?);
+                writer.write_event_page(next, &memory)?;
+            }
+            writer.finish()?.finish().map_err(crate::invalid)?
+        };
+        let (mut reader, _opened) = open(&file, &memory)?;
+        if reader.page_count() != written.len() { return Err(unlike_written()); }
+        for (page, rows) in written.iter().enumerate() {
+            let (_held, batch) = read(&mut reader, page, &memory)?;
+            if rows_of(&batch)? != *rows || !settled(&batch)? { return Err(unlike_written()); }
+        }
+        Ok(file)
+    }
+}
+
+fn unlike_written() -> rtdb_value::error::Anomaly {
+    crate::invalid("A rewritten Parquet file does not read back as it was written")
+}
+
+fn open(file: &ScratchFile, memory: &Arc<MemoryBudget>) -> Result<(EventFile, Arc<MemoryReservation>)> {
+    open_event_input_with_format(file.open().map_err(crate::invalid)?, DataFormat::Parquet, memory)
+}
+
+/// Decodes one row group. What the decoder needed beside the rows is given back, so that they can be encoded in its place.
+fn read(reader: &mut EventFile, page: usize, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, RecordBatch)> {
+    let mut held = memory.reserve(reader.page_allocation_bound(page)?)?;
+    let batch = reader.read_page(page)?;
+    let retained = batch.get_array_memory_size().min(held.bytes());
+    if let Some(held) = Arc::get_mut(&mut held) { held.settle_to(retained)?; }
+    Ok((held, batch))
+}
+
+/// The digest of the coordinates of every row of `batch`, in their order.
+fn rows_of(batch: &RecordBatch) -> Result<[u8; 32]> {
+    let events = EventBatch::new(batch.clone())?;
+    let mut digest = Sha256::new();
+    for row in 0..batch.num_rows() {
+        let header = events.header(row)?;
+        digest.update(header.iid.0);
+        digest.update(header.system_from.0.to_be_bytes());
+        digest.update(header.valid_time.lower().0.to_be_bytes());
+        digest.update(header.valid_time.upper().0.to_be_bytes());
+        digest.update(header.version().transaction_version().0.to_be_bytes());
+        digest.update(header.ordinal().to_be_bytes());
+    }
+    Ok(digest.finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold_core::erasure::Slot;
+    use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, parquet::write_parquet_pages};
+    use rtdb_value::{
+        id::Iid, logical::{LogicalType, ScalarType}, ordered::StructFields, time::{EventOp, Interval}, timestamp::Timestamp, value::Value,
+    };
+
+    use super::*;
+    use crate::page_values::slot_event_page;
+
+    const ERASED: Iid = Iid([7; 16]);
+    const ROW_GROUPS: usize = 64;
+
+    fn put(iid: Iid, at: i64, name: String) -> StoredEvent {
+        StoredEvent {
+            admission: None, position: None, origin: None, entity_key: None, commit_position: 0, iid, system_from: Timestamp(at),
+            valid_time: Interval::ALL, recency: Some(Timestamp(at + 1)),
+            operation: StoredOperation::Put(StructFields::from([("name".into(), Value::Utf8(name))])),
+        }
+    }
+
+    /// A row group with one row of 256 KiB that stays and one that is erased.
+    fn row_group(at: usize) -> RecordBatch {
+        let fields = StructFields::from([("name".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+        let at = at as i64;
+        build_event_batch(&[put(Iid([1; 16]), at, "x".repeat(256 << 10)), put(ERASED, at, "SECRET".to_owned())], Some(fields), None).unwrap()
+    }
+
+    fn rewrite_of(memory: &Arc<MemoryBudget>) -> RowGroupRewrite {
+        let pages: Vec<_> = (0..ROW_GROUPS).map(row_group).collect();
+        let bytes = write_parquet_pages(pages[0].schema_ref(), &pages, ParquetWriteOptions::indexed_cold(), &MemoryBudget::new(1 << 30)).unwrap();
+        let scratch = ScratchRegion::new(u64::MAX).unwrap();
+        let stored = scratch.seal_bytes(&bytes).unwrap();
+        RowGroupRewrite { scratch, stored, memory: Arc::clone(memory) }
+    }
+
+    fn slotted(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<RecordBatch>> {
+        let page = slot_event_page(
+            batch, |iid, _, _, _| (iid == ERASED).then_some(Slot::Erased), false, rtdb_keys::memory::stats_seed(), memory,
+        )?;
+        Ok(page.map(|page| page.batch))
+    }
+
+    #[test]
+    fn a_file_is_rewritten_in_a_budget_that_holds_one_of_its_row_groups_and_not_all() {
+        let memory = MemoryBudget::new(12 << 20);
+        let rewrite = rewrite_of(&memory);
+        let ample = MemoryBudget::new(1 << 30);
+        let (reader, _opened) = open(&rewrite.stored, &ample).unwrap();
+        let bounds: Vec<usize> = (0..reader.page_count()).map(|page| reader.page_allocation_bound(page).unwrap()).collect();
+        assert_eq!(bounds.len(), ROW_GROUPS);
+        assert!(bounds.iter().all(|bound| *bound < memory.limit_bytes()), "one row group fits");
+        assert!(bounds.iter().sum::<usize>() > memory.limit_bytes(), "all of them do not");
+        drop(reader);
+
+        let file = rewrite.rewrite(|_, batch| slotted(batch, &memory), |batch| Ok(slotted(batch, &memory)?.is_none())).unwrap();
+        assert_eq!(memory.used_bytes(), 0);
+        let (mut reader, _opened) = open(&file, &ample).unwrap();
+        assert_eq!(reader.page_count(), ROW_GROUPS);
+        for page in 0..ROW_GROUPS {
+            let events = EventBatch::new(reader.read_page(page).unwrap()).unwrap();
+            assert_eq!(events.len(), 2);
+            assert_eq!(events.read_event(0).unwrap(), put(Iid([1; 16]), page as i64, "x".repeat(256 << 10)));
+            assert_eq!((events.header(1).unwrap().iid, events.header(1).unwrap().op), (ERASED, EventOp::Erase));
+        }
+    }
+
+    #[test]
+    fn a_rewrite_that_stops_halfway_leaves_no_file() {
+        let memory = MemoryBudget::new(12 << 20);
+        let rewrite = rewrite_of(&memory);
+        let scratch = Arc::clone(&rewrite.scratch);
+        let mut patched = 0;
+        let stopped = rewrite.rewrite(|page, batch| {
+            if page == ROW_GROUPS / 2 { return Err(crate::closed()); }
+            patched += 1;
+            slotted(batch, &memory)
+        }, |_| Ok(true));
+        assert!(stopped.is_err());
+        assert_eq!((patched, scratch.retained_bytes(), memory.used_bytes()), (ROW_GROUPS / 2, 0, 0));
+    }
+
+    #[test]
+    fn a_new_file_that_still_holds_an_erased_version_is_refused() {
+        let memory = MemoryBudget::new(12 << 20);
+        let forgetful = rewrite_of(&memory).rewrite(
+            |page, batch| if page == 5 { Ok(None) } else { slotted(batch, &memory) }, |batch| Ok(slotted(batch, &memory)?.is_none()),
+        );
+        assert!(format!("{:?}", forgetful.err().unwrap()).contains("does not read back as it was written"));
+    }
+}

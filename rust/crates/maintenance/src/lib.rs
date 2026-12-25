@@ -17,6 +17,7 @@ pub mod jobs;
 mod key_tables;
 mod merge;
 pub mod page_values;
+pub mod row_groups;
 pub mod unit_purge;
 
 pub use compact::cold_tier::{

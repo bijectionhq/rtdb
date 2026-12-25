@@ -275,7 +275,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`owner-single-log`](shells/owner-single-log.json) | 6 | 1 | - | `adapter-api`, `adapter-server`, `cell`, `history`, `writer` |
 | [`page-exclusion`](shells/page-exclusion.json) | 48 | 0 | - | `format`, `lang`, `plan`, `query-operators`, `query-scan`, `sql-indexes`, `typed`, `value` |
 | [`page-successors`](shells/page-successors.json) | 77 | 0 | - | `blob`, `catalog`, `erasure`, `fold-persisted`, `keys`, `lineage`, `maintenance`, `unit-store`, `writer` |
-| [`page-values`](shells/page-values.json) | 14 | 0 | - | `erasure`, `format`, `maintenance` |
+| [`page-values`](shells/page-values.json) | 17 | 0 | - | `erasure`, `format`, `maintenance` |
 | [`partials-sum`](shells/partials-sum.json) | 2 | 7 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `tx`, `writer` |
 | [`peer-io-lifetime`](shells/peer-io-lifetime.json) | 5 | 0 | - | `adapter-server`, `net` |
 | [`pending-dues-scope`](shells/pending-dues-scope.json) | 22 | 0 | - | `adapter-server`, `cell` |

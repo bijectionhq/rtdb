@@ -3705,6 +3705,17 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))
 
+    def test_page_values_rewrite_one_row_group_at_a_time(self):
+        for law, original, replacement in (
+            ("an erase goes through a Parquet file one row group at a time and sends the file that read back",
+             "|batch| Ok(slot_event_page(batch, slot, false, site.seed, memory)?.is_none()))?;", "|_| Ok(true))?;"),
+            ("a row group is given back before the next one is read",
+             "writer.write_event_page(next, &memory)?;", "pages.push((next.clone(), _held));"),
+            ("a rewritten Parquet file is given only once all of it read back",
+             "if rows_of(&batch)? != *rows || !settled(&batch)? { return Err(unlike_written()); }", ""),
+        ):
+            self.check_rejected_replacements("page-values", law, original, (replacement,))
+
     def test_page_values_keep_block_layout_and_discard_old_sketches(self):
         for law, original, replacement in (
             ("the rebuilt block uses the original schema and both footer lengths",

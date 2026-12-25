@@ -46,7 +46,17 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "an erase that a page stops is told with the name of its file": "database:\\s+issuer,\\s+table:\\s+site\\.table\\.clone\\(\\),\\s+file:\\s+site\\.original\\.to_string\\(\\),\\s+block,\\s+\\};\\s+self\\.storage\\.incidents\\(\\)\\.record\\(rtdb_observe::Incident::new\\(rtdb_maintenance::PATCH_OUTGROWN_TOTAL,"
+        "an erase that a page stops is told with the name of its file": "database:\\s+issuer,\\s+table:\\s+site\\.table\\.clone\\(\\),\\s+file:\\s+site\\.original\\.to_string\\(\\),\\s+block,\\s+\\};\\s+self\\.storage\\.incidents\\(\\)\\.record\\(rtdb_observe::Incident::new\\(rtdb_maintenance::PATCH_OUTGROWN_TOTAL,",
+        "an erase goes through a Parquet file one row group at a time and sends the file that read back": "let\\s+file\\s+=\\s+rewrite\\.rewrite\\(\\|index,\\s+batch\\|\\s+\\{[\\s\\S]*?\\},\\s+\\|batch\\|\\s+Ok\\(slot_event_page\\(batch,\\s+slot,\\s+false,\\s+site\\.seed,\\s+memory\\)\\?\\.is_none\\(\\)\\)\\)\\?;[\\s\\S]*?sealing\\.put_unit_scratch\\([^;]*?&PARQUET_FILE,\\s+&file\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/row_groups.rs"
+      ],
+      "require": {
+        "a row group is given back before the next one is read": "for\\s+page\\s+in\\s+0\\.\\.reader\\.page_count\\(\\)\\s+\\{\\s+let\\s+\\(_held,\\s+batch\\)\\s+=\\s+read\\(&mut\\s+reader,\\s+page,\\s+&memory\\)\\?;\\s+let\\s+patched\\s+=\\s+patch\\(page,\\s+&batch\\)\\?;\\s+let\\s+next\\s+=\\s+patched\\.as_ref\\(\\)\\.unwrap_or\\(&batch\\);\\s+written\\.push\\(rows_of\\(next\\)\\?\\);\\s+writer\\.write_event_page\\(next,\\s+&memory\\)\\?;\\s+\\}",
+        "a rewritten Parquet file is given only once all of it read back": "if\\s+reader\\.page_count\\(\\)\\s+!=\\s+written\\.len\\(\\)\\s+\\{\\s+return\\s+Err\\(unlike_written\\(\\)\\);\\s+\\}\\s+for\\s+\\(page,\\s+rows\\)\\s+in\\s+written\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+let\\s+\\(_held,\\s+batch\\)\\s+=\\s+read\\(&mut\\s+reader,\\s+page,\\s+&memory\\)\\?;\\s+if\\s+rows_of\\(&batch\\)\\?\\s+!=\\s+\\*rows\\s+\\|\\|\\s+!settled\\(&batch\\)\\?\\s+\\{\\s+return\\s+Err\\(unlike_written\\(\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(file\\)"
       }
     }
   ]

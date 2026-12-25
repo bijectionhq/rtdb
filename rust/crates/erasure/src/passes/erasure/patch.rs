@@ -271,26 +271,20 @@ impl<'a> Patcher<'a> {
         let mut data = None;
         let mut next_overlay = site.overlay.clone();
         let rebuilt = if parquet {
-            use rtdb_format::parquet::{PARQUET_FILE, ParquetEventFile, ParquetWriteOptions, write_parquet_pages};
+            use rtdb_format::parquet::PARQUET_FILE;
+            use rtdb_maintenance::{page_values::slot_event_page, row_groups::RowGroupRewrite};
             let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
                 .ok_or_else(|| corrupt("Missing Parquet metadata seal"))?;
             if !site.overlay.is_empty() || metadata_seal.ring() != site.seal.ring() {
                 return Err(corrupt("Parquet replacement requires one atomic data and metadata keyring"));
             }
-            let allocation = store.whole_object_allocation(site.view, usize::try_from(length).map_err(corrupt)?)?;
-            let _input = memory.reserve(allocation.retained_bytes)?;
-            let bytes = {
-                let _scratch = memory.reserve(allocation.scratch_bytes)?;
-                store.read_object(site.view, published_read(site.trie.data_object().as_ref())).await?
-            };
-            let mut reader = ParquetEventFile::from_bytes(bytes)?;
+            // The old file and the new one stand on scratch disk, so the erase needs the memory of one row group. The new file
+            // goes to the store once it is whole, reads back and has nothing of an erased version. Nobody reads it until the
+            // swap names it.
+            let rewrite = RowGroupRewrite::of(store, site.view, site.trie.data_object().as_ref(), length, memory).await?;
+            let slot = |iid, at, version, ordinal| subjects.slot(site.table, iid, at, version, ordinal);
             let mut changed = BTreeMap::new();
-            let mut batches = Vec::new();
-            let mut funding = Vec::new();
-            for index in 0..reader.page_count() {
-                let funded = reader.read_page_funded(index, memory)?;
-                let batch = funded.as_record_batch();
-                let slot = |iid, at, version, ordinal| subjects.slot(site.table, iid, at, version, ordinal);
+            let file = rewrite.rewrite(|index, batch| {
                 units.hold_to_page(site.table, batch, closes, memory);
                 let outside = basis.passed_over(index, batch)?;
                 if outside > 0 {
@@ -301,27 +295,18 @@ impl<'a> Patcher<'a> {
                     self.storage.incidents().record(rtdb_observe::Incident::new(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL,
                         rtdb_maintenance::errors::OUTSIDE_BOUNDS.name, found.to_string()).with_database(issuer.to_string()));
                 }
-                let next = match rtdb_maintenance::page_values::slot_event_page(
-                    batch, slot, blooming.contains(&index), site.seed, memory,
-                )? {
-                    Some(redacted) => {
-                        changed.insert(index, redacted.leaf);
-                        redacted.batch
-                    }
-                    None => {
-                        if outside > 0 {
-                            changed.insert(index, rtdb_format::columns_for_event_page(batch, blooming.contains(&index), site.seed)?);
-                        }
-                        batch.clone()
-                    }
-                };
-                batches.push(next);
-                funding.push(funded);
-            }
-            let bytes = write_parquet_pages(reader.full_schema().as_ref(), &batches, ParquetWriteOptions::indexed_cold(), memory)?;
-            let _output = memory.reserve(bytes.len())?;
+                let redacted = slot_event_page(batch, slot, blooming.contains(&index), site.seed, memory)?;
+                if let Some(redacted) = redacted {
+                    changed.insert(index, redacted.leaf);
+                    return Ok(Some(redacted.batch));
+                }
+                if outside > 0 {
+                    changed.insert(index, rtdb_format::columns_for_event_page(batch, blooming.contains(&index), site.seed)?);
+                }
+                Ok(None)
+            }, |batch| Ok(slot_event_page(batch, slot, false, site.seed, memory)?.is_none()))?;
             let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
-            let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, Bytes::from(bytes)).await?;
+            let stored = sealing.put_unit_scratch(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, &file).await?;
             data = Some(publication::PhysicalObject {
                 sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
                 name: Some(name.history_name().into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
