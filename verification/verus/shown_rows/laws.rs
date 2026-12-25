@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use vstd::{prelude::*, std_specs::btree::*};
+use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::*};
 
 use crate::{bags::{adjust, copies}, comparison::{comparison, same}, lookup::stands, shown::{Shown, shown_are_ordered}};
 
@@ -44,6 +44,13 @@ pub fn a_row_comes_back_with_its_bytes<T>(row: T, bytes: Vec<u8>) -> (out: (T, V
     let (held, name) = (shown.held(), shown.bytes());
     assert(*held == row && name@ == bytes@);
     shown.into_parts()
+}
+
+/// SHOWN-ROWS-3. `Shown<T>` compares by its bytes alone and ignores `T`, so its order is lawful for every row type.
+pub proof fn shown_rows_are_ordered()
+    ensures obeys_cmp::<Shown<()>>(),
+{
+    shown_are_ordered::<()>();
 }
 
 }

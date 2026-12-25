@@ -18,7 +18,13 @@ use rtdb_effects::actor::{contract::ActorCore, passes::{PassNews, Passes}};
 #[cfg(verus_keep_ghost)]
 use rtdb_effects::actor::contract::Law;
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, multiset::Multiset, prelude::*, std_specs::btree::*};
+use vstd::{
+    laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
+    laws_eq::obeys_eq_spec_properties,
+    multiset::Multiset,
+    prelude::*,
+    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
+};
 
 /// The wait for a process slot.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
@@ -72,16 +78,52 @@ pub(super) enum DirectorStart<K, H, S> {
 verus! {
     broadcast use {
         vstd::multiset::group_multiset_axioms, vstd::seq_lib::group_to_multiset_ensures,
-        lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq, lemma_btree_map_remove_ensures_if_obeys_cmp_concrete_eq,
-        lemma_btree_map_contains_key_ensures_if_obeys_cmp_concrete_eq,
+        vstd::laws_cmp::lemma_ref_obeys_cmp_spec,
     };
 
-    /// The premise about the type of a shard's name: its order is a total order whose equality is equality, and a clone is
-    /// equal to what it was cloned from.
+    /// Two shard names compare equal under the key order.
+    pub(super) open spec fn same<K: Ord>(a: K, b: K) -> bool { a.cmp_spec(&b) is Equal }
+
+    proof fn comparison<K: Ord>()
+        requires obeys_cmp::<K>(),
+        ensures
+            forall|a: K| #[trigger] same(a, a),
+            forall|a: K, b: K| #[trigger] same(a, b) ==> same(b, a),
+            forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c),
+    {
+        reveal(obeys_cmp_ord);
+        reveal(obeys_cmp_partial_ord);
+        reveal(obeys_eq_spec_properties);
+        reveal(obeys_partial_cmp_spec_properties);
+        assert forall|a: K, b: K| #[trigger] same(a, b) == a.eq_spec(&b) by {
+            assert(a.partial_cmp_spec(&b) == Some(a.cmp_spec(&b)));
+        }
+        assert forall|a: K| #[trigger] same(a, a) by {
+            assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));
+        }
+    }
+
+    /// The premise about the type of a shard's name: its order is lawful, and a clone compares equal to what it was cloned
+    /// from.
     pub(super) open spec fn named<K: Ord + Clone>() -> bool {
         &&& obeys_cmp::<K>()
-        &&& obeys_cmp_concrete_eq::<K>()
-        &&& forall|a: K, b: K| #[trigger] cloned(a, b) ==> a == b
+        &&& forall|a: K, b: K| #[trigger] cloned(a, b) ==> same(a, b)
+    }
+
+    /// Whether `held` holds an entry for `k` under its order's equivalence.
+    pub(super) open spec fn has<K: Ord>(held: Map<K, bool>, k: K) -> bool {
+        exists|key: K| #[trigger] held.contains_key(key) && same(k, key)
+    }
+
+    proof fn one_place<K: Ord, V>(map: BTreeMap<K, V>, key: K, held: K)
+        requires obeys_cmp::<K>(), btree_map_inv(&map), map@.contains_key(held), same(key, held),
+        ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,
+    {
+        comparison::<K>();
+        assert(same(held, key));
+        assert forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) implies other == held by {
+            assert(same(held, other));
+        }
     }
 
     pub(super) open spec fn one(is: bool) -> int { if is { 1 } else { 0 } }
@@ -97,12 +139,12 @@ verus! {
         |e: DirectorStart<K, H, S>| e is Admit
     }
 
-    pub(super) open spec fn serves<K, H, S>(k: K) -> spec_fn(DirectorStart<K, H, S>) -> bool {
-        |e: DirectorStart<K, H, S>| e matches DirectorStart::Serve { shard, .. } && shard == k
+    pub(super) open spec fn serves<K: Ord, H, S>(k: K) -> spec_fn(DirectorStart<K, H, S>) -> bool {
+        |e: DirectorStart<K, H, S>| e matches DirectorStart::Serve { shard, .. } && same(shard, k)
     }
 
-    pub(super) open spec fn returns<K, H, S>(message: DirectorNews<K, H, S>, k: K) -> bool {
-        message matches DirectorNews::Returned { shard, .. } && shard == k
+    pub(super) open spec fn returns<K: Ord, H, S>(message: DirectorNews<K, H, S>, k: K) -> bool {
+        message matches DirectorNews::Returned { shard, .. } && same(shard, k)
     }
 
     broadcast proof fn tally_of_none<E>(f: spec_fn(E) -> bool)
@@ -159,7 +201,7 @@ verus! {
         pub(super) closed spec fn expects<S>(&self, message: DirectorNews<K, H, S>) -> bool {
             &&& message is Listed ==> self.reads.runs() == 1
             &&& message is Admitted || message is Withdrawn ==> !(self.admission is Idle)
-            &&& message matches DirectorNews::Returned { shard, .. } ==> self.held@.contains_key(shard)
+            &&& message matches DirectorNews::Returned { shard, .. } ==> has(self.held@, shard)
         }
 
         /// `started` and the answer in `message` make up the difference between the two states.
@@ -170,7 +212,7 @@ verus! {
             &&& one(!(after.admission is Idle))
                 == one(!(self.admission is Idle)) - one(message is Admitted || message is Withdrawn) + tally(started, admits())
             &&& forall|k: K| tally(started, #[trigger] serves(k))
-                == one(after.held@.contains_key(k)) - one(self.held@.contains_key(k)) + one(returns(message, k))
+                == one(has(after.held@, k)) - one(has(self.held@, k)) + one(returns(message, k))
         }
     }
 
@@ -179,7 +221,7 @@ verus! {
             &&& self.sound()
             &&& tally(running, reads()) == self.reads.runs()
             &&& tally(running, admits()) == one(!(self.admission is Idle))
-            &&& forall|k: K| tally(running, #[trigger] serves(k)) == one(self.held@.contains_key(k))
+            &&& forall|k: K| tally(running, #[trigger] serves(k)) == one(has(self.held@, k))
         }
 
         closed spec fn arrives(message: DirectorNews<K, H, S>) -> bool { message is Review || message is Stop }
@@ -251,7 +293,7 @@ pub(super) fn review<K: Ord + Clone, H>(
         tally(out@.to_multiset(), admits()) == 0,
         forall|k: K| tally(out@.to_multiset(), #[trigger] serves(k)) == 0,
 ))]
-fn starts<K, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, S>> {
+fn starts<K: Ord, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, S>> {
     #[cfg(verus_keep_ghost)]
     proof! { broadcast use {tally_of_none, tally_of_push}; }
     let mut revoked = revoked;
@@ -320,19 +362,80 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
             DirectorNews::Admitted(slot) => {
                 admission = Admission::Idle;
                 if let Some((shard, split)) = pending.pop_front() {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { if self.sound() { comparison::<K>(); assert(obeys_cmp::<&K>()); } }
                     if !held.contains_key(&shard) {
+                        #[cfg(verus_keep_ghost)]
+                        proof_decl! { let ghost before = held; let ghost given = shard; }
                         let hints = hints.remove(&shard).unwrap_or_default();
                         let name = shard.clone();
                         #[cfg(verus_keep_ghost)]
-                        proof! { if named::<K>() { assert(cloned(shard, name)); } }
+                        proof! { if named::<K>() { assert(cloned(given, name)); assert(same(given, name)); } }
                         held.insert(name, split);
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            if self.sound() {
+                                assert(!has(before@, given));
+                                assert(forall|key: K| #[trigger] before@.contains_key(key) ==> !same(name, key)) by {
+                                    assert forall|key: K| #[trigger] before@.contains_key(key) implies !same(name, key) by {
+                                        if same(name, key) { assert(same(given, key)); }
+                                    }
+                                }
+                                assert(held@ == before@.insert(name, split));
+                                assert forall|k: K| has(held@, k) == (has(before@, k) || same(given, k)) by {
+                                    if same(given, k) {
+                                        assert(same(k, name));
+                                        assert(held@.contains_key(name));
+                                    } else if has(held@, k) {
+                                        let key = choose|key: K| #[trigger] held@.contains_key(key) && same(k, key);
+                                        if key == name { assert(same(given, k)); }
+                                        assert(before@.contains_key(key));
+                                    } else if has(before@, k) {
+                                        let key = choose|key: K| #[trigger] before@.contains_key(key) && same(k, key);
+                                        assert(held@.contains_key(key));
+                                    }
+                                }
+                                assert forall|k: K| same(given, k) implies !has(before@, k) by {
+                                    if has(before@, k) {
+                                        let key = choose|key: K| #[trigger] before@.contains_key(key) && same(k, key);
+                                        assert(same(given, key));
+                                    }
+                                }
+                            }
+                        }
                         started.push(DirectorStart::Serve { shard, split, slot, hints });
                     }
                 }
             }
             DirectorNews::Withdrawn => admission = Admission::Idle,
             DirectorNews::Returned { shard, hints: left } => {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost before = held; let ghost given = shard; }
+                #[cfg(verus_keep_ghost)]
+                proof! { if self.sound() { comparison::<K>(); assert(obeys_cmp::<&K>()); } }
                 held.remove(&shard);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if self.sound() && has(before@, given) {
+                        let key = choose|key: K| #[trigger] before@.contains_key(key) && same(given, key);
+                        one_place(before, given, key);
+                        assert(held@ == before@.remove(key));
+                        assert forall|k: K| has(held@, k) == (has(before@, k) && !same(given, k)) by {
+                            if has(held@, k) {
+                                let other = choose|other: K| #[trigger] held@.contains_key(other) && same(k, other);
+                                assert(before@.contains_key(other) && other != key);
+                                if same(given, k) { assert(same(given, other)); }
+                            } else if has(before@, k) && !same(given, k) {
+                                let other = choose|other: K| #[trigger] before@.contains_key(other) && same(k, other);
+                                if other == key { assert(same(given, k)); }
+                                assert(held@.contains_key(other));
+                            }
+                        }
+                        assert forall|k: K| same(given, k) implies has(before@, k) by {
+                            assert(same(k, key));
+                        }
+                    }
+                }
                 hints.insert(shard, left);
             }
             DirectorNews::Carried => {}
@@ -372,27 +475,28 @@ impl<K: Ord + Clone, H: Default, S> ActorCore<DirectorNews<K, H, S>, DirectorSta
             assert forall|running: Multiset<DirectorStart<K, H, S>>|
                 #[trigger] self.holds(running) && Self::arrives(message) implies out.0.holds(running.add(started)) by {
                 assert(self.expects(message));
-                assert forall|k: K| tally(running.add(started), #[trigger] serves(k)) == one(out.0.held@.contains_key(k)) by {
-                    assert(tally(running, serves(k)) == one(self.held@.contains_key(k)));
+                assert forall|k: K| tally(running.add(started), #[trigger] serves(k)) == one(has(out.0.held@, k)) by {
+                    assert(tally(running, serves(k)) == one(has(self.held@, k)));
                 }
             }
             assert forall|running: Multiset<DirectorStart<K, H, S>>, done: DirectorStart<K, H, S>|
                 #[trigger] self.holds(running) && running.count(done) > 0 && #[trigger] Self::answers(done, message)
                 implies out.0.holds(running.remove(done).add(started)) by {
+                comparison::<K>();
                 tally_without(running, done, reads());
                 tally_without(running, done, admits());
                 match message {
                     DirectorNews::Returned { shard, .. } => {
                         tally_without(running, done, serves(shard));
-                        assert(tally(running, serves(shard)) == one(self.held@.contains_key(shard)));
+                        assert(tally(running, serves(shard)) == one(has(self.held@, shard)));
                     }
                     _ => {}
                 }
                 assert(self.expects(message));
                 assert forall|k: K| tally(running.remove(done).add(started), #[trigger] serves(k))
-                    == one(out.0.held@.contains_key(k)) by {
+                    == one(has(out.0.held@, k)) by {
                     tally_without(running, done, serves(k));
-                    assert(tally(running, serves(k)) == one(self.held@.contains_key(k)));
+                    assert(tally(running, serves(k)) == one(has(self.held@, k)));
                 }
             }
         }

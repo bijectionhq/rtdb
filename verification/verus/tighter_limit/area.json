@@ -15,7 +15,8 @@
     "proof::tighter_limit::tighter_limit": "rust/crates/value/src/tighter_limit.rs",
     "proof::laws::the_result_admits_what_both_admit": "verification/verus/tighter_limit/laws.rs",
     "proof::laws::the_order_of_limits_does_not_matter": "verification/verus/tighter_limit/laws.rs",
-    "proof::laws::a_present_limit_holds": "verification/verus/tighter_limit/laws.rs"
+    "proof::laws::a_present_limit_holds": "verification/verus/tighter_limit/laws.rs",
+    "proof::laws::integer_limits_are_ordered": "verification/verus/tighter_limit/laws.rs"
   },
   "controls": {
     "the_wider_limit_wins": {

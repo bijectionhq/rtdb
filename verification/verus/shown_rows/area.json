@@ -18,7 +18,8 @@
     "proof::shown::Shown::partial_cmp": "rust/crates/typed/src/maintained/shown.rs",
     "proof::shown::Shown::cmp": "rust/crates/typed/src/maintained/shown.rs",
     "proof::laws::a_bag_counts_rows_by_their_bytes": "verification/verus/shown_rows/laws.rs",
-    "proof::laws::a_row_comes_back_with_its_bytes": "verification/verus/shown_rows/laws.rs"
+    "proof::laws::a_row_comes_back_with_its_bytes": "verification/verus/shown_rows/laws.rs",
+    "proof::laws::shown_rows_are_ordered": "verification/verus/shown_rows/laws.rs"
   },
   "controls": {
     "every_row_is_one": {

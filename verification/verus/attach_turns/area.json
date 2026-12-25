@@ -73,7 +73,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
-          "find": "                &&& forall|k: K| #[trigger] out.0.busy@.contains(k) <==> self.busy@.contains(k) || present@.contains(k)\n",
+          "find": "                &&& forall|k: K| #[trigger] has_set(out.0.busy@, k) <==> has_set(self.busy@, k) || in_seq(present@, k)\n",
           "replace": ""
         }
       ],

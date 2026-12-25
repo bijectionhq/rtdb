@@ -4,16 +4,35 @@ path	function	law	types
 rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	*	interest_keys::the_index_files_by_lawful_keys	JoinKey; By
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	*	interest_keys::the_index_files_by_lawful_keys	Vec<u8>; RowId; Columns; Values; By; JoinKey; Iid
 rust/crates/adapter-server/src/protocol/interests/witness_step.rs	*	write_touch::iids_are_ordered	Iid
+rust/crates/cell-due/src/due_runner/director.rs	*	text_lookup::texts_are_ordered	String
+rust/crates/cell-membership/src/membership/snapshot_step.rs	lookup_by_node	text_lookup::texts_are_ordered	&str
+rust/crates/cell/src/control/balancer/attach_turns.rs	*	text_lookup::texts_are_ordered	String
+rust/crates/database/src/read_progress/watch_step.rs	*	byte_keys::byte_strings_are_ordered, write_touch::iids_are_ordered	Vec<u8>; Iid
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	*	object_key_order::object_keys_are_ordered	ObjectKey
+rust/crates/fold-core/src/each_step.rs	each_entry	lawful_keys::tables_are_ordered	TableRef
+rust/crates/fold-core/src/erasure/bind_step.rs	bind_table	write_touch::iids_are_ordered	Iid
+rust/crates/fold-core/src/erasure/closed_bounds.rs	close	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered	Iid; (Iid, EraseMark)
+rust/crates/fold-core/src/erasure/join_step.rs	*	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered, missed_erases::spans_are_ordered, byte_keys::digests_are_ordered	Iid; (Iid, EraseMark); Span; [u8; 16]; [u8; 32]; ([u8; 16], u64)
+rust/crates/fold-core/src/erasure/missed_step.rs	*	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered, missed_erases::spans_are_ordered, byte_keys::digests_are_ordered	Iid; (Iid, EraseMark); Span; [u8; 32]
+rust/crates/keys/src/keyrings/edit_step.rs	ordinal_among	keyring_edit::ordinals_are_ordered	u32
+rust/crates/log/src/deadline/step.rs	over	deadline_step::digest_pairs_are_exact	(Option<[u8; 32]>, Option<[u8; 32]>)
+rust/crates/log/src/seat/claims.rs	*	seat_custody::claim_fields_are_exact	SegmentId; u64; [u8; 32]; Option<i64>
 rust/crates/typed/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
 rust/crates/typed/src/judge/sweep_page.rs	*	named_keys::the_judge_asks_with_lawful_keys	(&TableName, &[u8])
 rust/crates/typed/src/judge/told.rs	*	named_keys::the_judge_asks_with_lawful_keys	TableName; (TableName, Vec<u8>); (TableName, Vec<u8>, String)
+rust/crates/typed/src/maintained/bags.rs	*	shown_rows::shown_rows_are_ordered, written_value::written_values_are_ordered	Shown<()>; WrittenValue
+rust/crates/typed/src/maintained/keyed_bags.rs	take	join_key::keys_are_ordered, shown_rows::shown_rows_are_ordered	JoinKey; Shown<()>
 rust/crates/typed/src/maintained/ranked_key.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
 rust/crates/typed/src/maintained/window.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
 rust/crates/typed/src/maintained/window_maps.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
 rust/crates/typed/src/planning/join_runs.rs	*	join_key::keys_are_ordered	JoinKey
+rust/crates/typed/src/query/join_frontier.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed/src/seen.rs	*	named_keys::the_judge_asks_with_lawful_keys	TableName; (TableName, Vec<u8>); (TableName, Vec<u8>, String)
 rust/crates/typed/src/submit/fit.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/value/src/lookup.rs	at	rust/crates/value::names_are_ordered, named_keys::the_judge_asks_with_lawful_keys	DomainName; TableName
+rust/crates/value/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>
+rust/crates/value/src/rows.rs	push_under	write_touch::iids_are_ordered, chosen_rows::bytes_are_keys	Iid; u8
+rust/crates/value/src/tally.rs	*	lawful_keys::databases_are_ordered, rust/crates/typed::actors_are_ordered, bound_account::numbers_are_orderly	DatabaseId; FenceActor; u64
+rust/crates/value/src/tighter_limit.rs	tighter_limit	named_keys::times_are_ordered, tighter_limit::integer_limits_are_ordered, seat_custody::segments_are_ordered	Timestamp; i64; u64; SegmentId

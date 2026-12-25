@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use crate::edit_step::{fresh_among, name_step, ordinal_among, successor_step, told};
-use vstd::{laws_cmp::group_laws_cmp, prelude::*, std_specs::btree::*};
+use vstd::{laws_cmp::{group_laws_cmp, obeys_cmp}, prelude::*, std_specs::btree::*};
 
 verus! {
 
@@ -37,6 +37,16 @@ fn two_objects_share_no_ordinal(names: &mut BTreeMap<u32, u64>, first: u64, seco
         }
     }
     Some((one, other))
+}
+
+/// KEYRING-ORDINAL-2: the ordinal keys of a keyring have a lawful order.
+proof fn ordinals_are_ordered()
+    ensures obeys_cmp::<u32>(),
+{
+    broadcast use group_laws_cmp;
+    reveal(obeys_cmp);
+    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+    reveal(vstd::laws_cmp::obeys_cmp_ord);
 }
 
 /// A name that is kept is written no second time.

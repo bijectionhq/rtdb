@@ -41,7 +41,8 @@
     "proof::laws::two_listings_that_go_up": "verification/verus/paging/laws.rs",
     "proof::laws::two_listings_that_go_down": "verification/verus/paging/laws.rs",
     "proof::page::Page::is_last": "rust/crates/value/src/page.rs",
-    "proof::page::Page::as_slice": "rust/crates/value/src/page.rs"
+    "proof::page::Page::as_slice": "rust/crates/value/src/page.rs",
+    "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
     "a_page_that_goes_down_loses_its_rows": {

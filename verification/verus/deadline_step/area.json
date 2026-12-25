@@ -17,7 +17,8 @@
     "proof::step::Step::over": "rust/crates/log/src/deadline/step.rs",
     "proof::step::fires": "rust/crates/log/src/deadline/step.rs",
     "proof::laws::the_second_of_two_steps_from_the_same_roots_is_refused": "verification/verus/deadline_step/laws.rs",
-    "proof::laws::a_publication_that_changes_nothing_is_taken": "verification/verus/deadline_step/laws.rs"
+    "proof::laws::a_publication_that_changes_nothing_is_taken": "verification/verus/deadline_step/laws.rs",
+    "proof::laws::digest_pairs_are_exact": "verification/verus/deadline_step/laws.rs"
   },
   "controls": {
     "other_roots_are_replaced": {

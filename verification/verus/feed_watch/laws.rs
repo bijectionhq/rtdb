@@ -1,8 +1,9 @@
-use vstd::{pervasive::obeys_clone_eq, prelude::*, std_specs::btree::*};
+use vstd::{prelude::*, std_specs::btree::*};
 
 use crate::{
     watch_step::{
-        Address, Counts, Edge, Names, Places, Wake, count, counted, filed, follow, idle, kept, mirrors, named, plain, translated, wakes,
+        Address, Counts, Edge, Names, Places, Wake, among, comparison, consistent, copies, count, count_of, counted, filed, follow,
+        has_count, idle, kept, mirrors, named, ordered, plain, same, translated, wakes,
     },
     stretch::Stretch,
     watched::{Gaps, Look, WatchChange},
@@ -14,21 +15,44 @@ verus! {
 pub(crate) fn the_translation_follows<K: Ord + Clone, H: Ord, A: Address<K, H>>(
     counts: Counts<K>, names: Names<H, K>, by: &A, name: K, change: WatchChange,
 ) -> (out: (Counts<K>, Names<H, K>))
-    requires plain::<K>(), plain::<H>(), obeys_clone_eq::<K>(), counted(counts), kept(names), mirrors(names, counts, *by),
+    requires ordered::<K>(), plain::<H>(), copies::<K>(), consistent(*by), counted(counts), kept(names), mirrors(names, counts, *by),
     ensures
         counted(out.0), kept(out.1), mirrors(out.1, out.0, *by),
-        forall|other: K| other != name && #[trigger] counts@.contains_key(other) ==> out.0@.contains_key(other),
+        forall|other: K| !same(other, name) && #[trigger] has_count(counts, other) ==> has_count(out.0, other),
 {
     let mut counts = counts;
     let mut names = names;
     let ghost before = counts;
-    let edge = count(&mut counts, name.clone(), change);
+    let copy = name.clone();
     proof {
-        assert forall|other: K| other != name implies #[trigger] counts@.contains_key(other) == before@.contains_key(other) by {
-            assert(crate::watch_step::count_of(counts, other) == crate::watch_step::count_of(before, other));
+        comparison::<K>();
+        assert(cloned(name, copy));
+        assert(same(name, copy));
+    }
+    let edge = count(&mut counts, copy, change);
+    proof {
+        assert forall|other: K| !same(other, name) implies #[trigger] has_count(counts, other) == has_count(before, other) by {
+            assert(!same(other, copy));
+            assert(count_of(counts, other) == count_of(before, other));
+            if has_count(counts, other) {
+                let held = choose|held: K| #[trigger] counts@.contains_key(held) && same(other, held);
+                assert(counts@[held] > 0);
+            }
+            if has_count(before, other) {
+                let held = choose|held: K| #[trigger] before@.contains_key(held) && same(other, held);
+                assert(before@[held] > 0);
+            }
         }
     }
     if let Some(edge) = edge { follow(&mut names, by, name, edge); }
+    proof {
+        assert forall|at: H, n: K| #[trigger] filed(names, at, n) == (has_count(counts, n) && at == by.address_of(n)) by {
+            if same(n, name) {
+                assert(same(n, copy));
+                assert(by.address_of(n) == by.address_of(name));
+            }
+        }
+    }
     (counts, names)
 }
 
@@ -37,9 +61,9 @@ pub(crate) fn a_watched_name_wakes<K: Ord + Clone, H: Ord, A: Address<K, H>>(
     watched: Vec<K>, p: Places<K, H>, by: &A, own: K, other: K, at: H,
 ) -> (out: bool)
     requires
-        plain::<K>(), plain::<H>(), obeys_clone_eq::<K>(), counted(p.names), btree_map_inv(&p.digests),
-        forall|n: K| #[trigger] watched@.contains(n) == p.names@.contains_key(n),
-        p.names@.contains_key(own), own != other, at == by.address_of(own),
+        ordered::<K>(), plain::<H>(), copies::<K>(), consistent(*by), counted(p.names), btree_map_inv(&p.digests),
+        forall|n: K| #[trigger] among(watched@, n) == has_count(p.names, n),
+        has_count(p.names, own), !same(own, other), at == by.address_of(own),
     ensures out,
 {
     let first = match wakes(&p, Some(&at)) { Wake::Yes => true, Wake::AskNames => false };

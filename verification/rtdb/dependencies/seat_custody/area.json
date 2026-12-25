@@ -8,7 +8,8 @@
     "silent"
   ],
   "logkeeper_sources": [
-    "contract/src/positions.rs"
+    "contract/src/positions.rs",
+    "contract/src/segment_order.rs"
   ],
   "caller_sources": [
     "rust/crates/log/src/seat.rs",
@@ -28,7 +29,9 @@
     "proof::quorum_step::reaches_past": "rust/crates/log/src/held_votes/quorum_step.rs",
     "proof::laws::no_later_doubt_weakens_a_reply": "verification/rtdb/dependencies/seat_custody/laws.rs",
     "proof::laws::a_stored_end_never_falls": "verification/rtdb/dependencies/seat_custody/laws.rs",
-    "proof::laws::the_number_equals_itself": "verification/rtdb/dependencies/seat_custody/laws.rs"
+    "proof::laws::the_number_equals_itself": "verification/rtdb/dependencies/seat_custody/laws.rs",
+    "proof::laws::segments_are_ordered": "verification/rtdb/dependencies/seat_custody/laws.rs",
+    "proof::laws::claim_fields_are_exact": "verification/rtdb/dependencies/seat_custody/laws.rs"
   },
   "controls": {
     "the_claim_of_a_verified_entry_is_kept_weak": {

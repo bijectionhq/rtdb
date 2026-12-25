@@ -1,7 +1,7 @@
 //! What a reader learns who follows a listing page by page.
 
 use crate::{page::*, page_merge::*};
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::cmp::PartialEqSpec};
 
 verus! {
 
@@ -105,6 +105,20 @@ proof fn a_merged_page_leaves_no_gap<K, R>(
         }
     }
     assert(listing.take(told) =~= part.rows@.take(told));
+}
+
+/// Cursor questions (`(&str, &str)` in route feeds and byte strings in deadline cursors) obey `PartialEqSpec`.
+proof fn cursor_questions_obey_eq()
+    ensures
+        <(&str, &str) as PartialEqSpec<(&str, &str)>>::obeys_eq_spec(),
+        <&[u8] as PartialEqSpec<&[u8]>>::obeys_eq_spec(),
+        <Vec<u8> as PartialEqSpec<Vec<u8>>>::obeys_eq_spec(),
+{
+    assert(<str as PartialEqSpec<str>>::obeys_eq_spec());
+    assert(<&str as PartialEqSpec<&str>>::obeys_eq_spec());
+    assert(<[u8] as PartialEqSpec<[u8]>>::obeys_eq_spec());
+    assert(<&[u8] as PartialEqSpec<&[u8]>>::obeys_eq_spec());
+    assert(<Vec<u8> as PartialEqSpec<Vec<u8>>>::obeys_eq_spec());
 }
 
 }

@@ -4,6 +4,7 @@ extern crate self as logkeeper_contract;
 
 // Logkeeper's own positions, from the pin that production and the proofs share.
 mod positions;
+mod segment_order;
 pub use positions::{Lsn, SegmentId};
 
 #[path = "../../../../rust/crates/log/src/seat/claims.rs"]

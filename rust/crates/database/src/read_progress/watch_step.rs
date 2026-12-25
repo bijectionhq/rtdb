@@ -11,7 +11,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::obeys_clone_eq, prelude::*, std_specs::btree::*};
+use vstd::{
+    laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
+    laws_eq::obeys_eq_spec_properties,
+    prelude::*,
+    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
+};
 
 use super::watched::WatchChange;
 
@@ -45,10 +50,10 @@ impl<K, H, A> Placed<K, H> for A {}
 verus! {
 
 broadcast use {
+    vstd::laws_cmp::lemma_ref_obeys_cmp_spec,
     lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq, lemma_btree_map_get_mut_ensures_if_obeys_cmp_concrete_eq,
     lemma_btree_map_contains_key_ensures_if_obeys_cmp_concrete_eq,
     lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq, lemma_btree_map_remove_ensures_if_obeys_cmp_concrete_eq,
-    lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq, lemma_btree_set_remove_ensures_if_obeys_cmp_concrete_eq,
 };
 
 /// Where a name lies.
@@ -56,29 +61,107 @@ pub trait Placed<K, H> {
     spec fn address_of(&self, name: K) -> H;
 }
 
+/// Two keys compare equal under their order.
+pub(crate) open spec fn same<K: Ord>(a: K, b: K) -> bool { a.cmp_spec(&b) is Equal }
+
+pub(crate) proof fn comparison<K: Ord>()
+    requires obeys_cmp::<K>(),
+    ensures
+        forall|a: K| #[trigger] same(a, a),
+        forall|a: K, b: K| #[trigger] same(a, b) ==> same(b, a),
+        forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c),
+{
+    reveal(obeys_cmp_ord);
+    reveal(obeys_cmp_partial_ord);
+    reveal(obeys_eq_spec_properties);
+    reveal(obeys_partial_cmp_spec_properties);
+    assert forall|a: K, b: K| #[trigger] same(a, b) == a.eq_spec(&b) by {
+        assert(a.partial_cmp_spec(&b) == Some(a.cmp_spec(&b)));
+    }
+    assert forall|a: K| #[trigger] same(a, a) by {
+        assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));
+    }
+}
+
 /// Keys that tie are one key.
-pub(crate) open spec fn plain<K: Ord>() -> bool { obeys_cmp::<K>() && obeys_cmp_concrete_eq::<K>() }
+pub(crate) open spec fn plain<H: Ord>() -> bool { obeys_cmp::<H>() && obeys_cmp_concrete_eq::<H>() }
+
+/// Keys have a lawful order.
+pub(crate) open spec fn ordered<K: Ord>() -> bool { obeys_cmp::<K>() }
+
+/// Clones compare equal to what they were cloned from.
+pub(crate) open spec fn copies<K: Ord + Clone>() -> bool {
+    forall|a: K, b: K| #[trigger] cloned(a, b) ==> same(a, b)
+}
+
+/// Names that compare equal share one address.
+pub(crate) open spec fn consistent<K: Ord, H, A: Placed<K, H>>(by: A) -> bool {
+    forall|a: K, b: K| #[trigger] same(a, b) ==> by.address_of(a) == by.address_of(b)
+}
 
 pub(crate) open spec fn counted<K: Ord>(counts: Counts<K>) -> bool {
     btree_map_inv(&counts) && forall|key: K| #[trigger] counts@.contains_key(key) ==> counts@[key] > 0
 }
 
+pub(crate) open spec fn has_count<K: Ord>(counts: Counts<K>, key: K) -> bool {
+    exists|held: K| #[trigger] counts@.contains_key(held) && same(key, held)
+}
+
 /// The registrations of a posting.
-pub(crate) open spec fn count_of<K>(counts: Counts<K>, key: K) -> int {
-    if counts@.contains_key(key) { counts@[key] as int } else { 0 }
+pub(crate) open spec fn count_of<K: Ord>(counts: Counts<K>, key: K) -> int {
+    if has_count(counts, key) {
+        counts@[choose|held: K| #[trigger] counts@.contains_key(held) && same(key, held)] as int
+    } else {
+        0
+    }
 }
 
 pub(crate) open spec fn kept<H: Ord, K: Ord>(names: Names<H, K>) -> bool {
     btree_map_inv(&names) && forall|at: H| #[trigger] names@.contains_key(at) ==> btree_set_inv(&names@[at])
 }
 
-pub(crate) open spec fn filed<H, K>(names: Names<H, K>, at: H, name: K) -> bool {
-    names@.contains_key(at) && names@[at]@.contains(name)
+pub(crate) open spec fn filed<H, K: Ord>(names: Names<H, K>, at: H, name: K) -> bool {
+    names@.contains_key(at) && exists|held: K| #[trigger] names@[at]@.contains(held) && same(name, held)
+}
+
+pub(crate) open spec fn among<K: Ord>(watched: Seq<K>, name: K) -> bool {
+    exists|i: int| 0 <= i < watched.len() && same(name, #[trigger] watched[i])
 }
 
 /// Exactly the watched names are filed, each under its address.
-pub(crate) open spec fn mirrors<K, H, A: Placed<K, H>>(names: Names<H, K>, counts: Counts<K>, by: A) -> bool {
-    forall|at: H, name: K| #[trigger] filed(names, at, name) == (counts@.contains_key(name) && at == by.address_of(name))
+pub(crate) open spec fn mirrors<K: Ord, H, A: Placed<K, H>>(names: Names<H, K>, counts: Counts<K>, by: A) -> bool {
+    forall|at: H, name: K| #[trigger] filed(names, at, name) == (has_count(counts, name) && at == by.address_of(name))
+}
+
+proof fn one_map_place<K: Ord, V>(map: BTreeMap<K, V>, key: K, held: K)
+    requires obeys_cmp::<K>(), btree_map_inv(&map), map@.contains_key(held), same(key, held),
+    ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,
+{
+    comparison::<K>();
+    assert(same(held, key));
+    assert forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) implies other == held by {
+        assert(same(held, other));
+    }
+}
+
+proof fn one_set_place<K: Ord>(set: BTreeSet<K>, key: K, held: K)
+    requires obeys_cmp::<K>(), btree_set_inv(&set), set@.contains(held), same(key, held),
+    ensures forall|other: K| #[trigger] set@.contains(other) && same(key, other) ==> other == held,
+{
+    comparison::<K>();
+    assert(same(held, key));
+    assert forall|other: K| #[trigger] set@.contains(other) && same(key, other) implies other == held by {
+        assert(same(held, other));
+    }
+}
+
+proof fn count_at<K: Ord>(counts: Counts<K>, key: K, held: K)
+    requires obeys_cmp::<K>(), btree_map_inv(&counts), counts@.contains_key(held), same(key, held),
+    ensures has_count(counts, key), count_of(counts, key) == counts@[held] as int,
+{
+    one_map_place(counts, key, held);
+    let found = choose|k: K| #[trigger] counts@.contains_key(k) && same(key, k);
+    assert(found == held);
 }
 
 }
@@ -93,34 +176,121 @@ pub(super) trait Address<K, H>: Placed<K, H> {
 /// Counts a registration or its end. `None`, and nothing is changed, if the change ends what nobody registered or the count
 /// is full.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires plain::<K>(), counted(*old(counts)),
+    requires ordered::<K>(), counted(*old(counts)),
     ensures
         counted(*final(counts)),
-        forall|other: K| other != key ==> #[trigger] count_of(*final(counts), other) == count_of(*old(counts), other),
+        forall|other: K| !same(other, key) ==> #[trigger] count_of(*final(counts), other) == count_of(*old(counts), other),
         out is None ==> final(counts)@ == old(counts)@
             && (if change is Register { count_of(*old(counts), key) == usize::MAX } else { count_of(*old(counts), key) == 0 }),
-        out is Some ==> count_of(*final(counts), key) == count_of(*old(counts), key) + if change is Register { 1int } else { -1int },
-        out == Some(Edge::Began) <==> !old(counts)@.contains_key(key) && final(counts)@.contains_key(key),
-        out == Some(Edge::Ended) <==> old(counts)@.contains_key(key) && !final(counts)@.contains_key(key),
+        out is Some ==> forall|other: K| same(other, key)
+            ==> #[trigger] count_of(*final(counts), other) == count_of(*old(counts), other) + if change is Register { 1int } else { -1int },
+        out == Some(Edge::Began) <==> !has_count(*old(counts), key) && has_count(*final(counts), key),
+        out == Some(Edge::Ended) <==> has_count(*old(counts), key) && !has_count(*final(counts), key),
 ))]
 pub(super) fn count<K: Ord>(counts: &mut Counts<K>, key: K, change: WatchChange) -> Option<Edge> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = *counts; let ghost given = key; }
+    #[cfg(verus_keep_ghost)]
+    proof! { comparison::<K>(); assert(obeys_cmp::<&K>()); }
     let held = match counts.get(&key) { Some(held) => *held, None => 0 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if has_count(before, given) {
+            let stored = choose|stored: K| #[trigger] before@.contains_key(stored) && same(given, stored);
+            count_at(before, given, stored);
+            assert(held == before@[stored]);
+        }
+        assert(held as int == count_of(before, given));
+        assert forall|other: K| same(other, given) implies count_of(before, other) == held as int by {
+            if has_count(before, given) {
+                let stored = choose|stored: K| #[trigger] before@.contains_key(stored) && same(given, stored);
+                assert(same(other, stored));
+                count_at(before, other, stored);
+            } else if has_count(before, other) {
+                let stored = choose|stored: K| #[trigger] before@.contains_key(stored) && same(other, stored);
+                assert(same(given, stored));
+            }
+        }
+    }
     let Some(next) = change.counted(held) else { return None };
     if next == 0 {
         counts.remove(&key);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let stored = choose|stored: K| #[trigger] before@.contains_key(stored) && same(given, stored);
+            one_map_place(before, given, stored);
+            assert(counts@ == before@.remove(stored));
+            assert(!has_count(*counts, given)) by {
+                if has_count(*counts, given) {
+                    let k = choose|k: K| #[trigger] counts@.contains_key(k) && same(given, k);
+                    assert(before@.contains_key(k) && k != stored);
+                }
+            }
+            assert forall|other: K| same(other, given) implies !has_count(*counts, other) by {
+                if has_count(*counts, other) {
+                    let k = choose|k: K| #[trigger] counts@.contains_key(k) && same(other, k);
+                    assert(same(given, k));
+                }
+            }
+            assert forall|other: K| !same(other, given) implies #[trigger] count_of(*counts, other) == count_of(before, other) by {
+                if has_count(before, other) {
+                    let k = choose|k: K| #[trigger] before@.contains_key(k) && same(other, k);
+                    if k == stored { assert(same(other, given)); }
+                    assert(counts@.contains_key(k));
+                    count_at(before, other, k);
+                    count_at(*counts, other, k);
+                } else if has_count(*counts, other) {
+                    let k = choose|k: K| #[trigger] counts@.contains_key(k) && same(other, k);
+                    assert(before@.contains_key(k));
+                }
+            }
+        }
         return Some(Edge::Ended);
     }
     counts.insert(key, next);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let placed = if has_count(before, given) {
+            let stored = choose|stored: K| #[trigger] before@.contains_key(stored) && same(given, stored);
+            one_map_place(before, given, stored);
+            stored
+        } else {
+            given
+        };
+        assert(counts@ == before@.insert(placed, next));
+        assert(same(given, placed));
+        assert forall|other: K| same(other, given) implies #[trigger] count_of(*counts, other) == next as int by {
+            assert(same(other, placed));
+            count_at(*counts, other, placed);
+        }
+        assert forall|other: K| !same(other, given) implies #[trigger] count_of(*counts, other) == count_of(before, other) by {
+            if has_count(before, other) {
+                let k = choose|k: K| #[trigger] before@.contains_key(k) && same(other, k);
+                if k == placed { assert(same(other, given)); }
+                assert(counts@.contains_key(k));
+                count_at(before, other, k);
+                count_at(*counts, other, k);
+            } else if has_count(*counts, other) {
+                let k = choose|k: K| #[trigger] counts@.contains_key(k) && same(other, k);
+                if k == placed { assert(same(other, given)); }
+                assert(before@.contains_key(k));
+            }
+        }
+    }
     Some(if held == 0 { Edge::Began } else { Edge::Stays })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires plain::<H>(), plain::<K>(), kept(*old(names)),
+    requires plain::<H>(), ordered::<K>(), kept(*old(names)),
     ensures
         kept(*final(names)),
-        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == (filed(*old(names), h, n) || (h == at && n == name)),
+        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == (filed(*old(names), h, n) || (h == at && same(n, name))),
 ))]
 fn file<H: Ord, K: Ord>(names: &mut Names<H, K>, at: H, name: K) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = *names; let ghost given = name; }
+    #[cfg(verus_keep_ghost)]
+    proof! { comparison::<K>(); }
     match names.get_mut(&at) {
         Some(held) => { held.insert(name); }
         None => {
@@ -129,15 +299,51 @@ fn file<H: Ord, K: Ord>(names: &mut Names<H, K>, at: H, name: K) {
             names.insert(at, held);
         }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|h: H, n: K| #[trigger] filed(*names, h, n) == (filed(before, h, n) || (h == at && same(n, given))) by {
+            if h == at {
+                if same(n, given) {
+                    if before@.contains_key(at) {
+                        if exists|k: K| #[trigger] before@[at]@.contains(k) && same(given, k) {
+                            let k = choose|k: K| #[trigger] before@[at]@.contains(k) && same(given, k);
+                            assert(names@[at]@.contains(k) && same(n, k));
+                        } else {
+                            assert(names@[at]@.contains(given));
+                        }
+                    } else {
+                        assert(names@[at]@.contains(given));
+                    }
+                } else if filed(before, at, n) {
+                    let k = choose|k: K| #[trigger] before@[at]@.contains(k) && same(n, k);
+                    assert(names@[at]@.contains(k));
+                } else if filed(*names, at, n) {
+                    let k = choose|k: K| #[trigger] names@[at]@.contains(k) && same(n, k);
+                    if before@.contains_key(at) {
+                        if !before@[at]@.contains(k) { assert(k == given && same(n, given)); }
+                    } else {
+                        assert(k == given && same(n, given));
+                    }
+                }
+            } else {
+                assert(names@.contains_key(h) == before@.contains_key(h));
+                if names@.contains_key(h) { assert(names@[h] == before@[h]); }
+            }
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires plain::<H>(), plain::<K>(), kept(*old(names)),
+    requires plain::<H>(), ordered::<K>(), kept(*old(names)),
     ensures
         kept(*final(names)),
-        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == (filed(*old(names), h, n) && !(h == *at && n == *name)),
+        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == (filed(*old(names), h, n) && !(h == *at && same(n, *name))),
 ))]
 fn strike<H: Ord, K: Ord>(names: &mut Names<H, K>, at: &H, name: &K) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = *names; }
+    #[cfg(verus_keep_ghost)]
+    proof! { comparison::<K>(); assert(obeys_cmp::<&K>()); }
     let emptied = match names.get_mut(at) {
         Some(held) => {
             held.remove(name);
@@ -145,23 +351,72 @@ fn strike<H: Ord, K: Ord>(names: &mut Names<H, K>, at: &H, name: &K) {
         }
         None => false,
     };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost between = *names; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|h: H, n: K| #[trigger] filed(between, h, n) == (filed(before, h, n) && !(h == *at && same(n, *name))) by {
+            if h == *at && before@.contains_key(*at) {
+                if exists|k: K| #[trigger] before@[*at]@.contains(k) && same(*name, k) {
+                    let k = choose|k: K| #[trigger] before@[*at]@.contains(k) && same(*name, k);
+                    one_set_place(before@[*at], *name, k);
+                    assert(between@[*at]@ == before@[*at]@.remove(k));
+                    if filed(between, *at, n) {
+                        let m = choose|m: K| #[trigger] between@[*at]@.contains(m) && same(n, m);
+                        assert(before@[*at]@.contains(m) && m != k);
+                        if same(n, *name) { assert(same(*name, m)); }
+                    } else if filed(before, *at, n) && !same(n, *name) {
+                        let m = choose|m: K| #[trigger] before@[*at]@.contains(m) && same(n, m);
+                        if m == k { assert(same(n, *name)); }
+                        assert(between@[*at]@.contains(m));
+                    }
+                } else {
+                    assert(between@[*at]@ == before@[*at]@);
+                    if filed(before, *at, n) && same(n, *name) {
+                        let m = choose|m: K| #[trigger] before@[*at]@.contains(m) && same(n, m);
+                        assert(same(*name, m));
+                    }
+                }
+            } else if h != *at {
+                assert(between@.contains_key(h) == before@.contains_key(h));
+                if between@.contains_key(h) { assert(between@[h] == before@[h]); }
+            }
+        }
+    }
     if emptied { names.remove(at); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if emptied {
+            assert(between@.contains_key(*at) && between@[*at]@.is_empty());
+            assert forall|h: H, n: K| #[trigger] filed(*names, h, n) == filed(between, h, n) by {
+                if h == *at {
+                    assert(!filed(between, *at, n));
+                    assert(!filed(*names, *at, n));
+                } else {
+                    assert(names@.contains_key(h) == between@.contains_key(h));
+                    if names@.contains_key(h) { assert(names@[h] == between@[h]); }
+                }
+            }
+        }
+    }
 }
 
 /// Files the watched names under their addresses.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires plain::<H>(), plain::<K>(), obeys_clone_eq::<K>(),
+    requires plain::<H>(), ordered::<K>(), copies::<K>(), consistent(*by),
     ensures
         kept(out),
-        forall|h: H, n: K| #[trigger] filed(out, h, n) == (watched@.contains(n) && h == by.address_of(n)),
+        forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(watched@, n) && h == by.address_of(n)),
 ))]
 pub(super) fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by: &A) -> Names<H, K> {
     let mut out = BTreeMap::new();
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { comparison::<K>(); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= watched@.len(), plain::<H>(), plain::<K>(), obeys_clone_eq::<K>(), kept(out),
-            forall|h: H, n: K| #[trigger] filed(out, h, n) == (watched@.take(at as int).contains(n) && h == by.address_of(n)),
+            at <= watched@.len(), plain::<H>(), ordered::<K>(), copies::<K>(), consistent(*by), kept(out),
+            forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(watched@.take(at as int), n) && h == by.address_of(n)),
         decreases watched@.len() - at,
     ))]
     while at < watched.len() {
@@ -169,19 +424,23 @@ pub(super) fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec
         file(&mut out, by.address(name), name.clone());
         #[cfg(verus_keep_ghost)]
         proof! {
+            comparison::<K>();
             let before = watched@.take(at as int);
             let now = watched@.take(at + 1);
             assert(now == before.push(*name));
-            assert forall|n: K| #[trigger] now.contains(n) == (before.contains(n) || n == *name) by {
-                if before.contains(n) {
-                    let i = choose|i: int| 0 <= i < before.len() && before[i] == n;
-                    assert(now[i] == n);
+            assert forall|n: K| #[trigger] among(now, n) == (among(before, n) || same(n, *name)) by {
+                if among(before, n) {
+                    let i = choose|i: int| 0 <= i < before.len() && same(n, #[trigger] before[i]);
+                    assert(now[i] == before[i]);
                 }
-                if n == *name { assert(now[at as int] == n); }
-                if now.contains(n) && n != *name {
-                    let i = choose|i: int| 0 <= i < now.len() && now[i] == n;
-                    assert(before[i] == n);
+                if same(n, *name) { assert(now[at as int] == *name); }
+                if among(now, n) && !same(n, *name) {
+                    let i = choose|i: int| 0 <= i < now.len() && same(n, #[trigger] now[i]);
+                    assert(before[i] == now[i]);
                 }
+            }
+            assert forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(now, n) && h == by.address_of(n)) by {
+                if same(n, *name) { assert(by.address_of(n) == by.address_of(*name)); }
             }
         }
         at += 1;
@@ -193,10 +452,10 @@ pub(super) fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec
 
 /// Carries a change of a watched name over to its address.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires plain::<H>(), plain::<K>(), kept(*old(names)),
+    requires plain::<H>(), ordered::<K>(), consistent(*by), kept(*old(names)),
     ensures
         kept(*final(names)),
-        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == if h == by.address_of(name) && n == name {
+        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == if h == by.address_of(name) && same(n, name) {
             match edge { Edge::Began => true, Edge::Ended => false, Edge::Stays => filed(*old(names), h, n) }
         } else { filed(*old(names), h, n) },
 ))]
@@ -237,7 +496,7 @@ pub(super) fn wakes<K, H: Ord>(p: &Places<K, H>, place: Option<&H>) -> Wake {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires plain::<H>(), plain::<K>(), kept(*names),
+    requires plain::<H>(), ordered::<K>(), kept(*names),
     ensures forall|name: K| #[trigger] filed(*names, *place, name) ==> out,
 ))]
 pub(super) fn named<K: Ord, H: Ord>(names: &Names<H, K>, place: &H) -> bool { names.contains_key(place) }

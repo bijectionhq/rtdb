@@ -195,6 +195,15 @@ proof fn numbers_are_keys()
     reveal(obeys_cmp_concrete_eq);
 }
 
+proof fn bytes_are_keys()
+    ensures obeys_cmp::<u8>(), obeys_cmp_concrete_eq::<u8>(),
+{
+    reveal(obeys_cmp);
+    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+    reveal(vstd::laws_cmp::obeys_cmp_ord);
+    reveal(obeys_cmp_concrete_eq);
+}
+
 pub open spec fn of_key(key: u64) -> spec_fn((u64, u64)) -> bool { |row: (u64, u64)| row.0 == key }
 
 /// CHOSEN-ROWS-4. A list that is grouped holds under each key all rows of that key, once and in their order.

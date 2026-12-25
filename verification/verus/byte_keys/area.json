@@ -12,7 +12,8 @@
     "proof::lex_native::compare": "rust/crates/value/src/lex_native.rs",
     "proof::laws::one_array_is_found_and_no_other": "verification/verus/byte_keys/laws.rs",
     "proof::laws::one_byte_string_is_found_and_no_other": "verification/verus/byte_keys/laws.rs",
-    "proof::laws::an_epoch_with_a_digest_is_ordered": "verification/verus/byte_keys/laws.rs"
+    "proof::laws::an_epoch_with_a_digest_is_ordered": "verification/verus/byte_keys/laws.rs",
+    "proof::laws::digests_are_ordered": "verification/verus/byte_keys/laws.rs"
   },
   "controls": {
     "the_sentence_turns_the_order_of_slices": {

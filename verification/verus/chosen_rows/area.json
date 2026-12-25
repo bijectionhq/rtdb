@@ -34,7 +34,8 @@
     "proof::laws::a_join_tells_every_pair_once": "verification/verus/chosen_rows/laws.rs",
     "proof::laws::a_group_holds_every_row_of_its_key": "verification/verus/chosen_rows/laws.rs",
     "proof::laws::a_page_goes_on_behind_its_cursor": "verification/verus/chosen_rows/laws.rs",
-    "proof::laws::a_page_is_at_its_end_only_when_every_range_is": "verification/verus/chosen_rows/laws.rs"
+    "proof::laws::a_page_is_at_its_end_only_when_every_range_is": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::bytes_are_keys": "verification/verus/chosen_rows/laws.rs"
   },
   "controls": {
     "the_first_place_is_passed_over": {

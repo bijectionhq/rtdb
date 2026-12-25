@@ -3,7 +3,7 @@
 use crate::claims::{exact, first, Retained};
 use crate::ledger::{stored, Kept, Ledger};
 use crate::SegmentId;
-use vstd::prelude::*;
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::cmp::PartialEqSpec};
 
 verus! {
 
@@ -11,6 +11,34 @@ verus! {
 proof fn the_number_equals_itself()
     ensures exact::<u64>(),
 {
+}
+
+/// Segment ids have a lawful order whose equality is exact.
+proof fn segments_are_ordered()
+    ensures obeys_cmp::<SegmentId>(), obeys_cmp_concrete_eq::<SegmentId>(),
+{
+    crate::segment_order::faithful();
+}
+
+/// Equality on the fields of `AppendExpectation` (`SegmentId`, `u64`, `[u8; 32]`, `Option<i64>`) is exact.
+proof fn claim_fields_are_exact()
+    ensures
+        exact::<SegmentId>(),
+        exact::<u64>(),
+        exact::<[u8; 32]>(),
+        exact::<Option<i64>>(),
+{
+    crate::segment_order::faithful();
+    assert forall|a: [u8; 32], b: [u8; 32]|
+        #[trigger] <[u8; 32] as PartialEqSpec<[u8; 32]>>::eq_spec(&a, &b) <==> a == b by {
+        if <[u8; 32] as PartialEqSpec<[u8; 32]>>::eq_spec(&a, &b) {
+            assert forall|i: int| 0 <= i < 32 implies a@[i] == b@[i] by {
+                assert(<u8 as PartialEqSpec<u8>>::eq_spec(&a@[i], &b@[i]));
+            }
+            assert(a@ =~= b@);
+            assert(a =~= b);
+        }
+    }
 }
 
 /// A verified reply stands although the same packet is reported as uncertain before and after it.

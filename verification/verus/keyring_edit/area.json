@@ -15,7 +15,8 @@
     "proof::laws::a_landed_edit_is_kept": "verification/verus/keyring_edit/laws.rs",
     "proof::laws::a_moved_leaf_takes_nothing": "verification/verus/keyring_edit/laws.rs",
     "proof::edit_step::ordinal_among": "rust/crates/keys/src/keyrings/edit_step.rs",
-    "proof::laws::two_objects_share_no_ordinal": "verification/verus/keyring_edit/laws.rs"
+    "proof::laws::two_objects_share_no_ordinal": "verification/verus/keyring_edit/laws.rs",
+    "proof::laws::ordinals_are_ordered": "verification/verus/keyring_edit/laws.rs"
   },
   "controls": {
     "a_new_object_shares_an_ordinal": {

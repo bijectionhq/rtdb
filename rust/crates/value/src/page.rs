@@ -119,6 +119,7 @@ impl<Q: PartialEq, K> Cursor<Q, K> {
     /// The position, for the question that the cursor was issued for and no other.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
+            Q::obeys_eq_spec() ==> (out is Some <==> self.question.eq_spec(asked)),
             exact::<Q>() ==> (out is Some <==> self.question == *asked),
             out matches Some(after) ==> after == self.after,
     ))]

@@ -1,7 +1,7 @@
 use crate::byte_order_keys::{arrays_are_ordered, byte_strings_are_ordered};
 use crate::lookup::at;
 use std::collections::BTreeMap;
-use vstd::{laws_cmp::obeys_cmp, prelude::*};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::cmp::OrdSpec};
 
 verus! {
 
@@ -42,6 +42,29 @@ pub proof fn an_epoch_with_a_digest_is_ordered()
     arrays_are_ordered::<32>();
     assert(obeys_cmp::<u64>());
     assert(obeys_cmp::<[u8; 32]>());
+}
+
+// LAW: fixed-width digests and `(issuer, position)` pairs have a lawful order where equal keys are one key.
+pub proof fn digests_are_ordered()
+    ensures
+        obeys_cmp::<[u8; 16]>(),
+        obeys_cmp_concrete_eq::<[u8; 16]>(),
+        obeys_cmp::<[u8; 32]>(),
+        obeys_cmp_concrete_eq::<[u8; 32]>(),
+        obeys_cmp::<([u8; 16], u64)>(),
+        obeys_cmp_concrete_eq::<([u8; 16], u64)>(),
+{
+    broadcast use vstd::laws_cmp::group_laws_cmp;
+    arrays_are_ordered::<16>();
+    arrays_are_ordered::<32>();
+    assert(obeys_cmp::<u64>());
+    assert(obeys_cmp::<([u8; 16], u64)>());
+    reveal(obeys_cmp_concrete_eq);
+    assert forall|a: ([u8; 16], u64), b: ([u8; 16], u64)|
+        (#[trigger] a.cmp_spec(&b) == std::cmp::Ordering::Equal) <==> a == b by {
+        assert((a.0.cmp_spec(&b.0) == std::cmp::Ordering::Equal) <==> a.0 == b.0);
+        assert((a.1.cmp_spec(&b.1) == std::cmp::Ordering::Equal) <==> a.1 == b.1);
+    }
 }
 
 }

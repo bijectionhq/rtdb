@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::text_order::texts_are_ordered": "rust/crates/value/src/text_order.rs",
     "proof::text_lookup::under": "rust/crates/value/src/text_lookup.rs",
     "proof::laws::one_name_is_found_and_no_other": "verification/verus/text_lookup/laws.rs"
   },
