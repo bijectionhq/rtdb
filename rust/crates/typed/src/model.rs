@@ -1080,7 +1080,8 @@ pub fn legal_hold_definition() -> TableDef {
             column("image", ColumnType::Binary),
         ],
         // The copies of one record are found by its unit (`held_source`), at every place at once.
-        indexes: [("by_hold", ["hold", "source_table", "source_id"].as_slice())]
+        // The place of the source stands before its id, so that a listing can seek the places that its reader may see.
+        indexes: [("by_hold", ["hold", "source_table", "source_place", "source_id"].as_slice())]
             .map(|(name, columns)| IndexDef {
                 name: name.to_owned(),
                 kind: IndexKind::Ordered { columns: columns.iter().map(|&column| column.to_owned()).collect() },
