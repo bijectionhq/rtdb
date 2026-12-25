@@ -167,21 +167,18 @@ fn membership_finalizes_parameter_types_separately_for_describe_and_execute() {
 }
 
 #[test]
-fn current_finite_membership_reaches_long_candidate_construction_before_matching() {
+fn a_long_list_stops_at_an_equal_candidate_as_a_short_one_does() {
     let runtime = DeterministicEffects::new(Seed(5), FaultPlan::empty()).unwrap();
     let effects = runtime.effects();
     runtime.block_on(async move {
         let ctx = context(&effects);
         let candidate = "COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)";
-        for (prefix, elapsed) in [
-            ("1,2,3,4,5,6,7", Duration::ZERO),
-            ("1,2,3,4,5,6,7,8", Duration::from_secs(1)),
-        ] {
+        for prefix in ["1,2,3,4,5,6,7", "1,2,3,4,5,6,7,8"] {
             let source = format!("SELECT 1 IN ({prefix},{candidate})");
             for output in OUTPUTS {
                 let trace = observe(&ctx, sql(&source, &ctx).unwrap(), vec![], output, &effects).await.unwrap();
                 assert_eq!(trace.rows, [Value::Bool(true)], "{source} {output:?}");
-                assert_eq!(trace.elapsed, elapsed, "{source} {output:?}");
+                assert_eq!(trace.elapsed, Duration::ZERO, "{source} {output:?}");
             }
         }
         assert!(sql("SELECT 1 IN (1,ABS())", &ctx).is_err());

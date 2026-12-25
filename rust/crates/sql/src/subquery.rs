@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_plan::{
     AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, Identifier, JoinKind, NamedExpr, Relation,
@@ -282,7 +282,8 @@ impl ExpressionBinder<'_, '_> {
             crate::expression::validate_in_list_item(value)?;
         }
         let constructors = values.iter().map(in_row).collect::<Result<Vec<_>>>()?;
-        let scalar = values.len() <= 8 && constructors.iter().all(Option::is_none);
+        // A volatile needle has one value for the whole list.
+        let scalar = values.len() <= 8 && constructors.iter().all(Option::is_none) && (values.len() == 1 || !needle.is_volatile());
         let point_list = !scalar
             && matches!(&needle, Expr::Column { id, .. } if input.relational_schema().ok()
                 .and_then(|schema| schema.get(*id)).is_some_and(|field| field.name == "_id"))
@@ -311,6 +312,7 @@ impl ExpressionBinder<'_, '_> {
                 .reduce(|left, right| Ok(Expr::binary(BinaryOp::Or, left?, right?)))
                 .ok_or_else(|| error("IN requires at least one candidate"))?;
         }
+        let constant = matches!(needle, Expr::Literal(_)).then(|| needle.clone());
         let needle = self.materialize(needle, input)?;
         self.state.columns.push_correlated(input.relational_schema()?.clone(), input.group_source().cloned());
         let unit = Arc::new(Relation::unit());
@@ -327,6 +329,25 @@ impl ExpressionBinder<'_, '_> {
             .collect::<Result<Vec<_>>>();
         let arguments = self.state.columns.take_captures("IN correlation scope is unavailable")?;
         let rows = rows?;
+        if rows.iter().all(|(input, _)| Arc::ptr_eq(input, &unit)) {
+            // A table of candidates computes each of them once and first, so one that fails would fail the list beside an
+            // equal one. It also compares them as they stand. Where that is not the list written out, the list is written out.
+            let needle = constant.unwrap_or_else(|| needle.expression());
+            let written = rows.iter()
+                .map(|(_, candidate)| crate::expression::comparison(BinaryOp::Eq, needle.clone(), candidate.clone()))
+                .collect::<Result<Vec<_>>>()?;
+            let as_table = rows.iter().zip(&written).all(|((_, candidate), written)|
+                rtdb_plan::infallible(candidate) && !candidate.is_volatile() && *written == Expr::binary(BinaryOp::Eq, needle.clone(), candidate.clone()));
+            if !as_table {
+                let outer: BTreeMap<usize, Expr> = arguments.into_iter().collect();
+                let equalities = written.into_iter().map(|mut equality| {
+                    equality.rewrite(&mut |expression| if let Expr::Parameter { index, .. } = expression
+                        && let Some(argument) = outer.get(index) { *expression = argument.clone(); });
+                    equality
+                }).collect();
+                return Expr::any_of(equalities).ok_or_else(|| error("IN requires at least one candidate"));
+            }
+        }
         let candidate = self.hidden_field(LogicalType::join_all(
             &rows.iter().map(|(_, expr)| expr.data_type()).collect::<Vec<_>>(),
         ))?;

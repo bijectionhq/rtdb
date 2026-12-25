@@ -305,8 +305,19 @@ impl Expr {
         Ok(Self::Subscript { expr: Box::new(expr), index: Box::new(index), base })
     }
 
+    /// The clauses joined by OR in their order, as a tree no deeper than it must be. `None` where there is no clause.
+    pub fn any_of(clauses: Vec<Self>) -> Option<Self> {
+        fn build(clauses: &mut std::vec::IntoIter<Expr>, count: usize) -> Option<Expr> {
+            if count <= 1 { return clauses.next(); }
+            let left = build(clauses, count / 2)?;
+            Some(Expr::binary(BinaryOp::Or, left, build(clauses, count - count / 2)?))
+        }
+        let count = clauses.len();
+        build(&mut clauses.into_iter(), count)
+    }
+
     /// Lowers BETWEEN, retaining inline comparisons for literal and input references used by pruning.
-    /// Complex operands are evaluated once, and complex bounds stay behind the null check.
+    /// Complex operands are evaluated once. A bound is asked also for an operand that is NULL.
     /// It compares in the shared order; SQL names its own where two kinds of byte buffers can meet.
     pub fn between(operand: Self,low: Self,high: Self,symmetric: bool) -> Self {
         let inline = |expr: &Self| matches!(expr, Self::Literal(_) | Self::Column { .. }

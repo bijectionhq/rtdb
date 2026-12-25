@@ -25,19 +25,6 @@ fn id_domain(data_type: &LogicalType) -> Option<IdDomain> {
     }
 }
 
-/// `None` where there is no clause.
-fn balanced_disjunction(clauses: &mut Vec<Expr>) -> Option<Expr> {
-    fn build(clauses: &mut std::vec::Drain<'_, Expr>, count: usize) -> Option<Expr> {
-        if count <= 1 {
-            return clauses.next();
-        }
-        let left = build(clauses, count / 2)?;
-        Some(Expr::binary(BinaryOp::Or, left, build(clauses, count - count / 2)?))
-    }
-    let count = clauses.len();
-    build(&mut clauses.drain(..), count)
-}
-
 /// Planner strategy for `_id IN (...)` point access (Pass J §3.4, §3.6): rewrites a positive `Mark` filter over
 /// a literal/parameter single-column `Values` list (within `SELECTION_LIMIT`) into a balanced equality disjunction
 /// that pushes directly into `Scan` and `ScanKeys`.
@@ -87,5 +74,5 @@ pub(super) fn id_in_mark_disjunction(child: &Relation, dependent: &Relation, com
             value.clone(),
         ));
     }
-    balanced_disjunction(&mut equalities)
+    Expr::any_of(equalities)
 }

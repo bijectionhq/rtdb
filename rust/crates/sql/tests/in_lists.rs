@@ -52,11 +52,22 @@ async fn in_list_marks_keep_matches_unknowns_negation_and_correlated_rows() {
         [vec![V::Bool(true),V::Bool(true)],vec![V::Bool(true),V::Bool(true)],vec![V::Null,V::Null]]);
     assert_eq!(query("SELECT l.x,r.y FROM (VALUES (1),(10)) l(x) JOIN (VALUES (1),(2)) r(y) ON l.x IN (r.y,2,3,4,5,6,7,8,9)", vec![]).await.unwrap(), [vec![V::I64(1),V::I64(1)]]);
     assert_eq!(query("SELECT ARRAY[1,NULL] IN (ARRAY[1,2],ARRAY[2,2],ARRAY[3,2],ARRAY[4,2],ARRAY[5,2],ARRAY[6,2],ARRAY[7,2],ARRAY[8,2],ARRAY[9,2])", vec![]).await.unwrap(), [vec![V::Null]]);
-    assert_eq!(query("SELECT DATE '2020-01-01' IN ('2020-01-01','a','b','c','d','e','f','g'),DATE '2020-01-01' IN ('2020-01-01','a','b','c','d','e','f','g','h')", vec![]).await.unwrap(), [vec![V::Bool(true),V::Bool(false)]]);
+    assert_eq!(query("SELECT DATE '2020-01-01' IN ('2020-01-01','a','b','c','d','e','f','g'),DATE '2020-01-01' IN ('2020-01-01','a','b','c','d','e','f','g','h')", vec![]).await.unwrap(), [vec![V::Bool(true),V::Bool(true)]]);
+}
+
+#[tokio::test]
+async fn a_volatile_needle_is_drawn_once_for_the_list() {
+    let context = context(&CancellationToken::new(), 1 << 27);
+    for list in ["$1,$2", "$1,$2,$1,$2,$1,$2,$1,$2,$1"] {
+        let sql = format!("SELECT GEN_RANDOM_UUID() IN ({list})");
+        let Statement::Query(relation) = prepare(&sql, &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("query") };
+        let volatile = relation.nodes().into_iter().flat_map(|node| node.expressions()).filter(|expression| expression.is_volatile()).count();
+        assert_eq!(volatile, 1, "{sql}");
+    }
 }
 
 #[test]
-fn relation_lists_construct_every_candidate_once_before_comparisons() {
+fn a_candidate_behind_an_equal_one_is_not_asked() {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(1),
         rtdb_effects::deterministic::FaultPlan::empty(),
@@ -67,12 +78,12 @@ fn relation_lists_construct_every_candidate_once_before_comparisons() {
         assert_eq!(query_with("SELECT 1 IN (1,2,3,4,5,6,7,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),8))", vec![], &effects).await.unwrap(), [vec![V::Bool(true)]]);
         assert_eq!(effects.monotonic().now(), start);
         assert_eq!(query_with("SELECT x IN (1,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)) FROM (VALUES (1),(2)) t(x)", vec![], &effects).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(true)]]);
-        assert_eq!(effects.monotonic().now().saturating_duration_since(start), Duration::from_secs(1));
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start), Duration::ZERO);
         assert_eq!(query_with("SELECT x IN (x,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)) FROM (VALUES (1),(2)) t(x)", vec![], &effects).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(true)]]);
-        assert_eq!(effects.monotonic().now().saturating_duration_since(start), Duration::from_secs(3));
-        for sql in ["SELECT 1 IN (1,2,3,4,5,6,7,8,1/0)", "SELECT NULL IN (1,2,3,4,5,6,7,8,1/0)"] {
-            assert_eq!(query_with(sql, vec![], &effects).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
-        }
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start), Duration::ZERO);
+        assert_eq!(query_with("SELECT 1 IN (1,2,3,4,5,6,7,8,1/0)", vec![], &effects).await.unwrap(), [vec![V::Bool(true)]]);
+        assert_eq!(query_with("SELECT x IN (1,2,3,4,5,6,7,8,1/y) FROM (VALUES (1,0),(9,1)) t(x,y)", vec![], &effects).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(false)]]);
+        assert_eq!(query_with("SELECT 9 IN (1,2,3,4,5,6,7,8,1/0)", vec![], &effects).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
     });
 }
 
@@ -99,11 +110,10 @@ fn short_list_equality_selects_continuations_before_demanding_payloads() {
 }
 
 #[tokio::test]
-async fn uncorrelated_build_precedes_needle_and_correlated_build_follows_it() {
-    let cast_error = query("SELECT CAST('bad' AS BIGINT)", vec![]).await.unwrap_err().code;
-    assert_eq!(query("SELECT 1/0 IN (CAST('bad' AS BIGINT),2,3,4,5,6,7,8,9)", vec![]).await.unwrap_err().code, cast_error);
+async fn a_needle_that_fails_fails_the_list_before_a_candidate_does() {
+    assert_eq!(query("SELECT 1/0 IN (CAST('bad' AS BIGINT),2,3,4,5,6,7,8,9)", vec![]).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
     assert_eq!(query("SELECT 1/0 IN (x+CAST('bad' AS BIGINT),2,3,4,5,6,7,8,9) FROM (VALUES (1)) t(x)", vec![]).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
-    assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,8,CASE WHEN 1/0=0 THEN 9 ELSE 10 END)", vec![]).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
+    assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,8,CASE WHEN 1/0=0 THEN 9 ELSE 10 END)", vec![]).await.unwrap(), [vec![V::Bool(true)]]);
 }
 
 #[tokio::test]
@@ -177,7 +187,7 @@ fn cancelled_candidate_construction_and_spill_failure_release_partial_owners() {
     det.block_on(async move {
         let cancellation = CancellationToken::new();
         let context = context_on(rtdb_query::QueryHost::of_effects(&effects), &cancellation, 1 << 27);
-        let mut query = Box::pin(query_at(Arc::clone(&context), "SELECT 1 IN (1,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(60.0),NULL),9))", vec![]));
+        let mut query = Box::pin(query_at(Arc::clone(&context), "SELECT 1 IN (SELECT x FROM (VALUES (1),(COALESCE(NULLIF(PG_SLEEP(60.0),NULL),9))) v(x))", vec![]));
         poll_fn(|cx| { assert!(query.as_mut().poll(cx).is_pending()); Poll::Ready(()) }).await;
         assert!(context.memory.used_bytes() > 0);
         assert_eq!(context.spill_bytes(), 0);
