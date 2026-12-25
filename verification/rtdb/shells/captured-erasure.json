@@ -454,6 +454,7 @@
         "rust/crates/erasure/src/storage.rs"
       ],
       "require": {
+        "a mark that an ended database lacks is lost once its disposal was admitted, and each pass says so": "async fn lost_closed_mark\\([\\s\\S]*?stored_ending\\(issuer\\)\\.await\\?\\.map\\(\\|ended\\| ended\\.ending\\(\\)\\);\\s*if ending\\.is_none_or\\(\\|ending\\| ending == DisposalEnd::Unborn\\)\\s*\\|\\| marks\\.is_registered\\(issuer\\)\\.await\\?\\s*\\|\\| ledger_sweep_begun\\(store, issuer\\)\\.await\\?\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*ErasureIncident::LedgerShort \\{[\\s\\S]*?\\}\\.raise\\(self\\.incidents\\(\\)\\);\\s*Ok\\(true\\)",
         "a missing entry is excused only once the sweep of a disposal may have begun": "let read = erase_ledger::active_erases\\([^;]*;\\s*let mut active = self\\.told_of_ledger\\(issuer, read\\)\\?;\\s*if active\\.short\\.is_some\\(\\) \\&\\& ledger_sweep_begun\\(self\\.store\\.as_ref\\(\\), issuer\\)\\.await\\? \\{ active\\.short = None; \\}[\\s\\S]*?if let Some\\(refused\\) = \\&active\\.short \\{[\\s\\S]*?ErasureIncident::LedgerShort \\{[\\s\\S]*?\\}\\.raise\\(self\\.incidents\\(\\)\\);[\\s\\S]*?let admitted = CollectionRecords::new\\(store\\)\\.disposal_admitted\\(issuer\\)\\.await\\?;[\\s\\S]*?let lineage = lineage::lineage\\(store, issuer\\)\\.await\\?;[\\s\\S]*?Ok\\(lineage\\.is_spent\\(\\) \\|\\| \\(admitted \\&\\& lineage\\.is_closed_and_free\\(\\)\\)\\)"
       }
     },
@@ -472,7 +473,7 @@
       "require": {
         "a ledger with a gap keeps what each erase job above its frontier claimed": "let active = self\\.storage\\.active_erases\\(issuer\\)\\.await\\?;[\\s\\S]*?since = since\\.earliest\\(active\\.listed\\.since\\(\\)\\);[\\s\\S]*?if active\\.short\\.is_some\\(\\) \\{[\\s\\S]*?erase_jobs\\.iter\\(\\)\\.filter\\(\\|\\&\\&\\(of, position\\)\\| of == issuer \\&\\& Some\\(position\\) > active\\.retired\\)",
         "each pass over a database checks its ledger": "self\\.storage\\.active_erases\\(log\\.database\\(\\)\\)\\.await\\?;\\s*if self\\.storage\\.raise_silent_ledger\\(log\\.database\\(\\)\\)\\.await\\? \\{[\\s\\S]*?collected\\.revisit = Some\\([\\s\\S]*?\\}\\s*if !matches!\\(head\\.value, Head::End \\{ \\.\\. \\}\\) \\{[\\s\\S]*?collect_retired\\(",
-        "a successor beside a loss keeps a ledger that lost an entry": "async fn owes_beside_loss\\([\\s\\S]*?let active = self\\.storage\\.active_erases\\(successor\\)\\.await\\?;[\\s\\S]*?Ok\\(!active\\.listed\\.is_empty\\(\\)[\\s\\S]*?\\|\\| active\\.short\\.is_some_and\\(\\|refused\\| refused\\.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING\\)\\)"
+        "a successor beside a loss keeps a ledger that lost an entry or its mark": "async fn owes_beside_loss\\([\\s\\S]*?let active = self\\.storage\\.active_erases\\(successor\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let lost = self\\.storage\\.lost_closed_mark\\(successor\\)\\.await\\?;\\s*Ok\\(lost \\|\\| !active\\.listed\\.is_empty\\(\\) \\|\\| active\\.short\\.is_some\\(\\)\\)"
       }
     },
     {

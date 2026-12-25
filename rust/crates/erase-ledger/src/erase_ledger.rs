@@ -556,6 +556,11 @@ impl MaskingMarks {
         MaskingMarkRegisters::new(self.registers.objects()).restore(&self.domain, lost, proved).await
     }
 
+    /// Whether `db` has a masking mark, open or closed.
+    pub async fn is_registered(&self, db: Uuid) -> Result<bool> {
+        MaskingMarkRegisters::new(self.registers.objects()).is_registered(&self.domain, Db(db)).await
+    }
+
     /// The mark of the database that `ended`. One that never wrote an entry has an open mark at no position.
     pub async fn standing(
         &self, store: &UnitStore, ended: impl Into<super::masking_mark::EndedIssuer>,

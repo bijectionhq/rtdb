@@ -632,7 +632,7 @@ Every path that writes rows into files of its own follows one rule, because no e
 Each publication in the log states the mark that its files were masked under (`Publication.masked`). The writer also keeps the oldest one in memory until a root names the files.
 A job that ran in between passed those files over.
 The next writer sees such a publication when it replays the log, and runs the erases past that mark over the root that names it. A file that says nothing owes every erase, and so does the first root after a drop of sketches.
-The masking mark of a ledger rises only over erases that stand in its log, in their order, so a mark that a writer read holds for each later reader of that ledger.
+No entry is ever added to a ledger at or below its masking mark, so a mark that a writer read holds for each later reader of that ledger. Entries are numbered and the mark rises over them in order. A restore in place keeps the id, and its positions go on. The successor of a loss, a fork and a regional replacement have an id and a ledger of their own. A lost mark is put back only over the same numbered entries.
 
 The position of a root and the history it reflects say nothing about the masks its files were written under, so three questions ask one fact, whether an audit judged that root:
 
@@ -1401,6 +1401,9 @@ A published erase is still owed until every relative purged it.
 A child keeps the ledger of the dropped database through its lineage link.
 A fork taken from a lost database before the loss is no child of the successor, although it reads the successor's erases.
 So a dropped successor keeps its ledger and its link while such a fork lives and the ledger holds an entry above its retirement frontier (`Reclamation::owes_beside_loss`).
+A ledger that lost an entry or its masking mark is no answer, so it keeps the successor too, and `rtdb_erasure_ledger_short_total` counts it in each pass.
+An end closes the masking mark before its disposal is admitted, also where no erase was ever issued, and no closed mark is removed. So a mark that is missing after the admission was lost (`ErasureStorage::lost_closed_mark`). Before the admission a missing mark can also mean that none was ever written.
+Nobody can put the mark of an ended database back, and without it nobody can show that the files of such a fork were masked. So this wait ends with the last of these forks.
 
 ## Ordered unit bindings
 

@@ -3637,14 +3637,17 @@ impl Reclamation<'_> {
     /// Whether `successor`, born of a declared loss, holds an erase in its ledger that a fork taken before the loss still
     /// needs. That fork is no child of `successor`, and it finds the ledger only while `successor` stays linked to the lost
     /// database. So the disposal of `successor` ends neither before the erase is archived nor before every such fork ended.
-    /// A missing entry holds it too, and an operator has to act. A lost mark does not: `successor` has ended, so nobody puts
-    /// the mark back, and `record_lost_erases` or `settle_issuer` flagged the relatives for it.
+    ///
+    /// A ledger that lost an entry or its mark is no answer, so it holds the disposal too, and each pass says so. `successor` has
+    /// ended, so nobody puts the mark back, and nobody can show that the files of such a fork were masked. The wait then ends
+    /// with the last of these forks.
     async fn owes_beside_loss(&self, successor: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         if !lineage::read_beside_loss(store, successor).await? { return Ok(false); }
         let active = self.storage.active_erases(successor).await?;
-        Ok(!active.listed.is_empty()
-            || active.short.is_some_and(|refused| refused.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING))
+        // Asked in any case, because it tells the operator.
+        let lost = self.storage.lost_closed_mark(successor).await?;
+        Ok(lost || !active.listed.is_empty() || active.short.is_some())
     }
 
     /// Asks for a reader of each of `patches`, which erases of the ended `issuer` stored. A declared loss's successor patches

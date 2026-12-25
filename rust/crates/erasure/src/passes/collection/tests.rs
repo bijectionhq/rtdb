@@ -3726,6 +3726,36 @@ mod erase_retirement {
         assert_eq!(ledger_shorts(&cell), 1);
     }
 
+    /// The mark of the successor is gone, with its only entry or without one. An end closes a mark even where no erase was ever
+    /// issued, so after the admission a missing one was lost. The wait ends with the fork.
+    #[tokio::test]
+    async fn a_lost_mark_beside_a_loss_keeps_the_dropped_successor_until_the_fork_ends() {
+        for issued in [true, false] {
+            let (cell, _, _) = retirement_fixture();
+            let store = cell.store.as_ref();
+            let fork = Uuid::from_u128(110);
+            lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
+            lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();
+            if issued {
+                // Its mark stands in registers that this cell does not find any more.
+                let gone = MaskingMarks::new(rtdb_log::terminal_register::Registers::in_memory(), DOMAIN.into(),
+                    Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+                let ledger = EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), CHILD, Some(gone));
+                erase_at(&cell, &ledger, CHILD, 8).await;
+                lose_entry(&cell, CHILD, 8).await;
+            }
+            let reclamation = cell.reclamation(CHILD);
+            assert!(!reclamation.owes_beside_loss(CHILD).await.unwrap(), "nothing says yet that it ever had a mark");
+            CollectionRecords::new(store).write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Dropped { end: 9 }).await.unwrap();
+
+            let before = ledger_shorts(&cell);
+            assert!(reclamation.owes_beside_loss(CHILD).await.unwrap());
+            assert!(ledger_shorts(&cell) > before);
+            lineage::forget_child(store, DATABASE, fork).await.unwrap();
+            assert!(!reclamation.owes_beside_loss(CHILD).await.unwrap(), "nobody reads it beside the loss");
+        }
+    }
+
     #[tokio::test]
     async fn custody_without_a_manifest_cannot_supply_a_shared_cut() {
         let (cell, ledger, writer) = retirement_fixture();

@@ -412,8 +412,10 @@ class HistoryShellTests(ShellCase):
             ("a ledger with a gap keeps what each erase job above its frontier claimed", "if active.short.is_some() {", "if false {"),
             ("each pass over a database checks its ledger", "self.storage.active_erases(log.database()).await?;", ""),
             ("each pass over a database checks its ledger", "if self.storage.raise_silent_ledger(log.database()).await? {", "if false {"),
-            ("a successor beside a loss keeps a ledger that lost an entry",
-             "|| active.short.is_some_and(|refused| refused.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING))", ")"),
+            ("a successor beside a loss keeps a ledger that lost an entry or its mark", " || active.short.is_some())", ")"),
+            ("a successor beside a loss keeps a ledger that lost an entry or its mark", "Ok(lost || !active", "Ok(!active"),
+            ("a mark that an ended database lacks is lost once its disposal was admitted, and each pass says so",
+             "marks.is_registered(issuer).await?", "true"),
             ("a cold settlement waits on each erase that its ledger names", "return Ok(vec![(through.0, None)]);", "return Ok(Vec::new());"),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, (mutant,))

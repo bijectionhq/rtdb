@@ -20,7 +20,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "a disposal closes the database to children before it takes the erase ledger": "let linked = self\\.has_lineage_holds\\(db_id\\)\\.await\\? \\|\\| !lineage::close_to_children\\(store, db_id\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let mut ledger_kept = linked \\|\\| \\{[\\s\\S]*?if !ledger_kept \\{ ending::close\\([\\s\\S]*?if !linked \\{\\s*(?://[^\\n]*\\n\\s*)*let after_mark = self\\.unread_patches\\(family, db_id, inventory\\.ledger\\)\\.await\\?;\\s+ledger_kept \\|= after_mark\\.read;[\\s\\S]*?if !ledger_kept \\{ listed\\.extend\\(inventory\\.progress\\); \\}"
+        "a disposal closes the database to children before it takes the erase ledger": "let linked = self\\.has_lineage_holds\\(db_id\\)\\.await\\? \\|\\| !lineage::close_to_children\\(store, db_id\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let mut ledger_kept = linked \\|\\| \\{[\\s\\S]*?end_run::begin\\(ledger_kept\\)[\\s\\S]*?if !linked \\{\\s*(?://[^\\n]*\\n\\s*)*let after_mark = self\\.unread_patches\\(family, db_id, inventory\\.ledger\\)\\.await\\?;\\s+ledger_kept \\|= after_mark\\.read;[\\s\\S]*?if !ledger_kept \\{ listed\\.extend\\(inventory\\.progress\\); \\}"
       }
     }
   ]
