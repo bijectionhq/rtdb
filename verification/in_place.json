@@ -965,7 +965,14 @@
         "rtdb_value::cell::number::coordinate": "rust/crates/value/src/cell/number.rs",
         "rtdb_value::zone::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
-        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs"
+        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::exact_sum::product::four_limbs": "rust/crates/value/src/exact_sum/product.rs",
+        "rtdb_value::exact_sum::product::by_halves": "rust/crates/value/src/exact_sum/product.rs",
+        "rtdb_value::exact_sum::product::half_product": "rust/crates/value/src/exact_sum/product.rs",
+        "rtdb_value::exact_sum::product::halves": "rust/crates/value/src/exact_sum/product.rs",
+        "rtdb_value::exact_sum::product::product": "rust/crates/value/src/exact_sum/product.rs",
+        "rtdb_value::unit_digest::held_form::is_tagged": "rust/crates/value/src/unit_digest/held_form.rs",
+        "rtdb_value::unit_digest::held_form::is_anchored": "rust/crates/value/src/unit_digest/held_form.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1741,6 +1748,30 @@
           "file": "rust/crates/value/src/zone/offsets.rs",
           "find": "passed < after as i128",
           "replace": "passed <= after as i128"
+        },
+        "a_product_loses_the_carry_of_its_middle": {
+          "function": "rtdb_value::exact_sum::product::product",
+          "file": "rust/crates/value/src/exact_sum/product.rs",
+          "find": " + carry as u128)",
+          "replace": ")"
+        },
+        "the_halves_of_a_number_change_places": {
+          "function": "rtdb_value::exact_sum::product::halves",
+          "file": "rust/crates/value/src/exact_sum/product.rs",
+          "find": "(n as u64, (n >> 64) as u64)",
+          "replace": "((n >> 64) as u64, n as u64)"
+        },
+        "a_cut_digest_makes_a_held_form": {
+          "function": "rtdb_value::unit_digest::held_form::is_tagged",
+          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "find": "digest.len() == 32",
+          "replace": "digest.len() <= 32"
+        },
+        "a_held_unit_is_read_without_its_anchor": {
+          "function": "rtdb_value::unit_digest::held_form::is_anchored",
+          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "find": "is_tagged(tag, rest)",
+          "replace": "is_tagged(tag, unit)"
         }
       }
     },

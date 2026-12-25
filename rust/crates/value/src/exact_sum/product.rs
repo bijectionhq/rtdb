@@ -1,0 +1,94 @@
+//! The exact product of two numbers of 128 bits, in four limbs.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use crate::limbs::{base, low, place};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+proof fn four_limbs(limbs: Seq<u64>)
+    requires limbs.len() == 4,
+    ensures low(limbs, 4) == limbs[0] + limbs[1] * base() + limbs[2] * (base() * base())
+        + limbs[3] * (base() * base() * base()),
+{
+    reveal_with_fuel(low, 5);
+    reveal_with_fuel(place, 5);
+    assert(place(0) == 1);
+    assert(place(1) == base());
+    assert(place(2) == base() * base());
+    assert(place(3) == base() * base() * base());
+    assert(low(limbs, 1) == limbs[0]) by (nonlinear_arith)
+        requires low(limbs, 1) == 0 + limbs[0] * place(0), place(0) == 1;
+}
+
+proof fn by_halves(a0: int, a1: int, b0: int, b1: int, unit: int)
+    ensures (a0 + a1 * unit) * (b0 + b1 * unit) == a0 * b0 + (a0 * b1) * unit + (a1 * b0) * unit + (a1 * b1) * (unit * unit),
+{
+    assert((a0 + a1 * unit) * (b0 + b1 * unit) == a0 * b0 + (a0 * b1) * unit + (a1 * b0) * unit + (a1 * b1) * (unit * unit))
+        by (nonlinear_arith);
+}
+
+proof fn half_product(x: u64, y: u64)
+    ensures 0 <= x * y <= (base() - 1) * (base() - 1),
+{
+    assert(0 <= x * y <= (base() - 1) * (base() - 1)) by (nonlinear_arith)
+        requires 0 <= x <= base() - 1, 0 <= y <= base() - 1;
+}
+
+} // verus!
+
+/// The low and the high half of a number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures n == out.0 + out.1 * base()))]
+fn halves(n: u128) -> (u64, u64) {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(n as u64 as u128 == n % 0x1_0000_0000_0000_0000u128) by (bit_vector);
+        assert((n >> 64u128) as u64 as u128 == n / 0x1_0000_0000_0000_0000u128) by (bit_vector);
+    }
+    (n as u64, (n >> 64) as u64)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures low(out@, 4) == a * b))]
+pub(super) fn product(a: u128, b: u128) -> [u64; 4] {
+    let (a0, a1) = halves(a);
+    let (b0, b1) = halves(b);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        half_product(a0, b0);
+        half_product(a0, b1);
+        half_product(a1, b0);
+        half_product(a1, b1);
+        by_halves(a0 as int, a1 as int, b0 as int, b1 as int, base());
+    }
+    let first = a0 as u128 * b0 as u128;
+    let left = a0 as u128 * b1 as u128;
+    let right = a1 as u128 * b0 as u128;
+    let last = a1 as u128 * b1 as u128;
+    let (limb0, first_high) = halves(first);
+    let (left_low, left_high) = halves(left);
+    let (right_low, right_high) = halves(right);
+    let (limb1, carry) = halves(first_high as u128 + left_low as u128 + right_low as u128);
+    let (limb2, limb3) = halves(last + left_high as u128 + right_high as u128 + carry as u128);
+    let out = [limb0, limb1, limb2, limb3];
+    #[cfg(verus_keep_ghost)]
+    proof! { four_limbs(out@); }
+    out
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::product;
+
+    #[test]
+    fn a_product_keeps_every_carry() {
+        assert_eq!(product(u128::MAX, u128::MAX), [1, 0, u64::MAX - 1, u64::MAX]);
+        assert_eq!(product(u128::MAX, 1), [u64::MAX, u64::MAX, 0, 0]);
+        assert_eq!(product(1 << 64, 1 << 64), [0, 0, 1, 0]);
+        assert_eq!(product(0, u128::MAX), [0; 4]);
+    }
+}

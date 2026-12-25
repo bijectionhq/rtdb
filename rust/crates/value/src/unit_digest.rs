@@ -56,6 +56,10 @@ mod generation_name;
 #[cfg(verus_keep_ghost)]
 pub use generation_name::{names, one_name};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves the slice in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_form;
+
 const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
 
 /// The unit that a copy under a legal hold carries for the unit `unit` of its image. An erase that names `unit` alone
@@ -68,9 +72,7 @@ pub fn held_unit(unit: &[u8]) -> Vec<u8> {
 }
 
 /// Whether `unit` has the form of a [`held_unit`]. Only a copy under a hold carries one.
-pub fn is_held_unit(unit: &[u8]) -> bool {
-    unit.get(8..).and_then(|rest| rest.strip_prefix(HELD_UNIT)).is_some_and(|digest| digest.len() == 32)
-}
+pub fn is_held_unit(unit: &[u8]) -> bool { held_form::is_anchored(HELD_UNIT, unit) }
 
 const HELD_PREPARATION: &[u8] = b"rtdb.held-preparation.v1\0";
 
@@ -90,7 +92,7 @@ pub fn held_source(source_id: &[u8]) -> Vec<u8> {
 }
 
 /// Whether `unit` has the form of a [`held_source`]. Only a copy under a hold carries one.
-pub fn is_held_source(unit: &[u8]) -> bool { unit.strip_prefix(HELD_SOURCE).is_some_and(|digest| digest.len() == 32) }
+pub fn is_held_source(unit: &[u8]) -> bool { held_form::is_tagged(HELD_SOURCE, unit) }
 
 /// The prefix of the entries that a receipt row keeps beside raw units (`rtdb_fold_core::erasure::dependency`).
 pub const RECEIPT_DEPENDENCY: &[u8] = b"rtdb.receipt-dependency.v1\0";

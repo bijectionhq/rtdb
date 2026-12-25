@@ -9198,3 +9198,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **A ring that is read without its cuts along the antimeridian loses no other position (geometry, 2026-12-25, by reading).** `arcs/seam.rs` has the test for a cut and the ring that is left under contract, in the new area `seam_cuts`: a cut's two legs pass the same latitudes, so it bounds nothing. `planar.rs` asks the same test for the antimeridian and no longer has one of its own. No answer changes.
   Owes the area `seam_cuts` with its eleven controls, `box_tree` again (`POLE` and `south_pole` moved into `boxes.rs`), and the build and tests of `rtdb-geometry`.
 - **Six more controls (format, columnar, 2026-12-25).** Owed: runs of `arrow_slice_rules` (one more), `under_null` (three more) and `patch_room` (two more, so four).
+- **The product under a decimal sum, and the forms of a held unit and a held source, are under contract (value, 2026-12-25, by reading).** `exact_sum/product.rs` and `unit_digest/held_form.rs`.
+  Owes the whole-crate proof of `rtdb-value` with their four controls, and the tests of `exact_sum` and `unit_digest`.
+  Plain code still: `DecimalSum` itself (its alignment to scale 38, its texts and its narrowing), and the SHA-256 inside each unit.

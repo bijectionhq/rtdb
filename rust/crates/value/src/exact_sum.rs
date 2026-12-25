@@ -29,6 +29,8 @@ mod digits;
 mod magnitude;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod nearest;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod product;
 mod ratio;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -89,18 +91,6 @@ impl ExactSum {
         text.push_str(&format!("@{}", i64::from(low) - i64::from(UNIT)));
         text
     }
-}
-
-fn mul_u128(a: u128, b: u128) -> [u64; 4] {
-    let (a0, a1) = (a as u64 as u128, (a >> 64) as u64 as u128);
-    let (b0, b1) = (b as u64 as u128, (b >> 64) as u64 as u128);
-    let p00 = a0 * b0;
-    let p01 = a0 * b1;
-    let p10 = a1 * b0;
-    let p11 = a1 * b1;
-    let mid = (p00 >> 64) + (p01 as u64 as u128) + (p10 as u64 as u128);
-    let hi = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
-    [p00 as u64, mid as u64, hi as u64, (hi >> 64) as u64]
 }
 
 /// A linear measure's exact value before its surface narrows it.
@@ -200,7 +190,7 @@ impl DecimalSum {
         self.contributors = self.contributors.saturating_add(1);
         if unscaled == 0 { return; }
         let factor = 10_u128.pow(u32::from(DEC_SCALE - scale));
-        let prod = mul_u128(unscaled.unsigned_abs(), factor);
+        let prod = product::product(unscaled.unsigned_abs(), factor);
         let mut addend = [prod[0], prod[1], prod[2], prod[3], 0, 0];
         if unscaled < 0 {
             addend = negated(addend);
