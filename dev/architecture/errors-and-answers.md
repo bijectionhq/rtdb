@@ -71,6 +71,7 @@ A row can name several functions that ask one question.
 | `reclaim-ledger/src/seal_archive.rs` | `last_time` | `if let Ok(Some(..))` | When was the last frame of this pack written? | fixed | A frame of an unknown kind hides the time, and the pack stays (ad437b4388). |
 | `erasure/src/passes/erasure.rs`, `collection.rs` | `follow_successors`, `visit_catalog_objects` | missing object skipped | Was everything walked? | fixed | The walk is `Gapped` and permits no deletion (d045a03f5f). |
 | `maintenance/src/jobs/domain.rs` | `root_registered` | `Err(NotFound) => None` | Does the register still name this root? | fixed | "No" only when the register was read and names another root (d045a03f5f). |
+| `erase-ledger/src/erase_ledger.rs` | `had_a_mark` | `Ok(_) \| Err(_) => {}` | Had this ledger a masking mark once? | fixed | Only an entry that is gone shows nothing. Any other failed read refuses, also a damaged entry, because its number is not known. |
 
 ### Head, loss and birth reads: `log`
 

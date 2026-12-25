@@ -1,0 +1,62 @@
+//! What a failed read says of the thing that was read. A caller that settles something for good asks here, and nowhere else.
+
+use rtdb_value::error::{Anomaly, FaultKind, Kind, NotFoundKind};
+
+/// What an error of a read says. A new error says [`Self::NotKnown`] until somebody decides here that it says more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailedRead {
+    /// The store was asked and does not hold the thing.
+    Absent,
+    /// The thing is damaged, or its key was destroyed. No later read says more.
+    Lost,
+    /// Nothing. The read was stopped, refused or not answered, or something beside the thing has to be repaired first.
+    NotKnown,
+}
+
+impl FailedRead {
+    pub fn of(error: &Anomaly) -> Self {
+        // The key home is damaged and not the thing. An operator can repair it, and the kind is that of a damaged object.
+        if error.code == rtdb_blob::error::KEY_HOME_DAMAGED { return Self::NotKnown; }
+        // An entry of an erase ledger that does not decode, or lost a page.
+        if error.code == crate::errors::ERASE_LEDGER { return Self::Lost; }
+        match error.kind {
+            Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,
+            Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed) => Self::Lost,
+            // `Internal` too: an I/O task that stopped has that kind, and so has a refusal that keepers which are down can cause.
+            _ => Self::NotKnown,
+        }
+    }
+
+    /// Whether no later read can answer otherwise.
+    pub fn is_final(self) -> bool { !matches!(self, Self::NotKnown) }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_blob::error as blob;
+    use rtdb_value::error::Code;
+
+    use super::*;
+
+    fn says(code: Code) -> FailedRead { FailedRead::of(&Anomaly::from_code(code, "read")) }
+
+    #[test]
+    fn a_read_that_was_stopped_or_refused_says_nothing_of_the_thing() {
+        for code in [
+            blob::TASK, blob::KEY_HOME_DAMAGED, blob::PERMISSION_DENIED, blob::READ_LEASE_EXPIRED, blob::READ_QUEUE_FULL, blob::IO, blob::CLOSED,
+            blob::REMOTE, blob::KEY_HOME_BUSY, blob::UNIT_KEY_MISSING, rtdb_keys::errors::KEY_FILE_TASK, rtdb_keys::errors::KEY_HOME_FAULT,
+            rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::REFUSED_NOT_FOUND, crate::errors::MASKING_MARK_MISSING,
+        ] {
+            assert_eq!(says(code.clone()), FailedRead::NotKnown, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_missing_object_is_absent_and_only_damage_or_a_lost_key_is_a_loss() {
+        assert_eq!(says(blob::MISSING_OBJECT), FailedRead::Absent);
+        for code in [blob::CORRUPT_UNIT, blob::INVALID_RANGE, blob::UNIT_UNREADABLE, crate::errors::ERASE_LEDGER] {
+            assert_eq!(says(code.clone()), FailedRead::Lost, "{code:?}");
+        }
+        assert!(FailedRead::Absent.is_final() && FailedRead::Lost.is_final() && !FailedRead::NotKnown.is_final());
+    }
+}

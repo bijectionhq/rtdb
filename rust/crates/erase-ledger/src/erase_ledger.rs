@@ -23,7 +23,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter}, missing, skipped, unconfigured};
-use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, finished, looked_up::OwnAnswers, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
+use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_layout::FIXED;
@@ -41,7 +41,7 @@ use rtdb_keys::{
 };
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, Result}, id::{Iid, TableRef}, ordered_hex, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered_hex, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -429,9 +429,11 @@ impl MaskingMarks {
         if let [position] = positions {
             match entry(store, &self.domain, db, *position).await {
                 Ok(entry) if entry.number > 1 => return Ok(true),
-                Err(error) if matches!(error.kind, Kind::Unavailable(_) | Kind::Busy(_)) => return Err(error),
-                // The writer of a first entry may have stopped before it published the key, so an entry that does not open shows nothing.
-                Ok(_) | Err(_) => {}
+                Ok(_) => {}
+                // The entry went after it was listed.
+                Err(error) if FailedRead::of(&error) == FailedRead::Absent => {}
+                // Its number is not known, also where it is damaged. So the ledger cannot be told from one that lost its mark.
+                Err(error) => return Err(error),
             }
         }
         Ok(crate::settled::frontier(store, &self.domain, db).await?.is_some()
@@ -3667,6 +3669,33 @@ mod tests {
         assert!(refresh(again).await.is_ok());
         settle(again).await;
         assert_eq!(refresh(again).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+    }
+
+    /// Unrun. The mark was lost and opened again, and the entry that would show it cannot be read. Its reader is refused, and a
+    /// read that comes later finds the loss.
+    #[tokio::test]
+    async fn a_lost_mark_is_not_taken_for_a_first_entry_while_the_entry_cannot_be_read() {
+        use rtdb_blob::error::Error;
+
+        let memory = rtdb_unit_store::memory::MemoryUnits::new();
+        let probe = rtdb_blob::probe::Probe::new();
+        let store = memory.reader(|leaf| probe.decorate(leaf));
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let issuer = Uuid::from_u128(95);
+        MaskingMarkRegisters::new(marks.registers.objects()).open_masking_mark("test", Db(issuer)).await.unwrap();
+        enter_units(memory.writer(), "test", issuer, 40, 7, &[[4; 32]]).await.unwrap();
+        let entry = entry_key("test", issuer, 40).unwrap().to_string();
+        for (error, code) in [
+            (Error::Task("stopped".into()), rtdb_blob::error::TASK),
+            (Error::PermissionDenied { key: entry.clone(), message: "denied".into() }, rtdb_blob::error::PERMISSION_DENIED),
+            (Error::KeyHomeDamaged { key: entry.clone(), reason: "test".into() }, rtdb_blob::error::KEY_HOME_DAMAGED),
+            (Error::CorruptUnit { key: entry.clone(), reason: "test".into() }, rtdb_blob::error::CORRUPT_UNIT),
+        ] {
+            probe.fail_next_read(&entry, error);
+            assert_eq!(marks.had_a_mark(&store, issuer, &[40]).await.unwrap_err().code, code);
+        }
+        assert!(marks.had_a_mark(&store, issuer, &[40]).await.unwrap());
+        assert!(!marks.had_a_mark(&store, issuer, &[41]).await.unwrap(), "an entry that is gone shows nothing");
     }
 
     /// Entries with no mark are a lost mark, for the database itself and for its forks. The first entry follows an open mark,

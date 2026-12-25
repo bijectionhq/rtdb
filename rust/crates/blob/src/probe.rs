@@ -1,4 +1,4 @@
-//! Passive test decorator over any [`BlobStore`]: one armed write fault, one lost reply, a stop of all later writes, one act of
+//! Passive test decorator over any [`BlobStore`]: one armed write fault, one armed read fault, one lost reply, a stop of all later writes, one act of
 //! another party that a create waits for, and counts of the reads and listings that reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
 //! [`Probe::decorate`], so every space reaches the store through the probe.
 
@@ -31,6 +31,7 @@ type Interposed = Pin<Box<dyn Future<Output = ()> + Send>>;
 #[derive(Default)]
 pub struct Probe {
     armed: Mutex<Option<String>>,
+    unread: Mutex<Option<(String, Error)>>,
     unanswered: Mutex<Option<String>>,
     /// How many writes still pass, where a test stops the store.
     left: Mutex<Option<u64>>,
@@ -59,6 +60,11 @@ impl Probe {
     /// the fault armed.
     pub fn fail_next_write(&self, key_contains: &str) {
         *self.armed.lock() = Some(key_contains.to_owned());
+    }
+
+    /// Answers the next read of an object whose stored key contains `key_contains` with `error`, once.
+    pub fn fail_next_read(&self, key_contains: &str, error: Error) {
+        *self.unread.lock() = Some((key_contains.to_owned(), error));
     }
 
     /// Stores the next create of an object whose stored key contains `key_contains`, once, and answers it with the error of an
@@ -118,8 +124,12 @@ impl Probe {
         Ok(())
     }
 
-    fn read(&self, key: &ObjectKey) {
+    fn read(&self, key: &ObjectKey) -> Result<()> {
         *self.reads.lock().entry(key.clone()).or_default() += 1;
+        match self.unread.lock().take_if(|(needle, _)| key.as_str().contains(needle.as_str())) {
+            Some((_, error)) => Err(error),
+            None => Ok(()),
+        }
     }
 }
 
@@ -177,7 +187,7 @@ impl BlobStore for Probed {
     }
 
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
-        self.probe.read(key);
+        self.probe.read(key)?;
         self.probe.ranges.lock().entry(key.clone()).or_default().push(range.clone());
         self.inner.read(key, range, ctx).await
     }
@@ -185,12 +195,12 @@ impl BlobStore for Probed {
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
 
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
-        self.probe.read(key);
+        self.probe.read(key)?;
         self.inner.get_tagged(key, ctx).await
     }
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
-        self.probe.read(key);
+        self.probe.read(key)?;
         self.inner.get_if_changed(key, known, ctx).await
     }
 

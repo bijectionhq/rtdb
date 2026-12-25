@@ -720,6 +720,15 @@ class LogShellTests(ShellCase):
             ("Err(Refusal::NotFound) => return Ok(false),", "Err(Refusal::NotFound | Refusal::Lapsed) => true,"),
         )
 
+    def test_a_failed_read_proves_nothing_unless_the_error_is_listed(self):
+        for original, mutants in (
+            ("if error.code == rtdb_blob::error::KEY_HOME_DAMAGED { return Self::NotKnown; }", ("",)),
+            ("_ => Self::NotKnown,", ("_ => Self::Lost,", "_ => Self::Absent,", "Kind::Fault(_) => Self::Lost,\n            _ => Self::NotKnown,")),
+            ("Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,", ("Kind::NotFound(_) => Self::Absent,",)),
+        ):
+            self.check_rejected_replacements(
+                "error-as-answer", "a failed read says nothing of the thing unless the error is listed", original, mutants)
+
     def test_loss_release_cannot_sweep_a_databases_prefix(self):
         manifest = RULES / "lost-roots.json"
         check = next(check for check in json.loads(manifest.read_text())["checks"] if "forbid" in check)
