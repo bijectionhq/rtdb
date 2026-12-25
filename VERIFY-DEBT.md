@@ -10397,3 +10397,4 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - `ControlLifecycleClient`: `register_receipt_policy` and `reclaim_expired_receipt_births` leave out a report that `ValidatedClockBounds::covers` says was made. `stated` or `reported` narrower than the new one asks again.
   - `MarkDecoder::decode` asks `rtdb_wire::fields::check`. `IdleOwnerService` serves one path.
   - `IdleOwnerProtocol::admit` asks for a live entry of a member only. A reader that left its pool still passes on its certificate until that ends, as `dev/architecture/access-tables.md` says (`PeerPort.Mark`). It learns a time and nothing else.
+- fix(geometry): a trajectory that touches a shape at one place only is refused where that place has no fraction. Owes the area `polygon_regions` (`rising`, one more control) and the longer test `a_step_too_short_for_fractions_is_refused`.

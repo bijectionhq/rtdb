@@ -189,6 +189,23 @@
         }
       ]
     },
+    "a_lone_place_without_a_fraction_is_taken": {
+      "defect": "A span of one place is taken though its fraction is NaN.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "        if !is_number(fractions[from]) {",
+          "replace": "        if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "rising",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "spans_that_do_not_rise_are_taken": {
       "defect": "Spans are taken whatever their fractions are.",
       "mutate": [

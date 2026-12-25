@@ -5,9 +5,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::float::is_above;
+use crate::float::{is_above, is_number};
 #[cfg(verus_keep_ghost)]
-use crate::float::{above, ieee};
+use crate::float::{above, ieee, number};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -188,8 +188,9 @@ pub(crate) fn region_relation(side: Rel, left: bool) -> Rel {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Span `i` rises from its start to its end, and starts above the end of the one before it.
+/// Span `i` starts at a number, rises from its start to its end, and starts above the end of the one before it.
 pub open spec fn rises(fractions: Seq<f64>, spans: Seq<(usize, usize)>, i: int) -> bool {
+    &&& number(fractions[spans[i].0 as int])
     &&& spans[i].0 < spans[i].1 ==> above(fractions[spans[i].1 as int], fractions[spans[i].0 as int])
     &&& i > 0 ==> above(fractions[spans[i].0 as int], fractions[spans[i - 1].1 as int])
 }
@@ -201,8 +202,8 @@ pub open spec fn spans_of(spans: Seq<(usize, usize)>, count: int) -> bool {
 
 }
 
-/// Whether the fractions at which spans start and end tell them apart: each span rises, and each starts above the end of the one
-/// before it. Rounding can put two places at one fraction, and a fraction of two directions that rounding does not tell apart is NaN.
+/// Whether the fractions at which spans start and end tell them apart: each is a number, each span rises, and each starts above
+/// the end of the one before it. Rounding can put two places at one fraction, and a fraction of two directions that rounding does not tell apart is NaN.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ieee(), spans_of(spans@, fractions@.len() as int),
     ensures out == (forall|i: int| 0 <= i < spans@.len() ==> #[trigger] rises(fractions@, spans@, i)),
@@ -219,6 +220,11 @@ pub(crate) fn rising(fractions: &[f64], spans: &[(usize, usize)]) -> bool {
         let (from, to) = spans[i];
         #[cfg(verus_keep_ghost)]
         proof! { assert(spans@[i as int] == (from, to)); }
+        if !is_number(fractions[from]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!rises(fractions@, spans@, i as int)); }
+            return false;
+        }
         if from < to && !is_above(fractions[to], fractions[from]) {
             #[cfg(verus_keep_ghost)]
             proof! { assert(!rises(fractions@, spans@, i as int)); }

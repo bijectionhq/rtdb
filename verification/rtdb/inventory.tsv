@@ -14944,17 +14944,6 @@ verification/verus/cell_faces/area.json	-	verus	keep	r-w4-query	A direction belo
 verification/verus/cell_faces/area.json	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
 verification/verus/cell_faces/proof.rs	-	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
 verification/verus/cell_faces/proof.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
-rust/crates/geometry/src/topology/regions.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
-rust/crates/geometry/src/float.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
-rust/crates/geometry/src/lib.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active
-rust/crates/geometry/src/topology.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active
-rust/crates/geometry/src/topology/relation.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active
-verification/verus/polygon_regions/area.json	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
-verification/verus/polygon_regions/area.json	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
-verification/verus/polygon_regions/laws.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
-verification/verus/polygon_regions/laws.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
-verification/verus/polygon_regions/proof.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
-verification/verus/polygon_regions/proof.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 rust/crates/geometry/src/topology/exposed.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
 rust/crates/geometry/src/topology/regions.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
 rust/crates/geometry/src/float.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
@@ -15308,3 +15297,14 @@ verification/verus/provider_text/proof.rs	provider_text	verus	keep	r-w1-core	TEX
 rust/crates/blob/src/object/provider_text.rs	provider_text	verus	keep	r-w1-core	TEXT-1..5: a provider's text about a response, a body, a tag or a page of children is refused, or read as exactly what it says, and a page never drops a name in silence	design	active
 rust/crates/blob/src/read_back.rs	provider_text	verus	keep	r-w1-core	TEXT-1..5: a provider's text about a response, a body, a tag or a page of children is refused, or read as exactly what it says, and a page never drops a name in silence	design	active
 rust/crates/blob/src/object.rs	provider_text	verus	keep	r-w1-core	TEXT-1..5: a provider's text about a response, a body, a tag or a page of children is refused, or read as exactly what it says, and a page never drops a name in silence	design	active
+rust/crates/geometry/src/topology/regions.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+rust/crates/geometry/src/float.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+rust/crates/geometry/src/lib.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active
+rust/crates/geometry/src/topology.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active
+rust/crates/geometry/src/topology/relation.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active
+verification/verus/polygon_regions/area.json	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+verification/verus/polygon_regions/area.json	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+verification/verus/polygon_regions/laws.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+verification/verus/polygon_regions/laws.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+verification/verus/polygon_regions/proof.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+verification/verus/polygon_regions/proof.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active

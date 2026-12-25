@@ -431,10 +431,14 @@ fn a_step_too_short_for_fractions_is_refused() {
         let side = from.next_up();
         let to = side.next_up();
         let area = geometry(json!({"type":"Polygon","coordinates":[[[side,5],[9,5],[9,15],[side,15],[side,5]]]}));
-        let topology = PreparedTopology::new(&area, work).unwrap();
-        match topology.trajectory_intervals([from, 10.0], [to, 10.0], work) {
-            Ok(found) => assert!(found.iter().all(|span| span.from < span.to), "{from}: {found:?}"),
-            Err(refused) => assert_eq!(refused.code, crate::GeometryRefusalCode::SpatialPrecisionLoss, "{from}"),
+        // The line has one point in common with the step, and that lies within it.
+        let line = geometry(json!({"type":"LineString","coordinates":[[side,5],[side,15]]}));
+        for (shape, is_area) in [(area, true), (line, false)] {
+            let topology = PreparedTopology::new(&shape, work).unwrap();
+            match topology.trajectory_intervals([from, 10.0], [to, 10.0], work) {
+                Ok(found) => assert!(found.iter().all(|span| if is_area { span.from < span.to } else { span.from == span.to }), "{from}: {found:?}"),
+                Err(refused) => assert_eq!(refused.code, crate::GeometryRefusalCode::SpatialPrecisionLoss, "{from}"),
+            }
         }
     }
 }
