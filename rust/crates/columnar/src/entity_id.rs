@@ -1,7 +1,7 @@
 use arrow_array::{
-    Array, FixedSizeBinaryArray,
+    Array,
     cast::AsArray,
-    types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
+    types::{BinaryType, Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
 };
 use arrow_schema::{DataType, Field, UnionMode};
 use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Handle, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_value::id::HandleIids};
@@ -129,16 +129,16 @@ pub(crate) fn borrow_id_scalar<'a>(
     Some(match scalar {
         Utf8 => EntityIdRef::String(array.as_string_opt::<i32>()?.value(row)),
         Keyword => EntityIdRef::Keyword(array.as_string_opt::<i32>()?.value(row)),
-        I8 => EntityIdRef::Integer(i64::from(array.as_primitive_opt::<Int8Type>()?.value(row))),
-        I16 => EntityIdRef::Integer(i64::from(array.as_primitive_opt::<Int16Type>()?.value(row))),
-        I32 => EntityIdRef::Integer(i64::from(array.as_primitive_opt::<Int32Type>()?.value(row))),
-        I64 => EntityIdRef::Integer(array.as_primitive_opt::<Int64Type>()?.value(row)),
-        U8 if execution => EntityIdRef::Integer(i64::from(array.as_primitive_opt::<UInt8Type>()?.value(row) as i8)),
-        U16 if execution => EntityIdRef::Integer(i64::from(array.as_primitive_opt::<UInt16Type>()?.value(row) as i16)),
-        U32 if execution => EntityIdRef::Integer(i64::from(array.as_primitive_opt::<UInt32Type>()?.value(row) as i32)),
-        U64 if execution => EntityIdRef::Integer(array.as_primitive_opt::<UInt64Type>()?.value(row) as i64),
-        Binary if owned => EntityIdRef::Binary(array.as_binary_opt::<i32>()?.value(row)),
-        Uuid => EntityIdRef::Uuid(array.as_any().downcast_ref::<FixedSizeBinaryArray>()?.value(row).try_into().ok()?),
+        I8 => EntityIdRef::Integer(i64::from(crate::parts::cell::<Int8Type>(array, row).ok()?)),
+        I16 => EntityIdRef::Integer(i64::from(crate::parts::cell::<Int16Type>(array, row).ok()?)),
+        I32 => EntityIdRef::Integer(i64::from(crate::parts::cell::<Int32Type>(array, row).ok()?)),
+        I64 => EntityIdRef::Integer(crate::parts::cell::<Int64Type>(array, row).ok()?),
+        U8 if execution => EntityIdRef::Integer(i64::from(crate::parts::cell::<UInt8Type>(array, row).ok()? as i8)),
+        U16 if execution => EntityIdRef::Integer(i64::from(crate::parts::cell::<UInt16Type>(array, row).ok()? as i16)),
+        U32 if execution => EntityIdRef::Integer(i64::from(crate::parts::cell::<UInt32Type>(array, row).ok()? as i32)),
+        U64 if execution => EntityIdRef::Integer(crate::parts::cell::<UInt64Type>(array, row).ok()? as i64),
+        Binary if owned => EntityIdRef::Binary(crate::parts::bytes::<BinaryType>(array, row).ok()?),
+        Uuid => EntityIdRef::Uuid(crate::parts::fixed_bytes(array, row).ok()?.try_into().ok()?),
         _ => return None,
     })
 }

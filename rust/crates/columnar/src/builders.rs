@@ -31,10 +31,10 @@ use rtdb_budget::credit::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::funded::{FundedAllocation, FundedColumn, builder_overflow};
+use crate::{funded::{FundedAllocation, FundedColumn, builder_overflow}, page::Page};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod bit_run;
+pub(crate) mod bit_run;
 use bit_run::Filled;
 
 /// Common interface implemented by RTDB-owned funded Arrow column builders.
@@ -372,6 +372,16 @@ where
     pub fn append_slice(&mut self, values: &[T::Native]) -> Result<()> {
         self.values.append_slice(values)?;
         self.nulls.append_n(values.len(), true)
+    }
+
+    /// Appends the rows of a page. The slot under a null holds the default value.
+    pub fn append_page(&mut self, page: Page<'_, T::Native>) -> Result<()> {
+        let at = self.values.len();
+        self.nulls.reach(self.nulls.filled.after(page.len(), 0, builder_overflow)?.len())?;
+        self.values.append_n(page.len(), T::default_value())?;
+        let missing = page.put(&mut self.values.values, &mut self.nulls.bytes, at, |value| value);
+        self.nulls.filled = self.nulls.filled.after(page.len(), missing, builder_overflow)?;
+        Ok(())
     }
 
     pub fn finish_primitive(self) -> Result<(PrimitiveArray<T>, Vec<Arc<FundedAllocation>>)> {

@@ -3,8 +3,8 @@ use std::{borrow::Cow, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 
-use arrow_array::{Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array, DurationMicrosecondArray, DurationMillisecondArray, DurationNanosecondArray, DurationSecondArray, FixedSizeBinaryArray, FixedSizeListArray, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, ListArray, MapArray, NullArray, RunArray, StringArray, StructArray, Time32MillisecondArray, Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array, UnionArray, make_array, types::{Int16Type, Int32Type, Int64Type}};
-use arrow_buffer::{BooleanBufferBuilder, NullBuffer, ScalarBuffer};
+use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array, ListArray, MapArray, NullArray, RunArray, StringArray, StructArray, UnionArray, make_array, types::{BinaryType, Date32Type, Date64Type, Decimal128Type, Decimal256Type, Decimal32Type, Decimal64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float16Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type, IntervalDayTimeType, IntervalMonthDayNanoType, IntervalYearMonthType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType, UInt16Type, UInt32Type, UInt64Type, UInt8Type}};
+use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue, ListView}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
@@ -370,78 +370,78 @@ fn read(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> 
 }
 
 macro_rules! cell {
-    ($array:expr, $row:expr, $array_type:ty, $value:ident) => { Ok(Value::$value(downcast::<$array_type>($array)?.value($row))) };
+    ($array:expr, $row:expr, $kind:ty, $value:ident) => { Ok(Value::$value(crate::parts::cell::<$kind>($array, $row)?)) };
 }
 
 fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Value> {
     use ScalarType::*;
     match scalar {
-        Bool => cell!(array, row, BooleanArray, Bool),
-        I8 => cell!(array, row, Int8Array, I8), I16 => cell!(array, row, Int16Array, I16),
-        I32 => cell!(array, row, Int32Array, I32), I64 => cell!(array, row, Int64Array, I64),
-        U8 => cell!(array, row, UInt8Array, U8), U16 => cell!(array, row, UInt16Array, U16),
-        U32 => cell!(array, row, UInt32Array, U32), U64 => cell!(array, row, UInt64Array, U64),
-        F16 => Ok(Value::F16(downcast::<Float16Array>(array)?.value(row).to_bits())),
-        F32 => cell!(array, row, Float32Array, F32), F64 => cell!(array, row, Float64Array, F64),
-        DateDay => cell!(array, row, Date32Array, DateDay), DateMilli => cell!(array, row, Date64Array, DateMilli),
-        Oid => cell!(array, row, Int32Array, Oid), RegClass => cell!(array, row, Int32Array, RegClass), RegProc => cell!(array, row, Int32Array, RegProc),
+        Bool => Ok(Value::Bool(crate::parts::flag(array, row)?)),
+        I8 => cell!(array, row, Int8Type, I8), I16 => cell!(array, row, Int16Type, I16),
+        I32 => cell!(array, row, Int32Type, I32), I64 => cell!(array, row, Int64Type, I64),
+        U8 => cell!(array, row, UInt8Type, U8), U16 => cell!(array, row, UInt16Type, U16),
+        U32 => cell!(array, row, UInt32Type, U32), U64 => cell!(array, row, UInt64Type, U64),
+        F16 => Ok(Value::F16(crate::parts::cell::<Float16Type>(array, row)?.to_bits())),
+        F32 => cell!(array, row, Float32Type, F32), F64 => cell!(array, row, Float64Type, F64),
+        DateDay => cell!(array, row, Date32Type, DateDay), DateMilli => cell!(array, row, Date64Type, DateMilli),
+        Oid => cell!(array, row, Int32Type, Oid), RegClass => cell!(array, row, Int32Type, RegClass), RegProc => cell!(array, row, Int32Type, RegProc),
         Utf8 => Ok(Value::Utf8(downcast::<StringArray>(array)?.value(row).to_owned())),
         Keyword => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(downcast::<StringArray>(array)?.value(row)))),
         Uri => { let text = downcast::<StringArray>(array)?.value(row); rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.to_owned())) },
-        Binary => Ok(Value::Binary(downcast::<BinaryArray>(array)?.value(row).to_vec())),
-        FixedSizeBinary(_) => Ok(Value::FixedSizeBinary(downcast::<FixedSizeBinaryArray>(array)?.value(row).to_vec())),
+        Binary => Ok(Value::Binary(crate::parts::bytes::<BinaryType>(array, row)?.to_vec())),
+        FixedSizeBinary(_) => Ok(Value::FixedSizeBinary(crate::parts::fixed_bytes(array, row)?.to_vec())),
         Uuid => {
-            let bytes = downcast::<FixedSizeBinaryArray>(array)?.value(row);
+            let bytes = crate::parts::fixed_bytes(array, row)?;
             Ok(Value::Uuid(bytes.try_into().map_err(|_| layout_error())?))
         }
         Decimal { precision, scale, bit_width } => {
             let unscaled = match bit_width {
-                32 => downcast::<Decimal32Array>(array)?.value(row).to_be_bytes().to_vec(),
-                64 => downcast::<Decimal64Array>(array)?.value(row).to_be_bytes().to_vec(),
-                128 => downcast::<Decimal128Array>(array)?.value(row).to_be_bytes().to_vec(),
-                256 => downcast::<Decimal256Array>(array)?.value(row).to_be_bytes().to_vec(),
+                32 => crate::parts::cell::<Decimal32Type>(array, row)?.to_be_bytes().to_vec(),
+                64 => crate::parts::cell::<Decimal64Type>(array, row)?.to_be_bytes().to_vec(),
+                128 => crate::parts::cell::<Decimal128Type>(array, row)?.to_be_bytes().to_vec(),
+                256 => crate::parts::cell::<Decimal256Type>(array, row)?.to_be_bytes().to_vec(),
                 _ => return Err(decimal_width()),
             };
             Ok(Value::Decimal(DecimalValue { unscaled, precision: *precision, scale: *scale, bit_width: *bit_width }))
         }
         Time { unit, bit_width } => {
             let value = match unit {
-                TimeUnit::Second => i64::from(downcast::<Time32SecondArray>(array)?.value(row)),
-                TimeUnit::Millisecond => i64::from(downcast::<Time32MillisecondArray>(array)?.value(row)),
-                TimeUnit::Microsecond => downcast::<Time64MicrosecondArray>(array)?.value(row),
-                TimeUnit::Nanosecond => downcast::<Time64NanosecondArray>(array)?.value(row),
+                TimeUnit::Second => i64::from(crate::parts::cell::<Time32SecondType>(array, row)?),
+                TimeUnit::Millisecond => i64::from(crate::parts::cell::<Time32MillisecondType>(array, row)?),
+                TimeUnit::Microsecond => crate::parts::cell::<Time64MicrosecondType>(array, row)?,
+                TimeUnit::Nanosecond => crate::parts::cell::<Time64NanosecondType>(array, row)?,
             };
             Ok(Value::Time { value, unit: *unit, bit_width: *bit_width })
         }
         Timestamp { unit, timezone } => {
             let value = match unit {
-                TimeUnit::Second => downcast::<TimestampSecondArray>(array)?.value(row),
-                TimeUnit::Millisecond => downcast::<TimestampMillisecondArray>(array)?.value(row),
-                TimeUnit::Microsecond => downcast::<TimestampMicrosecondArray>(array)?.value(row),
-                TimeUnit::Nanosecond => downcast::<TimestampNanosecondArray>(array)?.value(row),
+                TimeUnit::Second => crate::parts::cell::<TimestampSecondType>(array, row)?,
+                TimeUnit::Millisecond => crate::parts::cell::<TimestampMillisecondType>(array, row)?,
+                TimeUnit::Microsecond => crate::parts::cell::<TimestampMicrosecondType>(array, row)?,
+                TimeUnit::Nanosecond => crate::parts::cell::<TimestampNanosecondType>(array, row)?,
             };
             Value::timestamp(value, *unit, timezone.clone())
         }
         Duration(unit) => {
             let value = match unit {
-                TimeUnit::Second => downcast::<DurationSecondArray>(array)?.value(row),
-                TimeUnit::Millisecond => downcast::<DurationMillisecondArray>(array)?.value(row),
-                TimeUnit::Microsecond => downcast::<DurationMicrosecondArray>(array)?.value(row),
-                TimeUnit::Nanosecond => downcast::<DurationNanosecondArray>(array)?.value(row),
+                TimeUnit::Second => crate::parts::cell::<DurationSecondType>(array, row)?,
+                TimeUnit::Millisecond => crate::parts::cell::<DurationMillisecondType>(array, row)?,
+                TimeUnit::Microsecond => crate::parts::cell::<DurationMicrosecondType>(array, row)?,
+                TimeUnit::Nanosecond => crate::parts::cell::<DurationNanosecondType>(array, row)?,
             };
             Ok(Value::Duration { value, unit: *unit })
         }
-        Interval(IntervalUnit::YearMonth) => cell!(array, row, IntervalYearMonthArray, IntervalYearMonth),
+        Interval(IntervalUnit::YearMonth) => cell!(array, row, IntervalYearMonthType, IntervalYearMonth),
         Interval(IntervalUnit::DayTime) => {
-            let value = downcast::<IntervalDayTimeArray>(array)?.value(row);
+            let value = crate::parts::cell::<IntervalDayTimeType>(array, row)?;
             Ok(Value::IntervalDayTime { days: value.days, milliseconds: value.milliseconds })
         }
         Interval(IntervalUnit::MonthDayNano) => {
-            let value = downcast::<IntervalMonthDayNanoArray>(array)?.value(row);
+            let value = crate::parts::cell::<IntervalMonthDayNanoType>(array, row)?;
             Ok(Value::IntervalMonthDayNano { months: value.months, days: value.days, nanoseconds: value.nanoseconds })
         }
         IntervalMonthDayMicro => {
-            let value = downcast::<IntervalMonthDayNanoArray>(array)?.value(row);
+            let value = crate::parts::cell::<IntervalMonthDayNanoType>(array, row)?;
             Ok(Value::IntervalMonthDayMicro { months: value.months, days: value.days, nanoseconds: value.nanoseconds })
         }
     }
@@ -458,10 +458,10 @@ fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn 
         let ty = match element { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
         let admit = |list| match kind { ListKind::List => Value::List(list), _ => Value::FixedSizeList(list) };
         if matches!(ty, LogicalType::Scalar(ScalarType::F32)) && let Some(array) = values.as_any().downcast_ref::<Float32Array>() {
-            return Ok(admit(ListValue::from_f32(copy_float_components(array))));
+            return Ok(admit(ListValue::from_f32(copy_float_components(array)?)));
         }
         if matches!(ty, LogicalType::Scalar(ScalarType::F64)) && let Some(array) = values.as_any().downcast_ref::<Float64Array>() {
-            return Ok(admit(ListValue::from_f64(copy_float_components(array))));
+            return Ok(admit(ListValue::from_f64(copy_float_components(array)?)));
         }
     }
     if matches!(kind, ListKind::List | ListKind::FixedSizeList(_))
@@ -718,21 +718,15 @@ fn repack_mixed_scalar_list(
 #[allow(clippy::indexing_slicing, reason = "A null buffer is as long as its values, and its runs of valid slots ascend.")]
 fn copy_float_components<T: arrow_array::types::ArrowPrimitiveType>(
     array: &arrow_array::PrimitiveArray<T>,
-) -> arrow_array::PrimitiveArray<T> {
+) -> Result<arrow_array::PrimitiveArray<T>> {
     // Owned reads detach from the batch reservation and preserve the zero payload of null float slots.
-    let mut values = array.values().to_vec();
-    let nulls = array.nulls().filter(|nulls| nulls.null_count() != 0).map(|nulls| {
-        let mut end = 0;
-        for (start, next_end) in nulls.valid_slices() {
-            values[end..start].fill(T::Native::default());
-            end = next_end;
-        }
-        values[end..].fill(T::Native::default());
-        let mut bitmap = BooleanBufferBuilder::new(array.len());
-        bitmap.append_buffer(nulls.inner());
-        NullBuffer::new(bitmap.finish())
-    });
-    arrow_array::PrimitiveArray::new(values.into(), nulls)
+    let page = crate::parts::page(array)?;
+    let mut values = vec![T::Native::default(); page.len()];
+    let mut valid = MutableBuffer::new(crate::builders::bit_run::bytes_for(page.len()));
+    valid.resize(crate::builders::bit_run::bytes_for(page.len()), 0);
+    let nulls = page.put(&mut values, valid.as_slice_mut(), 0, |value| value);
+    let nulls = (nulls != 0).then(|| NullBuffer::new(BooleanBuffer::new(valid.into(), 0, page.len())));
+    Ok(arrow_array::PrimitiveArray::new(values.into(), nulls))
 }
 
 #[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127 that name a field, and each table has a slot for each id.")]
@@ -787,6 +781,7 @@ pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, UInt32Array, UInt64Array};
     use arrow_buffer::{OffsetBuffer, i256};
 
     #[test]

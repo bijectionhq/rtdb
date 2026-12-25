@@ -520,29 +520,25 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
             }
         }
         DataType::List(child) => {
-            let list = array.as_list::<i32>();
-            let [start, end] = crate::layout::offset_pair(list.value_offsets(), row).ok_or_else(layout)?;
-            for index in start..end {
-                check_cell(child, list.values().as_ref(), index as usize, false)?;
+            let (values, range) = crate::parts::children(array, row)?;
+            for index in range {
+                check_cell(child, values, index, false)?;
             }
         }
         DataType::FixedSizeList(child, width) => {
-            let list = array.as_fixed_size_list();
-            let width = *width as usize;
-            let start = row * width;
+            let (values, range) = crate::parts::children(array, row)?;
             let mut endpoints = true;
-            for index in start..start + width {
-                endpoints &= check_cell(child, list.values().as_ref(), index, false)?;
+            for index in range {
+                endpoints &= check_cell(child, values, index, false)?;
             }
-            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && (width != 2 || !endpoints) {
+            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && (*width != 2 || !endpoints) {
                 return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"));
             }
         }
         DataType::Map(child, _) => {
-            let map = array.as_map();
-            let [start, end] = crate::layout::offset_pair(map.value_offsets(), row).ok_or_else(layout)?;
-            for index in start..end {
-                check_cell(child, map.entries(), index as usize, false)?;
+            let (entries, range) = crate::parts::children(array, row)?;
+            for index in range {
+                check_cell(child, entries, index, false)?;
             }
         }
         _ => {}

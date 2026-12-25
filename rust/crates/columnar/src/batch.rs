@@ -1272,8 +1272,8 @@ pub fn flat_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Res
     use arrow_array::cast::AsArray;
     Ok(match array.data_type() {
         DataType::Boolean => 1,
-        DataType::Utf8 => array.as_string::<i32>().value(row).len(),
-        DataType::Binary => array.as_binary::<i32>().value(row).len(),
+        DataType::Utf8 => crate::parts::bytes::<arrow_array::types::Utf8Type>(array, row)?.len(),
+        DataType::Binary => crate::parts::bytes::<arrow_array::types::BinaryType>(array, row)?.len(),
         DataType::LargeUtf8 => array.as_string::<i64>().value(row).len(),
         DataType::LargeBinary => array.as_binary::<i64>().value(row).len(),
         DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error())?,

@@ -24,6 +24,9 @@ pub mod memory;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod picks;
 mod cell_ranges;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod page;
+mod parts;
 mod unnest_runs;
 mod read_allocation;
 mod read_check;

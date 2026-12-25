@@ -1,4 +1,4 @@
-use arrow_array::{Array, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, ListArray, MapArray, RunArray, StringArray, StructArray, UnionArray, types::{Int16Type, Int32Type, Int64Type}};
+use arrow_array::{Array, RunArray, StructArray, UnionArray, types::{BinaryType, Int16Type, Int32Type, Int64Type, Utf8Type}};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
 
@@ -59,9 +59,9 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
         return copy.map_or(Ok(base), |padding| null_copy_bytes(field, padding));
     }
     let value = match field.data_type() {
-        DataType::Utf8 => mul(cast::<StringArray>(array)?.value(row).len(), 2)?,
-        DataType::Binary => mul(cast::<BinaryArray>(array)?.value(row).len(), 2)?,
-        DataType::FixedSizeBinary(_) => mul(cast::<FixedSizeBinaryArray>(array)?.value(row).len(), 2)?,
+        DataType::Utf8 => mul(crate::parts::bytes::<Utf8Type>(array, row)?.len(), 2)?,
+        DataType::Binary => mul(crate::parts::bytes::<BinaryType>(array, row)?.len(), 2)?,
+        DataType::FixedSizeBinary(_) => mul(crate::parts::fixed_bytes(array, row)?.len(), 2)?,
         DataType::Timestamp(_, timezone) => timezone.as_ref().map_or(0, |timezone| timezone.len()),
         DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _) => 64,
         DataType::Struct(fields) => {
@@ -75,21 +75,13 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
             }
             bytes
         }
-        DataType::List(child) => {
-            let values = cast::<ListArray>(array)?;
-            let (start, end) = offsets(values.value_offsets(), row)?;
-            range(child, values.values().as_ref(), start, end, copy)?
-        }
-        DataType::FixedSizeList(child, length) => {
-            let values = cast::<FixedSizeListArray>(array)?;
-            let length = usize::try_from(*length).map_err(|_| layout())?;
-            let start = mul(row, length)?;
-            range(child, values.values().as_ref(), start, add(start, length)?, copy)?
+        DataType::List(child) | DataType::FixedSizeList(child, _) => {
+            let (values, span) = crate::parts::children(array, row)?;
+            range(child, values, span.start, span.end, copy)?
         }
         DataType::Map(child, _) => {
-            let values = cast::<MapArray>(array)?;
-            let (start, end) = offsets(values.value_offsets(), row)?;
-            add(range(child, values.entries(), start, end, copy)?, mul(end.checked_sub(start).ok_or_else(layout)?, mul(std::mem::size_of::<Value>(), 4)?)?)?
+            let (entries, span) = crate::parts::children(array, row)?;
+            add(range(child, entries, span.start, span.end, copy)?, mul(span.len(), mul(std::mem::size_of::<Value>(), 4)?)?)?
         }
         _ => 0,
     };
@@ -198,10 +190,6 @@ fn map_node() -> Result<usize> { ByteSum::of(std::mem::size_of::<Value>()).plus(
 fn add(left: usize, right: usize) -> Result<usize> { ByteSum::of(left).plus(right).bytes_or(overflow) }
 fn mul(left: usize, right: usize) -> Result<usize> { ByteSum::of(left).times(right).bytes_or(overflow) }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ALLOCATION_BOUND, "Arrow cell allocation bound exceeds address space") }
-fn offsets(offsets: &[i32], row: usize) -> Result<(usize, usize)> {
-    let [start, end] = crate::layout::offset_pair(offsets, row).ok_or_else(layout)?;
-    Ok((usize::try_from(start).map_err(|_| layout())?, usize::try_from(end).map_err(|_| layout())?))
-}
 fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }
 
 #[test]
@@ -233,6 +221,7 @@ fn hot_expression_list_bounds_match_component_charges() {
 #[test]
 fn copying_a_null_fixed_list_skips_its_hidden_child_payload() {
     use std::sync::Arc;
+    use arrow_array::{FixedSizeListArray, StringArray};
 
     let item = Arc::new(Field::new("$data$", DataType::Utf8, false));
     let text = "x".repeat(8192);

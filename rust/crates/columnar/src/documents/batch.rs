@@ -754,7 +754,7 @@ fn canonical_mutation_scalar(array: &dyn Array) -> bool {
             let offsets = offsets.typed_data::<i32>();
             offsets.len().checked_sub(1) == Some(len) && offsets.first() == Some(&0)
                 && offsets.last().and_then(|&end| usize::try_from(end).ok()) == Some(values.len())
-                && null_rows().all(|row| crate::layout::offset_pair(offsets, row).is_some_and(|[start, end]| start == end))
+                && null_rows().all(|row| crate::page::row_span(offsets, row, values.len()).is_some_and(|span| span.is_empty()))
         }
         (ty, [values]) => {
             let width = match ty {

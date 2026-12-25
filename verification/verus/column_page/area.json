@@ -1,0 +1,371 @@
+{
+  "summary": "The door between Arrow and rtdb_columnar: the parts of an array are judged once and then read as rows, each a value or a null. One row, a window, a fold over all rows and the copy of a page into the parts of a new array are stated over the rows, and the children of a row stay among the children that are there.",
+  "caller_sources": [
+    "rust/crates/columnar/src/parts.rs",
+    "rust/crates/columnar/src/builders.rs",
+    "rust/crates/columnar/src/values.rs",
+    "rust/crates/columnar/src/hash.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::column_page::Bits::check": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Bits::get": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Bits::part": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Page::check": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Page::len": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Page::get": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Page::slice": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Page::fold": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::Page::put": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::row_span": "rust/crates/columnar/src/page.rs",
+    "proof::column_page::fixed_span": "rust/crates/columnar/src/page.rs",
+    "proof::laws::pages_are_joined_row_by_row": "verification/verus/column_page/laws.rs",
+    "proof::laws::windows_fold_as_the_whole": "verification/verus/column_page/laws.rs",
+    "proof::laws::parts_read_as_their_rows": "verification/verus/column_page/laws.rs",
+    "proof::laws::rows_share_no_child": "verification/verus/column_page/laws.rs"
+  },
+  "controls": {
+    "short_bits_pass": {
+      "defect": "A bitmap that ends before its last bit passes the check.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if bit_run::bytes_for(end) > bytes.len() {",
+          "replace": "if bit_run::bytes_for(len) > bytes.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_offset_of_the_nulls_is_lost": {
+      "defect": "The null bits are read from the start of the buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "let place = self.offset + at;",
+          "replace": "let place = at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_takes_the_first_nulls": {
+      "defect": "A window of rows has the nulls of the first rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "offset: self.offset + from, len: to - from }",
+          "replace": "offset: self.offset, len: to - from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "part",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "other_counts_of_nulls_pass": {
+      "defect": "An array with fewer null bits than rows passes the check.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if valid.len != cells.len() {",
+          "replace": "if valid.len > cells.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_reads_as_its_slot": {
+      "defect": "A null reads as what lies in its slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "            _ => Some(None),\n        }\n    }\n\n    /// The rows from",
+          "replace": "            _ => Some(Some(self.cells[at])),\n        }\n    }\n\n    /// The rows from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_keeps_the_nulls_of_the_whole": {
+      "defect": "A window of rows without the window of its nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "Some(valid) => Some(valid.part(from, to)), None => None",
+          "replace": "Some(valid) => Some(valid), None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "slice",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fold_leaves_out_nulls": {
+      "defect": "A fold does not tell of the nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "            so_far = step(so_far, row);\n",
+          "replace": "            if row.is_some() { so_far = step(so_far, row); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "fold",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_copy_marks_nulls_as_values": {
+      "defect": "A copy sets the bit of a null.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "                _ => { nulls += 1; }\n",
+          "replace": "                _ => { nulls += 1; bit_run::set(valid, at + done); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "put",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_copy_starts_at_the_first_slot": {
+      "defect": "The second page is written over the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "                    cells[at + done] = each(value);\n",
+          "replace": "                    cells[done] = each(value);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "put",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "nulls_are_not_counted": {
+      "defect": "A copy says that no row was null.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "                _ => { nulls += 1; }\n",
+          "replace": "                _ => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "put",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_copy_without_nulls_marks_no_row": {
+      "defect": "The rows of a page without nulls become nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "            bit_run::set_run(valid, at, at + self.cells.len());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "children_past_the_end_pass": {
+      "defect": "Offsets that leave the children pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if start < 0 || end < start || end as usize > held {",
+          "replace": "if start < 0 || end < start {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "row_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "falling_offsets_pass": {
+      "defect": "Offsets that fall pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if start < 0 || end < start || end as usize > held {",
+          "replace": "if start < 0 || end < 0 || end as usize > held {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "row_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_offset_is_a_row": {
+      "defect": "The last offset counts as a row, and its end lies outside.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "row >= offsets.len() - 1 {",
+          "replace": "row > offsets.len() - 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "row_span",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "fixed_children_past_the_end_pass": {
+      "defect": "Children of a fixed-size list past the end pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "    if end > held { return None; }\n",
+          "replace": "    if start > held { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "fixed_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_page_overwrites_the_first": {
+      "defect": "Two pages are written into the same slots.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "second.put(cells, valid, behind, keep)",
+          "replace": "second.put(cells, valid, 0, keep)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "pages_are_joined_row_by_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "windows_are_folded_apart": {
+      "defect": "The second window starts anew.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "back.fold(half, step)",
+          "replace": "back.fold(start, step)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "windows_fold_as_the_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_has_no_rows": {
+      "defect": "A page says that it has no rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "usize { self.cells.len() }",
+          "replace": "usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_reads_as_the_first": {
+      "defect": "Each row reads as the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "    page.get(at)\n",
+          "replace": "    page.get(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "parts_read_as_their_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_rows_have_the_same_children": {
+      "defect": "The children of a row are taken for those of the next one.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "row_span(offsets, row + 1, held)",
+          "replace": "row_span(offsets, row, held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "rows_share_no_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

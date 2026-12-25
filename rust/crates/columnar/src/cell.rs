@@ -1,9 +1,9 @@
 use arrow_array::{
-    Array, RecordBatch, ListArray, StructArray,
+    Array, RecordBatch, StructArray,
     cast::AsArray,
     types::{
         Decimal32Type, Decimal64Type, Decimal128Type, Decimal256Type, Int16Type, Int32Type,
-        Int64Type, TimestampMicrosecondType,
+        BinaryType, Int64Type, TimestampMicrosecondType, Utf8Type,
     },
 };
 use arrow_schema::{DataType, Field, UnionMode};
@@ -49,7 +49,7 @@ impl<'a> ArrowCell<'a> {
         {
             return None;
         }
-        Some(array.as_primitive::<Int64Type>().value(row))
+        crate::parts::cell::<Int64Type>(array, row).ok()
     }
 
     /// Reads an unannotated timestamp in microseconds, whatever unit its array holds.
@@ -63,13 +63,13 @@ impl<'a> ArrowCell<'a> {
         if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) || array.is_null(row) { return None; }
         let (unit, ticks) = match field.data_type() {
             DataType::Timestamp(ArrowTimeUnit::Second, _) =>
-                (TimeUnit::Second, array.as_primitive_opt::<TimestampSecondType>()?.value(row)),
+                (TimeUnit::Second, crate::parts::cell::<TimestampSecondType>(array, row).ok()?),
             DataType::Timestamp(ArrowTimeUnit::Millisecond, _) =>
-                (TimeUnit::Millisecond, array.as_primitive_opt::<TimestampMillisecondType>()?.value(row)),
+                (TimeUnit::Millisecond, crate::parts::cell::<TimestampMillisecondType>(array, row).ok()?),
             DataType::Timestamp(ArrowTimeUnit::Microsecond, _) =>
-                (TimeUnit::Microsecond, array.as_primitive_opt::<TimestampMicrosecondType>()?.value(row)),
+                (TimeUnit::Microsecond, crate::parts::cell::<TimestampMicrosecondType>(array, row).ok()?),
             DataType::Timestamp(ArrowTimeUnit::Nanosecond, _) =>
-                (TimeUnit::Nanosecond, array.as_primitive_opt::<TimestampNanosecondType>()?.value(row)),
+                (TimeUnit::Nanosecond, crate::parts::cell::<TimestampNanosecondType>(array, row).ok()?),
             _ => return None,
         };
         unit.rescale_ticks(ticks, TimeUnit::Microsecond).ok()
@@ -90,20 +90,20 @@ impl<'a> ArrowCell<'a> {
             return None;
         }
         Some(match self.array.data_type() {
-            DataType::Int8 => i64::from(self.array.as_primitive::<Int8Type>().value(self.row)),
-            DataType::Int16 => i64::from(self.array.as_primitive::<Int16Type>().value(self.row)),
-            DataType::Int32 => i64::from(self.array.as_primitive::<Int32Type>().value(self.row)),
-            DataType::Int64 => self.array.as_primitive::<Int64Type>().value(self.row),
+            DataType::Int8 => i64::from(crate::parts::cell::<Int8Type>(self.array, self.row).ok()?),
+            DataType::Int16 => i64::from(crate::parts::cell::<Int16Type>(self.array, self.row).ok()?),
+            DataType::Int32 => i64::from(crate::parts::cell::<Int32Type>(self.array, self.row).ok()?),
+            DataType::Int64 => crate::parts::cell::<Int64Type>(self.array, self.row).ok()?,
             DataType::UInt8 => {
-                i64::from(self.array.as_primitive::<UInt8Type>().value(self.row) as i8)
+                i64::from(crate::parts::cell::<UInt8Type>(self.array, self.row).ok()? as i8)
             }
             DataType::UInt16 => {
-                i64::from(self.array.as_primitive::<UInt16Type>().value(self.row) as i16)
+                i64::from(crate::parts::cell::<UInt16Type>(self.array, self.row).ok()? as i16)
             }
             DataType::UInt32 => {
-                i64::from(self.array.as_primitive::<UInt32Type>().value(self.row) as i32)
+                i64::from(crate::parts::cell::<UInt32Type>(self.array, self.row).ok()? as i32)
             }
-            DataType::UInt64 => self.array.as_primitive::<UInt64Type>().value(self.row) as i64,
+            DataType::UInt64 => crate::parts::cell::<UInt64Type>(self.array, self.row).ok()? as i64,
             _ => return None,
         })
     }
@@ -115,10 +115,10 @@ impl<'a> ArrowCell<'a> {
 
         if self.array.is_null(self.row) || !self.field.metadata().is_empty() { return None; }
         Some(match self.field.data_type() {
-            DataType::UInt8 => i128::from(self.array.as_primitive::<UInt8Type>().value(self.row)),
-            DataType::UInt16 => i128::from(self.array.as_primitive::<UInt16Type>().value(self.row)),
-            DataType::UInt32 => i128::from(self.array.as_primitive::<UInt32Type>().value(self.row)),
-            DataType::UInt64 => i128::from(self.array.as_primitive::<UInt64Type>().value(self.row)),
+            DataType::UInt8 => i128::from(crate::parts::cell::<UInt8Type>(self.array, self.row).ok()?),
+            DataType::UInt16 => i128::from(crate::parts::cell::<UInt16Type>(self.array, self.row).ok()?),
+            DataType::UInt32 => i128::from(crate::parts::cell::<UInt32Type>(self.array, self.row).ok()?),
+            DataType::UInt64 => i128::from(crate::parts::cell::<UInt64Type>(self.array, self.row).ok()?),
             _ => i128::from(self.signed_integer()?),
         })
     }
@@ -338,7 +338,7 @@ impl<'a> ArrowCell<'a> {
         {
             return None;
         }
-        Some(array.as_binary::<i32>().value(row))
+        crate::parts::bytes::<BinaryType>(array, row).ok()
     }
 
     pub fn decimal_coefficient(self) -> Result<Option<(rtdb_value::decimal_arrow::DecimalParameters, [u8; 32])>> {
@@ -351,29 +351,11 @@ impl<'a> ArrowCell<'a> {
         }
         let mut coefficient = [0; 32];
         match field.data_type() {
-            DataType::Decimal32(..) => coefficient[28..].copy_from_slice(
-                &array
-                    .as_primitive::<Decimal32Type>()
-                    .value(row)
-                    .to_be_bytes(),
-            ),
-            DataType::Decimal64(..) => coefficient[24..].copy_from_slice(
-                &array
-                    .as_primitive::<Decimal64Type>()
-                    .value(row)
-                    .to_be_bytes(),
-            ),
-            DataType::Decimal128(..) => coefficient[16..].copy_from_slice(
-                &array
-                    .as_primitive::<Decimal128Type>()
-                    .value(row)
-                    .to_be_bytes(),
-            ),
+            DataType::Decimal32(..) => coefficient[28..].copy_from_slice(&crate::parts::cell::<Decimal32Type>(array, row)?.to_be_bytes()),
+            DataType::Decimal64(..) => coefficient[24..].copy_from_slice(&crate::parts::cell::<Decimal64Type>(array, row)?.to_be_bytes()),
+            DataType::Decimal128(..) => coefficient[16..].copy_from_slice(&crate::parts::cell::<Decimal128Type>(array, row)?.to_be_bytes()),
             DataType::Decimal256(..) => {
-                coefficient = array
-                    .as_primitive::<Decimal256Type>()
-                    .value(row)
-                    .to_be_bytes()
+                coefficient = crate::parts::cell::<Decimal256Type>(array, row)?.to_be_bytes()
             }
             _ => return Err(layout()),
         }
@@ -396,37 +378,11 @@ impl<'a> ArrowCell<'a> {
         if array.is_null(row) {
             return None;
         }
-        let (element, values, from, to): (&Field, &dyn Array, usize, usize) =
-            match field.data_type() {
-                DataType::List(element) => {
-                    let list = array.as_any().downcast_ref::<ListArray>()?;
-                    let [from, to] = crate::layout::offset_pair(list.value_offsets(), row)?;
-                    (
-                        element,
-                        list.values().as_ref(),
-                        from as usize,
-                        to as usize,
-                    )
-                }
-                DataType::FixedSizeList(element, width) => {
-                    let list = array.as_fixed_size_list();
-                    let width = usize::try_from(*width).ok()?;
-                    let from = row.checked_mul(width)?;
-                    (element, list.values().as_ref(), from, from.checked_add(width)?)
-                }
-                DataType::Map(element, _) => {
-                    let map = array.as_map();
-                    let [from, to] = crate::layout::offset_pair(map.value_offsets(), row)?;
-                    (
-                        element,
-                        map.entries(),
-                        from as usize,
-                        to as usize,
-                    )
-                }
-                _ => return None,
-            };
-        (from <= to && to <= values.len()).then_some((element, values, from..to))
+        let (DataType::List(element) | DataType::FixedSizeList(element, _) | DataType::Map(element, _)) = field.data_type() else {
+            return None;
+        };
+        let (values, range) = crate::parts::children(array, row).ok()?;
+        Some((element, values, range))
     }
 
     pub fn numeric_list_span(self) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
@@ -468,8 +424,8 @@ impl<'a> ArrowCell<'a> {
         }
         let Self { field, array, row } = cell;
         let size = match field.data_type() {
-            DataType::Utf8 => array.as_string::<i32>().value(row).len(),
-            DataType::Binary => array.as_binary::<i32>().value(row).len(),
+            DataType::Utf8 => crate::parts::bytes::<Utf8Type>(array, row)?.len(),
+            DataType::Binary => crate::parts::bytes::<BinaryType>(array, row)?.len(),
             DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| layout())?,
             DataType::Struct(_) => {
                 cell.structure()

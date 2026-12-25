@@ -850,13 +850,7 @@ fn build_funded_float_lists(
                         if width.is_some_and(|width| array.len() != width as usize) {
                             return Ok(None);
                         }
-                        if array.null_count() == 0 {
-                            builder.append_slice(array.values().as_ref())?;
-                        } else {
-                            for cell in array.iter() {
-                                builder.append_option(cell)?;
-                            }
-                        }
+                        builder.append_page(crate::parts::page(array)?)?;
                     }
                     _ => return Ok(None),
                 }

@@ -1,4 +1,4 @@
-use arrow_array::{Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, ListArray, MapArray, PrimitiveArray, RunArray, StringArray, StructArray, UnionArray, types::*};
+use arrow_array::{Array, PrimitiveArray, RunArray, StringArray, StructArray, UnionArray, types::*};
 use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, uri::UriParts, value::Value};
 
@@ -115,9 +115,9 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
         Value::List(_) | Value::FixedSizeList(_) => {
             let values = value.list_view().ok_or_else(layout_error)?;
             if let rtdb_value::list_value::ListView::F32(array) = values {
-                array.iter().fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(f64::from(value), seed))))
+                crate::parts::page(array)?.fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(f64::from(value), seed))))
             } else if let rtdb_value::list_value::ListView::F64(array) = values {
-                array.iter().fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(value, seed))))
+                crate::parts::page(array)?.fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(value, seed))))
             } else if values.is_float() {
                 (0..values.len()).fold(0, |hash, index| {
                     combine(hash, values.float_component(index).map_or(0, |value| float_hash(value, seed)))
@@ -188,12 +188,12 @@ fn scalar_hash_with(
     let bytes = |bytes: &[u8]| hash_bytes(bytes, seed) as i32;
     let double = |value: f64| bytes(&value.to_bits().to_be_bytes());
     macro_rules! cell {
-        ($ty:ty) => { downcast::<PrimitiveArray<$ty>>(array)?.value(row) };
+        ($ty:ty) => { crate::parts::cell::<$ty>(array, row)? };
     }
     Ok(Some(match field.data_type() {
         DataType::Null => 0,
         DataType::Float16 => double(cell!(Float16Type).to_f64()),
-        DataType::Boolean => if downcast::<BooleanArray>(array)?.value(row) { 17 } else { 19 },
+        DataType::Boolean => if crate::parts::flag(array, row)? { 17 } else { 19 },
         DataType::Int8 => double(f64::from(cell!(Int8Type))),
         DataType::Int16 => double(f64::from(cell!(Int16Type))),
         DataType::Int32 => double(f64::from(cell!(Int32Type))),
@@ -239,12 +239,11 @@ fn scalar_hash_with(
             bytes(&buffer)
         }
         DataType::Utf8 => {
-            let value = downcast::<StringArray>(array)?.value(row);
-            if parsed == Some(ExtensionType::Uri) { UriParts::parse(value)?; }
-            bytes(value.as_bytes())
+            if parsed == Some(ExtensionType::Uri) { UriParts::parse(downcast::<StringArray>(array)?.value(row))?; }
+            bytes(crate::parts::bytes::<Utf8Type>(array, row)?)
         }
-        DataType::Binary => bytes(downcast::<BinaryArray>(array)?.value(row)),
-        DataType::FixedSizeBinary(_) => bytes(downcast::<FixedSizeBinaryArray>(array)?.value(row)),
+        DataType::Binary => bytes(crate::parts::bytes::<BinaryType>(array, row)?),
+        DataType::FixedSizeBinary(_) => bytes(crate::parts::fixed_bytes(array, row)?),
         DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) =>
             double(decimal_cell_as_f64(field, array, row)?),
         _ => return Ok(None),
@@ -276,20 +275,17 @@ pub fn hash_cell(field: &Field, array: &dyn Array, row: usize, seed: u32) -> Res
             fields.iter().enumerate().try_fold(0, |hash, (index, child)| Ok::<i32, Anomaly>(combine(hash, hash_cell(child, values.column(index).as_ref(), row, seed)?)))
         }
         DataType::List(child) => {
-            let list = downcast::<ListArray>(array)?;
-            let [start, end] = crate::layout::offset_pair(list.value_offsets(), row).ok_or_else(layout_error)?;
-            let range = start as usize..end as usize;
+            let (values, range) = crate::parts::children(array, row)?;
             let set = field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == ExtensionType::Set.name());
-            hash_sequence(child, list.values().as_ref(), range, seed, set, xxhash32)
+            hash_sequence(child, values, range, seed, set, xxhash32)
         }
         DataType::FixedSizeList(child, _) => {
-            let list = downcast::<FixedSizeListArray>(array)?;
-            let start = list.value_offset(row) as usize;
-            hash_sequence(child, list.values().as_ref(), start..start + list.value_length() as usize, seed, false, xxhash32)
+            let (values, range) = crate::parts::children(array, row)?;
+            hash_sequence(child, values, range, seed, false, xxhash32)
         }
         DataType::Map(child, _) => {
-            let values = downcast::<MapArray>(array)?.value(row);
-            (0..values.len()).try_fold(0, |hash, index| Ok::<i32, Anomaly>(combine(hash, hash_cell(child, &values, index, seed)?)))
+            let (entries, mut range) = crate::parts::children(array, row)?;
+            range.try_fold(0, |hash, index| Ok::<i32, Anomaly>(combine(hash, hash_cell(child, entries, index, seed)?)))
         }
         _ => match scalar_hash_with(field, array, row, seed, xxhash32)? {
             Some(hash) => Ok(hash),
@@ -308,11 +304,9 @@ fn hash_sequence(
     let double = |value: f64| hash_bytes(&value.to_bits().to_be_bytes(), seed) as i32;
     macro_rules! primitive {
         ($ty:ty, $hash:expr) => {{
-            let values = downcast::<PrimitiveArray<$ty>>(array)?;
-            let start = range.start;
-            Ok(values.values().get(range).ok_or_else(layout_error)?.iter().enumerate().fold(0, |hash, (index, &value)| {
-                add(hash, if values.is_valid(start + index) { $hash(value) } else { 0 })
-            }))
+            let page = crate::parts::page(downcast::<PrimitiveArray<$ty>>(array)?)?;
+            Ok(page.slice(range.start, range.end).ok_or_else(layout_error)?
+                .fold(0, |hash, cell| add(hash, match cell { Some(value) => $hash(value), None => 0 })))
         }};
     }
     if field.metadata().is_empty() {
@@ -329,9 +323,8 @@ fn hash_sequence(
             DataType::Float32 => return primitive!(Float32Type, |v| double(f64::from(v))),
             DataType::Float64 => return primitive!(Float64Type, double),
             DataType::Utf8 => {
-                let values = downcast::<StringArray>(array)?;
-                return Ok(range.fold(0, |hash, row| add(hash, if values.is_valid(row) {
-                    hash_bytes(values.value(row).as_bytes(), seed) as i32
+                return range.try_fold(0, |hash, row| Ok(add(hash, if array.is_valid(row) {
+                    hash_bytes(crate::parts::bytes::<Utf8Type>(array, row)?, seed) as i32
                 } else { 0 })));
             }
             _ => (),
