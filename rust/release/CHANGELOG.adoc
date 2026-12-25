@@ -277,6 +277,7 @@ The reason and the status code stay the same.
 
 * A release of a pin and a raise of the floor that are recorded no longer fail on the clean-up that follows, because later work of the writer repeats it. A raise still answers an error if the floor is not in force yet; send it again to finish it.
 * The operator's `Move`, `Drain` and `FinishBlock` answer `EFFECT_MAY_HAVE_APPLIED` where the node that had the call did not answer, and `Move` also where the handover failed after the writer was fenced. Such a refusal used to carry no effect. The same refusals of the grant roots and of the administrative call now carry one too.
+* `RotateGrantRoot` and the data writes that are refused before their writer had them now always carry a typed refusal with its effect. Some of them carried a bare gRPC status. A status that reaches a data write or a lifecycle call from a peer without an effect counts as `EFFECT_MAY_HAVE_APPLIED`.
 * `RevokePrincipal` answers `EFFECT_MAY_HAVE_APPLIED` where the revocation is recorded and could not be published to the data nodes. Before, one of two revocations at the same time could answer `EFFECT_NOT_APPLIED`, and reactions to the events of its writer went on until the next revocation or the next start of Control. The act now repeats the publication, and Control looks every minute for one that is missing.
 * `REPEAT_AS_IT_IS` says that the same request can be sent again. It does not say that the first attempt did nothing. Only the effect says that.
 

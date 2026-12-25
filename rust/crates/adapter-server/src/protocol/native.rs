@@ -232,7 +232,7 @@ pub fn receipt_submit(
 fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
     let (reason, site) = submit_refusal_to_wire(database, refusal);
     // The writer decided the submit, and it says where an earlier one under the key can stand.
-    let refused = if prior_use_unknown { WriteRefused::from(reason) } else { WriteRefused::settled(reason) };
+    let refused = if prior_use_unknown { WriteRefused::open(reason) } else { WriteRefused::settled(reason) };
     let effect = refused.effect(Verb::Submit);
     SubmitResult::Refused { recorded_at, reason: refused.into_reason(), site, effect, evidence: None, appended_nothing: false }
 }

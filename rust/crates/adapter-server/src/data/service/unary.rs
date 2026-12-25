@@ -129,8 +129,24 @@ impl DataService {
         }
     }
 
+    /// [`Self::unary_writer_write`] of a call that writes. Its handler says of each failure how far the write had come.
+    pub(super) async fn unary_write<R, T, L, P>(
+        &self,
+        request: UnaryRequest<R>,
+        route: WriterRoute,
+        local: impl FnOnce(WriteCall, R, Admitted, MetadataMap) -> L,
+        peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
+    ) -> Result<Response<T>, WriteStatus>
+    where
+        L: Future<Output = Result<T, WriteStatus>>,
+        P: Future<Output = Result<Response<T>, Status>>,
+    {
+        let verb = verb_of(route.verb);
+        self.unary_writer_write(request, route, local, peer).await.map_err(|status| WriteStatus::of_handler(verb, status))
+    }
+
     /// The writer port serves both mutations and the reads that require its authority.
-    pub(super) async fn unary_writer_write<R, T, L, P>(
+    pub(super) async fn unary_writer_write<R, T, E, L, P>(
         &self,
         request: UnaryRequest<R>,
         route: WriterRoute,
@@ -138,7 +154,8 @@ impl DataService {
         peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, Status>
     where
-        L: Future<Output = Result<T, Status>>,
+        E: Into<Status>,
+        L: Future<Output = Result<T, E>>,
         P: Future<Output = Result<Response<T>, Status>>,
     {
         let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = request;
@@ -149,7 +166,7 @@ impl DataService {
             Placed::Here(call, _held) => {
                 let database = Arc::clone(call.database());
                 let effect = relay_effect(verb);
-                let reply = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone(), metadata), effect).await??;
+                let reply = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone(), metadata), effect).await?.map_err(Into::<Status>::into)?;
                 self.check(&admitted, &database, effect)?;
                 self.check_account(&admitted, effect).await?;
                 Ok(Response::new(reply))

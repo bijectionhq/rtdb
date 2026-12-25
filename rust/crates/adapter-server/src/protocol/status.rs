@@ -300,9 +300,12 @@ pub fn decode_status_refusal(status: &Status) -> Option<Refusal> {
     (refusal.reason.is_some() && refusal.effect() != Effect::Unspecified).then_some(refusal)
 }
 
-pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult {
+pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult { unsettled_submit(reason, false) }
+
+/// The answer to a submit whose key stays open. `appended_nothing`: this call never reached an append.
+pub(crate) fn unsettled_submit(reason: Reason, appended_nothing: bool) -> super::SubmitResult {
     super::SubmitResult::Refused {
-        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing: false,
+        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing,
     }
 }
 

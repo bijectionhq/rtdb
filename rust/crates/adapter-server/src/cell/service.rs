@@ -39,7 +39,7 @@ use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
-        RefusalVerbExt, WriteRefused, cancelled_status, forbidden_status, lost_effect, order_status, settled_refusal, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, WriteRefused, WriteStatus, cancelled_status, forbidden_status, settled_refusal, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -182,15 +182,16 @@ fn capability_admits(admitted: &Admitted, call: CellCall) -> Result<(), Status> 
 macro_rules! lifecycle {
     ($(#[$doc:meta])* $name:ident, $verb:ident, $request:ty, $reply:ty $(, $part:ident)?) => {
         $(#[$doc])*
-        async fn $name(&self, request: Request<$request>) -> Result<Response<$reply>, Status> {
-            let before = |status| status_before_handoff(Verb::$verb, status);
+        async fn $name(&self, request: Request<$request>) -> Result<Response<$reply>, WriteStatus> {
+            let before = |status| WriteStatus::before(Verb::$verb, status);
             let admitted = Admitted::of(&request).map_err(before)?;
             let body = request.into_inner();
             let _charged = charge(admitted.memory(), body.encoded_len(), 32).map_err(before)?;
             let backend = self.lifecycle(&admitted).map_err(before)?;
             $(let backend = backend.$part();)?
-            let answer = run(&admitted, verbs::$name(&backend, body), lost_effect(Verb::$verb)).await?;
-            Ok(Response::new(answer.map_err(|status| order_status(Verb::$verb, status))?))
+            let answer = admitted.cancellation().run_until_cancelled(verbs::$name(&backend, body)).await
+                .ok_or_else(|| WriteStatus::lost(Verb::$verb))?;
+            Ok(Response::new(answer.map_err(|status| WriteStatus::of_handler(Verb::$verb, status))?))
         }
     };
 }
@@ -426,14 +427,15 @@ impl CellService {
     }
 
     /// The request's own signatures authorize the rotation at the control desk.
-    async fn rotate_grant_root(&self, request: Request<proto::RotateGrantRootRequest>) -> Result<Response<proto::RotateGrantRootReply>, Status> {
+    async fn rotate_grant_root(&self, request: Request<proto::RotateGrantRootRequest>) -> Result<Response<proto::RotateGrantRootReply>, WriteStatus> {
         use proto::{Empty, refusal::{Reason, Unsupported}, rotate_grant_root_reply::Outcome};
         use rtdb_trust::rotation::Rotation;
         use rtdb_domain::names::RootId;
 
-        let call = PublicCall::of(&request)?;
+        let before = |status| WriteStatus::before(Verb::RotateGrantRoot, status);
+        let call = PublicCall::of(&request).map_err(before)?;
         let body = request.into_inner();
-        let _charged = charge(call.memory(), body.encoded_len(), 32)?;
+        let _charged = charge(call.memory(), body.encoded_len(), 32).map_err(before)?;
         let mut handed_off = false;
         let result = async {
             let invalid = || WriteRefused::settled(Reason::InvalidRequest(Default::default()));
@@ -459,10 +461,8 @@ impl CellService {
         let outcome = match call.cancellation().run_until_cancelled(result).await {
             Some(Ok(rotated)) => Outcome::Rotated(rotated),
             Some(Err(refused)) => Outcome::Refusal(proto::Refusal::for_write(Verb::RotateGrantRoot, refused)),
-            None => {
-                let effect = if handed_off { lost_effect(Verb::RotateGrantRoot) } else { RefusalEffect::NotApplied };
-                return Err(cancelled_status(effect));
-            }
+            None if handed_off => return Err(WriteStatus::lost(Verb::RotateGrantRoot)),
+            None => return Err(before(cancelled_status(RefusalEffect::NotApplied))),
         };
         Ok(Response::new(proto::RotateGrantRootReply { outcome: Some(outcome) }))
     }
@@ -806,6 +806,8 @@ mod tests {
 
     #[test]
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
+        use crate::protocol::status::lost_effect;
+
         for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
             Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::DecideLossHolds, Verb::RotateGrantRoot] {
             assert_eq!(lost_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");

@@ -83,7 +83,7 @@
         "rust/crates/adapter-server/src/data/service/unary.rs"
       ],
       "require": {
-        "writer replies recheck the same attachment after the call completes": "let database = Arc::clone\\(call\\.database\\(\\)\\);\\s*let effect = relay_effect\\(verb\\);\\s*let reply = run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*controls\\.deadline, local\\(call, body, admitted\\.clone\\(\\), metadata\\), effect\\)\\.await\\?\\?;\\s*self\\.check\\(&admitted, &database, effect\\)\\?;\\s*self\\.check_account\\(&admitted, effect\\)\\.await\\?;\\s*Ok\\(Response::new\\(reply\\)\\)"
+        "writer replies recheck the same attachment after the call completes": "let database = Arc::clone\\(call\\.database\\(\\)\\);\\s*let effect = relay_effect\\(verb\\);\\s*let reply = run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*controls\\.deadline, local\\(call, body, admitted\\.clone\\(\\), metadata\\), effect\\)\\.await\\?\\.map_err\\(Into::<Status>::into\\)\\?;\\s*self\\.check\\(&admitted, &database, effect\\)\\?;\\s*self\\.check_account\\(&admitted, effect\\)\\.await\\?;\\s*Ok\\(Response::new\\(reply\\)\\)"
       }
     }
   ]

@@ -7,22 +7,23 @@ use rtdb_value::{error::Anomaly, outcome::Fate};
 use tonic::Status;
 
 use super::{
-    Reason, Refusal, RefusalEffect, Verb, cancelled_status, effect_behind, lost_effect, order_status, status_before_handoff,
-    status_from_anomaly, status_from_verb_anomaly, unsettled_write_status,
+    Effect, Reason, Refusal, RefusalEffect, Verb, cancelled_status, decode_status_refusal, effect_behind, lost_effect,
+    order_status, status_before_handoff, status_from_anomaly, status_from_verb_anomaly, unappended_write_status,
+    unsettled_write_status,
 };
 
-/// The refusal of a call that writes. A bare reason converts into one that leaves the write open.
+/// The refusal of a call that writes. A bare reason does not turn into one: whoever has only a reason says that the write
+/// stays [`Self::open`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct WriteRefused {
     reason: Reason,
     open: bool,
 }
 
-impl From<Reason> for WriteRefused {
-    fn from(reason: Reason) -> Self { Self { reason, open: true } }
-}
-
 impl WriteRefused {
+    /// The write can stand: it was done before `reason` came up, or nobody knows.
+    pub fn open(reason: Reason) -> Self { Self { reason, open: true } }
+
     /// This call wrote nothing: it was refused before the writer had it, or the writer decided against it.
     pub fn settled(reason: Reason) -> Self { Self { reason, open: false } }
 
@@ -33,6 +34,9 @@ impl WriteRefused {
 
     /// What the refusal says of the write of `verb`. A reason that leaves the outcome unknown leaves it open too.
     pub fn effect(&self, verb: Verb) -> RefusalEffect { effect_behind(verb, &self.reason, true, self.open) }
+
+    /// Whether the refusal of `verb` leaves its write open.
+    pub(crate) fn leaves_open(&self, verb: Verb) -> bool { self.effect(verb) != RefusalEffect::NotApplied }
 
     pub(super) fn told(self, verb: Verb) -> Refusal {
         let effect = self.effect(verb);
@@ -59,8 +63,26 @@ impl WriteStatus {
     /// What the backend of `verb` answered.
     pub(crate) fn answered(verb: Verb, error: Anomaly) -> Self { Self(status_from_verb_anomaly(verb, error, true)) }
 
-    /// `status` of the handler of `verb`. An order stays open, whatever refused it.
-    pub(crate) fn of_handler(verb: Verb, status: Status) -> Self { Self(order_status(verb, status)) }
+    /// `status` of the handler of `verb`, which had the call. An order stays open, whatever refused it. So does any write
+    /// whose status tells no effect: that one is the transport's, or somebody forgot it.
+    pub(crate) fn of_handler(verb: Verb, status: Status) -> Self {
+        let told = decode_status_refusal(&status).is_some();
+        if told || !verb.is_mutating() { Self(order_status(verb, status)) } else { Self::unsettled(status) }
+    }
+
+    /// `status` of a call that may have written, or whose key nobody looked up.
+    pub(crate) fn unsettled(status: Status) -> Self { Self(unsettled_write_status(status)) }
+
+    /// `error` came behind a write that stands.
+    pub(crate) fn behind(error: Anomaly) -> Self { Self::unsettled(rtdb_wire::grpc::anomaly(error)) }
+
+    /// `status` of a call under a key that appended nothing. An earlier call under the key can have.
+    pub(crate) fn unappended(status: Status) -> Self { Self(unappended_write_status(status)) }
+
+    /// Whether this end leaves the write open.
+    pub(crate) fn leaves_open(&self) -> bool {
+        decode_status_refusal(&self.0).is_none_or(|refusal| refusal.effect() != Effect::NotApplied)
+    }
 
     /// What the owner of an edit answered. An edit that was cancelled or ran out of time may have applied.
     pub(crate) fn edited(error: Anomaly) -> Self {
@@ -91,7 +113,6 @@ impl From<WriteStatus> for Status {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{proto::refusal::Effect, status::decode_status_refusal};
     use rtdb_value::error::{ConflictKind, InterruptedKind, Kind};
 
     fn effect(ended: WriteStatus) -> Effect { decode_status_refusal(&ended.into_status()).expect("a typed refusal").effect() }
@@ -111,5 +132,18 @@ mod tests {
         for lost in [Status::unavailable("gone"), Status::cancelled("gone"), Status::unknown("gone"), Status::invalid_argument("gone")] {
             assert_eq!(effect(WriteStatus::of_node(lost)), Effect::MayHaveApplied, "nobody typed it");
         }
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_handler_that_forgets_the_effect_leaves_its_write_open_and_no_read() {
+        let forgotten = || Status::invalid_argument("no effect");
+        assert!(WriteStatus::of_handler(Verb::PinFeed, forgotten()).leaves_open());
+        assert_eq!(effect(WriteStatus::of_handler(Verb::PinFeed, forgotten())), Effect::MayHaveApplied);
+        assert!(decode_status_refusal(&WriteStatus::of_handler(Verb::ReadPinRegister, forgotten()).into_status()).is_none());
+        let settled = WriteStatus::before(Verb::PinFeed, forgotten());
+        assert!(!settled.leaves_open());
+        assert!(!WriteStatus::of_handler(Verb::PinFeed, settled.into_status()).leaves_open());
+        assert!(WriteStatus::before(Verb::Publish, forgotten()).leaves_open(), "an earlier call under the key can have written");
     }
 }

@@ -16,34 +16,36 @@ const MAX_ENROLLMENT_PAGE: usize = 256;
 impl DataService {
     pub(super) async fn swap_fence_lineage(
         &self, request: Request<proto::SwapFenceLineageRequest>,
-    ) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
-        let UnaryRequest { admitted, metadata, body, controls, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
-        let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
-        let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
-        let proposal = crate::protocol::fences::proposal(&body)?;
-        let heads = self.heads(&admitted, None)?;
-        let actor = heads.fence_actor().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        let namespace = heads.fence_namespace(&lineage).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        let refused = |why| refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused");
+    ) -> Result<Response<proto::SwapFenceLineageReply>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::SwapFenceLineage, status);
+        let after = |status| WriteStatus::of_handler(Verb::SwapFenceLineage, status);
+        let UnaryRequest { admitted, metadata, body, controls, .. } = self.unary_request(request, UnaryBudget::Uncharged).map_err(before)?;
+        let _charged = charge(admitted.memory(), body.encoded_len(), 2).map_err(before)?;
+        let lineage = crate::protocol::fences::lineage_name(&body.lineage).map_err(before)?;
+        let proposal = crate::protocol::fences::proposal(&body).map_err(before)?;
+        let heads = self.heads(&admitted, None).map_err(before)?;
+        let actor = heads.fence_actor().map_err(|error| before(pre(error)))?;
+        let namespace = heads.fence_namespace(&lineage).map_err(|error| before(pre(error)))?;
+        let refused = |why| before(refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused"));
         let name = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
-            .await?.map_err(refused)?;
-        let (call, _held) = match self.writer(&admitted, &name, None, WriterVerb::SwapFenceLineage).await? {
+            .await.map_err(before)?.map_err(refused)?;
+        let (call, _held) = match self.writer(&admitted, &name, None, WriterVerb::SwapFenceLineage).await.map_err(before)? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 return relay_unary(Verb::SwapFenceLineage, &admitted, self.0.monotonic.as_ref(), controls.deadline, peer, &metadata, body,
                     |mut client, request| async move { client.swap_fence_lineage(request).await },
-                ).await;
+                ).await.map_err(after);
             }
         };
         let change = call.permit_change().map_err(refused)?;
         let permit = call.permit_lineage_swap(change).map_err(refused)?;
         crate::protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
-        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
-        run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
+        self.check(&admitted, call.database(), RefusalEffect::NotApplied).map_err(before)?;
+        run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await.map_err(before)?.map_err(refused)?;
         let effect = relay_effect(Verb::SwapFenceLineage);
-        let own = self.fence_lineage(&admitted)?;
+        let own = self.fence_lineage(&admitted).map_err(before)?;
         let swap = run(&admitted, own.swap_fence_lineage(permit, &lineage, &proposal, call.database().placed()), effect)
-            .await?.map_err(|error| crate::protocol::status::status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
+            .await.map_err(after)?.map_err(|error| WriteStatus::answered(Verb::SwapFenceLineage, error))?;
         Ok(Response::new(crate::protocol::fences::reply(actor, namespace, swap)))
     }
 

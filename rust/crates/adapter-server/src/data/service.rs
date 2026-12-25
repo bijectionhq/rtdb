@@ -66,7 +66,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, settled_refusal, status_from_anomaly,
-        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, write_of,
+        RefusalVerbExt as _, WriteStatus, status_before_handoff, status_from_external, status_from_refusal, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, write_of,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -1910,23 +1910,24 @@ impl DataService {
         Ok(response)
     }
 
-    async fn pin_feed(&self, request: Request<proto::PinFeedRequest>) -> Result<Response<proto::PinFeedReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+    async fn pin_feed(&self, request: Request<proto::PinFeedRequest>) -> Result<Response<proto::PinFeedReply>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::PinFeed, status);
+        let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
         let route = WriterRoute { verb: WriterVerb::PinFeed, name: body.database.clone(), epoch: None };
-        self.unary_writer_write(
+        self.unary_write(
             request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
-                let request = DecodedPinFeed::try_from(&body)?;
+                let request = DecodedPinFeed::try_from(&body).map_err(before)?;
                 let held = verbs::pin_feed(bound, request, |request, settlement| call.pin_feed(request, settlement));
-                let mut answered = held.await?;
+                let mut answered = held.await.map_err(|status| WriteStatus::of_handler(Verb::PinFeed, status))?;
                 if let Some(proto::pin_feed_reply::Outcome::Recorded(cut)) = &answered.reply.outcome {
                     answered.reply.clock_bounds = call.clock_bounds_evidence(cut)
-                        .map_err(|reason| status_from_refusal(
+                        .map_err(|reason| WriteStatus::of_handler(Verb::PinFeed, status_from_refusal(
                             proto::Refusal::for_verb(Verb::PinFeed, reason, answered.handed_off),
                             "Pin feed clock bounds unavailable",
-                        ))?;
+                        )))?;
                 }
                 Ok(answered.reply)
             },
@@ -1934,17 +1935,18 @@ impl DataService {
         ).await
     }
 
-    async fn release_feed_pin(&self, request: Request<proto::ReleaseFeedPinRequest>) -> Result<Response<proto::ReleaseFeedPinReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+    async fn release_feed_pin(&self, request: Request<proto::ReleaseFeedPinRequest>) -> Result<Response<proto::ReleaseFeedPinReply>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::ReleaseFeedPin, status);
+        let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
         let route = WriterRoute { verb: WriterVerb::ReleaseFeedPin, name: body.database.clone(), epoch: None };
-        self.unary_writer_write(
+        self.unary_write(
             request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
-                let request = DecodedReleaseFeedPin::try_from(&body)?;
+                let request = DecodedReleaseFeedPin::try_from(&body).map_err(before)?;
                 let released = verbs::release_feed_pin(bound, request, |pin_id| call.release_feed_pin(pin_id));
-                let answered = released.await?;
+                let answered = released.await.map_err(|status| WriteStatus::of_handler(Verb::ReleaseFeedPin, status))?;
                 Ok(answered.reply)
             },
             |mut client, request| async move { client.release_feed_pin(request).await },
@@ -1966,11 +1968,12 @@ impl DataService {
         ).await
     }
 
-    async fn handoff(&self, request: Request<proto::HandoffRequest>) -> Result<Response<proto::HandoffReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+    async fn handoff(&self, request: Request<proto::HandoffRequest>) -> Result<Response<proto::HandoffReply>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::Handoff, status);
+        let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
         let route = WriterRoute { verb: WriterVerb::Handoff, name: body.database.clone(), epoch: None };
-        self.unary_writer_write(
+        self.unary_write(
             request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
@@ -1978,9 +1981,9 @@ impl DataService {
                     DataRoutes::Pool(pool) => pool.successor.as_deref(),
                     DataRoutes::Catalog => None,
                 };
-                let request = DecodedHandoff::try_from(&body)?;
+                let request = DecodedHandoff::try_from(&body).map_err(before)?;
                 let handed = verbs::handoff(bound, request, |predecessor| call.handoff(predecessor, successor));
-                let answered = handed.await?;
+                let answered = handed.await.map_err(|status| WriteStatus::of_handler(Verb::Handoff, status))?;
                 Ok(answered.reply)
             },
             |mut client, request| async move { client.handoff(request).await },
@@ -2007,20 +2010,22 @@ impl DataService {
     }
 
     /// Raises a database's history floor under its configured control authority on a serving seat.
-    async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+    async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::RaiseFloor, status);
+        let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
         if request.admitted.principal().proved_account().is_none() {
-            return Err(forbidden_status("History floor authority requires a proved account"));
+            return Err(before(forbidden_status("History floor authority requires a proved account")));
         }
-        request.admitted.principal().authorize_control(&body.database).map_err(pre)?;
+        request.admitted.principal().authorize_control(&body.database).map_err(|error| before(pre(error)))?;
         let route = WriterRoute { verb: WriterVerb::RaiseFloor, name: body.database.clone(), epoch: body.writer_epoch };
-        self.unary_writer_write(
+        self.unary_write(
             request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
-                let request = DecodedRaiseFloor::try_from(&body)?;
+                let request = DecodedRaiseFloor::try_from(&body).map_err(before)?;
                 verbs::raise_floor(bound, request, |requested| call.raise_floor(requested)).await
+                    .map_err(|status| WriteStatus::of_handler(Verb::RaiseFloor, status))
             },
             |mut client, request| async move { client.raise_floor(request).await },
         ).await
@@ -2030,8 +2035,8 @@ impl DataService {
     /// raised without comparing the receipt of the caller's key, so it leaves that key unsettled and keeps its reason.
     /// One raised before a request reached a writer also states that this exchange appended nothing for the requests it
     /// has not answered. The session answers its requests in order, so no unanswered one precedes the refused one.
-    async fn submit(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
-        let replies = self.submit_session(request).await.map_err(unappended_write_status)?.map_err(unsettled_write_status)?;
+    async fn submit(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, WriteStatus> {
+        let replies = self.submit_session(request).await.map_err(WriteStatus::unappended)?.map_err(WriteStatus::unsettled)?;
         Ok(replies.map(|replies| replies.map_err(unsettled_write_status).boxed()))
     }
 
@@ -2311,7 +2316,7 @@ impl DataService {
                 unary_route!(service, request, plan_join_order, proto::PlanJoinOrderRequest, proto::PlanJoinOrderReply, ReadCodec::default())
             }
             data_paths::SUBMIT => streaming_route!(
-                streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await },
+                streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await.map_err(WriteStatus::into_status) },
                 CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             data_paths::CHANGES => streaming_route!(
@@ -2329,7 +2334,7 @@ impl DataService {
                 unary_route!(service, request, publish, proto::PublishRequest, proto::SubmitReply, KeyedRequestCodec::default())
             }
             data_paths::PUBLISH_PAGES => streaming_route!(
-                server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },
+                server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await.map_err(WriteStatus::into_status) },
                 KeyedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             data_paths::ABANDON => unary_route!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),

@@ -75,7 +75,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "a basis submit uses ordinary writer routing and unresolved routing preserves its key effect": "(?s)async fn submit\\(&self, request: Request<Streaming<SubmitRequest>>\\).*?let replies = self\\.submit_session\\(request\\)\\.await\\.map_err\\(unappended_write_status\\)\\?\\.map_err\\(unsettled_write_status\\)\\?;\\s*Ok\\(replies\\.map\\(\\|replies\\| replies\\.map_err\\(unsettled_write_status\\)\\.boxed\\(\\)\\)\\).*?async fn submit_session\\(.*?match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\? \\{"
+        "a basis submit uses ordinary writer routing and unresolved routing preserves its key effect": "(?s)async fn submit\\(&self, request: Request<Streaming<SubmitRequest>>\\).*?let replies = self\\.submit_session\\(request\\)\\.await\\.map_err\\(WriteStatus::unappended\\)\\?\\.map_err\\(WriteStatus::unsettled\\)\\?;\\s*Ok\\(replies\\.map\\(\\|replies\\| replies\\.map_err\\(unsettled_write_status\\)\\.boxed\\(\\)\\)\\).*?async fn submit_session\\(.*?match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\? \\{"
       }
     },
     {

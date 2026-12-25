@@ -2,10 +2,34 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/status.rs"
+      ],
+      "require": {
+        "a submit whose key stays open says so from one constructor": "pub\\(crate\\) fn unsettled_submit\\(reason: Reason, appended_nothing: bool\\) -> super::SubmitResult \\{\\s*super::SubmitResult::Refused \\{\\s*recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/status/write.rs"
       ],
       "require": {
-        "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open": "impl From<Reason> for WriteRefused \\{\\s*fn from\\(reason: Reason\\) -> Self \\{ Self \\{ reason, open: true \\} \\}[\\s\\S]*?pub fn of\\(reason: Reason, error: &Anomaly\\) -> Self \\{ Self \\{ reason, open: error\\.prior_use_unknown\\(\\) \\} \\}"
+        "a write whose handler told no effect stays open": "let told = decode_status_refusal\\(&status\\)\\.is_some\\(\\);\\s*if told \\|\\| !verb\\.is_mutating\\(\\) \\{ Self\\(order_status\\(verb, status\\)\\) \\} else \\{ Self::unsettled\\(status\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/**/*.rs"
+      ],
+      "forbid": {
+        "a refusal of a write that is made of a bare reason or a bare status": "impl From<(?:Reason|Status|Anomaly)> for Write(?:Refused|Status)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/status/write.rs"
+      ],
+      "require": {
+        "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open": "impl WriteRefused \\{[\\s\\S]*?pub fn open\\(reason: Reason\\) -> Self \\{ Self \\{ reason, open: true \\} \\}[\\s\\S]*?pub fn of\\(reason: Reason, error: &Anomaly\\) -> Self \\{ Self \\{ reason, open: error\\.prior_use_unknown\\(\\) \\} \\}"
       }
     },
     {

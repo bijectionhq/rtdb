@@ -18,9 +18,9 @@ impl DataService {
         &self, step: Step, request: UnaryRequest<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
         local: impl FnOnce(WriteCall, PublicationTarget, R, usize) -> L,
         peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
-    ) -> Result<Response<T>, Status>
+    ) -> Result<Response<T>, WriteStatus>
     where
-        L: Future<Output = Result<T, Status>> + Send,
+        L: Future<Output = Result<T, WriteStatus>> + Send,
         P: Future<Output = Result<Response<T>, Status>> + Send,
     {
         let wire_bytes = request.body.encoded_len();
@@ -30,13 +30,13 @@ impl DataService {
             Step::Publish => WriterVerb::Publish,
             Step::Abandon => WriterVerb::Abandon,
         };
-        let target = publication_target(target(&request.body)).map_err(|error| status_before_handoff(verb_of(verb), error))?;
+        let target = publication_target(target(&request.body)).map_err(|error| WriteStatus::before(verb_of(verb), error))?;
         let route = WriterRoute {
             verb,
             name: target.name.clone(),
             epoch: asks_at(step, target.writer_epoch),
         };
-        self.unary_writer_write(
+        self.unary_write(
             request, route,
             move |mut call, body, admitted, metadata| async move {
                 let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
@@ -48,8 +48,9 @@ impl DataService {
         ).await
     }
 
-    pub(super) async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+    pub(super) async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, WriteStatus> {
+        let request = self.unary_request(request, UnaryBudget::Message(32))
+            .map_err(|status| WriteStatus::before(Verb::AdmitPublicationPart, status))?;
         self.publication(Step::Stage, request, |body| &body.target,
             |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
             |mut client, request| async move { client.admit_publication_part(request).await },
@@ -57,17 +58,17 @@ impl DataService {
     }
 
     /// Admission precedes the writer's receipt comparison, so its refusals leave the publication's key unsettled.
-    fn admit_publish(&self, verb: Verb, request: Request<proto::PublishRequest>) -> Result<PublishCall, Status> {
+    fn admit_publish(&self, verb: Verb, request: Request<proto::PublishRequest>) -> Result<PublishCall, WriteStatus> {
         let admit = || -> Result<PublishCall, Status> {
             let request = self.unary_request(request, UnaryBudget::Message(32))?;
             let tag = decode_client_admission_tag(request.body.client_admission_tag.as_ref())?;
             let lease = decode_generation_lease(&request.body.generation_lease)?;
             Ok(PublishCall { request, tag, lease })
         };
-        admit().map_err(|error| status_before_handoff(verb, error))
+        admit().map_err(|error| WriteStatus::before(verb, error))
     }
 
-    pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
+    pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, WriteStatus> {
         let PublishCall { request, tag, lease } = self.admit_publish(Verb::Publish, request)?;
         self.publication(Step::Publish, request, |body| &body.target,
             move |call, target, body, _| async move { call.publish_parts(target, body, tag, lease).await },
@@ -75,10 +76,11 @@ impl DataService {
         ).await
     }
 
-    pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
+    pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, WriteStatus> {
         let PublishCall { request, tag, lease } = self.admit_publish(Verb::PublishPages, request)?;
         let UnaryRequest { admitted, metadata, body, _charge: charged, controls, .. } = request;
-        let before = |error| status_before_handoff(Verb::PublishPages, error);
+        let before = |error| WriteStatus::before(Verb::PublishPages, error);
+        let after = |error| WriteStatus::of_handler(Verb::PublishPages, error);
         let target = publication_target(&body.target).map_err(before)?;
         let effect = relay_effect(Verb::PublishPages);
         let deadline = controls.deadline;
@@ -89,7 +91,7 @@ impl DataService {
                     call.descendant_reader = self.family_subjects()
                         .and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
                     let database = Arc::clone(call.database());
-                    let pages = run_until(&admitted, self.0.monotonic.as_ref(), deadline, call.publish_reply_pages(target, body, tag, lease, admitted.memory()), effect).await??;
+                    let pages = run_until(&admitted, self.0.monotonic.as_ref(), deadline, call.publish_reply_pages(target, body, tag, lease, admitted.memory()), effect).await.map_err(after)??;
                     let service = self.clone();
                     Box::pin(async_stream::try_stream! {
                         let (_held, _charged) = (held, charged);
@@ -103,7 +105,7 @@ impl DataService {
                 Placed::Peer(stream) => {
                     let response = relay_unary(Verb::PublishPages, &admitted, self.0.monotonic.as_ref(), deadline, stream, &metadata, body,
                         |mut client, request| async move { client.publish_pages(request).await },
-                    ).await?;
+                    ).await.map_err(after)?;
                     let mut pages = response.into_inner();
                     let monotonic = Arc::clone(&self.0.monotonic);
                     Box::pin(async_stream::try_stream! {
@@ -119,8 +121,9 @@ impl DataService {
         Ok(Response::new(pages))
     }
 
-    pub(super) async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+    pub(super) async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, WriteStatus> {
+        let request = self.unary_request(request, UnaryBudget::Message(32))
+            .map_err(|status| WriteStatus::before(Verb::Abandon, status))?;
         self.publication(Step::Abandon, request, |body| &body.target,
             |call, target, body, _| async move { call.abandon_parts(target, body).await },
             |mut client, request| async move { client.abandon(request).await },

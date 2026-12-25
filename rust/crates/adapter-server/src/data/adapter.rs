@@ -1213,7 +1213,7 @@ impl WriteCall {
     /// A submission's answer, with its definite error refusals settled in the pin register. This is where the adapter
     /// fixes an error refusal of a Submit as definitely not applied ([`WriteRefused::effect`]), so it is
     /// where the pins armed on the submission settle as its refusal settles them, and its key is fenced
-    /// ([`Self::settled_effect`]). An ambiguous error (`MayHaveApplied`) settles nothing: the pins wait for a definite
+    /// ([`Self::key_applied`]). An ambiguous error (`MayHaveApplied`) settles nothing: the pins wait for a definite
     /// answer to a retry under the same key, or for their fence. A refusal raised before the writer compares the key's
     /// receipt is ambiguous, whatever its reason.
     async fn submit_bound(
@@ -1221,48 +1221,37 @@ impl WriteCall {
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> WriteOutcome<SubmitResult> {
+        use crate::protocol::status::{RefusalEffect, unsettled_submit};
+
         // A submit over the inline envelope has no transaction and settles nothing: Publish may still order its key.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
         let append = rtdb_tx::adapter::AppendMark::default();
         let outcome = self.submit_decided(&change, writer, order, decided, work, fence_actor, append.clone()).await;
         // A cancelled call leaves its work with the writer, which can still order it.
         let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
-        let unsettled = crate::protocol::status::RefusalEffect::MayHaveApplied;
         match (outcome, retry_key) {
             (Err(refused), Some(retry_key)) => {
                 let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &retry_key);
-                let effect = refused.effect(crate::protocol::Verb::Submit);
-                match self.settled_effect(&change, &key, effect).await {
-                    settled if settled == effect && settled != unsettled => Err(refused),
-                    effect => Ok(SubmitResult::Refused {
-                        recorded_at: None, reason: refused.into_reason(), site: None, effect, evidence: None,
-                        appended_nothing: nothing_appended && effect == unsettled,
-                    }),
+                if refused.leaves_open(crate::protocol::Verb::Submit) || self.key_applied(&change, &key).await {
+                    Ok(unsettled_submit(refused.into_reason(), nothing_appended))
+                } else {
+                    Err(refused)
                 }
             }
-            (Ok(SubmitResult::Refused { recorded_at: None, reason, site, effect, evidence, .. }), _) if effect == unsettled =>
+            (Ok(SubmitResult::Refused { recorded_at: None, reason, site, effect: effect @ RefusalEffect::MayHaveApplied, evidence, .. }), _) =>
                 Ok(SubmitResult::Refused { recorded_at: None, reason, site, effect, evidence, appended_nothing: nothing_appended }),
             (outcome, _) => outcome,
         }
     }
 
-    /// The effect of a Submit or Publish refused with `effect` under the receipt key `key`. A definite error refusal
+    /// Whether `key` applied after all, asked of the writer for a Submit or Publish that it refused for good. Such a refusal
     /// settles in the pin register (RTDB.Core.PinSettlement `refuse`): the writer logs `HistoryPinRequestRefused` for the
     /// key when a pin is armed on it, which frees the placements, keeps the recorded pins it would have released and fences the key, so no later retry under it applies and
     /// records a freed placement. If a receipt of the key recorded its placements first, the key applied after all and
     /// the answer becomes `MayHaveApplied`, which a retry under the key settles. If the writer cannot be reached the
     /// refusal stays as it was and the pins wait, armed, for a definite answer or their fence.
-    async fn settled_effect(
-        &self, change: &Change, key: &rtdb_value::retry_identity::RetryIdentity, effect: crate::protocol::status::RefusalEffect,
-    ) -> crate::protocol::status::RefusalEffect {
-        use crate::protocol::status::RefusalEffect;
-        if effect != RefusalEffect::NotApplied {
-            return effect;
-        }
-        match self.lifecycle().change(change).refuse_pin_request(key.as_bytes().to_vec(), &self.cancellation).await {
-            Ok(false) => RefusalEffect::MayHaveApplied,
-            Ok(true) | Err(_) => RefusalEffect::NotApplied,
-        }
+    async fn key_applied(&self, change: &Change, key: &rtdb_value::retry_identity::RetryIdentity) -> bool {
+        matches!(self.lifecycle().change(change).refuse_pin_request(key.as_bytes().to_vec(), &self.cancellation).await, Ok(false))
     }
 
     /// One submission, resolved as one adapter operation in the database's ordered transaction pipeline under the
@@ -1604,10 +1593,10 @@ impl WriteCall {
             seal: bytes::Bytes::new(),
         };
         if let Some(capability) = self.principal.capability() {
-            let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+            let signer = capability.pool_signer().ok_or_else(|| WriteRefused::open(Reason::Unavailable(proto::Empty {})))?;
             rtdb_adapter_api::evidence::floors::seal_raise(
                 &mut raised, &database, capability.cell().as_str(), capability.pool().as_str(), &signer,
-            ).map_err(|error| refusal_of(&error))?;
+            ).map_err(|error| WriteRefused::open(refusal_of(&error)))?;
         }
         Ok(raised)
     }
@@ -1631,7 +1620,7 @@ impl WriteCall {
         let handed = self.attachment()
             .adapter_handoff(predecessor.map(|epoch| epoch.0), &self.cancellation).await
             .map_err(|error| write_refused(&error))?;
-        let next = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
+        let next = handed.version.checked_add(1).ok_or_else(|| WriteRefused::open(Reason::EpochExhausted(proto::Empty {})))?;
         if let Some(successor) = successor {
             successor.handed_off(self.database_id().0, handed.version, handed.last_writer, &handed.schemas).await;
         }
@@ -1689,10 +1678,7 @@ impl WriteCall {
     ) -> SubmitAnswer {
         // An unauthorized caller learns its reason and that the key is unsettled, never whether a receipt exists.
         let unsettled = |reason| SubmitAnswer {
-            outcome: Ok(SubmitResult::Refused {
-                recorded_at: None, reason, site: None, effect: crate::protocol::status::RefusalEffect::MayHaveApplied,
-                evidence: None, appended_nothing: true,
-            }),
+            outcome: Ok(crate::protocol::status::unsettled_submit(reason, true)),
             work: None,
         };
         if let Err(reason) = self.check_reader_authority().await {

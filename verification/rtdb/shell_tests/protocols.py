@@ -437,7 +437,18 @@ class ProtocolsShellTests(ShellCase):
             "open: error.prior_use_unknown()", ("open: false",))
         self.check_rejected_replacements(
             "adapter-controls", "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open",
-            "fn from(reason: Reason) -> Self { Self { reason, open: true } }", ("fn from(reason: Reason) -> Self { Self { reason, open: false } }",))
+            "pub fn open(reason: Reason) -> Self { Self { reason, open: true } }", ("pub fn open(reason: Reason) -> Self { Self { reason, open: false } }",))
+
+    def test_a_write_that_nobody_judged_stays_open(self):
+        self.check_rejected_replacements(
+            "adapter-controls", "a submit whose key stays open says so from one constructor",
+            "site: None, effect: RefusalEffect::MayHaveApplied", ("site: None, effect: RefusalEffect::NotApplied",))
+        self.check_rejected_replacements(
+            "adapter-controls", "a write whose handler told no effect stays open",
+            "if told || !verb.is_mutating()", ("if true",))
+        self.check_forbidden_replacements(
+            "adapter-controls", "a refusal of a write that is made of a bare reason or a bare status",
+            "impl WriteRefused {", ("impl From<Reason> for WriteRefused {",))
 
     def test_raise_floor_dispatches_and_checks_the_same_requested_cut(self):
         for law, original, mutants in (
