@@ -1,7 +1,8 @@
+mod wake_step;
 mod watch_step;
 mod watched;
 
-use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};
 
 use logkeeper_contract::Lsn;
 use logkeeper_contract::effects::{Monotonic, Tick};
@@ -22,6 +23,7 @@ use tokio::time::Instant;
 use crate::replica::AppliedHead;
 pub use watched::WatchChange;
 use watch_step::{Address, Counts, Edge, Names, Places, Wake, count, follow, idle, named, translated, wakes};
+use wake_step::{any_wakes, window, woken};
 use watched::{Gaps, Look};
 
 pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
@@ -276,22 +278,36 @@ impl AppliedFeedWatch<'_> {
         self.watch.tables.get(table).is_some_and(|places| places.observes(self.keys, table, place))
     }
 
-    /// Inspect writer receipts in this newly applied window. Unknown locations are table-wide.
+    /// Whether a touch of this newly applied window wakes the feed.
     pub(crate) fn touched(&self, head: &HeadState, after: u64, through: u64) -> bool {
-        use rtdb_value::coord::Version;
-        match gaps(head, after).look(after, through) {
-            Look::Nothing => return false,
-            Look::Judge => return true,
-            Look::Addresses => {}
-        }
-        let index = head.meta.index();
-        index.changed_tables_after(Version(after)).any(|table| {
-            self.watch.tables.contains_key(table) || self.watch.witness_tables.contains_key(table)
-        }) || index.row_addresses(Version(after + 1)..=Version(through))
-            .any(|commit| commit.touches().any(|(table, place)| self.observes(table, place)))
-            || series_touches(index.instant_series(), self.keys, after, through)
-                .any(|(table, place)| self.observes(&table, Some(place)))
+        woken(gaps(head, after).look(after, through), applied_touches(head, self.keys, after, through), |(table, place)| {
+            self.observes(table, *place) || place.is_none() && self.watch.witness_tables.contains_key(table.as_ref())
+        })
     }
+
+    /// Whether the feed watches a place whose routing changed.
+    pub(crate) fn rerouted(&self, places: BTreeSet<(TableRef, Vec<u8>)>) -> bool {
+        any_wakes(places.into_iter(), |(table, place)| self.observes_router(table, self.keys.change_place(table, place)))
+    }
+}
+
+/// The versions above `after` and through `through`.
+fn versions(after: u64, through: u64) -> Option<std::ops::RangeInclusive<rtdb_value::coord::Version>> {
+    use rtdb_value::coord::Version;
+    window(after, through).map(|(first, last)| Version(first)..=Version(last))
+}
+
+/// Every table and place that the versions of the window touched: the definitions that changed, the signed addresses and
+/// the edits of series. A touch without a place may have reached the whole table.
+fn applied_touches<'a>(
+    head: &'a HeadState, keys: &'a rtdb_keys::lineage::LineageKeys, after: u64, through: u64,
+) -> impl Iterator<Item = (Cow<'a, TableRef>, Option<Iid>)> + 'a {
+    let index = head.meta.index();
+    let defined = index.changed_tables_after(rtdb_value::coord::Version(after)).map(|table| (Cow::Borrowed(table), None));
+    let signed = versions(after, through).into_iter().flat_map(move |versions| index.row_addresses(versions))
+        .flat_map(|commit| commit.touches()).map(|(table, place)| (Cow::Borrowed(table), place));
+    let series = series_touches(index.instant_series(), keys, after, through).map(|(table, place)| (Cow::Owned(table), Some(place)));
+    defined.chain(signed).chain(series)
 }
 
 /// Series edits are transaction metadata, so a series-only commit can
@@ -301,9 +317,7 @@ fn series_touches<'a>(
     manifest: &'a rtdb_fold_persisted::history::InstantSeriesManifest,
     keys: &'a rtdb_keys::lineage::LineageKeys, after: u64, through: u64,
 ) -> impl Iterator<Item = (TableRef, Iid)> + 'a {
-    use rtdb_value::coord::Version;
-    use std::ops::Bound::{Excluded, Included};
-    manifest.events.range((Excluded(Version(after)), Included(Version(through))))
+    versions(after, through).into_iter().flat_map(move |versions| manifest.events.range(versions))
         .flat_map(|(_, edits)| edits)
         .map(move |(_, edit)| {
             let table = edit.table.table_ref();
@@ -349,24 +363,14 @@ impl FeedActivity {
     pub(crate) fn require_judgment(&mut self) { self.uncertain = true; }
 
     pub(crate) fn add_applied(&mut self, head: &HeadState, after: u64, through: u64) {
-        use rtdb_value::coord::Version;
         match gaps(head, after).look(after, through) {
-            Look::Nothing => return,
-            Look::Judge => {
-                self.require_judgment();
-                return;
-            }
-            Look::Addresses => {}
+            Look::Nothing => {}
+            Look::Judge => self.require_judgment(),
+            Look::Addresses => self.touches.extend(applied_touches(head, head.snapshot().lineage_keys(), after, through).map(|(table, place)| {
+                let table = table.into_owned();
+                match place { None => FeedTouch::Table(table), Some(place) => FeedTouch::Place(table, place) }
+            })),
         }
-        let index = head.meta.index();
-        self.touches.extend(index.changed_tables_after(Version(after)).cloned().map(FeedTouch::Table));
-        self.touches.extend(series_touches(index.instant_series(), head.snapshot().lineage_keys(), after, through)
-            .map(|(table, place)| FeedTouch::Place(table, place)));
-        self.touches.extend(index.row_addresses(Version(after + 1)..=Version(through)).flat_map(|commit| {
-            commit.touches().map(|(table, place)| {
-                place.map_or_else(|| FeedTouch::Table(table.clone()), |place| FeedTouch::Place(table.clone(), place))
-            })
-        }));
     }
 }
 

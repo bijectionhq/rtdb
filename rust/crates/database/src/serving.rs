@@ -1476,9 +1476,7 @@ impl HostedDatabase {
         if through <= after || !watch.watches_router() || !crate::read_progress::router_rows_changed(head, after) {
             return false;
         }
-        self.feed_router_places(head, after, through).await.map_or(true, |places| places.into_iter().any(|(table, place)| {
-            watch.observes_router(&table, head.snapshot().lineage_keys().change_place(&table, &place))
-        }))
+        self.feed_router_places(head, after, through).await.map_or(true, |places| watch.rerouted(places))
     }
 
     async fn feed_router_places(

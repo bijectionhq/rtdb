@@ -9768,7 +9768,8 @@ rtdb-format, rtdb-value, rtdb-query-operators and rtdb-resolve (`mutation_encodi
   Owes `cargo test --locked -p rtdb-cell-due --lib due_queue::tests::an_attempt_clears_its_own_unbound_timer_and_not_that_of_a_later_one` and the shell `due-report` with its new planted error.
 - **The statistics of rewritten row groups are paid for (erasure, maintenance, 2026-12-25, by reading).** Owes a build and the test `rebuilt_statistics_are_paid_for_as_long_as_they_are_kept`.
 - **A touched place wakes every feed that watches it (database, 2026-12-25, by reading).** `read_progress/watch_step.rs` holds the postings of a feed that waits; `read_progress.rs` drives it.
-  Owes the area `feed_watch` with its 8 planted errors, and the build and tests of `rtdb-database`.
+  `read_progress/wake_step.rs` asks every touch of a window before a feed sleeps on.
+  Owes the area `feed_watch` with its 11 planted errors, and the build and tests of `rtdb-database`.
   Read, not proved: that `AppliedFeedWatch::touched` goes through every signed address, series edit and router row of its window.
 - **The leaf of a square names it, and a coarser cell is the square around (geometry, 2026-12-25, by reading).** `cells/curve.rs` has the Hilbert curve (`from_face_ij`, `face_ij`), `level`, `face`, `parent` and `from_raw`, moved out of cells.rs. Its three tables are packed into numbers, so that the solver reads them whole, and they replace the check at compile time that two of them are inverse. The area `cell_curve` proves the way there and back and that `parent` is the one cell of its level around. That the curve has no jumps is only tested.
   Owes the area `cell_curve` with its 10 controls, the areas `spatial_key` and `spatial_candidates` (they mount id.rs, which has the new `of`), and the build and tests of `rtdb-geometry`.

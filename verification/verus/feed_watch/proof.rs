@@ -5,5 +5,7 @@ mod laws;
 mod watched;
 #[path = "../../../rust/crates/database/src/read_progress/watch_step.rs"]
 mod watch_step;
+#[path = "../../../rust/crates/database/src/read_progress/wake_step.rs"]
+mod wake_step;
 
 fn main() {}

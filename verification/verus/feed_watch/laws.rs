@@ -4,7 +4,8 @@ use crate::{
     watch_step::{
         Address, Counts, Edge, Names, Places, Wake, count, counted, filed, follow, idle, kept, mirrors, named, plain, translated, wakes,
     },
-    watched::WatchChange,
+    wake_step::window,
+    watched::{Gaps, Look, WatchChange},
 };
 
 verus! {
@@ -59,6 +60,18 @@ pub(crate) fn no_watched_table_goes<K: Ord, H: Ord>(p: Places<K, H>, place: H, n
 
 pub open spec fn idle_wakes<K, H>(p: Places<K, H>, place: H, name: K) -> bool {
     p.whole > 0 || p.digests@.contains_key(place) || p.names@.contains_key(name)
+}
+
+/// Where the touches decide, their window holds the version that was applied last and none that the feed has seen.
+pub(crate) fn the_newest_version_is_looked_at(gaps: Gaps, after: u64, through: u64) {
+    let look = gaps.look(after, through);
+    let window = window(after, through);
+    if let Look::Addresses = look {
+        assert(window is Some);
+        let ghost (first, last) = window->Some_0;
+        assert(first <= through <= last);
+        assert(!(first <= after <= last));
+    }
 }
 
 }
