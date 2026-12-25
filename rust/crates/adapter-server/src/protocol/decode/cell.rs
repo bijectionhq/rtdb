@@ -19,7 +19,10 @@ use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::
 use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}, reach::limit_of};
 use tonic::Status;
 
-use super::order_step::{Audience, Fired, audience, ends_a_parent, fired, splits};
+use super::order_step::{
+    ArmedAsk, ArmedFault, Audience, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, audience, cursor_fault, ends_a_parent, fired,
+    is_inline_seal, splits,
+};
 use crate::protocol::proto;
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, retry_key};
 
@@ -290,7 +293,7 @@ impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
         require(through.database_id.as_ref() == database.0.as_slice(), "seal history cut names another database")?;
         let start = match request.start.ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
             Start::After(after) => {
-                require(!after.genesis.is_empty() && after.segment_id.len() == 16 && after.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
+                require(is_inline_seal(seal_bytes(&after), logkeeper_contract::BATCH_SEAL_BYTES),
                     "seal history requires a batch seal with inline genesis")?;
                 crate::protocol::seal_evidence::decode(&after, None).and_then(|(genesis, seal)| {
                     let seal = seal.ok_or(SealRefused::Malformed)?;
@@ -400,6 +403,10 @@ pub struct DecodedPoolWatch {
     pub owner_counters: bool,
 }
 
+fn seal_bytes(sent: &proto::SealEvidence) -> SealBytes {
+    SealBytes { genesis: sent.genesis.len(), segment: sent.segment_id.len(), seal: sent.seal.len() }
+}
+
 impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
     type Error = Status;
 
@@ -411,10 +418,12 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
         for cursor in &request.databases {
             let database_id = decode_database_id(&cursor.database_id)?;
             require(ids.insert(database_id), "adapter pool watch repeats a database cursor")?;
-            require(cursor.head.is_some() || cursor.last.is_some(), "adapter pool watch database cursor has no evidence")?;
-            if let Some(last) = &cursor.last {
-                require(last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
-                    "adapter pool watch requires the cursor seal and inline genesis")?;
+            let last = cursor.last.as_ref().map(seal_bytes);
+            if let Some(fault) = cursor_fault(cursor.head.is_some(), last, logkeeper_contract::BATCH_SEAL_BYTES) {
+                return Err(invalid_request_status(match fault {
+                    CursorFault::NoEvidence => "adapter pool watch database cursor has no evidence",
+                    CursorFault::Seal => "adapter pool watch requires the cursor seal and inline genesis",
+                }));
             }
         }
         require(request.follow.len() <= MAX_FOLLOWED_BY_ID, "adapter pool watch follows at most 1024 databases by id")?;
@@ -503,9 +512,19 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
     fn try_from(request: proto::ArmedDeadlinesRequest) -> Result<Self, Status> {
         require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
         let table = due_table(request.table)?;
-        require(request.row_key_prefix.len() <= 4096, "invalid armed deadline row key prefix")?;
-        require(request.purpose.is_empty() || rtdb_history::row_deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
-        require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
+        let ask = ArmedAsk {
+            purpose: (!request.purpose.is_empty()).then(|| rtdb_history::row_deadline::valid_role(&request.purpose)),
+            prefix: request.row_key_prefix.len(),
+            from: request.not_before_micros,
+            through: request.through_micros,
+        };
+        if let Some(fault) = armed_fault(ask) {
+            return Err(invalid_request_status(match fault {
+                ArmedFault::Prefix => "invalid armed deadline row key prefix",
+                ArmedFault::Purpose => "invalid armed deadline purpose",
+                ArmedFault::EndsBeforeStart => "an armed deadline window ends at or after its start",
+            }));
+        }
         let limit = admit_page_limit(request.limit, 64, 128, "invalid armed deadline page size")?;
         require_token(request.continuation.as_ref(), *ARMED_DEADLINES_CURSOR_BYTES, "invalid armed deadline continuation")?;
         Ok(Self {
@@ -564,7 +583,7 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
         let selection = match table {
             Some(table) => {
                 require(valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
-                require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
+                require(request.row_key_prefix.len() <= MAX_ROW_KEY_PREFIX, "invalid fired deadline row key prefix")?;
                 DecodedFiredSelection::Rows { table, purpose: request.purpose, row_key_prefix: request.row_key_prefix }
             }
             None => DecodedFiredSelection::OnePerDatabase,

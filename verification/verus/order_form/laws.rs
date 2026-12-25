@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 
-use crate::order_step::{archive_fault, audience, feed_fault, fired, ArchiveAsk, FeedAsk};
+use crate::order_step::{
+    archive_fault, armed_fault, audience, cursor_fault, feed_fault, fired, pin_order, redemption_fault, ArchiveAsk, ArmedAsk, FeedAsk, SealBytes,
+};
 
 verus! {
 
@@ -38,6 +40,32 @@ pub(crate) fn a_fired_page_names_one_selection(table: bool, prefix: bool, one_pe
 pub(crate) fn no_audience_is_new_without_consent(inherited: bool, fresh: bool) {
     let out = audience(inherited, fresh, false);
     assert(!(out is Fresh));
+}
+
+/// The contributors of a count are told only to a read that records its answers.
+pub(crate) fn no_count_is_redeemed_unrecorded(queries: usize, exact: bool) {
+    let out = redemption_fault(true, queries, exact, false);
+    assert(out is Some);
+}
+
+/// A head beside a broken seal does not excuse the seal.
+pub(crate) fn a_head_excuses_no_broken_seal(sent: SealBytes, whole: usize)
+    requires sent.genesis == 0,
+{
+    let out = cursor_fault(true, Some(sent), whole);
+    assert(out is Some);
+}
+
+/// A purpose that no deadline can have never lists all of them.
+pub(crate) fn no_unknown_purpose_lists_every_one(prefix: usize, from: i64, through: i64) {
+    let out = armed_fault(ArmedAsk { purpose: Some(false), prefix, from, through });
+    assert(out is Some);
+}
+
+/// No pin is recorded that never ends.
+pub(crate) fn no_pin_is_recorded_without_an_end(classed: bool, settles: bool, bound: bool) {
+    let out = pin_order(false, classed, settles, bound);
+    assert(!(out is Record));
 }
 
 }

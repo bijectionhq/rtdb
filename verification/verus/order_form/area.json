@@ -20,7 +20,16 @@
     "proof::laws::who_holds_nothing_starts_whole": "verification/verus/order_form/laws.rs",
     "proof::laws::an_owner_archive_names_no_epoch": "verification/verus/order_form/laws.rs",
     "proof::laws::a_fired_page_names_one_selection": "verification/verus/order_form/laws.rs",
-    "proof::laws::no_audience_is_new_without_consent": "verification/verus/order_form/laws.rs"
+    "proof::laws::no_audience_is_new_without_consent": "verification/verus/order_form/laws.rs",
+    "proof::order_step::redemption_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::is_inline_seal": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::cursor_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::armed_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::pin_order": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::laws::no_count_is_redeemed_unrecorded": "verification/verus/order_form/laws.rs",
+    "proof::laws::a_head_excuses_no_broken_seal": "verification/verus/order_form/laws.rs",
+    "proof::laws::no_unknown_purpose_lists_every_one": "verification/verus/order_form/laws.rs",
+    "proof::laws::no_pin_is_recorded_without_an_end": "verification/verus/order_form/laws.rs"
   },
   "controls": {
     "a_feed_ends_at_its_start": {
@@ -223,6 +232,142 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
           "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_is_redeemed_at_no_cut": {
+      "defect": "The contributors of a count are read at another cut than the one of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if queries != 1 || !exact {",
+          "replace": "if queries != 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "redemption_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_redemption_is_not_recorded": {
+      "defect": "A count is redeemed by a read that records no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if !recorded { return Some(RedemptionFault::Unrecorded); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "redemption_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_without_its_genesis": {
+      "defect": "A seal without its genesis passes for one that stands by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "    sent.genesis > 0 && sent.segment == 16 && sent.seal == whole\n}\n\n/// Why the cursor",
+          "replace": "    sent.segment == 16 && sent.seal == whole\n}\n\n/// Why the cursor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "is_inline_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_without_evidence": {
+      "defect": "A cursor that shows neither a head nor a seal is followed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "None => if head { None } else { Some(CursorFault::NoEvidence) },",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "cursor_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_purpose_is_dropped": {
+      "defect": "A purpose that no deadline can have is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if let Some(false) = ask.purpose { return Some(ArmedFault::Purpose); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "armed_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_armed_window_ends_before_its_start": {
+      "defect": "A window that ends before its start is read as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if ask.from > ask.through { return Some(ArmedFault::EndsBeforeStart); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "armed_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_without_an_end": {
+      "defect": "A pin without an expiry is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if !expires { return PinOrder::MissingExpiry; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "pin_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_broken_settlement_is_recorded": {
+      "defect": "A pin is recorded although the settlement that it arms is broken.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if !settles { return PinOrder::InvalidSettlement; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "pin_order",
           "category": "postcondition not satisfied"
         }
       ]

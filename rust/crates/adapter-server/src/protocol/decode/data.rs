@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::{Arc, LazyLock}, time::Duration};
 
 use bytes::{Buf, Bytes};
-use super::order_step::{ArchiveAsk, ArchiveFault, FeedAsk, FeedFault, archive_fault, feed_fault};
+use super::order_step::{ArchiveAsk, ArchiveFault, FeedAsk, FeedFault, PinOrder, RedemptionFault, archive_fault, feed_fault, pin_order, redemption_fault};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_fields};
 use rtdb_adapter_api::carried::{self, FeedForm, PinForm, SealedForm};
@@ -346,17 +346,16 @@ impl TryFrom<&proto::PinFeedRequest> for DecodedPinFeed {
         let PinForm { pin_id, after } = carried::pin(request);
         present("pin_feed.pin_id", pin_id).map_err(field_refused)?;
         present("pin_feed.after", after).map_err(field_refused)?;
-        let order = if request.until_micros.is_none() {
-            PinFeedOrder::MissingExpiry
-        } else if rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_err() {
-            PinFeedOrder::Unclassed
-        } else {
-            match typed_wire::feed_pin_terms(request) {
-                // With an identity, a cursor, an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
-                Ok(settlement) => FeedPinRequest::try_from(request)
-                    .map_or(PinFeedOrder::UnboundDatabase, |hold| PinFeedOrder::Record(hold, settlement)),
-                Err(_) => PinFeedOrder::InvalidSettlement,
-            }
+        let classed = rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_ok();
+        let settlement = typed_wire::feed_pin_terms(request).ok();
+        // With an identity, a cursor, an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
+        let hold = FeedPinRequest::try_from(request).ok();
+        let order = match (pin_order(request.until_micros.is_some(), classed, settlement.is_some(), hold.is_some()), hold, settlement) {
+            (PinOrder::Record, Some(hold), Some(settlement)) => PinFeedOrder::Record(hold, settlement),
+            (PinOrder::MissingExpiry, _, _) => PinFeedOrder::MissingExpiry,
+            (PinOrder::Unclassed, _, _) => PinFeedOrder::Unclassed,
+            (PinOrder::InvalidSettlement, _, _) => PinFeedOrder::InvalidSettlement,
+            (PinOrder::UnboundDatabase | PinOrder::Record, _, _) => PinFeedOrder::UnboundDatabase,
         };
         Ok(Self { name: request.database.clone(), reply_id: request.database_id.clone(), order })
     }
@@ -657,10 +656,12 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             }
         }
         let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
-        require_pair(redeems_count, Bound::Needs, query_count == 1 && at.exact().is_some(),
-            "count contributor redemption requires one query at its exact cut")?;
-        require_pair(redeems_count, Bound::Needs, request.record_answers,
-            "count contributor redemption is a transactional read and records answers")?;
+        if let Some(fault) = redemption_fault(redeems_count, query_count, at.exact().is_some(), request.record_answers) {
+            return Err(invalid_request_status(match fault {
+                RedemptionFault::NotTheCount => "count contributor redemption requires one query at its exact cut",
+                RedemptionFault::Unrecorded => "count contributor redemption is a transactional read and records answers",
+            }));
+        }
         let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
         let cut_evidence = judge(at.into(), ReadAsks {
             one_query: query_count == 1,

@@ -163,6 +163,118 @@ pub(super) fn splits(children: usize, of_split: bool) -> bool {
     children >= 2 || (children == 1 && of_split)
 }
 
+/// Why a read that redeems a count is refused.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum RedemptionFault {
+    /// The contributors are those of one count, at the cut that the count was taken at.
+    NotTheCount,
+    Unrecorded,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (redeems ==> queries == 1 && exact && recorded),
+))]
+pub(super) fn redemption_fault(redeems: bool, queries: usize, exact: bool, recorded: bool) -> Option<RedemptionFault> {
+    if !redeems { return None; }
+    if queries != 1 || !exact { return Some(RedemptionFault::NotTheCount); }
+    if !recorded { return Some(RedemptionFault::Unrecorded); }
+    None
+}
+
+/// The byte counts of a batch seal that a request brings as evidence.
+#[derive(Clone, Copy)]
+pub(super) struct SealBytes {
+    pub(super) genesis: usize,
+    pub(super) segment: usize,
+    pub(super) seal: usize,
+}
+
+/// Whether a seal stands by itself: it carries its genesis, one segment and one seal of `whole` bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (sent.genesis > 0 && sent.segment == 16 && sent.seal == whole),
+))]
+pub(super) fn is_inline_seal(sent: SealBytes, whole: usize) -> bool {
+    sent.genesis > 0 && sent.segment == 16 && sent.seal == whole
+}
+
+/// Why the cursor of one database in a pool watch is refused.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum CursorFault {
+    NoEvidence,
+    Seal,
+}
+
+/// A cursor says what its caller has seen: a head, a last seal that stands by itself, or both.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (head || last is Some)
+        && (last is Some ==> last->0.genesis > 0 && last->0.segment == 16 && last->0.seal == whole),
+))]
+pub(super) fn cursor_fault(head: bool, last: Option<SealBytes>, whole: usize) -> Option<CursorFault> {
+    match last {
+        Some(sent) => if is_inline_seal(sent, whole) { None } else { Some(CursorFault::Seal) },
+        None => if head { None } else { Some(CursorFault::NoEvidence) },
+    }
+}
+
+/// How a page of armed deadlines asks.
+#[derive(Clone, Copy)]
+pub(super) struct ArmedAsk {
+    /// The purpose that it names is one that a deadline can have. `None` lists every purpose.
+    pub(super) purpose: Option<bool>,
+    pub(super) prefix: usize,
+    pub(super) from: i64,
+    pub(super) through: i64,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum ArmedFault {
+    Prefix,
+    Purpose,
+    EndsBeforeStart,
+}
+
+/// The longest prefix of a row key that a page of deadlines selects by.
+pub(super) const MAX_ROW_KEY_PREFIX: usize = 4096;
+
+/// A purpose that no deadline can have is refused. It never lists every purpose.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> ask.prefix <= 4096 && ask.purpose != Some(false) && ask.from <= ask.through,
+))]
+pub(super) fn armed_fault(ask: ArmedAsk) -> Option<ArmedFault> {
+    if ask.prefix > MAX_ROW_KEY_PREFIX { return Some(ArmedFault::Prefix); }
+    if let Some(false) = ask.purpose { return Some(ArmedFault::Purpose); }
+    if ask.from > ask.through { return Some(ArmedFault::EndsBeforeStart); }
+    None
+}
+
+/// What a request to pin a feed makes.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum PinOrder {
+    Record,
+    MissingExpiry,
+    Unclassed,
+    InvalidSettlement,
+    UnboundDatabase,
+}
+
+/// `settles` says that the settlement which the request arms, if it arms one, is well formed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Record <==> expires && classed && settles && bound,
+    out is MissingExpiry <==> !expires,
+    out is Unclassed <==> expires && !classed,
+    out is InvalidSettlement <==> expires && classed && !settles,
+))]
+pub(super) fn pin_order(expires: bool, classed: bool, settles: bool, bound: bool) -> PinOrder {
+    if !expires { return PinOrder::MissingExpiry; }
+    if !classed { return PinOrder::Unclassed; }
+    if !settles { return PinOrder::InvalidSettlement; }
+    if bound { PinOrder::Record } else { PinOrder::UnboundDatabase }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -177,6 +289,44 @@ mod tests {
         assert_eq!(feed_fault(PLAIN), None);
         assert_eq!(feed_fault(FeedAsk { through: Some(4), ..PLAIN }), Some(FeedFault::EndsBeforeStart));
         assert_eq!(feed_fault(FeedAsk { through: Some(5), ..PLAIN }), None);
+    }
+
+    #[test]
+    fn a_count_is_redeemed_alone_at_its_cut_and_recorded() {
+        assert_eq!(redemption_fault(false, 3, false, false), None);
+        assert_eq!(redemption_fault(true, 1, true, true), None);
+        assert_eq!(redemption_fault(true, 2, true, true), Some(RedemptionFault::NotTheCount));
+        assert_eq!(redemption_fault(true, 1, false, true), Some(RedemptionFault::NotTheCount));
+        assert_eq!(redemption_fault(true, 1, true, false), Some(RedemptionFault::Unrecorded));
+    }
+
+    #[test]
+    fn a_cursor_brings_evidence_that_stands_by_itself() {
+        let whole = SealBytes { genesis: 1, segment: 16, seal: 90 };
+        assert_eq!(cursor_fault(false, None, 90), Some(CursorFault::NoEvidence));
+        assert_eq!(cursor_fault(true, None, 90), None);
+        assert_eq!(cursor_fault(false, Some(whole), 90), None);
+        for broken in [SealBytes { genesis: 0, ..whole }, SealBytes { segment: 15, ..whole }, SealBytes { seal: 89, ..whole }] {
+            assert_eq!(cursor_fault(true, Some(broken), 90), Some(CursorFault::Seal));
+        }
+    }
+
+    #[test]
+    fn an_armed_page_names_a_window_and_a_purpose_that_can_be() {
+        let ask = ArmedAsk { purpose: None, prefix: 4096, from: 5, through: 5 };
+        assert_eq!(armed_fault(ask), None);
+        assert_eq!(armed_fault(ArmedAsk { prefix: 4097, ..ask }), Some(ArmedFault::Prefix));
+        assert_eq!(armed_fault(ArmedAsk { purpose: Some(false), ..ask }), Some(ArmedFault::Purpose));
+        assert_eq!(armed_fault(ArmedAsk { through: 4, ..ask }), Some(ArmedFault::EndsBeforeStart));
+    }
+
+    #[test]
+    fn a_pin_is_recorded_only_whole() {
+        assert_eq!(pin_order(true, true, true, true), PinOrder::Record);
+        assert_eq!(pin_order(false, false, false, false), PinOrder::MissingExpiry);
+        assert_eq!(pin_order(true, false, false, false), PinOrder::Unclassed);
+        assert_eq!(pin_order(true, true, false, false), PinOrder::InvalidSettlement);
+        assert_eq!(pin_order(true, true, true, false), PinOrder::UnboundDatabase);
     }
 
     #[test]
