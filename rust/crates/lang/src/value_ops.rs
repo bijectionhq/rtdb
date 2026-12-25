@@ -38,7 +38,8 @@ use rtdb_value::{
 
 use crate::{
     CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
-    decimal_shape::{DecimalOp, arithmetic_shape},
+    operator_type::Arithmetic,
+    types::arithmetic_scalar,
 };
 
 fn overflow() -> Anomaly {
@@ -528,22 +529,13 @@ fn align(value: BigInt, shift: i64, maximum: usize) -> Result<BigInt> {
     Ok(value * power10(shift)?)
 }
 
-/// The five operators over exact numbers.
-#[derive(Clone, Copy)]
-pub(crate) enum DecimalArithmetic { Add, Subtract, Multiply, Divide, Remainder }
-
 /// `+ - * / %` over exact numbers when one of them is a decimal, else none. The result has the type that the plan gives
-/// it: [`arithmetic_shape`], and for `%` [`crate::types::remainder_type`]. A result with more digits than the precision of
-/// that type is an overflow.
-pub(crate) fn decimal_arithmetic(op: DecimalArithmetic, left: &Value, right: &Value) -> Option<Result<Value>> {
-    fn parts(value: &Value) -> Option<(BigInt, i32, i32)> {
+/// it ([`arithmetic_scalar`]). A result with more digits than the precision of that type is an overflow.
+pub(crate) fn decimal_arithmetic(op: Arithmetic, left: &Value, right: &Value) -> Option<Result<Value>> {
+    fn parts(value: &Value) -> Option<(BigInt, i32)> {
         match value {
-            Value::Decimal(value) => Some((coefficient(value), value.precision, value.scale)),
-            Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) => {
-                let value = rtdb_value::numeric::integer(value)?;
-                Some((BigInt::from(value), 32, 0))
-            }
-            _ => None,
+            Value::Decimal(value) => Some((coefficient(value), value.scale)),
+            _ => Some((BigInt::from(rtdb_value::numeric::integer(value)?), 0)),
         }
     }
 
@@ -551,34 +543,25 @@ pub(crate) fn decimal_arithmetic(op: DecimalArithmetic, left: &Value, right: &Va
         return None;
     }
     let (one, other) = (parts(left)?, parts(right)?);
-    Some(if matches!(op, DecimalArithmetic::Remainder) {
-        crate::types::remainder_type(&left.logical_type(), &right.logical_type())
-            .ok_or_else(overflow)
-            .and_then(|common| decimal_remainder((one.0, one.2), (other.0, other.2), &common))
-    } else {
-        decimal_result(op, one, other)
-    })
+    let (LogicalType::Scalar(left), LogicalType::Scalar(right)) = (left.logical_type(), right.logical_type()) else { return None; };
+    let Some(ScalarType::Decimal { precision, scale, bit_width }) = arithmetic_scalar(op, &left, &right) else {
+        return Some(Err(overflow()));
+    };
+    Some(decimal_result(op, one, other, scale).and_then(|coefficient| within_precision(coefficient, precision, scale, bit_width)))
 }
 
-fn decimal_result(op: DecimalArithmetic, left: (BigInt, i32, i32), right: (BigInt, i32, i32)) -> Result<Value> {
-    let shaped = match op {
-        DecimalArithmetic::Multiply => DecimalOp::Product,
-        DecimalArithmetic::Divide => DecimalOp::Quotient,
-        _ => DecimalOp::Sum,
-    };
-    let shape = arithmetic_shape(shaped, (left.1, left.2), (right.1, right.2)).ok_or_else(overflow)?;
-    let (left_shift, right_shift) = (i64::from(shape.scale) - i64::from(left.2), i64::from(shape.scale) - i64::from(right.2));
-    let coefficient = match op {
-        DecimalArithmetic::Multiply => left.0 * right.0,
-        DecimalArithmetic::Divide => decimal_quotient(left.0, right.0, left_shift + i64::from(right.2))?,
-        _ => {
-            // Operands of opposite signs may cancel, so each is aligned within all digits of 256 bits.
-            let left = align(left.0, left_shift, physical_digits(256)?)?;
-            let right = align(right.0, right_shift, physical_digits(256)?)?;
-            if matches!(op, DecimalArithmetic::Subtract) { left - right } else { left + right }
-        }
-    };
-    within_precision(coefficient, shape.precision, shape.scale, shape.bit_width)
+/// The coefficient of the result at `scale`.
+fn decimal_result(op: Arithmetic, left: (BigInt, i32), right: (BigInt, i32), scale: i32) -> Result<BigInt> {
+    let (left_shift, right_shift) = (i64::from(scale) - i64::from(left.1), i64::from(scale) - i64::from(right.1));
+    // Operands of opposite signs may cancel, so each is aligned within all digits of 256 bits.
+    let aligned = |coefficient, shift| align(coefficient, shift, physical_digits(256)?);
+    match op {
+        Arithmetic::Add => Ok(aligned(left.0, left_shift)? + aligned(right.0, right_shift)?),
+        Arithmetic::Subtract => Ok(aligned(left.0, left_shift)? - aligned(right.0, right_shift)?),
+        Arithmetic::Multiply => Ok(left.0 * right.0),
+        Arithmetic::Divide => decimal_quotient(left.0, right.0, left_shift + i64::from(right.1)),
+        Arithmetic::Remainder => decimal_remainder(left, right, scale),
+    }
 }
 
 /// The decimal of this type, or an overflow where the number has more digits than the precision.
@@ -609,16 +592,15 @@ fn decimal_quotient(dividend: BigInt, divisor: BigInt, shift: i64) -> Result<Big
     Ok(if dividend.sign() == divisor.sign() { quotient + 1 } else { quotient - 1 })
 }
 
-/// What the truncated quotient leaves, with the sign of the dividend, as a decimal of the type `common`.
-fn decimal_remainder(left: (BigInt, i32), right: (BigInt, i32), common: &LogicalType) -> Result<Value> {
-    let LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) = common else { return Err(overflow()); };
+/// What the truncated quotient leaves, with the sign of the dividend, as a coefficient at `scale`.
+fn decimal_remainder(left: (BigInt, i32), right: (BigInt, i32), scale: i32) -> Result<BigInt> {
     if right.0.is_zero() { return Err(zero_divisor()); }
     let finer = left.1.max(right.1);
     let most = 2 * physical_digits(256)?;
     let dividend = align(left.0, i64::from(finer) - i64::from(left.1), most)?;
     let rest = dividend % align(right.0, i64::from(finer) - i64::from(right.1), most)?;
-    let shift = i64::from(*scale) - i64::from(finer);
-    let coefficient = if shift >= 0 {
+    let shift = i64::from(scale) - i64::from(finer);
+    Ok(if shift >= 0 {
         align(rest, shift, most)?
     } else if rest.is_zero() {
         rest
@@ -628,8 +610,7 @@ fn decimal_remainder(left: (BigInt, i32), right: (BigInt, i32), common: &Logical
         let power = power10(-shift)?;
         if !(&rest % &power).is_zero() { return Err(overflow()); }
         rest / power
-    };
-    within_precision(coefficient, *precision, *scale, *bit_width)
+    })
 }
 
 /// What a decimal adds to a sum at `scale`: its coefficient there, in 256 bits of two's complement, the lowest limb

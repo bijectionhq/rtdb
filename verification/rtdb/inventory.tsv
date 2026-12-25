@@ -11251,7 +11251,7 @@ verification/verus/arrow_slice_rules/laws.rs	arrow_slice_rules	verus	keep	r-w1-c
 verification/verus/arrow_slice_rules/proof.rs	-	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
 verification/verus/arrow_slice_rules/proof.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
 rust/crates/lang/src/decimal_shape.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
-rust/crates/lang/src/value_ops.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+rust/crates/lang/src/operator_type.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 verification/verus/decimal_shape/area.json	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 verification/verus/decimal_shape/area.json	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 verification/verus/decimal_shape/proof.rs	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
@@ -11721,3 +11721,16 @@ verification/verus/show_run/proof.rs	show_run	verus	keep	r-w1-core	In which orde
 rust/crates/effects/src/plan/contract.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
 rust/crates/writer/src/pipeline/restore/show_run.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
 rust/crates/writer/src/pipeline/restore.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+rust/crates/value/src/calendar/civil_date.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/value/src/logical/time_unit.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/value/src/logical/decimal_join.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/value/src/coercion.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/value/src/widening.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/lang/src/common_type.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/lang/src/decimal_shape.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/lang/src/operator_type.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+rust/crates/lang/src/types.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+verification/verus/operator_type/area.json	-	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+verification/verus/operator_type/area.json	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+verification/verus/operator_type/proof.rs	-	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
+verification/verus/operator_type/proof.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active

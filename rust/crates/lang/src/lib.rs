@@ -31,6 +31,7 @@ pub mod functions;
 pub mod kernel;
 pub mod lift;
 pub mod like;
+mod operator_type;
 pub mod pg_catalog;
 pub mod regex;
 mod row_codes;
@@ -58,8 +59,9 @@ pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
 pub use functions::search::analyzer_index;
 pub use functions::string::str_values;
 pub use functions::temporal::{
-    TemporalArithOp, clock_unit, range_bin_element_type, temporal_arithmetic_type, truncation_zone,
+    clock_unit, range_bin_element_type, truncation_zone,
 };
+pub use operator_type::Arithmetic;
 pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
 pub use row_codes::{is_of_a_row, of_a_row};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
@@ -67,7 +69,7 @@ pub use types::{
     CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
     MALFORMED_XTQL_CAST, SqlInteger, TemporalField, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only, is_signed_integer,
-    is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar, remainder_type,
+    is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar, arithmetic_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types, validate_predicate_comparison_types, validate_sort_key_types,
 };
 pub use value_ops::{

@@ -1,4 +1,4 @@
-use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, TemporalArithOp};
+use rtdb_lang::{Arithmetic, ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected};
 use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, order::PredicateOrder, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, truth::Relation, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -655,10 +655,10 @@ impl Expr {
                         let right_legs = right.legs();
                         for left in left.legs() {
                             for right in &right_legs {
-                                if let (LogicalType::Scalar(ScalarType::Decimal { scale: left, .. }), LogicalType::Scalar(ScalarType::Decimal { scale: right, .. })) = (&left, right) {
-                                    if let Err(error) = decimal_arithmetic_scale(*op, *left, *right) {
-                                        failure = Some(error);
-                                    }
+                                if let (LogicalType::Scalar(left @ ScalarType::Decimal { .. }), LogicalType::Scalar(right @ ScalarType::Decimal { .. })) = (&left, right)
+                                    && arithmetic_of(*op).is_some_and(|op| rtdb_lang::arithmetic_scalar(op, left, right).is_none())
+                                {
+                                    failure = Some(decimal_scale_error());
                                 }
                             }
                         }
@@ -808,15 +808,16 @@ fn boolean_type(nullable: bool) -> LogicalType {
     if nullable { ty.maybe() } else { ty }
 }
 
-/// Returns the decimal arithmetic scale, rejecting results outside signed 32 bits before coefficient evaluation.
-/// Multiplication uses `left + right`, division uses `max(6, left + right + 1)`, and other operators use `max(left, right)`.
-pub fn decimal_arithmetic_scale(op: BinaryOp, left: i32, right: i32) -> Result<i32> {
-    let scale = match op {
-        BinaryOp::Multiply => i64::from(left) + i64::from(right),
-        BinaryOp::Divide => 6.max(i64::from(left) + i64::from(right) + 1),
-        _ => i64::from(left.max(right)),
-    };
-    i32::try_from(scale).map_err(|_| decimal_scale_error())
+/// The operator of arithmetic that this is, or none for another operator.
+fn arithmetic_of(op: BinaryOp) -> Option<Arithmetic> {
+    Some(match op {
+        BinaryOp::Add => Arithmetic::Add,
+        BinaryOp::Subtract => Arithmetic::Subtract,
+        BinaryOp::Multiply => Arithmetic::Multiply,
+        BinaryOp::Divide => Arithmetic::Divide,
+        BinaryOp::Modulo => Arithmetic::Remainder,
+        _ => return None,
+    })
 }
 
 fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
@@ -840,13 +841,7 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
             .and_then(|s| match s { Selected::Compute { result_type, .. } => Some(result_type), _ => None })
             .unwrap_or(LogicalType::Nothing);
     }
-    let temporal_op = match op {
-        BinaryOp::Add => Some(TemporalArithOp::Add),
-        BinaryOp::Subtract => Some(TemporalArithOp::Sub),
-        BinaryOp::Multiply => Some(TemporalArithOp::Mul),
-        BinaryOp::Divide => Some(TemporalArithOp::Div),
-        _ => None,
-    };
+    let arithmetic = arithmetic_of(op);
     let mut results = Vec::new();
     for left in left.legs() {
         for right in right.legs() {
@@ -861,31 +856,15 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
                 results.push(left.clone().maybe());
                 continue;
             }
-            if let (Some(top), LogicalType::Scalar(left), LogicalType::Scalar(right)) = (temporal_op, &left, &right) {
-                if let Some(result) = rtdb_lang::temporal_arithmetic_type(top, left, right) {
-                    results.push(LogicalType::Scalar(result));
-                    continue;
-                }
-            }
-            if let (LogicalType::Scalar(a), LogicalType::Scalar(b)) = (&left, &right)
-                && (rtdb_lang::types::is_float_scalar(a) || rtdb_lang::types::is_float_scalar(b))
-                && let Some(promoted) = rtdb_lang::types::promote_scalar(a, b)
-            {
-                results.push(LogicalType::Scalar(promoted));
-                continue;
-            }
-            let decimal_parts = |ty: &LogicalType| match ty {
-                LogicalType::Scalar(ScalarType::Decimal { precision, scale, .. }) => Some((*precision, *scale)),
-                LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Some((32, 0)),
-                _ => None,
+            let result = match (arithmetic, &left, &right) {
+                (Some(op), LogicalType::Scalar(one), LogicalType::Scalar(other)) => match rtdb_lang::arithmetic_scalar(op, one, other) {
+                    Some(result) => Some(LogicalType::Scalar(result)),
+                    // No decimal type holds the result, which `validate` refuses.
+                    None if rtdb_lang::is_numeric_scalar(one) && rtdb_lang::is_numeric_scalar(other) => None,
+                    None => rtdb_lang::least_upper_bound(&[left.clone(), right.clone()]),
+                },
+                _ => rtdb_lang::least_upper_bound(&[left.clone(), right.clone()]),
             };
-            let has_decimal = [&left, &right].iter().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. })));
-            let result = if op == BinaryOp::Modulo { rtdb_lang::remainder_type(&left, &right) } else if has_decimal {
-                if let (Some((lp, ls)), Some((rp, rs))) = (decimal_parts(&left), decimal_parts(&right)) {
-                    let precision = if lp <= 32 && rp <= 32 { 32 } else { 64 };
-                    decimal_arithmetic_scale(op, ls, rs).ok().map(|scale| LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: if precision <= 32 { 128 } else { 256 } }))
-                } else { rtdb_lang::least_upper_bound(&[left.clone(), right.clone()]) }
-            } else { rtdb_lang::least_upper_bound(&[left.clone(), right.clone()]) };
             results.push(result.unwrap_or_else(|| left.join(&right)));
         }
     }

@@ -74,6 +74,7 @@ pub fn arithmetic_shape(op: DecimalOp, left: (i32, i32), right: (i32, i32)) -> O
     out matches Some(shape) ==> shape.precision - shape.scale == precision - scale,
     out matches Some(shape) ==> shape.scale >= scale && shape.scale >= 0,
     out matches Some(shape) ==> (scale >= 0 ==> shape == DecimalShape { precision, scale, bit_width }),
+    out matches Some(shape) ==> (scale < 0 ==> shape.scale == 0),
     out matches Some(shape) ==> (scale < 0 ==> shape.bit_width == if shape.precision <= 38 { 128int } else { 256int }),
 ))]
 pub fn remainder_shape(precision: i32, scale: i32, bit_width: u16) -> Option<DecimalShape> {

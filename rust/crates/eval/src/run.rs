@@ -1166,7 +1166,8 @@ fn select_leg_handle(
                     got == expected
                         || matches!(got, LogicalType::Null | LogicalType::Nothing)
                         || expected.legs().contains(got)
-                        // Arithmetic can widen an integer past its planned type.
+                        // Arithmetic can widen an integer past its planned type. Each integer pattern takes every width, so
+                        // the legs of integers share one kernel, and the first of them is right.
                         || rtdb_lang::is_signed_integer(got) && expected.legs().iter().any(rtdb_lang::is_signed_integer)
                 })
         {

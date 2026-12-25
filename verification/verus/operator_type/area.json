@@ -1,0 +1,203 @@
+{
+  "summary": "The type of + - * / % for each pair of types, which the planner, the catalogue and a row read. A sum and a product have the same type in either order (OPERATOR-TYPE-1). A moved timestamp and a difference hold each tick of both sides (OPERATOR-TYPE-2, OPERATOR-TYPE-3). The width of an integer beside a decimal, a date or a time decides nothing, so a row whose integer grew past its plan has the planned type (OPERATOR-TYPE-4). Not claimed: beside a REAL the width does decide, and between integers a row can be longer than its plan; both are judged where the value leaves. Not claimed: that a date moved by nanoseconds holds them, which no kernel computes. Read, not proved: the conversion between these kinds and ScalarType in types.rs, and that each kernel builds the type that it reads here.",
+  "caller_sources": [
+    "rust/crates/lang/src/types.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::operator_type::the_finer_unit_is_one": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::the_order_of_a_sum_and_a_product_decides_nothing": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::a_moved_timestamp_loses_no_tick": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::a_difference_loses_no_tick": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::the_width_of_an_integer_decides_nothing": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::exact_operand": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::rest_type": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::number_type": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::held_unit": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::joined_span": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::moved": "rust/crates/lang/src/operator_type.rs",
+    "proof::operator_type::arithmetic_type": "rust/crates/lang/src/operator_type.rs"
+  },
+  "controls": {
+    "a_moved_timestamp_keeps_its_coarse_unit": {
+      "defect": "A timestamp in seconds beside a duration in milliseconds is planned in seconds, and the fraction is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "(Kind::Timestamp { unit, zoned }, Kind::Duration(by)) => Some(Kind::Timestamp { unit: finer(unit, by), zoned }),",
+          "replace": "(Kind::Timestamp { unit, zoned }, Kind::Duration(by)) => Some(Kind::Timestamp { unit, zoned }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "a_moved_timestamp_loses_no_tick",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "half_a_second_beside_seconds_is_lost": {
+      "defect": "The planned unit does not hold the microseconds of an interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        Span::Micro => TimeUnit::Microsecond,\n        Span::Nano => TimeUnit::Nanosecond,\n    }\n}\n\npub open",
+          "replace": "        Span::Micro => unit,\n        Span::Nano => TimeUnit::Nanosecond,\n    }\n}\n\npub open"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "a_moved_timestamp_loses_no_tick",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "held_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_minus_a_local_time": {
+      "defect": "A timestamp with a zone minus one without has a type, though no zone relates the two.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "                    if zoned == both { Some(Kind::Duration(finer(one, other))) } else { None },",
+          "replace": "                    Some(Kind::Duration(finer(one, other))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "a_difference_loses_no_tick",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "arithmetic_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_width_of_an_integer_beside_a_decimal": {
+      "defect": "An integer beside a decimal counts with the digits of its own width, so a row that grew has another type than its plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        _ => (32i32, 0i32),",
+          "replace": "        Number::Signed(Width::W64) => (64i32, 0i32),\n        _ => (32i32, 0i32),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "the_width_of_an_integer_decides_nothing",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "exact_operand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_date_moves_a_duration_in_one_order": {
+      "defect": "INTERVAL + TIMESTAMP has no type, though TIMESTAMP + INTERVAL has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "Arithmetic::Add => if shifted(left, right) is Some { shifted(left, right) } else { shifted(right, left) },",
+          "replace": "Arithmetic::Add => shifted(left, right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "the_order_of_a_sum_and_a_product_decides_nothing",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "arithmetic_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_product_is_planned_as_a_sum": {
+      "defect": "A product of decimals gets the scale of a sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "Arithmetic::Multiply => arithmetic_shape(DecimalOp::Product, one, other),",
+          "replace": "Arithmetic::Multiply => arithmetic_shape(DecimalOp::Sum, one, other),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "number_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rest_takes_the_digits_of_a_sum": {
+      "defect": "What % leaves of a decimal and an integer gets the type of their sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        (Number::Decimal { precision, scale, bit_width }, Number::Signed(_) | Number::Unsigned(_)) => match op {\n            Arithmetic::Remainder => return rest_type(precision, scale, bit_width),",
+          "replace": "        (Number::Decimal { precision, scale, bit_width }, Number::Signed(_) | Number::Unsigned(_)) => match op {\n            Arithmetic::Remainder => return rest_type(32, scale, bit_width),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "number_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_divided_by_an_interval": {
+      "defect": "2 / INTERVAL has the type of the interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        (Kind::Number(_), Kind::Duration(_) | Kind::Interval(_)) => match op {\n            Arithmetic::Multiply => Some(right),",
+          "replace": "        (Kind::Number(_), Kind::Duration(_) | Kind::Interval(_)) => match op {\n            Arithmetic::Multiply | Arithmetic::Divide => Some(right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "arithmetic_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nanoseconds_beside_months_are_cut": {
+      "defect": "The sum of an interval with nanoseconds and one of months is planned in microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        (Span::Nano, _) => Span::Nano,\n",
+          "replace": "        (Span::Nano, _) => Span::Micro,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "joined_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

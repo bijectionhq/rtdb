@@ -10,7 +10,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
-use crate::decimal_shape::remainder_shape;
+use crate::operator_type::{Arithmetic, Kind, Span, arithmetic_type};
 
 /// Only reachable COALESCE arguments contribute result types.
 /// An unbound parameter cannot rule out later arguments.
@@ -933,18 +933,60 @@ pub fn unify_temporal(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
     }
 }
 
-/// The type of `left % right`. A decimal beside an integer keeps its type ([`crate::decimal_shape::remainder_shape`]). A
-/// remainder over two other numbers is no longer than either, so their common type holds it.
-pub fn remainder_type(left: &LogicalType, right: &LogicalType) -> Option<LogicalType> {
-    if let (LogicalType::Scalar(one), LogicalType::Scalar(other)) = (left, right)
-        && let (Some(one), Some(other)) = (number_of(one), number_of(other))
-        && let (Number::Decimal { precision, scale, bit_width }, Number::Signed(_) | Number::Unsigned(_))
-            | (Number::Signed(_) | Number::Unsigned(_), Number::Decimal { precision, scale, bit_width }) = (one, other)
-    {
-        let shape = remainder_shape(precision, scale, bit_width)?;
-        return Some(LogicalType::Scalar(ScalarType::Decimal { precision: shape.precision, scale: shape.scale, bit_width: shape.bit_width }));
+fn kind_of(ty: &ScalarType) -> Option<Kind> {
+    use ScalarType as S;
+    Some(match ty {
+        S::DateDay | S::DateMilli => Kind::Date,
+        S::Timestamp { unit, timezone } => Kind::Timestamp { unit: *unit, zoned: timezone.is_some() },
+        S::Time { unit, .. } => Kind::Time(*unit),
+        S::Duration(unit) => Kind::Duration(*unit),
+        S::Interval(IntervalUnit::YearMonth) => Kind::Interval(Span::Months),
+        S::Interval(IntervalUnit::DayTime) => Kind::Interval(Span::Days),
+        S::Interval(IntervalUnit::MonthDayNano) => Kind::Interval(Span::Nano),
+        S::IntervalMonthDayMicro => Kind::Interval(Span::Micro),
+        _ => Kind::Number(number_of(ty)?),
+    })
+}
+
+/// The type of `left op right`, or none ([`crate::operator_type`]). A moved timestamp keeps its zone.
+pub fn arithmetic_scalar(op: Arithmetic, left: &ScalarType, right: &ScalarType) -> Option<ScalarType> {
+    use ScalarType as S;
+    Some(match arithmetic_type(op, kind_of(left)?, kind_of(right)?)? {
+        Kind::Number(number) => scalar_of(number),
+        Kind::Timestamp { unit, .. } => S::Timestamp {
+            unit,
+            timezone: [left, right].into_iter().find_map(|side| match side {
+                S::Timestamp { timezone, .. } => timezone.clone(),
+                _ => None,
+            }),
+        },
+        Kind::Duration(unit) => S::Duration(unit),
+        Kind::Interval(Span::Months) => S::Interval(IntervalUnit::YearMonth),
+        Kind::Interval(Span::Days) => S::Interval(IntervalUnit::DayTime),
+        Kind::Interval(Span::Nano) => S::Interval(IntervalUnit::MonthDayNano),
+        Kind::Interval(Span::Micro) => S::IntervalMonthDayMicro,
+        // No operator gives one.
+        Kind::Date | Kind::Time(_) => return None,
+    })
+}
+
+/// The type of an operator over two logical types, leg by leg, as a plan gives it.
+pub(crate) fn arithmetic_result(op: Arithmetic, args: &[LogicalType]) -> Result<LogicalType> {
+    let refused = || Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "The operator does not take these types");
+    let [left, right] = args else { return Err(refused()); };
+    if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
+    let mut results = Vec::new();
+    for left in left.legs() {
+        for right in right.legs() {
+            results.push(match (&left, &right) {
+                (LogicalType::Null, _) | (_, LogicalType::Null) => LogicalType::Null,
+                (LogicalType::Scalar(left), LogicalType::Scalar(right)) =>
+                    LogicalType::Scalar(arithmetic_scalar(op, left, right).ok_or_else(refused)?),
+                _ => return Err(refused()),
+            });
+        }
     }
-    least_upper_bound(&[left.clone(), right.clone()])
+    Ok(LogicalType::join_all(&results))
 }
 
 /// Computes the least upper bound across a slice of logical types (Pass I §3.4, M17).
