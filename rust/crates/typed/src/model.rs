@@ -22,12 +22,12 @@ pub(crate) mod charge;
 mod declared_name;
 mod index_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod table_names;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid_time;
 
+pub use table_names::{typed_table, MAX_NAME_BYTES};
 pub use valid_time::ValidTime;
-
-/// The longest table, column or index name, in bytes.
-pub const MAX_NAME_BYTES: usize = 63;
 
 /// The pseudo-column an ordered index may name to order rows by the version filled at commit (SHARD-v2 R60, RECONCILED-52 T2): the
 /// log position of the batch that wrote the row version, which is the commit's place on the one version line, whichever shard owns
@@ -64,12 +64,7 @@ pub fn declared_identifier(name: &str) -> bool {
 }
 
 /// The schemas typed tables live in: guest tables in `app`, kernel records in `sys`.
-pub const SCHEMAS: [&str; 2] = ["app", "sys"];
-
-/// Whether `schema.name` names a typed table.
-pub fn typed_table(schema: &str, name: &str) -> bool {
-    SCHEMAS.contains(&schema) && declared_identifier(name)
-}
+pub const SCHEMAS: [&str; 2] = [table_names::GUESTS, table_names::KERNEL];
 
 /// The system cells of a typed row.
 pub const ID: &str = "_id";
@@ -665,7 +660,7 @@ impl TableName {
     pub fn is_legal_hold(&self) -> bool { rtdb_value::id::matches_legal_hold_table(&self.schema, &self.name) }
 
     pub fn new(schema: &str, name: &str) -> Option<Self> {
-        typed_table(schema, name).then(|| Self { schema: schema.to_owned(), name: name.to_owned() })
+        rtdb_value::walks::run_where(typed_table(schema, name), || Self { schema: schema.to_owned(), name: name.to_owned() })
     }
 
     pub fn table_ref(&self) -> rtdb_value::id::TableRef { rtdb_value::id::TableRef::new(&self.schema, &self.name) }

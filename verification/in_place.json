@@ -4083,6 +4083,7 @@
         "rtdb_typed::model::charge::same_bytes": "rust/crates/typed/src/model/charge.rs",
         "rtdb_typed::model::charge::vector": "rust/crates/typed/src/model/charge.rs",
         "rtdb_typed::model::declared_name::is_declared": "rust/crates/typed/src/model/declared_name.rs",
+        "rtdb_typed::model::table_names::typed_table": "rust/crates/typed/src/model/table_names.rs",
         "rtdb_typed::model::valid_time::ValidTime::beside": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::ValidTime::contains": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::ValidTime::from": "rust/crates/typed/src/model/valid_time.rs",

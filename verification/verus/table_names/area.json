@@ -1,0 +1,73 @@
+{
+  "summary": "Which tables are typed: those of the schemas app and sys whose name is declared. Every table that a request, a record or a fired deadline names is asked for this before it is read or written as a typed one.",
+  "caller_sources": [
+    "rust/crates/typed/src/model.rs",
+    "rust/crates/typed/src/client_write.rs",
+    "rust/crates/tx/src/typed/placer.rs",
+    "rust/crates/tx/src/transact/db_writer.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
+    "rust/crates/cell-due/src/fired_dues.rs",
+    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-server/src/protocol/decode/cell.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::table_names::typed_table": "rust/crates/typed/src/model/table_names.rs",
+    "proof::laws::a_typed_table_has_a_name": "verification/verus/table_names/laws.rs"
+  },
+  "controls": {
+    "a_table_of_any_schema_is_typed": {
+      "defect": "A table of a third schema is taken for a typed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/table_names.rs",
+          "find": "(schema == GUESTS || schema == KERNEL) &&",
+          "replace": "(schema == GUESTS || schema != KERNEL) &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/table_names.rs",
+          "function": "typed_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_without_a_declared_name_is_typed": {
+      "defect": "A table of the right schema passes with any name.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/table_names.rs",
+          "find": " && is_declared(name.as_bytes(), MAX_NAME_BYTES)",
+          "replace": " || is_declared(name.as_bytes(), MAX_NAME_BYTES)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/table_names.rs",
+          "function": "typed_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_without_a_name_passes": {
+      "defect": "The answer about a table is turned round.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_names/laws.rs",
+          "find": "    typed_table(schema, name)\n",
+          "replace": "    !typed_table(schema, name)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_names/laws.rs",
+          "function": "a_typed_table_has_a_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

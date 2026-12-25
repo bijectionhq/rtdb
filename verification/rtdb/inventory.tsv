@@ -12749,4 +12749,20 @@ verification/verus/stored_words/proof.rs	-	verus	keep	r-w1-core	A stored word is
 verification/verus/stored_words/proof.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
 rust/crates/tx/src/family.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
 rust/crates/tx/src/family/typed.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/typed/src/model/table_names.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/typed/src/model/declared_name.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+verification/verus/table_names/area.json	-	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+verification/verus/table_names/area.json	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+verification/verus/table_names/laws.rs	-	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+verification/verus/table_names/laws.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+verification/verus/table_names/proof.rs	-	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+verification/verus/table_names/proof.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
 verification/verus/stored_words/messages.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/adapter-server/src/protocol/decode/cell.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/cell-due/src/fired_dues.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/database/src/feeds/adapter_changes.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/tx/src/transact/db_writer.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/tx/src/typed/placer.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/typed/src/client_write.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
+rust/crates/typed/src/model.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active

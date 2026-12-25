@@ -9613,3 +9613,5 @@ Owed: `verus` for the areas `scalar_table` with 26 controls and `column_page` wi
 - **The words of a stored submission are read as they were written (tx, 2026-12-25, by reading).** `family/words.rs` has one table for each kind of word: the column and the comparison of a predicate, an instant, a window, an arm, what an add does over its bound, what a total does with an expired share, why a change was lost, a table's places, the unit of a time. The writer and the reader of a word are both held to its table. What is stored and what is refused stay as they were.
   Owes the new area `stored_words` with 31 controls, and the build and tests of `rtdb-tx` (`family::typed`, `adapter::tests`, `transact::tests`).
   Read, not proved: prost gives two words of one enum two numbers, and the messages around these words (`typed.rs`, `family.rs`) hand each word to its own reader.
+- **Which tables are typed is proved (typed, 2026-12-25, by reading).** `model/table_names.rs` answers it for one of two schemas and a declared name, as before.
+  Owes the new area `table_names` with three controls, and the build and tests of `rtdb-typed`.
