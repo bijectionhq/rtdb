@@ -235,7 +235,7 @@ pub fn first_query_row(
     types: &[LogicalType],
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Vec<Value>, Arc<MemoryReservation>)> {
-    let charge = reserve_first_query_row(batch, types.len(), memory)?;
+    let mut charge = reserve_first_query_row(batch, types.len(), memory)?;
     let mut row = Vec::with_capacity(types.len());
     for ((field, array), ty) in batch
         .schema_ref()
@@ -247,6 +247,8 @@ pub fn first_query_row(
         row.push(crate::read_value_as(ty, field, array.as_ref(), 0)?);
     }
     row.iter_mut().try_for_each(Value::admit_object_dates)?;
+    let held = row.iter().try_fold(0, |bytes, value| checked_add(bytes, value.retained_bytes()?))?;
+    crate::memory::sole_charge(&mut charge)?.cover(held)?;
     Ok((row, charge))
 }
 

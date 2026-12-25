@@ -52,8 +52,10 @@ pub fn align(
 ) -> Result<Option<(ArrayRef, Option<Arc<MemoryReservation>>)>> {
     if source.data_type() == target.data_type() { return Ok(Some((Arc::clone(array), None))); }
     if retags_undefined(source, target) { return Ok(None); }
-    let scratch = memory.reserve(arrow_relayout_bound(array.as_ref(), source, target)?)?;
-    let Ok((field, array)) = relayout_arrow_column(Arc::clone(array), source, target) else { return Ok(None); };
+    let mut scratch = memory.reserve(arrow_relayout_bound(array.as_ref(), source, target)?)?;
+    let given = array;
+    let Ok((field, array)) = relayout_arrow_column(Arc::clone(given), source, target) else { return Ok(None); };
+    crate::memory::cover_built(&mut scratch, 0, array.as_ref(), &[given.as_ref()])?;
     Ok((field.data_type() == target.data_type()).then_some((array, Some(scratch))))
 }
 

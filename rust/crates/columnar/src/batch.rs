@@ -6,8 +6,8 @@ use arrow_array::{
 use arrow_schema::{DataType, Field as ArrowField};
 use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use crate::memory::sole_charge;
-use crate::picks::{Named, NullFilled, by_first_use, by_page};
+use crate::memory::{cover_built, sole_charge};
+use crate::picks::{NullFilled, by_first_use, by_page, place_of};
 use crate::row_runs::RowRuns;
 use crate::row_window::{repeated_rows, row_below, rows_below};
 use crate::union_legs::{LegMap, LegPicks, only_one};
@@ -1191,7 +1191,7 @@ pub fn take_arrow_rows<'a>(
     let lease = sole_charge(&mut scratch)?;
     let mut sources = Vec::new();
     let mut positions = BTreeMap::new();
-    let mut named = Named::new();
+    let mut named = Vec::new();
     let same = |one: &Option<(usize, usize)>, other: &Option<(usize, usize)>| one == other;
     let mut cells = Vec::with_capacity(count);
     let mut keep_selection = retain_sources;
@@ -1200,7 +1200,7 @@ pub fn take_arrow_rows<'a>(
     for (row, cell) in rows.enumerate() {
         if let Some(context) = context { context.check_cancelled_at(row)?; }
         let Some((column, reservation, row)) = cell else {
-            let (input, new) = named.place(None, missing, same);
+            let (input, new) = place_of(&mut named, None, missing, same);
             if new {
                 sources.push(None);
                 missing = Some(input);
@@ -1230,7 +1230,7 @@ pub fn take_arrow_rows<'a>(
             }
         };
         let key = (std::ptr::from_ref(column).addr(), source);
-        let (input, new) = named.place(Some(key), positions.get(&key).copied(), same);
+        let (input, new) = place_of(&mut named, Some(key), positions.get(&key).copied(), same);
         if new {
             let mut bytes = lease.bytes().checked_add(384).ok_or_else(size_error)?;
             if let Some((_, field, logical)) = vector {
@@ -1257,7 +1257,9 @@ pub fn take_arrow_rows<'a>(
                 .and_then(|bytes| bound.checked_add(bytes)).ok_or_else(size_error)
         })?;
         lease.cover(bound)?;
-        gather_cells(sources, &cells, name)?
+        let column = gather_cells(sources, &cells, name)?;
+        if let Column::Arrow { array, .. } = &column { cover_built(&mut scratch, base, array.as_ref(), &[])?; }
+        column
     };
     Ok((column, scratch))
 }
@@ -1473,8 +1475,10 @@ pub fn relayout_output(column: &Column, target: &LogicalType, field: &ArrowField
         Err(error) if stable => return Err(error),
         Err(_) => return Ok(None),
     };
-    let Ok(scratch) = memory.reserve(bound) else { return Ok(None) };
-    let Ok((physical, array)) = crate::relayout_arrow_column(Arc::clone(array), source, field) else { return Ok(None) };
+    let Ok(mut scratch) = memory.reserve(bound) else { return Ok(None) };
+    let given = array;
+    let Ok((physical, array)) = crate::relayout_arrow_column(Arc::clone(given), source, field) else { return Ok(None) };
+    if cover_built(&mut scratch, 0, array.as_ref(), &[given.as_ref()]).is_err() { return Ok(None) }
     if physical.data_type() != field.data_type() || (!target.nullable() && array.logical_null_count() != 0) {
         return Ok(None);
     }
@@ -1549,6 +1553,7 @@ impl SelectedColumn {
         let arrays = [adapted.as_ref(), widened_array].into_iter().chain(arrays).collect::<Vec<_>>();
         sole_charge(&mut scratch)?.cover(bytes)?;
         let array = copy_selected_cells(&arrays, &picks)?;
+        cover_built(&mut scratch, base, array.as_ref(), &[])?;
         Ok(Some((array, scratch)))
     }
 
@@ -1619,6 +1624,7 @@ impl SelectedColumn {
             arrays.push(empty.as_ref());
         }
         let Ok(array) = crate::copy_nullable_cells(&arrays, &picks) else { return Ok(None); };
+        if cover_built(&mut scratch, base, array.as_ref(), &[]).is_err() { return Ok(None); }
         Ok(Some((array, scratch)))
     }
 
@@ -1655,6 +1661,7 @@ impl SelectedColumn {
                     Ok(lease.extend(bound).is_ok())
                 };
                 let missing = self.vector(number).is_none();
+                let mut before = scratch.bytes();
                 let compact = (compact_sources || allow_encoded && has_run_end_child(source)) && !missing;
                 if compact || !reserve_relayout(&mut scratch, array.as_ref())? {
                     if split.is_none() { split = Some(by_page(&cells, used.len()).ok_or_else(row_error)?); }
@@ -1669,11 +1676,15 @@ impl SelectedColumn {
                     })?;
                     if lease.cover(bound).is_err() { return Ok(None); }
                     let Ok(compact) = copy_selected_cells(&[array.as_ref()], &picks) else { return Ok(None); };
+                    if cover_built(&mut scratch, before, compact.as_ref(), &[]).is_err() { return Ok(None); }
                     array = compact;
+                    before = scratch.bytes();
                     if !reserve_relayout(&mut scratch, array.as_ref())? { return Ok(None); }
                 }
+                let given = Arc::clone(&array);
                 let Ok((physical, array)) = crate::relayout_arrow_column(array, source, field) else { return Ok(None); };
                 if physical.data_type() != field.data_type() { return Ok(None); }
+                if cover_built(&mut scratch, before, array.as_ref(), &[given.as_ref()]).is_err() { return Ok(None); }
                 array
             };
             if !can_interleave_layout(array.as_ref(), true) { return Ok(None); }
@@ -1688,14 +1699,16 @@ impl SelectedColumn {
             };
             (position, row)
         }).collect::<Vec<_>>();
+        let before = scratch.bytes();
         let lease = sole_charge(&mut scratch)?;
-        let bound = picks.iter().try_fold(lease.bytes(), |bytes, &(source, row)| {
+        let bound = picks.iter().try_fold(before, |bytes, &(source, row)| {
             crate::estimate_copy_cell_bytes(field, arrays[source].as_ref(), row)?.checked_mul(4)
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
         if lease.cover(bound).is_err() { return Ok(None); }
         let arrays = arrays.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
         let Ok(array) = copy_selected_cells(&arrays, &picks) else { return Ok(None); };
+        if cover_built(&mut scratch, before, array.as_ref(), &[]).is_err() { return Ok(None); }
         if !target.nullable() && array.logical_null_count() != 0 { return Ok(None); }
         Ok(Some((array, scratch)))
     }

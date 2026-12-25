@@ -32,8 +32,7 @@
     "proof::picks::NullFilled::new": "rust/crates/columnar/src/picks.rs",
     "proof::picks::NullFilled::push": "rust/crates/columnar/src/picks.rs",
     "proof::picks::NullFilled::finish": "rust/crates/columnar/src/picks.rs",
-    "proof::picks::Named::new": "rust/crates/columnar/src/picks.rs",
-    "proof::picks::Named::place": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::place_of": "rust/crates/columnar/src/picks.rs",
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
@@ -365,14 +364,14 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/picks.rs",
-          "find": "at < self.names.len() && same(&self.names[at], &name)",
-          "replace": "at < self.names.len()"
+          "find": "at < names.len() && same(&names[at], &name)",
+          "replace": "at < names.len()"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/columnar/src/picks.rs",
-          "function": "Named::place",
+          "function": "place_of",
           "category": "postcondition not satisfied"
         }
       ]
@@ -389,8 +388,25 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/picks.rs",
-          "function": "Named::place",
+          "function": "place_of",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_told_as_the_first": {
+      "defect": "Every row of a join is told as the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "find": "filled.push(rows[at])",
+          "replace": "filled.push(rows[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "function": "absent_rows_read_as_null",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

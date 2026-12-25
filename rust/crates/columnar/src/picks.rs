@@ -9,7 +9,7 @@
 //! - [`by_first_use`]: the same rows over the pages that they name, and over no other one.
 //! - [`by_page`]: the rows of each page by themselves, and where each picked row stands among them.
 //! - [`NullFilled`]: rows of which some are absent, over the pages and one page more that holds a null.
-//! - [`Named`]: the pages in the order in which they are first named, where a name is not a number.
+//! - [`place_of`]: the pages in the order in which they are first named, where a name is not a number.
 //!
 //! `verification/verus/picked_rows` mounts this file. Its laws say it of the rows that are read.
 
@@ -350,9 +350,6 @@ pub fn by_page(rows: &[Pick], pages: usize) -> Option<(Vec<Vec<usize>>, Vec<usiz
 /// Picks over some pages and one page more, the first row of which is a null.
 pub struct NullFilled { pages: usize, picks: Vec<Pick>, absent: bool }
 
-/// The names of pages, each at the place that picks have for it.
-pub struct Named<K> { names: Vec<K> }
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -381,10 +378,6 @@ impl NullFilled {
     pub closed spec fn tells(self, rows: Seq<Option<Pick>>) -> bool {
         filled_in(self.picks@, rows, self.pages as int) && self.absent == has_none(rows)
     }
-}
-
-impl<K> Named<K> {
-    pub closed spec fn names(self) -> Seq<K> { self.names@ }
 }
 
 }
@@ -444,29 +437,23 @@ impl NullFilled {
     pub fn finish(self) -> (Vec<Pick>, bool) { (self.picks, self.absent) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<K> Named<K> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.names() == Seq::<K>::empty()))]
-    pub fn new() -> Self { Self { names: Vec::new() } }
-
-    /// The place of the page `name`, and whether it is a new one behind the others. `hint` is where the caller believes it to
-    /// be; a wrong one costs a second place and never another page.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires
-            forall|a: &K, b: &K| #[trigger] call_requires(same, (a, b)),
-            forall|a: &K, b: &K, said: bool| #[trigger] call_ensures(same, (a, b), said) ==> said == (*a == *b),
-        ensures
-            out.0 < final(self).names().len() && final(self).names()[out.0 as int] == name,
-            final(self).names() == if out.1 { old(self).names().push(name) } else { old(self).names() },
-    ))]
-    pub fn place<F: Fn(&K, &K) -> bool>(&mut self, name: K, hint: Option<usize>, same: F) -> (usize, bool) {
-        if let Some(at) = hint {
-            if at < self.names.len() && same(&self.names[at], &name) { return (at, false); }
-        }
-        let at = self.names.len();
-        self.names.push(name);
-        (at, true)
+/// The place of the page `name` among `names`, and whether it is a new one behind the others. `hint` is where the caller
+/// believes it to be; a wrong one costs a second place and never another page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|a: &K, b: &K| #[trigger] call_requires(same, (a, b)),
+        forall|a: &K, b: &K, said: bool| #[trigger] call_ensures(same, (a, b), said) ==> said == (*a == *b),
+    ensures
+        out.0 < final(names)@.len() && final(names)@[out.0 as int] == name,
+        final(names)@ == if out.1 { old(names)@.push(name) } else { old(names)@ },
+))]
+pub fn place_of<K, F: Fn(&K, &K) -> bool>(names: &mut Vec<K>, name: K, hint: Option<usize>, same: F) -> (usize, bool) {
+    if let Some(at) = hint {
+        if at < names.len() && same(&names[at], &name) { return (at, false); }
     }
+    let at = names.len();
+    names.push(name);
+    (at, true)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -520,8 +507,8 @@ mod tests {
 
     #[test]
     fn a_wrong_hint_costs_a_place_and_no_row() {
-        let mut named = Named::new();
-        let mut place = |name, hint| named.place(name, hint, |a, b| a == b);
+        let mut names = Vec::new();
+        let mut place = |name, hint| place_of(&mut names, name, hint, |a, b| a == b);
         assert_eq!([place('a', None), place('b', None), place('a', Some(0)), place('b', Some(0)), place('a', Some(9))],
             [(0, true), (1, true), (0, false), (2, true), (3, true)]);
     }

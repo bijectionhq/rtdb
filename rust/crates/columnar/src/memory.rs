@@ -1,9 +1,9 @@
-use std::sync::Arc;
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::{Array, ArrayRef};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}};
 
-use crate::funded::check_slice;
+use crate::funded::{check_slice, visit_data_buffers};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
@@ -12,6 +12,25 @@ pub(crate) fn sole_charge(reservation: &mut Arc<MemoryReservation>) -> Result<&m
     Arc::get_mut(reservation).ok_or_else(|| {
         Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "A charge was shared before its allocation settled")
     })
+}
+
+/// Charges what the estimate of `built` was too low by. `charge` holds `before` for other things. A buffer that `built` has
+/// from one of `sources` is their owner's to pay.
+pub(crate) fn cover_built(
+    charge: &mut Arc<MemoryReservation>, before: usize, built: &dyn Array, sources: &[&dyn Array],
+) -> Result<()> {
+    let mut lent = BTreeSet::new();
+    for source in sources {
+        visit_data_buffers(&source.to_data(), &mut |buffer| { lent.insert(buffer.data_ptr().as_ptr() as usize); });
+    }
+    let mut new = BTreeMap::new();
+    visit_data_buffers(&built.to_data(), &mut |buffer| {
+        let base = buffer.data_ptr().as_ptr() as usize;
+        if buffer.capacity() != 0 && !lent.contains(&base) { new.insert(base, buffer.capacity()); }
+    });
+    let descriptors = built.get_array_memory_size().saturating_sub(built.get_buffer_memory_size());
+    let bytes = new.into_values().fold(ByteSum::of(before).plus(descriptors), ByteSum::plus).bytes_or(crate::size_error)?;
+    sole_charge(charge)?.cover(bytes)
 }
 
 /// An Arrow column paired with its memory charge (Pass I §3.2).
@@ -169,5 +188,19 @@ mod charged_column_tests {
         assert!(vec.charge().is_some());
         drop(vec);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn an_estimate_that_was_too_low_is_made_good() {
+        let memory = MemoryBudget::new(1 << 20);
+        let source: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![7; 1000]));
+        let mut charge = memory.reserve(1).unwrap();
+        cover_built(&mut charge, 100, source.as_ref(), &[]).unwrap();
+        assert!(charge.bytes() >= 8100);
+        let mut lent = memory.reserve(1).unwrap();
+        cover_built(&mut lent, 0, source.slice(10, 20).as_ref(), &[source.as_ref()]).unwrap();
+        assert!(lent.bytes() < 1000, "the owner of the source pays for its buffer");
+        let tight = MemoryBudget::new(1000);
+        assert!(cover_built(&mut tight.reserve(1).unwrap(), 0, source.as_ref(), &[]).is_err());
     }
 }
