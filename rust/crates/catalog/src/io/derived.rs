@@ -106,7 +106,7 @@ mod tests {
         let file = rtdb_scratch::ScratchRegion::new(u64::MAX).unwrap().seal_bytes(b"postings").unwrap();
         let store = rtdb_unit_store::memory::writer();
         let publisher = Recording::default();
-        let record = ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
+        let record = ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32), ..Default::default() };
         let staged = StagedDerived { file: file.clone(), record: record.clone() };
 
         assert_eq!(publish_derived_file(store.as_ref(), &publisher, &catalog, &entry, Version(3), &key, staged).await.unwrap(), Decision::Applied);

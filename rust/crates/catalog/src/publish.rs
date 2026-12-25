@@ -900,7 +900,7 @@ mod tests {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
             metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390 + trie as u32), encoding: Some("f3".into()),
-                definition_version: Some(version), ..Default::default() }),
+                definition_version: Some(version), scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32), ..Default::default() }),
             planned: None,
         }
     }

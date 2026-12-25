@@ -534,7 +534,10 @@ named_by_artefact_id!(crate::trie::proto::ArtefactRecord);
 
 /// The owner of a record on `trie`'s entry: the trie, or its partition group for a group-scoped record.
 pub fn artefact_owner(trie: &TrieKey, record: &crate::trie::proto::ArtefactRecord) -> Result<ArtefactOwner> {
-    match record.scope() {
+    // A record that lost its scope would name the object of one trie where it stands for a group.
+    let scope = record.scope.and_then(|scope| crate::trie::proto::ArtefactScope::try_from(scope).ok())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ARTEFACT_SCOPE, format!("A derived file of trie {trie} states no known scope")))?;
+    match scope {
         crate::trie::proto::ArtefactScope::Trie => Ok(ArtefactOwner::Trie(trie.clone())),
         crate::trie::proto::ArtefactScope::PartGroup => trie.part_group().map(ArtefactOwner::Group)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ARTEFACT_SCOPE, format!("Trie {trie} belongs to no partition group"))),

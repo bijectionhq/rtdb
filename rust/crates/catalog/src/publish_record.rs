@@ -1155,7 +1155,7 @@ impl publication::DerivedFile {
     fn check(&self) -> Result<ObjectName> {
         let record = self.metadata.as_ref().ok_or_else(|| missing("derived file record"))?;
         if record.kind() != crate::derived::entity_history::DESCRIPTOR.id.as_str()
-            || record.scope.unwrap_or_default() != rtdb_format::trie::proto::ArtefactScope::Trie as i32
+            || record.scope != Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32)
             || !record.pack_members.is_empty()
         {
             return Err(invalid_publication("A derived file must be intrinsic entity-history for one trie"));
@@ -1524,7 +1524,7 @@ mod tests {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
             metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390), encoding: Some("f3".into()), definition_version: Some(1),
-                ..Default::default() }),
+                scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32), ..Default::default() }),
             planned: None,
         }
     }

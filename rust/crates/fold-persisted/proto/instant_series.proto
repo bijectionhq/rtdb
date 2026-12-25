@@ -7,7 +7,7 @@ message InstantSeriesManifest {
   message TableName {
     string schema = 1;
     string table = 2;
-    uint64 registered_at = 3;
+    optional uint64 registered_at = 3;
   }
   // A read skips the block on what its zone map states, so a map that states no bounds, blooms or flags does not
   // decode. All but fields 3 and 7 are always present.
@@ -26,9 +26,9 @@ message InstantSeriesManifest {
       string object_key = 2;
       bytes inline = 9;
     }
-    uint64 encoded_bytes = 3;
-    uint32 row_count = 4;
-    uint64 created_at = 5;
+    optional uint64 encoded_bytes = 3;
+    optional uint32 row_count = 4;
+    optional uint64 created_at = 5;
     bytes zone_map_salt = 6;
     PageZoneMap zone_map = 7;
     bytes versioned_retractions = 8;
@@ -36,26 +36,26 @@ message InstantSeriesManifest {
   message SeriesEntry {
     string schema = 1;
     string table = 2;
-    bytes place = 3;
-    bytes series_id = 4;
+    optional bytes place = 3;
+    optional bytes series_id = 4;
     repeated BlockEntry blocks = 5;
   }
   repeated TableName registered_tables = 1;
   repeated SeriesEntry series = 2;
   message FeedEdit {
-    uint64 version = 1;
-    uint64 ordinal = 2;
+    optional uint64 version = 1;
+    optional uint64 ordinal = 2;
     // An edit of erased samples alone keeps its table, under a reserved series in the empty place.
     InstantSeriesEdit edit = 3;
   }
   repeated FeedEdit events = 9;
   // Base masks and packed creation times are exact only from this cut onward.
-  uint64 retained_floor = 10;
+  optional uint64 retained_floor = 10;
   // An erase, or neighbouring ones that were joined to keep the record small. No erase of the table lies outside its spans.
   // They rise and are apart, and a table has at least one and at most 64.
   message EraseSpan {
-    uint64 first = 1;
-    uint64 last = 2;
+    optional uint64 first = 1;
+    optional uint64 last = 2;
   }
   message ErasedTable {
     string schema = 1;
@@ -69,8 +69,8 @@ message InstantSeriesManifest {
   // A place can name a person, so no mark holds one.
   repeated ErasedTable erased = 11;
   message EditTime {
-    uint64 version = 1;
-    sint64 time = 2;
+    optional uint64 version = 1;
+    optional sint64 time = 2;
   }
   // The system time of each retained commit that edited a series, by which the read floor settles the history.
   repeated EditTime edit_times = 12;
@@ -85,22 +85,22 @@ message InstantSeriesDelta {
   message AppendBlock {
     string schema = 1;
     string table = 2;
-    bytes place = 3;
-    bytes series_id = 4;
+    optional bytes place = 3;
+    optional bytes series_id = 4;
     InstantSeriesManifest.BlockEntry block = 5;
   }
   message RetractBlock {
     string schema = 1;
     string table = 2;
-    bytes place = 3;
-    bytes series_id = 4;
+    optional bytes place = 3;
+    optional bytes series_id = 4;
     bytes cut_retraction_delta = 5;
   }
   message CompactThrough {
-    uint64 floor = 1;
+    optional uint64 floor = 1;
   }
   message Transaction {
-    uint64 version = 1;
+    optional uint64 version = 1;
     repeated RegisterTable registrations = 2;
     repeated InstantSeriesEdit edits = 3;
     // Marker puts and family resolutions carry the exact closure digests.
@@ -118,8 +118,8 @@ message InstantSeriesDelta {
 
 message InstantSeriesEdit {
   message Sample {
-    sint64 at_micros = 1;
-    bytes value = 2;
+    optional sint64 at_micros = 1;
+    optional bytes value = 2;
     bytes label = 3;
     repeated bytes units = 4;
     optional sint64 expires_micros = 5;
@@ -144,6 +144,7 @@ message InstantSeriesEdit {
     sint64 point_micros = 5;
     Span span = 6;
   }
-  bytes key_payload = 7;
+  // Empty where the caller gave no key, and where an erase took it.
+  optional bytes key_payload = 7;
   bytes label = 8;
 }

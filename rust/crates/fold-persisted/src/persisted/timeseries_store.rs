@@ -33,7 +33,7 @@ use rtdb_value::{
 };
 
 use crate::{
-    history::folded_fields::{series_span, span_message, SpanFields},
+    history::{folded_fields::{series_span, span_message, SpanFields}, snapshots::SNAPSHOT},
     proto::{self, instant_series_delta as delta_wire, instant_series_manifest as manifest_wire},
     schemas::{
         INSTANT_SERIES_DELTA_ID, INSTANT_SERIES_DELTA_NAME, INSTANT_SERIES_MANIFEST_ID,
@@ -922,7 +922,7 @@ impl Schema for InstantSeriesDelta {
         let kind = match self {
             Self::Transaction { version, registrations, edits } =>
                 delta_wire::Kind::Transaction(delta_wire::Transaction {
-                    version: version.0,
+                    version: Some(version.0),
                     registrations: registrations.iter().map(|table| delta_wire::RegisterTable {
                         schema: table.schema.clone(), table: table.table.clone(),
                     }).collect(),
@@ -942,20 +942,20 @@ impl Schema for InstantSeriesDelta {
                 delta_wire::Kind::AppendBlock(delta_wire::AppendBlock {
                     schema: key.table.schema.clone(),
                     table: key.table.table.clone(),
-                    place: key.place.clone(),
-                    series_id: key.series_id.clone(),
+                    place: Some(key.place.clone()),
+                    series_id: Some(key.series_id.clone()),
                     block: Some(encode_block_entry(block)?),
                 })
             }
             Self::RetractBlock { key, delta } => delta_wire::Kind::RetractBlock(delta_wire::RetractBlock {
                 schema: key.table.schema.clone(),
                 table: key.table.table.clone(),
-                place: key.place.clone(),
-                series_id: key.series_id.clone(),
+                place: Some(key.place.clone()),
+                series_id: Some(key.series_id.clone()),
                 cut_retraction_delta: delta.encode()?,
             }),
             Self::CompactThrough { floor } => delta_wire::Kind::CompactThrough(delta_wire::CompactThrough {
-                floor: floor.0,
+                floor: Some(floor.0),
             }),
         };
         Ok(proto::InstantSeriesDelta { kind: Some(kind) }.encode_to_vec())
@@ -966,7 +966,7 @@ impl Schema for InstantSeriesDelta {
         let kind = msg.kind.ok_or_else(|| invalid("InstantSeriesDelta missing kind"))?;
         match kind {
             delta_wire::Kind::Transaction(tx) => Ok(Self::Transaction {
-                version: Version(tx.version),
+                version: Version(SNAPSHOT.required(tx.version, "the version of a series transaction")?),
                 registrations: tx.registrations.into_iter().map(|reg| decode_table_ref(reg.schema, reg.table)).collect::<Result<_>>()?,
                 edits: tx.edits.into_iter().map(decode_edit).collect::<Result<_>>()?,
             }),
@@ -975,25 +975,19 @@ impl Schema for InstantSeriesDelta {
                 Ok(Self::RegisterTable { table })
             }
             delta_wire::Kind::AppendBlock(app) => {
-                let table = decode_table_ref(app.schema, app.table)?;
+                let key = series_key(decode_table_ref(app.schema, app.table)?, app.place, app.series_id)?;
                 let block = decode_block_entry(
                     app.block.ok_or_else(|| invalid("InstantSeriesDelta AppendBlock missing block entry"))?,
                 )?;
-                Ok(Self::AppendBlock {
-                    key: InstantSeriesKey::new(table, app.place, app.series_id),
-                    block,
-                })
+                Ok(Self::AppendBlock { key, block })
             }
             delta_wire::Kind::RetractBlock(ret) => {
-                let table = decode_table_ref(ret.schema, ret.table)?;
+                let key = series_key(decode_table_ref(ret.schema, ret.table)?, ret.place, ret.series_id)?;
                 let delta = CutRetractionDelta::decode_exact(&ret.cut_retraction_delta)?;
-                Ok(Self::RetractBlock {
-                    key: InstantSeriesKey::new(table, ret.place, ret.series_id),
-                    delta,
-                })
+                Ok(Self::RetractBlock { key, delta })
             }
             delta_wire::Kind::CompactThrough(comp) => Ok(Self::CompactThrough {
-                floor: Version(comp.floor),
+                floor: Version(SNAPSHOT.required(comp.floor, "the floor of a series compaction")?),
             }),
         }
     }
@@ -1543,7 +1537,7 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
             return Err(invalid("InstantSeriesManifest table requires non-empty schema and table names"));
         }
         registered_tables.push(manifest_wire::TableName {
-            registered_at: registered_at.0,
+            registered_at: Some(registered_at.0),
             schema: table.schema.clone(),
             table: table.table.clone(),
         });
@@ -1564,38 +1558,39 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
         series.push(manifest_wire::SeriesEntry {
             schema: key.table.schema.clone(),
             table: key.table.table.clone(),
-            place: key.place.clone(),
-            series_id: key.series_id.clone(),
+            place: Some(key.place.clone()),
+            series_id: Some(key.series_id.clone()),
             blocks,
         });
     }
     let events = manifest.events.iter().flat_map(|(at, edits)| edits.iter().map(move |(ordinal, edit)| {
-        manifest_wire::FeedEdit { version: at.0, ordinal: *ordinal, edit: Some(encode_edit(edit)) }
+        manifest_wire::FeedEdit { version: Some(at.0), ordinal: Some(*ordinal), edit: Some(encode_edit(edit)) }
     })).collect();
     let erased = manifest.erased.iter().map(|(table, marks)| manifest_wire::ErasedTable {
         schema: table.schema.clone(), table: table.table.clone(),
-        spans: marks.spans().iter().map(|span| manifest_wire::EraseSpan { first: span.first, last: span.last }).collect(),
+        spans: marks.spans().iter().map(|span| manifest_wire::EraseSpan { first: Some(span.first), last: Some(span.last) }).collect(),
     }).collect();
     let edit_times = manifest.edit_times.iter()
-        .map(|(at, time)| manifest_wire::EditTime { version: at.0, time: time.0 }).collect();
+        .map(|(at, time)| manifest_wire::EditTime { version: Some(at.0), time: Some(time.0) }).collect();
     Ok(proto::InstantSeriesManifest {
-        retained_floor: manifest.retained_floor, registered_tables, series, events, erased, edit_times,
+        retained_floor: Some(manifest.retained_floor), registered_tables, series, events, erased, edit_times,
     })
 }
 
 fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
+    let retained_floor = SNAPSHOT.required(msg.retained_floor, "the retained floor of the series")?;
     let mut registered_tables = BTreeMap::new();
     for entry in msg.registered_tables {
         let table = decode_table_ref(entry.schema, entry.table)?;
-        if registered_tables.insert(table, Version(entry.registered_at)).is_some() {
+        let registered_at = Version(SNAPSHOT.required(entry.registered_at, "the registration of a series table")?);
+        if registered_tables.insert(table, registered_at).is_some() {
             return Err(invalid("InstantSeriesManifest repeats a registered table"));
         }
     }
     let mut series = BTreeMap::new();
     for entry in msg.series {
-        let table = decode_table_ref(entry.schema, entry.table)?;
-        let key = InstantSeriesKey::new(table, entry.place, entry.series_id);
-        let mut store = PersistedTimeSeriesStore { retained_floor: msg.retained_floor, ..Default::default() };
+        let key = series_key(decode_table_ref(entry.schema, entry.table)?, entry.place, entry.series_id)?;
+        let mut store = PersistedTimeSeriesStore { retained_floor, ..Default::default() };
         let registered_at = registered_tables.get(&key.table)
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
@@ -1612,15 +1607,17 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         }
     }
     let mut manifest = InstantSeriesManifest {
-        retained_floor: msg.retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new(),
+        retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new(),
         edit_times: BTreeMap::new(),
     };
     for mark in msg.erased {
         let table = decode_table_ref(mark.schema, mark.table)?;
-        let spans = mark.spans.iter().map(|span| EraseSpan { first: span.first, last: span.last }).collect::<Vec<_>>();
+        let spans = mark.spans.iter().map(|span| Ok(EraseSpan {
+            first: SNAPSHOT.required(span.first, "the first erase of a series mark")?, last: SNAPSHOT.required(span.last, "the last erase of a series mark")?,
+        })).collect::<Result<Vec<_>>>()?;
         let oldest = spans.first().map_or(0, |span| span.first);
         let Some(marks) = EraseMarks::read(spans) else { return Err(invalid("Invalid instant series erase marks")) };
-        if oldest == 0 || oldest < msg.retained_floor
+        if oldest == 0 || oldest < retained_floor
             || manifest.registered_tables.get(&table).is_none_or(|registered| registered.0 > oldest)
             || manifest.erased.insert(table, marks).is_some()
         {
@@ -1632,19 +1629,21 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         let edit = read_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
         let sound = if edit.names_no_series() { edit == Edit::erased(edit.table.clone()) } else { edit.valid() };
         if !sound { return Err(invalid("Malformed retained series edit")); }
-        let at = Version(event.version);
-        let position = (at, event.ordinal);
-        if event.version == 0 || event.version < msg.retained_floor || previous.is_some_and(|prior| prior >= position)
+        let at = Version(SNAPSHOT.required(event.version, "the version of a series edit")?);
+        let ordinal = SNAPSHOT.required(event.ordinal, "the ordinal of a series edit")?;
+        let position = (at, ordinal);
+        if at.0 == 0 || at.0 < retained_floor || previous.is_some_and(|prior| prior >= position)
             || manifest.registered_tables.get(&edit.table.table_ref()).is_none_or(|registered| *registered > at)
         {
             return Err(invalid("Invalid instant series feed position"));
         }
         previous = Some(position);
-        manifest.events.entry(at).or_default().push((event.ordinal, edit));
+        manifest.events.entry(at).or_default().push((ordinal, edit));
     }
     for edited in msg.edit_times {
-        let (at, time) = (Version(edited.version), Timestamp(edited.time));
-        if edited.version == 0 || edited.version < msg.retained_floor
+        let at = Version(SNAPSHOT.required(edited.version, "the version of a series commit")?);
+        let time = Timestamp(SNAPSHOT.required(edited.time, "the time of a series commit")?);
+        if at.0 == 0 || at.0 < retained_floor
             || manifest.edit_times.last_key_value().is_some_and(|(last, held)| *last >= at || *held > time)
         {
             return Err(invalid("Invalid time of an instant series edit"));
@@ -1664,9 +1663,9 @@ fn encode_block_entry(block: &PersistedTimeSeriesBlock) -> Result<manifest_wire:
             BlockSource::Object(key) => manifest_wire::block_entry::Source::ObjectKey(key.as_str().to_owned()),
             BlockSource::Inline(bytes) => manifest_wire::block_entry::Source::Inline(bytes.to_vec()),
         }),
-        encoded_bytes: block.encoded_bytes,
-        row_count,
-        created_at: block.created_at.0,
+        encoded_bytes: Some(block.encoded_bytes),
+        row_count: Some(row_count),
+        created_at: Some(block.created_at.0),
         zone_map_salt: block.zone_map_salt.to_vec(),
         zone_map: Some(manifest_wire::PageZoneMap {
             label_bloom_or_bitset: Some(block.zone_map.label_bloom_or_bitset),
@@ -1720,9 +1719,9 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
     let block = PersistedTimeSeriesBlock {
         block_id,
         source,
-        encoded_bytes: entry.encoded_bytes,
-        row_count: entry.row_count as usize,
-        created_at: Version(entry.created_at),
+        encoded_bytes: SNAPSHOT.required(entry.encoded_bytes, "the length of a series block")?,
+        row_count: SNAPSHOT.required(entry.row_count, "the row count of a series block")? as usize,
+        created_at: Version(SNAPSHOT.required(entry.created_at, "the version of a series block")?),
         zone_map_salt,
         zone_map,
         retractions,
@@ -1741,6 +1740,10 @@ fn decode_table_ref(schema: String, table: String) -> Result<TableRef> {
         return Err(invalid("InstantSeries table entry requires non-empty schema and table names"));
     }
     Ok(TableRef::new(schema, table))
+}
+
+fn series_key(table: TableRef, place: Option<Vec<u8>>, series_id: Option<Vec<u8>>) -> Result<InstantSeriesKey> {
+    Ok(InstantSeriesKey::new(table, SNAPSHOT.required(place, "the place of a series")?, SNAPSHOT.required(series_id, "the id of a series")?))
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
@@ -1820,7 +1823,7 @@ mod tests {
     async fn a_stored_entry_that_would_hide_its_block_is_a_corrupt_object() -> Result<()> {
         let (store, _, _) = persist(&[TimeSeriesBlock::from_i64(vec![5], vec![17])?]).await;
         let edits: [fn(&mut manifest_wire::BlockEntry); 5] = [
-            |entry| entry.row_count = 0,
+            |entry| entry.row_count = Some(0),
             |entry| entry.zone_map.as_mut().unwrap().flags = Some(0x80),
             |entry| entry.zone_map.as_mut().unwrap().flags = Some(u32::from(rtdb_format::zone_map::FLAG_EMPTY_PAGE)),
             |entry| entry.zone_map.as_mut().unwrap().single_unit_salted_tag = Some(vec![1; 16]),
@@ -2203,7 +2206,7 @@ mod tests {
 
 fn encode_sample(row: &Sample) -> proto::instant_series_edit::Sample {
     proto::instant_series_edit::Sample {
-        at_micros: row.at_micros, label: row.label.clone(), value: row.value.clone(),
+        at_micros: Some(row.at_micros), label: row.label.clone(), value: Some(row.value.clone()),
         units: row.units.iter().cloned().collect(), accepted_micros: row.accepted_micros,
         expires_micros: row.expires_micros, expires_after_micros: row.expires_after_micros,
     }
@@ -2214,7 +2217,8 @@ fn decode_sample(row: proto::instant_series_edit::Sample) -> Result<Sample> {
         return Err(invalid("Noncanonical sample unit set"));
     }
     Ok(Sample {
-        at_micros: row.at_micros, label: row.label, value: row.value, units: row.units.into_iter().collect(),
+        at_micros: SNAPSHOT.required(row.at_micros, "the instant of a sample")?, label: row.label,
+        value: SNAPSHOT.required(row.value, "the value of a sample")?, units: row.units.into_iter().collect(),
         accepted_micros: row.accepted_micros, expires_micros: row.expires_micros, expires_after_micros: row.expires_after_micros,
     })
 }
@@ -2224,7 +2228,7 @@ pub fn encode_edit(edit: &Edit) -> proto::InstantSeriesEdit {
     proto::InstantSeriesEdit {
         schema: edit.table.schema.clone(), table: edit.table.name.clone(),
         place: edit.place.clone(), series_id: edit.series_id.clone(),
-        key_payload: edit.key_payload.clone(), label: edit.label.clone(),
+        key_payload: Some(edit.key_payload.clone()), label: edit.label.clone(),
         op: Some(match &edit.op {
             Op::Put(row) => Wire::Put(encode_sample(row)),
             Op::Point(t) => Wire::PointMicros(*t),
@@ -2243,7 +2247,7 @@ fn read_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
     use proto::instant_series_edit::Op as Wire;
     Ok(Edit {
         table: rtdb_typed::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
-        place: wire.place, series_id: wire.series_id, key_payload: wire.key_payload, label: wire.label,
+        place: wire.place, series_id: wire.series_id, key_payload: SNAPSHOT.required(wire.key_payload, "the key of a series edit")?, label: wire.label,
         op: match wire.op.ok_or_else(|| invalid("Missing series operation"))? {
             Wire::Put(row) => Op::Put(decode_sample(row)?),
             Wire::PointMicros(t) => Op::Point(t),
@@ -2286,9 +2290,10 @@ impl PersistedTimeSeriesBlock {
         let labels = samples.iter().map(|row| row.label.as_slice()).collect::<Vec<_>>();
         let metadata = samples.iter().map(|row| {
             let mut fields = encode_sample(row);
-            fields.value.clear();
+            // Each has a column of its own, and `sample_at` puts them back.
+            fields.value = None;
             fields.label.clear();
-            fields.at_micros = 0;
+            fields.at_micros = None;
             fields.encode_to_vec()
         }).collect::<Vec<_>>();
         TimeSeriesBlock::from_columns(samples.iter().map(|row| row.at_micros).collect(), vec![
@@ -2329,11 +2334,11 @@ impl PersistedTimeSeriesBlock {
             Some(TimeSeriesValueRef::Bytes(bytes)) => Ok(bytes),
             _ => Err(invalid("Missing binary sample column")),
         };
-        let mut row = decode_sample(proto::instant_series_edit::Sample::decode(column("metadata")?).map_err(malformed)?)?;
-        row.value = column("value")?.to_vec();
+        let mut row = proto::instant_series_edit::Sample::decode(column("metadata")?).map_err(malformed)?;
+        row.value = Some(column("value")?.to_vec());
         row.label = column("label")?.to_vec();
-        row.at_micros = *block.timestamps().get(slot).ok_or_else(|| invalid("Invalid transaction slot"))?;
-        Ok(row)
+        row.at_micros = Some(*block.timestamps().get(slot).ok_or_else(|| invalid("Invalid transaction slot"))?);
+        decode_sample(row)
     }
 
     /// Every sample of the block, masked ones included, once `charge` accepts the memory that decoding takes.

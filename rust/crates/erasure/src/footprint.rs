@@ -376,7 +376,7 @@ mod tests {
     async fn a_write_history_object_is_found_through_its_locator_and_reached_whole() {
         let (table, erased) = subjects();
         let mut history = file(50);
-        let record = rtdb_format::trie::proto::ArtefactRecord { kind: Some(ENTITY_HISTORY_DESCRIPTOR.id.to_string()), ..Default::default() };
+        let record = rtdb_format::trie::proto::ArtefactRecord { kind: Some(ENTITY_HISTORY_DESCRIPTOR.id.to_string()), scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32), ..Default::default() };
         history.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record), planned: None });
         let site = Site::File { table: &table, file: &history };
         let reached = WriteHistoryLocator.reach(&site, &erased, &Routed(None)).await.unwrap();

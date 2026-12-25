@@ -58,13 +58,13 @@ impl Schema for EdepHeadRestore {
     const ID: SchemaId = crate::schemas::EDEP_HEAD_RESTORE_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::EdepHeadRestore { cut: self.cut.0, retry_digest: self.retry_digest.to_vec() }.encode_to_vec())
+        Ok(proto::EdepHeadRestore { cut: Some(self.cut.0), retry_digest: self.retry_digest.to_vec() }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::EdepHeadRestore::decode(bytes).map_err(malformed)?;
         let retry_digest = wire.retry_digest.try_into().map_err(|_| invalid("A stamped head restore has an invalid retry digest"))?;
-        Ok(Self { cut: Version(wire.cut), retry_digest })
+        Ok(Self { cut: Version(SNAPSHOT.required(wire.cut, "the cut of a stamped head restore")?), retry_digest })
     }
 }
 

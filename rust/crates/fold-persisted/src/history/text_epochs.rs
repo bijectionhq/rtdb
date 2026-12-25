@@ -873,14 +873,14 @@ impl Schema for TextEpochs {
             let settled: BTreeMap<_, _> = self.settled.iter().collect();
             codec().serialize(&(owed, settled)).map_err(|_| invalid())?
         };
-        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, history_corrections, source_identity_revision: Some(VersionId::ENCODING_REVISION), ..Default::default() }.encode_to_vec())
+        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials: Some(owner_partials), history_corrections: Some(history_corrections), source_identity_revision: Some(VersionId::ENCODING_REVISION), ..Default::default() }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
         let mut epochs = Self::decode_positioned_snapshot(&snapshot)?;
-        if !snapshot.history_corrections.is_empty() {
-            let bytes = &snapshot.history_corrections;
+        let bytes = snapshot.history_corrections.as_ref().ok_or_else(invalid)?;
+        if !bytes.is_empty() {
             let (owed, settled): (BTreeMap<CorrectionKey, Arc<PublishedCorrection>>, BTreeMap<CorrectionKey, Version>) =
                 codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
             if owed.is_empty() && settled.is_empty() { return Err(invalid()); }
@@ -897,8 +897,8 @@ impl TextEpochs {
             return Err(invalid());
         }
         let mut epochs = Self::decode_own(snapshot)?;
-        if !snapshot.owner_partials.is_empty() {
-            let bytes = &snapshot.owner_partials;
+        let bytes = snapshot.owner_partials.as_ref().ok_or_else(invalid)?;
+        if !bytes.is_empty() {
             let partials: BTreeMap<PartialKey, Arc<OwnerPartial>> =
                 codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
             if partials.is_empty() { return Err(invalid()); }
@@ -1078,6 +1078,9 @@ mod tests {
         let mut frame = proto::TextEpochsSnapshot::decode(encoded.as_slice()).unwrap();
         assert_eq!(frame.source_identity_revision, Some(VersionId::ENCODING_REVISION));
         assert!(TextEpochs::try_decode(&encoded).is_ok());
+
+        let without_partials = proto::TextEpochsSnapshot { owner_partials: None, ..frame.clone() };
+        assert!(TextEpochs::try_decode(&without_partials.encode_to_vec()).is_err());
 
         frame.source_identity_revision = None;
         assert!(TextEpochs::try_decode(&frame.encode_to_vec()).is_err());

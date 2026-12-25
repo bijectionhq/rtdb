@@ -9,7 +9,7 @@ use rtdb_typed::{
 use rtdb_value::{coord::Version, error::Result, id::TableRef, schema::{Schema, SchemaId}};
 use uuid::Uuid;
 
-use super::snapshots::{invalid, malformed};
+use super::snapshots::{invalid, malformed, SNAPSHOT};
 use crate::{proto, schemas::*};
 
 /// The recorded configured policy revision an observation decided withdrawal under.
@@ -66,16 +66,16 @@ impl Schema for ReactionRetirements {
             Ok(proto::reaction_retirements::Retirement {
                 table_schema: row.table.schema.clone(),
                 table_name: row.table.table.clone(),
-                place: place.to_vec(),
+                place: Some(place.to_vec()),
                 reaction: reaction.as_bytes().to_vec(),
-                lane_start: start,
-                layout_generation: layout_generation.0,
-                revised_at: revised_at.0,
+                lane_start: Some(start),
+                layout_generation: Some(layout_generation.0),
+                revised_at: Some(revised_at.0),
                 firing: keyed.retirement.firing.as_bytes().to_vec(),
                 sources: keyed.retirement.sources.iter().map(|(cursor, &hash)| proto::reaction_retirements::Source {
-                    version: cursor.version().0,
+                    version: Some(cursor.version().0),
                     receipt: cursor.receipt().map(|receipt| receipt.to_vec()).unwrap_or_default(),
-                    hash,
+                    hash: Some(hash),
                 }).collect(),
             })
         }).collect::<Result<_>>()?;
@@ -87,7 +87,7 @@ impl Schema for ReactionRetirements {
                 epoch: observation.current.epoch(),
                 source: observation.current.source().to_vec(),
                 incarnation: observation.current.incarnation().to_vec(),
-                version: observation.current.version(),
+                version: Some(observation.current.version()),
                 policy_digest: observation.policy.map(|policy| policy.digest.to_vec()),
                 policy_version: observation.policy.map(|policy| policy.version),
             }),
@@ -99,11 +99,14 @@ impl Schema for ReactionRetirements {
         let retirements = wire.retirements.into_iter().map(|retirement| {
             let reaction = uuid(&retirement.reaction)?;
             let table = TableRef { schema: retirement.table_schema, table: retirement.table_name };
-            let address = ReactionAddress::new(table, &retirement.place, reaction).ok_or_else(|| invalid("Invalid reaction address"))?;
+            let place = SNAPSHOT.required(retirement.place, "the place of a retirement")?;
+            let address = ReactionAddress::new(table, &place, reaction).ok_or_else(|| invalid("Invalid reaction address"))?;
             let mut sources = std::collections::BTreeMap::new();
             for source in retirement.sources {
                 let receipt: [u8; 32] = source.receipt.try_into().map_err(|_| invalid("Invalid retired receipt"))?;
-                if sources.insert(WriterChangeCursor::event(Version(source.version), receipt), source.hash).is_some() {
+                let version = Version(SNAPSHOT.required(source.version, "the version of a retired source")?);
+                let hash = SNAPSHOT.required(source.hash, "the hash of a retired source")?;
+                if sources.insert(WriterChangeCursor::event(version, receipt), hash).is_some() {
                     return Err(invalid("A retired source is named twice"));
                 }
             }
@@ -111,9 +114,9 @@ impl Schema for ReactionRetirements {
                 address,
                 retirement: LaneRetirement {
                     lane: LaneGuard {
-                        start: retirement.lane_start,
-                        layout_generation: Version(retirement.layout_generation),
-                        revised_at: Version(retirement.revised_at),
+                        start: SNAPSHOT.required(retirement.lane_start, "the start of a retired lane")?,
+                        layout_generation: Version(SNAPSHOT.required(retirement.layout_generation, "the layout of a retired lane")?),
+                        revised_at: Version(SNAPSHOT.required(retirement.revised_at, "the revision of a retired lane")?),
                     },
                     firing: uuid(&retirement.firing)?,
                     sources,
@@ -131,11 +134,12 @@ impl Schema for ReactionRetirements {
             }),
             _ => return Err(invalid("A recorded policy revision names its digest and version")),
         };
+        let version = SNAPSHOT.required(observation.version, "the version of a retirement's observation")?;
         let decoded = Self {
             retirements,
             observation: RetirementObservation {
                 realm: CellName::try_from(observation.realm)?,
-                current: AuthorityPosition::from_coordinates(observation.epoch, source, incarnation, observation.version)?,
+                current: AuthorityPosition::from_coordinates(observation.epoch, source, incarnation, version)?,
                 policy,
             },
         };
@@ -198,5 +202,8 @@ mod tests {
         let mut half = proto::ReactionRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
         half.observation.as_mut().unwrap().policy_version = None;
         assert!(ReactionRetirements::try_decode(&half.encode_to_vec()).is_err());
+        let mut lost = proto::ReactionRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
+        lost.retirements[0].revised_at = None;
+        assert!(ReactionRetirements::try_decode(&lost.encode_to_vec()).is_err());
     }
 }

@@ -91,11 +91,11 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
                 contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
                 contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),
                 first_crossing: disclosure.first_crossing.map(|crossing| proto::adapter_refusal::capacity_exceeded::Crossing {
-                    mutation_index: crossing.mutation_index,
-                    headroom: crossing.headroom,
+                    mutation_index: Some(crossing.mutation_index),
+                    headroom: Some(crossing.headroom),
                     site: submit_site(crossing.site),
                 }),
-                exact_bound: disclosure.exact_bound,
+                exact_bound: Some(disclosure.exact_bound),
             }),
         ),
         Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
@@ -179,7 +179,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
                         index: required(capacity.index, "a refused bound's index")?,
                         scope: capacity.scope.into_iter().map(|value| typed::value_of(Some(value))).collect::<Result<_>>()?,
                         full,
-                        exact_bound: capacity.exact_bound,
+                        exact_bound: required(capacity.exact_bound, "whether a refused bound is exact")?,
                         contributors: BoundContributors {
                             mutations: capacity.contributing_mutation_indices.into_iter().collect(),
                             condition_adds: capacity.contributing_condition_add_indices.into_iter().collect(),
@@ -187,8 +187,8 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
                         first_crossing: capacity.first_crossing.map(|crossing| {
                             Ok::<_, Anomaly>(BoundCrossing {
                                 site: submit_site_of(crossing.site)?,
-                                mutation_index: crossing.mutation_index,
-                                headroom: crossing.headroom,
+                                mutation_index: required(crossing.mutation_index, "the crossing mutation of a bound")?,
+                                headroom: required(crossing.headroom, "the headroom of a bound")?,
                             })
                         }).transpose()?,
                     }),

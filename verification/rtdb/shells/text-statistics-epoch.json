@@ -190,7 +190,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "the authenticated checkpoint persists the sampled axis values across reopen": "(?s)let partitions_with_source_histories = codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;.*?Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials, history_corrections, source_identity_revision: Some\\(VersionId::ENCODING_REVISION\\), \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let bytes = &snapshot\\.partitions_with_source_histories;"
+        "the authenticated checkpoint persists the sampled axis values across reopen": "(?s)let partitions_with_source_histories = codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;.*?Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials: Some\\(owner_partials\\), history_corrections: Some\\(history_corrections\\), source_identity_revision: Some\\(VersionId::ENCODING_REVISION\\), \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let bytes = &snapshot\\.partitions_with_source_histories;"
       }
     },
     {
@@ -247,7 +247,7 @@
         "rust/crates/fold-persisted/src/sections/text_erase.rs"
       ],
       "require": {
-        "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?let places = ordered_codec::decode\\(&frame\\.partitions, invalid\\)\\?;.*?let sources: TextEraseSources = ordered_codec::decode\\(&frame\\.source_transitions, invalid\\)\\?;"
+        "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?let places = ordered_codec::decode\\(&frame\\.partitions, invalid\\)\\?;.*?let sources: TextEraseSources = ordered_codec::decode\\(&transitions, invalid\\)\\?;"
       }
     },
     {

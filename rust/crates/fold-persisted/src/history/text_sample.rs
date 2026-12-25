@@ -93,17 +93,17 @@ impl Schema for TextSamplePublished {
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TextSamplePublished {
             key: codec().serialize(&self.key).map_err(|_| invalid())?,
-            place: self.place.clone(),
+            place: Some(self.place.clone()),
             database: Some(self.sample.basis.database_id().to_vec()),
             version: Some(self.sample.basis.position()),
             clock: Some(self.sample.system_time.0),
             floor: Some(self.floor.0),
             sum: codec().serialize(&self.sum).map_err(|_| invalid())?,
             published: self.published.to_vec(),
-            // An empty corrections field is omitted from the payload.
-            corrections: if self.corrections.is_empty() { Vec::new() } else {
+            // Empty bytes say that there is none.
+            corrections: Some(if self.corrections.is_empty() { Vec::new() } else {
                 codec().serialize(&self.corrections).map_err(|_| invalid())?
-            },
+            }),
         }.encode_to_vec())
     }
 
@@ -121,15 +121,16 @@ impl TextSamplePublished {
         let key = decode(&frame.key).deserialize(&frame.key).map_err(|_| invalid())?;
         let sum = decode(&frame.sum).deserialize(&frame.sum).map_err(|_| invalid())?;
         let published = frame.published.try_into().map_err(|_| invalid())?;
-        let corrections: Vec<HistoryCorrection> = if frame.corrections.is_empty() { Vec::new() } else {
-            let corrections: Vec<HistoryCorrection> = decode(&frame.corrections).deserialize(&frame.corrections).map_err(|_| invalid())?;
+        let stated = frame.corrections.ok_or_else(invalid)?;
+        let corrections: Vec<HistoryCorrection> = if stated.is_empty() { Vec::new() } else {
+            let corrections: Vec<HistoryCorrection> = decode(&stated).deserialize(&stated).map_err(|_| invalid())?;
             // Ordered and distinct, so a record has one encoding and a replay settles the same pairs in the same order.
             if !corrections.is_sorted_by(|left, right| (left.decision, left.owner) < (right.decision, right.owner)) {
                 return Err(invalid());
             }
             corrections
         };
-        Ok(Self { key, place: frame.place, sample, floor: Version(frame.floor.ok_or_else(invalid)?), sum, corrections, published })
+        Ok(Self { key, place: frame.place.ok_or_else(invalid)?, sample, floor: Version(frame.floor.ok_or_else(invalid)?), sum, corrections, published })
     }
 }
 
@@ -156,9 +157,9 @@ mod tests {
         };
         let frame = Framed::encode(&sample).unwrap();
         let without_corrections = proto::TextSamplePublished {
-            key: codec().serialize(&sample.key).unwrap(), place: b"one".to_vec(), database: Some(vec![1; 16]),
+            key: codec().serialize(&sample.key).unwrap(), place: Some(b"one".to_vec()), database: Some(vec![1; 16]),
             version: Some(12), clock: Some(120), floor: Some(2), sum: codec().serialize(&sample.sum).unwrap(),
-            published: vec![3; 32], corrections: Vec::new(),
+            published: vec![3; 32], corrections: Some(Vec::new()),
         };
         assert_eq!(frame.bytes(), without_corrections.encode_to_vec().as_slice());
         assert_eq!(frame.decode::<TextSamplePublished>().unwrap(), sample);

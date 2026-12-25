@@ -87,10 +87,11 @@ impl TextEraseCorrections {
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
         let system_time = Timestamp(frame.clock.ok_or_else(invalid)?);
         let places = ordered_codec::decode(&frame.partitions, invalid)?;
-        let sources = if frame.source_transitions.is_empty() {
+        let transitions = frame.source_transitions.ok_or_else(invalid)?;
+        let sources = if transitions.is_empty() {
             TextEraseSources::new()
         } else {
-            let sources: TextEraseSources = ordered_codec::decode(&frame.source_transitions, invalid)?;
+            let sources: TextEraseSources = ordered_codec::decode(&transitions, invalid)?;
             if sources.is_empty() { return Err(invalid()); }
             sources
         };
@@ -109,8 +110,8 @@ impl Schema for TextEraseCorrections {
             clock: Some(self.cut.system_time.0),
             source_identity_revision: Some(VersionId::ENCODING_REVISION),
             partitions: ordered_codec::encode(&self.places, invalid)?,
-            source_transitions: if self.sources.is_empty() { Vec::new() }
-                else { ordered_codec::encode(&self.sources, invalid)? },
+            source_transitions: Some(if self.sources.is_empty() { Vec::new() }
+                else { ordered_codec::encode(&self.sources, invalid)? }),
         }.encode_to_vec())
     }
 

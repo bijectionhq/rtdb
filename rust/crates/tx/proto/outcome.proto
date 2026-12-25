@@ -254,8 +254,8 @@ message Effect {
           sint64 micros = 1;
         }
         bytes database = 1;
-        uint64 ended_at = 2;
-        uint32 owner = 3;
+        optional uint64 ended_at = 2;
+        optional uint32 owner = 3;
         uint64 generation = 4;
         sint64 version_time = 5;
         uint64 version_ordinal = 6;
@@ -592,10 +592,10 @@ message AdapterRefusal {
     repeated uint32 contributing_mutation_indices = 5;
     repeated uint32 contributing_condition_add_indices = 6;
     Crossing first_crossing = 7;
-    bool exact_bound = 8;
+    optional bool exact_bound = 8;
     message Crossing {
-      uint32 mutation_index = 1;
-      uint64 headroom = 2;
+      optional uint32 mutation_index = 1;
+      optional uint64 headroom = 2;
       SubmitSite site = 3;
     }
   }
@@ -865,7 +865,7 @@ message TypedValue {
   }
   message Decimal {
     bytes unscaled = 1;
-    uint32 scale = 2;
+    optional uint32 scale = 2;
   }
   oneof kind {
     Empty null = 1;
@@ -901,7 +901,7 @@ message TypedColumnType {
   }
   message Decimal {
     uint32 precision = 1;
-    uint32 scale = 2;
+    optional uint32 scale = 2;
   }
   oneof kind {
     Empty bool = 1;

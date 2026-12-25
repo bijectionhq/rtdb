@@ -37,24 +37,24 @@ pub fn type_from_proto(ty: &pb::VecType) -> Result<LogicalType> {
         },
         Type::FixedSizeBinary(width) => scalar(ScalarType::FixedSizeBinary(*width)),
         Type::Decimal(decimal) => scalar(ScalarType::Decimal {
-            precision: decimal.precision.unwrap_or_default(),
-            scale: decimal.scale.unwrap_or_default(),
-            bit_width: u16::try_from(decimal.bit_width.unwrap_or_default()).map_err(invalid)?,
+            precision: said(decimal.precision, "A decimal type lost its precision")?,
+            scale: said(decimal.scale, "A decimal type lost its scale")?,
+            bit_width: u16::try_from(said(decimal.bit_width, "A decimal type lost its width")?).map_err(invalid)?,
         }),
         Type::Timestamp(time) => scalar(ScalarType::Timestamp {
-            unit: decode_unit(time.unit.unwrap_or_default())?, timezone: time.timezone.clone(),
+            unit: decode_unit(said(time.unit, "A timestamp type lost its unit")?)?, timezone: time.timezone.clone(),
         }),
-        Type::Date(date) => scalar(match date.unit.unwrap_or_default() {
+        Type::Date(date) => scalar(match said(date.unit, "A date type lost its unit")? {
             0 => ScalarType::DateDay,
             1 => ScalarType::DateMilli,
             unknown => return Err(invalid(format!("Unknown date unit: {unknown}"))),
         }),
         Type::Time(time) => scalar(ScalarType::Time {
-            unit: decode_unit(time.unit.unwrap_or_default())?,
-            bit_width: u8::try_from(time.bit_width.unwrap_or_default()).map_err(invalid)?,
+            unit: decode_unit(said(time.unit, "A time type lost its unit")?)?,
+            bit_width: u8::try_from(said(time.bit_width, "A time type lost its width")?).map_err(invalid)?,
         }),
         Type::Duration(unit) => scalar(ScalarType::Duration(decode_unit(*unit)?)),
-        Type::Interval(interval) => scalar(match interval.unit.unwrap_or_default() {
+        Type::Interval(interval) => scalar(match said(interval.unit, "An interval type lost its unit")? {
             0 => ScalarType::Interval(IntervalUnit::YearMonth),
             1 => ScalarType::Interval(IntervalUnit::DayTime),
             2 => ScalarType::Interval(IntervalUnit::MonthDayNano),
@@ -64,8 +64,8 @@ pub fn type_from_proto(ty: &pb::VecType) -> Result<LogicalType> {
         Type::List(list) => list_type(ListKind::List, list.el.as_deref())?,
         Type::Set(list) => list_type(ListKind::Set, list.el.as_deref())?,
         Type::TstzRange(list) => list_type(ListKind::TimestampTzRange, list.el.as_deref())?,
-        Type::FixedSizeList(list) => list_type(ListKind::FixedSizeList(list.size.unwrap_or_default()), list.el.as_deref())?,
-        Type::Map(map) => list_type(ListKind::Map { sorted: map.keys_sorted.unwrap_or_default() }, map.el.as_deref())?,
+        Type::FixedSizeList(list) => list_type(ListKind::FixedSizeList(said(list.size, "A list type lost its size")?), list.el.as_deref())?,
+        Type::Map(map) => list_type(ListKind::Map { sorted: said(map.keys_sorted, "A map type lost the order of its keys")? }, map.el.as_deref())?,
         Type::Struct(record) => LogicalType::Struct(record.children.iter().map(|(name, column)| Ok((name.clone(), logical_type(column)?))).collect::<Result<_>>()?),
         Type::Maybe(maybe) => {
             let mono = type_from_proto(maybe.mono.as_deref().ok_or_else(|| invalid("Nullable type has no monomorphic value"))?)?;
@@ -85,6 +85,8 @@ pub fn type_from_proto(ty: &pb::VecType) -> Result<LogicalType> {
     result.validate()?;
     Ok(result)
 }
+
+fn said<T>(field: Option<T>, lost: &'static str) -> Result<T> { field.ok_or_else(|| invalid(lost)) }
 
 fn scalar(value: ScalarType) -> LogicalType { LogicalType::Scalar(value) }
 
@@ -175,6 +177,14 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_type_that_lost_a_part_is_refused() {
+        let without_scale = pb::Decimal { precision: Some(10), scale: None, bit_width: Some(128) };
+        assert!(type_from_proto(&pb::VecType { r#type: Some(Type::Decimal(Box::new(without_scale))) }).is_err());
+        let without_unit = pb::Timestamp { unit: None, timezone: None };
+        assert!(type_from_proto(&pb::VecType { r#type: Some(Type::Timestamp(Box::new(without_unit))) }).is_err());
+    }
 
     #[test]
     fn unsupported_scalar_metadata_preserves_the_reference_error_branch() {

@@ -11,7 +11,7 @@ message OwnerCounterAdd {
 
 message CounterTenure {
   bytes database = 1;
-  uint32 owner = 2;
+  optional uint32 owner = 2;
   uint64 epoch = 3;
 }
 
@@ -30,7 +30,7 @@ message OwnerCounterSettlement {
   }
   CounterAddress address = 1;
   uint64 revision = 2;
-  uint32 serving_owner = 6;
+  optional uint32 serving_owner = 6;
   oneof outcome {
     bool retire = 3;
     Retry retry = 4;
@@ -59,7 +59,7 @@ message OwnerCounterSnapshot {
   }
   message Pending {
     sint64 due_micros = 1;
-    uint32 attempt = 2;
+    optional uint32 attempt = 2;
   }
   message Counter {
     CounterAddress address = 1;

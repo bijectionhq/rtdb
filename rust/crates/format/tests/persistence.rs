@@ -95,7 +95,7 @@ fn a_record_names_its_tries_object_or_its_groups() {
     let member: TrieKey = "l02-rc-p1-b05".parse().unwrap();
     assert_eq!(rtdb_format::table_keys::recorded_artefact_key(&slug, &member, &record(pb::ArtefactScope::Trie)).unwrap(), "tables/public$docs/artefacts/l02-rc-p1-b05/search/16390~docs-v1.bin");
     assert_eq!(rtdb_format::table_keys::recorded_artefact_key(&slug, &member, &record(pb::ArtefactScope::PartGroup)).unwrap(), "tables/public$docs/artefacts/g02-rc-b05/search/16390~docs-v1.bin");
-    assert_eq!(rtdb_format::table_keys::recorded_artefact_key(&slug, &member, &pb::ArtefactRecord { scope: None, ..record(pb::ArtefactScope::Trie) }).unwrap(), "tables/public$docs/artefacts/l02-rc-p1-b05/search/16390~docs-v1.bin", "a record without a scope is its trie's");
+    assert!(rtdb_format::table_keys::recorded_artefact_key(&slug, &member, &pb::ArtefactRecord { scope: None, ..record(pb::ArtefactScope::Trie) }).is_err(), "a record without a scope names no object");
     assert!(rtdb_format::table_keys::recorded_artefact_key(&slug, &"l01-rc-b05".parse().unwrap(), &record(pb::ArtefactScope::PartGroup)).is_err(), "a trie outside every group has no group object");
 }
 

@@ -7,19 +7,19 @@ package rtdb.fold;
 message ReactionRetirements {
   // One retired event cursor and its key hash under the enrollment's selector.
   message Source {
-    uint64 version = 1;
+    optional uint64 version = 1;
     bytes receipt = 2;
-    uint32 hash = 3;
+    optional uint32 hash = 3;
   }
   // The retirement of one keyed lane edit's refused sources, guarded by the lane the firing read.
   message Retirement {
     string table_schema = 1;
     string table_name = 2;
-    bytes place = 3;
+    optional bytes place = 3;
     bytes reaction = 4;
-    uint32 lane_start = 5;
-    uint64 layout_generation = 6;
-    uint64 revised_at = 7;
+    optional uint32 lane_start = 5;
+    optional uint64 layout_generation = 6;
+    optional uint64 revised_at = 7;
     bytes firing = 8;
     repeated Source sources = 9;
   }
@@ -29,7 +29,7 @@ message ReactionRetirements {
     uint64 epoch = 2;
     bytes source = 3;
     bytes incarnation = 4;
-    uint64 version = 5;
+    optional uint64 version = 5;
     optional bytes policy_digest = 6;
     optional uint64 policy_version = 7;
   }

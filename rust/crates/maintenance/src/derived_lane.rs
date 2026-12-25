@@ -184,6 +184,7 @@ pub async fn build_derived_job(
         owner_view: job.owner_view.as_wire().map(str::to_owned),
         format_generation: Some(descriptor.format.get()),
         read_pattern: Some(1),
+        scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
         ..Default::default()
     };
     publish_derived_file(
@@ -235,6 +236,7 @@ mod tests {
             encoding: Some(ENTITY_HISTORY_DESCRIPTOR.format.to_string()),
             definition_version: Some(i64::from(ENTITY_HISTORY_DESCRIPTOR.format.get())),
             format_generation: Some(ENTITY_HISTORY_DESCRIPTOR.format.get()),
+            scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
             ..Default::default()
         };
         let pack = ArtefactRecord {

@@ -515,7 +515,7 @@ fn iid(iid: &Iid) -> Option<Vec<u8>> { Some(iid.0.to_vec()) }
 fn kept_event(event: &rtdb_index::kept_total::KeptEvent) -> proto::effect::erase_versions::kept_count::Event {
     use proto::effect::erase_versions::kept_count::{Event, event::Deadline};
     Event {
-        database: event.database.to_vec(), ended_at: event.ended_at, owner: event.owner, generation: event.generation,
+        database: event.database.to_vec(), ended_at: Some(event.ended_at), owner: Some(event.owner), generation: event.generation,
         version_time: event.version.system_from, source_version: Some(event.version.version), version_ordinal: event.version.ordinal,
         deadline: event.deadline.map(|micros| Deadline { micros }), id: event.id().to_vec(),
     }
@@ -533,7 +533,8 @@ fn kept_event_of(
     let (place, _) = rtdb_value::place::split_key(key)
         .ok_or_else(|| super::db_writer::kept_event_forged("A kept event names a row with no logical place"))?;
     let decoded = rtdb_index::kept_total::KeptEvent {
-        database: array(event.database, "kept event database")?, ended_at: event.ended_at, owner: event.owner, table: table.clone(),
+        database: array(event.database, "kept event database")?, ended_at: required(event.ended_at, "the version that ended a kept event")?,
+        owner: required(event.owner, "the owner of a kept event")?, table: table.clone(),
         generation: event.generation, projection, place: place.to_vec(),
         version: rtdb_index::projection::VersionId {
             iid: iid.0, system_from: event.version_time,

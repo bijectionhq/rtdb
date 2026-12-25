@@ -708,7 +708,7 @@ mod published_tests {
     }
 
     fn record(kind: &str) -> trie_pb::ArtefactRecord {
-        trie_pb::ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("history".into()), definition_version: Some(1), ..Default::default() }
+        trie_pb::ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("history".into()), definition_version: Some(1), scope: Some(trie_pb::ArtefactScope::Trie as i32), ..Default::default() }
     }
 
     #[test]
@@ -737,11 +737,13 @@ mod published_tests {
         let current = trie_pb::ArtefactRecord {
             kind: Some(descriptor.id.to_string()),
             format_generation: Some(descriptor.format.get()),
+            scope: Some(trie_pb::ArtefactScope::Trie as i32),
             ..Default::default()
         };
         let stale = trie_pb::ArtefactRecord {
             kind: Some(descriptor.id.to_string()),
             format_generation: Some(descriptor.format.get() + 1),
+            scope: Some(trie_pb::ArtefactScope::Trie as i32),
             ..Default::default()
         };
         let descriptor_file = catalog_pb::publication::File {

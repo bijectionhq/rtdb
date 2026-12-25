@@ -75,10 +75,11 @@ impl TextWriteUpdates {
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
         let system_time = Timestamp(frame.clock.ok_or_else(invalid)?);
         let projections = ordered_codec::decode(&frame.projections, invalid)?;
-        let sql = if frame.sql_projections.is_empty() {
+        let stated = frame.sql_projections.ok_or_else(invalid)?;
+        let sql = if stated.is_empty() {
             SqlTextWriteProjections::new()
         } else {
-            let sql: SqlTextWriteProjections = ordered_codec::decode(&frame.sql_projections, invalid)?;
+            let sql: SqlTextWriteProjections = ordered_codec::decode(&stated, invalid)?;
             if sql.is_empty() { return Err(invalid()); }
             sql
         };
@@ -97,7 +98,7 @@ impl Schema for TextWriteUpdates {
             clock: Some(self.cut.system_time.0),
             source_identity_revision: Some(VersionId::ENCODING_REVISION),
             projections: ordered_codec::encode(&self.projections, invalid)?,
-            sql_projections: if self.sql.is_empty() { Vec::new() } else { ordered_codec::encode(&self.sql, invalid)? },
+            sql_projections: Some(if self.sql.is_empty() { Vec::new() } else { ordered_codec::encode(&self.sql, invalid)? }),
         }.encode_to_vec())
     }
 

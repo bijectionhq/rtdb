@@ -146,12 +146,17 @@ pub(crate) fn bounds(wire: &Publication) -> Bounds {
     bounds.dropped_below == (match version_told(out.dropped_below) { Some(at) => Some(DroppedBelow(at)), None => None }),
     bounds.retry_floor == (match time_told(out.retry_floor) { Some(at) => Some(RetryFloor(at)), None => None }),
     out.table_oid == wire.table_oid, out.inputs == wire.inputs, out.tail == wire.tail, out.outputs == wire.outputs,
-    out.rows == wire.rows, out.masked == wire.masked,
+    out.derivations == wire.derivations, out.retirements == wire.retirements, out.rows == wire.rows, out.masked == wire.masked,
     out.cold_replacement == wire.cold_replacement, out.cold_successor == wire.cold_successor,
 ))]
 pub(crate) fn planned_over(wire: Publication, bounds: Bounds) -> Publication {
     let Bounds { base, drop_markers_below, absorbs_erase, dropped_below, horizon, pruning_horizon, retry_floor } = bounds;
+    let Publication {
+        table_oid, inputs, tail, outputs, derivations, retirements, rows, masked, cold_replacement, cold_successor,
+        base: _, drop_markers_below: _, absorbs_erase: _, dropped_below: _, horizon: _, pruning_horizon: _, retry_floor: _,
+    } = wire;
     Publication {
+        table_oid, inputs, tail, outputs, derivations, retirements, rows, masked, cold_replacement, cold_successor,
         base: match base { Some(at) => Some(at.0), None => None },
         drop_markers_below: match drop_markers_below { Some(at) => Some(at.0.0), None => None },
         absorbs_erase: version_message(absorbs_erase),
@@ -159,7 +164,6 @@ pub(crate) fn planned_over(wire: Publication, bounds: Bounds) -> Publication {
         horizon: time_message(horizon),
         pruning_horizon: time_message(pruning_horizon),
         retry_floor: match retry_floor { Some(at) => Some(at.0.0), None => None },
-        ..wire
     }
 }
 

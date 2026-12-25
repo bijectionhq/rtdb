@@ -429,7 +429,7 @@ mod tests {
                 length: Some(16),
                 version: None,
             }),
-            metadata: Some(ArtefactRecord { kind: Some("entity-history".into()), ..Default::default() }),
+            metadata: Some(ArtefactRecord { kind: Some("entity-history".into()), scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32), ..Default::default() }),
             planned: None,
         };
         let unplanned = rtdb_catalog::derived_publication(1, Version(6), vec![(name(7), vec![derived])]).unwrap();

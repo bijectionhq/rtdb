@@ -70,7 +70,7 @@ mod signers;
 pub mod test_admission;
 mod placement_values;
 pub use placement_values::PlacedRange;
-mod snapshots;
+pub(crate) mod snapshots;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness;
 mod staging;

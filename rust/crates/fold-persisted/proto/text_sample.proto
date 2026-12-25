@@ -8,7 +8,7 @@ message TextSamplePublished {
   // The projection, bincode-encoded.
   bytes key = 1;
   // The logical place.
-  bytes place = 2;
+  optional bytes place = 2;
   // The pinned cut every owner's partial was summed at, and the sample's time.
   optional bytes database = 3;
   optional uint64 version = 4;
@@ -21,5 +21,5 @@ message TextSamplePublished {
   bytes published = 8;
   // SHARD-v2 R57 §3.1, R51: the owners' signed historical corrections of the published samples this publication applies before
   // it sets the sum, once per (decision, owner), bincode-encoded. Empty where no erase corrected a split place's samples.
-  bytes corrections = 9;
+  optional bytes corrections = 9;
 }

@@ -48,7 +48,9 @@ use vstd::prelude::*;
 /// Encoder 18 left out of the summary of a cold manifest each bound that was zero.
 /// Encoder 19 left out of a grouped expiry its generation, its time and its live erase where they were zero, and the version zero
 /// of a custody dependency.
-pub const FOLD_ENCODER: u64 = 20;
+/// Encoder 20 left out each number, flag and empty value that was zero in the series, the structural epochs, the owner counters, a
+/// reaction's retirement, a text record, a decimal and a kept refusal, and the scope of a derived file.
+pub const FOLD_ENCODER: u64 = 21;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

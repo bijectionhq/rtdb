@@ -3,7 +3,7 @@ use rtdb_typed::{fence::FenceActor, owner_counter::Key};
 use rtdb_value::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;
-use crate::{history::snapshots::malformed, proto, schemas::*};
+use crate::{history::snapshots::{malformed, SNAPSHOT}, proto, schemas::*};
 
 pub fn encode_owner_counter_add(add: &Add) -> proto::OwnerCounterAdd {
     proto::OwnerCounterAdd {
@@ -32,7 +32,7 @@ pub fn decode_owner_counter_add(wire: proto::OwnerCounterAdd) -> Result<Add> {
 fn encode_tenure(tenure: Tenure) -> proto::CounterTenure {
     proto::CounterTenure {
         database: tenure.database.0.to_vec(),
-        owner: tenure.owner,
+        owner: Some(tenure.owner),
         epoch: tenure.epoch,
     }
 }
@@ -48,7 +48,7 @@ fn decode_tenure(wire: Option<proto::CounterTenure>) -> Result<Tenure> {
     );
     Ok(Tenure {
         database,
-        owner: wire.owner,
+        owner: SNAPSHOT.required(wire.owner, "the owner of a counter's tenure")?,
         epoch: wire.epoch,
     })
 }
@@ -101,7 +101,7 @@ pub fn encode_owner_counter_settlement(settlement: &Settlement) -> proto::OwnerC
     proto::OwnerCounterSettlement {
         address: Some(encode_address(&settlement.address)),
         revision: settlement.revision.0,
-        serving_owner: settlement.serving_owner,
+        serving_owner: Some(settlement.serving_owner),
         outcome: Some(outcome),
     }
 }
@@ -123,7 +123,7 @@ pub fn decode_owner_counter_settlement(wire: proto::OwnerCounterSettlement) -> R
         address: decode_address(wire.address)?,
         revision: Version(wire.revision),
         outcome,
-        serving_owner: wire.serving_owner,
+        serving_owner: SNAPSHOT.required(wire.serving_owner, "the owner that serves a counter")?,
     };
     if !settlement.valid() {
         return Err(invalid("Invalid owner counter settlement"));
@@ -218,7 +218,7 @@ impl Schema for OwnerCounterSnapshot {
                                     amount.to_be_bytes().to_vec(),
                                     State::Pending(Pending {
                                         due_micros: *due_micros,
-                                        attempt: *attempt,
+                                        attempt: Some(*attempt),
                                     }),
                                 ),
                                 Image::Parked { amount, cause } => {
@@ -276,13 +276,14 @@ impl Schema for OwnerCounterSnapshot {
                     Ok(total)
                 };
                 let image = match wire.state {
-                    Some(State::Pending(pending))
-                        if pending.due_micros > 0
-                            && (pending.attempt > 0 || pending.due_micros == close_at_micros) =>
-                    {
+                    Some(State::Pending(pending)) => {
+                        let attempt = SNAPSHOT.required(pending.attempt, "the attempt of a pending counter")?;
+                        if pending.due_micros <= 0 || (attempt == 0 && pending.due_micros != close_at_micros) {
+                            return Err(invalid("Invalid owner counter snapshot state"));
+                        }
                         Image::Pending {
                             amount: amount()?,
-                            attempt: pending.attempt,
+                            attempt,
                             due_micros: pending.due_micros,
                         }
                     }

@@ -1520,6 +1520,7 @@ async fn a_fork_point_read_clips_entity_history_after_the_inclusive_valid_cut() 
             format_generation: Some(DESCRIPTOR.format.get()),
             stats: Some(root.encode()),
             file_size: Some(bytes.len() as i64),
+            scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
             ..Default::default()
         }),
         planned: None,

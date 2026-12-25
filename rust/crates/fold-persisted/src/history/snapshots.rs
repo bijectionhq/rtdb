@@ -719,7 +719,7 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
                 columns: entry.columns,
                 partition_columns: entry.partition_columns,
                 generation: SNAPSHOT.required(entry.generation, "a side index's generation")?,
-                spec: entry.spec.unwrap_or_default(),
+                spec: SNAPSHOT.required(entry.spec, "a side index's declaration")?,
             };
             SNAPSHOT.once(indexes.insert(key, declaration).is_none(), "a side index")?;
         }
@@ -1065,7 +1065,7 @@ pub(super) fn basis(entry: Option<proto::BasisEntry>) -> Result<Basis> {
     Ok(Basis::new(SNAPSHOT.fixed::<16>(entry.database_id, "a basis")?, SNAPSHOT.required(entry.version, "a basis version")?))
 }
 
-pub(super) const SNAPSHOT: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SNAPSHOT, "A register snapshot");
+pub(crate) const SNAPSHOT: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SNAPSHOT, "A register snapshot");
 
 pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 

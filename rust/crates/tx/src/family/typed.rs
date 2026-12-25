@@ -45,7 +45,7 @@ pub(crate) fn value(value: &Value) -> proto::TypedValue {
         Value::Bool(value) => Kind::Bool(*value),
         Value::Int64(value) => Kind::Int64(*value),
         Value::Float64(F64(value)) => Kind::Float64(value.to_bits()),
-        Value::Decimal { scale, unscaled } => Kind::Decimal(Decimal { unscaled: unscaled.to_be_bytes().to_vec(), scale: u32::from(*scale) }),
+        Value::Decimal { scale, unscaled } => Kind::Decimal(Decimal { unscaled: unscaled.to_be_bytes().to_vec(), scale: Some(u32::from(*scale)) }),
         Value::Utf8(value) => Kind::Utf8(value.clone()),
         Value::Binary(value) => Kind::Binary(value.clone()),
         Value::Timestamp(value) => Kind::Timestamp(*value),
@@ -70,7 +70,7 @@ pub(crate) fn value_of(value: Option<proto::TypedValue>) -> Result<Value> {
         Kind::Float64(bits) => Value::Float64(F64(f64::from_bits(bits))),
         Kind::Decimal(decimal) => {
             let unscaled = i128::from_be_bytes(array(decimal.unscaled, "a decimal coefficient")?);
-            Value::decimal(unscaled, decimal.scale).ok_or_else(|| invalid("A decimal coefficient or scale exceeds Decimal128 precision"))?
+            Value::decimal(unscaled, required(decimal.scale, "the scale of a decimal")?).ok_or_else(|| invalid("A decimal coefficient or scale exceeds Decimal128 precision"))?
         }
         Kind::Utf8(value) => Value::Utf8(value),
         Kind::Binary(value) => Value::Binary(value),
@@ -110,7 +110,7 @@ fn column_type(ty: &ColumnType) -> proto::TypedColumnType {
         ColumnType::Bool => Kind::Bool(proto::Empty {}),
         ColumnType::Int64 => Kind::Int64(proto::Empty {}),
         ColumnType::Float64 => Kind::Float64(proto::Empty {}),
-        ColumnType::Decimal { precision, scale } => Kind::Decimal(Decimal { precision: u32::from(*precision), scale: u32::from(*scale) }),
+        ColumnType::Decimal { precision, scale } => Kind::Decimal(Decimal { precision: u32::from(*precision), scale: Some(u32::from(*scale)) }),
         ColumnType::Utf8 => Kind::Utf8(proto::Empty {}),
         ColumnType::Binary => Kind::Binary(proto::Empty {}),
         ColumnType::Timestamp => Kind::Timestamp(proto::Empty {}),
@@ -134,7 +134,7 @@ fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
         Kind::Bool(_) => ColumnType::Bool,
         Kind::Int64(_) => ColumnType::Int64,
         Kind::Float64(_) => ColumnType::Float64,
-        Kind::Decimal(decimal) => ColumnType::decimal(decimal.precision, decimal.scale)
+        Kind::Decimal(decimal) => ColumnType::decimal(decimal.precision, required(decimal.scale, "the scale of a decimal column")?)
             .ok_or_else(|| invalid("A decimal column requires 1 to 38 digits and scale at most precision"))?,
         Kind::Utf8(_) => ColumnType::Utf8,
         Kind::Binary(_) => ColumnType::Binary,

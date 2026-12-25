@@ -11,31 +11,31 @@ message StructuralEpochHistory {
   message Domain {
     // A valid domain name, each at most once, at most 64 domains.
     string name = 1;
-    bool partitioned = 2;
-    // A whole domain's epoch; zero for a partitioned one.
-    uint64 epoch = 3;
+    optional bool partitioned = 2;
+    // A whole domain's epoch. A partitioned one has none.
+    optional uint64 epoch = 3;
     // Exactly 64 bucket epochs for a partitioned domain, none for a whole one.
     repeated uint64 buckets = 4;
   }
   message Epochs {
-    uint64 catalog = 1;
-    uint64 erasure = 2;
+    optional uint64 catalog = 1;
+    optional uint64 erasure = 2;
     repeated Domain domains = 3;
   }
   message DomainChange {
     string name = 1;
-    bool partitioned = 2;
-    // Bit i advances bucket i of a partitioned domain, at least one bit; zero for a whole domain.
-    fixed64 buckets = 3;
+    optional bool partitioned = 2;
+    // Bit i advances bucket i of a partitioned domain, at least one bit. A whole domain has none.
+    optional fixed64 buckets = 3;
   }
   message Change {
-    uint64 version = 1;
-    bool catalog = 2;
-    bool erasure = 3;
+    optional uint64 version = 1;
+    optional bool catalog = 2;
+    optional bool erasure = 3;
     // Each domain at most once.
     repeated DomainChange domains = 4;
   }
-  uint64 base_version = 1;
+  optional uint64 base_version = 1;
   Epochs base = 2;
   repeated Change changes = 3;
 }

@@ -1381,7 +1381,7 @@ mod tests {
     }
 
     fn history() -> ArtefactRecord {
-        ArtefactRecord { kind: Some(rtdb_catalog::derived::entity_history::DESCRIPTOR.id.to_string()), ..Default::default() }
+        ArtefactRecord { kind: Some(rtdb_catalog::derived::entity_history::DESCRIPTOR.id.to_string()), scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32), ..Default::default() }
     }
 
     fn backfill(seq: u64, newest: Option<u64>) -> publication::IndexBackfill {
