@@ -1,13 +1,13 @@
 //! The typed data-plane codec for a feed history pin and the pin register it is counted in.
 
-use rtdb_history::history_pin::{FeedPinRequest, PinAccountOccupancy, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
+use rtdb_history::history_pin::{FeedPinRequest, HoldingPins, PinAccountOccupancy, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::{
     carried::{self, PinForm},
     data::v1::{
-        PinAccount as WirePinAccount, PinFeedRequest, PinRegister as WirePinRegister, PinRegisterAccount, PinRegisterClass,
+        HoldingPins as WireHoldingPins, PinAccount as WirePinAccount, PinFeedRequest, PinRegister as WirePinRegister, PinRegisterAccount, PinRegisterClass,
         ReadPinRegisterRequest,
     },
     status::{field_refused, invalid_request_status},
@@ -94,9 +94,36 @@ pub fn pin_register_accounts(request: &ReadPinRegisterRequest) -> Result<Vec<Fee
 
 const CLASSES: [PinClass; 3] = [PinClass::Read, PinClass::Durable, PinClass::System];
 
+fn count(n: usize) -> u32 { u32::try_from(n).unwrap_or(u32::MAX) }
+
+impl From<HoldingPins> for WireHoldingPins {
+    fn from(holding: HoldingPins) -> Self {
+        Self {
+            name: holding.name, time_micros: Some(holding.time.0), expires_micros: Some(holding.expires.0),
+            pins: Some(count(holding.pins)),
+        }
+    }
+}
+
+impl TryFrom<&WireHoldingPins> for HoldingPins {
+    type Error = Status;
+
+    fn try_from(holding: &WireHoldingPins) -> Result<Self, Self::Error> {
+        let pins = present("holding_pins.pins", holding.pins).map_err(field_refused)? as usize;
+        if holding.name.is_empty() || pins == 0 {
+            return Err(invalid_request_status("holding pins name one of at least one"));
+        }
+        Ok(Self {
+            name: holding.name.clone(),
+            time: Timestamp(present("holding_pins.time_micros", holding.time_micros).map_err(field_refused)?),
+            expires: Timestamp(present("holding_pins.expires_micros", holding.expires_micros).map_err(field_refused)?),
+            pins,
+        })
+    }
+}
+
 impl From<PinRegister> for WirePinRegister {
     fn from(register: PinRegister) -> Self {
-        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Self {
             classes: CLASSES.into_iter().map(|class| PinRegisterClass {
                 pin_class: class.number(),
@@ -108,6 +135,7 @@ impl From<PinRegister> for WirePinRegister {
                 quota: account.quota,
                 live: count(account.live),
             }).collect(),
+            holding: register.holding.map(WireHoldingPins::from),
         }
     }
 }
@@ -134,6 +162,7 @@ impl TryFrom<&WirePinRegister> for PinRegister {
                 quota: account.quota,
                 live: size(account.live),
             }).collect(),
+            holding: register.holding.as_ref().map(HoldingPins::try_from).transpose()?,
         })
     }
 }
@@ -181,9 +210,18 @@ mod tests {
             limits: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
             occupancy: PinOccupancy { read: 3, durable: 192, system: 1 },
             accounts: vec![PinAccountOccupancy { holder: b"orders".to_vec(), quota: 4, live: 2 }],
+            holding: Some(HoldingPins { name: "feed".into(), time: Timestamp(-5), expires: Timestamp(9), pins: 196 }),
         };
         let wire = WirePinRegister::from(register.clone());
         assert_eq!(PinRegister::try_from(&wire).unwrap(), register);
+        for change in [
+            (|pins| pins.pins = None) as fn(&mut WireHoldingPins), |pins| pins.pins = Some(0), |pins| pins.time_micros = None,
+            |pins| pins.expires_micros = None, |pins| pins.name.clear(),
+        ] {
+            let mut wire = wire.clone();
+            change(wire.holding.as_mut().unwrap());
+            assert!(PinRegister::try_from(&wire).is_err());
+        }
         let mut swapped = wire.clone();
         swapped.classes.reverse();
         assert!(PinRegister::try_from(&swapped).is_err());
@@ -198,6 +236,7 @@ mod tests {
             limits: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
             occupancy: PinOccupancy { read: 0, durable: 192, system: 0 },
             accounts: vec![PinAccountOccupancy { holder: b"orders".to_vec(), quota: 1, live: 2 }],
+            holding: None,
         });
         wire.classes[1].live = wire.classes[1].budget + 1;
         let register = PinRegister::try_from(&wire).unwrap();

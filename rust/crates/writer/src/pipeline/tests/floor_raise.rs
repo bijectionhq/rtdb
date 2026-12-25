@@ -342,6 +342,8 @@ async fn a_raise_is_clamped_by_a_live_hold() {
     let raised = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
 
     assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: held }));
+    let pins = raised.pins.expect("the pin that holds is named");
+    assert_eq!((pins.name.as_str(), pins.time, pins.expires, pins.pins), ("feed", receipts[1].system_time, longest(receipts[1].system_time), 1));
     assert_eq!(raised.raised_to, held);
     rtdb_fold_persisted::read::read(&writer.head(), None, cut(&receipts[1])).unwrap();
     assert!(refused_below_the_floor(&writer, &receipts[0]), "the raise went as far as the hold");

@@ -3290,8 +3290,8 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             "version-time", "time-to-version callers have no raw batch selector",
-            "None => retention_version_at(head, &self.buffers, pin.time).await?.0,\n            };\n            hold(FloorHolder::Hold, at);",
-            ("None => batch_at(head, &self.buffers, pin.time).await?.0,\n            };\n            hold(FloorHolder::Hold, at);",),
+            "None => retention_version_at(head, &self.buffers, pin.time).await?.0,\n        })",
+            ("None => batch_at(head, &self.buffers, pin.time).await?.0,\n        })",),
         )
 
     def test_projected_time_floor_uses_the_first_surviving_version(self):

@@ -1507,9 +1507,7 @@ impl WriteCall {
             time_micros: Some(erased.system_time.0),
         };
         let held_losses = held_losses.map(held_losses_to_wire);
-        // The names belong to whoever may read the reactions and the census of the whole database.
-        let named = held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ReaderScope::Unrestricted;
-        let holds = holds.map(|holds| standing_holds_to_wire(holds, named));
+        let holds = holds.map(|holds| standing_holds_to_wire(holds, self.may_learn_names()));
         let status = match state {
             rtdb_typed::purge::ErasureState::Pending { erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions } => {
                 let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
@@ -1570,6 +1568,12 @@ impl WriteCall {
         Ok(proto::AnswerEvidence { cut: Some(cut), signed_cut, seal: bytes::Bytes::new() })
     }
 
+    /// Whether the caller may learn the names of what others hold here: reactions, the census and pins. They belong to whoever
+    /// may read the whole database.
+    fn may_learn_names(&self) -> bool {
+        held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ReaderScope::Unrestricted
+    }
+
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
     /// the restorable floor in force after it, and what clamped it.
     async fn raise_floor_bound(&self, change: Change, requested: Version) -> WriteOutcome<proto::RaisedFloor> {
@@ -1593,7 +1597,10 @@ impl WriteCall {
                 position: Some(raise.floor.position),
                 time_micros: raise.floor.time_micros,
             }),
-            clamp: raise.clamp.map(|clamp| proto::FloorClamp { holder: holder(clamp.holder) as i32, at: clamp.at }),
+            clamp: raise.clamp.map(|clamp| proto::FloorClamp {
+                holder: holder(clamp.holder) as i32, at: clamp.at,
+                pins: raise.pins.filter(|_| self.may_learn_names()).map(proto::HoldingPins::from),
+            }),
             seal: bytes::Bytes::new(),
         };
         if let Some(capability) = self.principal.capability() {
@@ -1798,7 +1805,7 @@ impl WriteCall {
 
     /// The bound database's pin register: each class's budget and its live members at a fresh keeper witness, and each
     /// quota account the caller names, scoped to its principal as its pins' accounts are, so it reads only its own.
-    /// It names no other holder: what another principal's pins hold stays with that holder.
+    /// It names no other holder but the pin that keeps the oldest history, and that one only to a caller who may learn it.
     /// `named` are `accounts` as the caller sent them, which the pool statement binds.
     pub(crate) async fn pin_register(
         &self, accounts: Vec<rtdb_adapter_api::typed::FeedPinAccount>, named: &[proto::PinAccount],
@@ -1809,7 +1816,8 @@ impl WriteCall {
             account: scoped_pin_account(&principal, &account),
             holder: account.holder,
         }).collect();
-        let (register, read_at) = self.lifecycle().pin_register(&asked, &self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        let (mut register, read_at) = self.lifecycle().pin_register(&asked, &self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        if !self.may_learn_names() { register.holding = None; }
         let register = proto::PinRegister::from(register);
         let mut evidence = self.answer_evidence(read_at).await?;
         pool_statement(&self.principal, |origin, signer| {

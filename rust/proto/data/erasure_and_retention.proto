@@ -819,6 +819,18 @@ enum FloorHolder {
   FLOOR_HOLDER_TIE_GROUP = 7;
 }
 
+// The live history pins that keep history from being given up.
+message HoldingPins {
+  // The register's name of the pin that keeps the oldest history. The name of
+  // a client's pin is a digest of its principal and its pin id.
+  string name = 1;
+  // The system time from which that pin holds, and its expiry. Required.
+  optional sint64 time_micros = 2;
+  optional sint64 expires_micros = 3;
+  // How many pins hold, this one included. Required, at least 1.
+  optional uint32 pins = 4;
+}
+
 // What held a raise below the cut it asked for.
 message FloorClamp {
   FloorHolder holder = 1;
@@ -826,6 +838,10 @@ message FloorClamp {
   uint64 at = 2;
   reserved 3;
   reserved "shard";
+  // With HOLD, the pins that hold below the cut asked for. Absent for a caller
+  // who may not read every row of the database, and where no pin is the clamp
+  // but a reaction lane.
+  HoldingPins pins = 4;
 }
 
 message RaisedFloor {

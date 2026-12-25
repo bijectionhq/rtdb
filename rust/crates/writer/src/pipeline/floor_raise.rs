@@ -6,6 +6,7 @@ use rtdb_fold_persisted::{
     durable_roots::retained::RegisteredRetainedRoot, persisted::{first_surviving_version_at_or_after, retention_version_at},
     sections::HistoryFloorRaised,
 };
+use rtdb_history::history_pin::{HistoryPinState, HoldingPins};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
 use rtdb_lineage::lineage;
@@ -37,6 +38,10 @@ impl WriterCore {
                 .with_remedy(Remedy::CutPastHead { greatest: Some(head.cut().basis.position()) }));
         }
         let clamp = self.floor_clamp(&head).await?.filter(|clamp| clamp.at < requested);
+        let pins = match clamp {
+            Some(FloorClamp { holder: FloorHolder::Hold, at }) => self.pins_that_clamp(&head, at, requested).await?,
+            _ => None,
+        };
         let raised_to = raise_end(requested, clamp.map(|clamp| clamp.at));
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         if needs_record(raised_to, in_force, head.meta.raised_floor().map(|raised| raised.position)) {
@@ -47,7 +52,7 @@ impl WriterCore {
         }
         // The raise is recorded, here or earlier. A later writer or a repeat finishes it, so an error does not undo it.
         let floor = self.finish_ordered_raise(writer_epoch, raised_to).await.map_err(Anomaly::with_prior_use_unknown)?;
-        Ok(FloorRaise { requested, raised_to, floor, clamp })
+        Ok(FloorRaise { requested, raised_to, floor, clamp, pins })
     }
 
     /// Puts the recorded raise to `raised_to` in force and ends what it passed. Returns the floor in force.
@@ -151,11 +156,7 @@ impl WriterCore {
             hold(FloorHolder::Hold, after.0);
         }
         for (_, pin) in head.meta.live_pins(None) {
-            let at = match pin.after {
-                Some(after) => after,
-                None => retention_version_at(head, &self.buffers, pin.time).await?.0,
-            };
-            hold(FloorHolder::Hold, at);
+            hold(FloorHolder::Hold, self.held_at(head, pin).await?);
         }
         if let Some(floor) = head.meta.live_scoped_hold_floor(None) {
             hold(FloorHolder::ScopedHold, retention_version_at(head, &self.buffers, floor).await?.0);
@@ -174,5 +175,24 @@ impl WriterCore {
             hold(FloorHolder::ForkBirth, at);
         }
         Ok(lowest)
+    }
+
+    /// The version that a live pin keeps readable.
+    async fn held_at(&self, head: &HeadState, pin: HistoryPinState) -> Result<u64> {
+        Ok(match pin.after {
+            Some(after) => after,
+            None => retention_version_at(head, &self.buffers, pin.time).await?.0,
+        })
+    }
+
+    /// The live pins that hold below `requested`, if one of them holds at `clamp`, where the raise ended.
+    async fn pins_that_clamp(&self, head: &HeadState, clamp: u64, requested: u64) -> Result<Option<HoldingPins>> {
+        let mut below = Vec::new();
+        for (name, pin) in head.meta.live_pins(None) {
+            let at = self.held_at(head, pin).await?;
+            if at < requested { below.push((at, name, pin)); }
+        }
+        if !below.iter().any(|(at, ..)| *at == clamp) { return Ok(None); }
+        Ok(HoldingPins::of(below))
     }
 }

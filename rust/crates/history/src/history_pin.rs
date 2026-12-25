@@ -286,6 +286,65 @@ pub struct PinRegister {
     pub occupancy: PinOccupancy,
     /// One reading per account asked, in the order asked.
     pub accounts: Vec<PinAccountOccupancy>,
+    /// The live pins, `None` where there is none. An operator finds a forgotten one here. The name belongs to its holder, so
+    /// whoever answers a caller leaves this out unless the caller may read the whole database.
+    pub holding: Option<HoldingPins>,
+}
+
+/// The pins that keep history: how many, and which of them keeps the oldest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HoldingPins {
+    /// The register's name of the pin ([`feed_pin_name`] for a client's).
+    pub name: String,
+    pub time: Timestamp,
+    pub expires: Timestamp,
+    pub pins: usize,
+}
+
+impl HoldingPins {
+    /// Reads `pins`, each with the version that it keeps readable. Where that is not known it is the same for all, and the
+    /// time decides.
+    pub fn of<'a>(pins: impl IntoIterator<Item = (u64, &'a String, HistoryPinState)>) -> Option<Self> {
+        let pins: Vec<_> = pins.into_iter().collect();
+        let places: Vec<_> = pins.iter().map(|(at, _, pin)| (*at, pin.time)).collect();
+        let (_, name, pin) = pins.get(first_to_hold(&places)?)?;
+        Some(Self { name: (*name).clone(), time: pin.time, expires: pin.expires, pins: pins.len() })
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A pin at `one` keeps history at least as old as one at `other`.
+pub open spec fn holds_no_less(one: (u64, Timestamp), other: (u64, Timestamp)) -> bool {
+    one.0 < other.0 || (one.0 == other.0 && one.1.0 <= other.1.0)
+}
+
+}
+
+/// Which of the pins keeps the oldest history: the lowest version, and at one version the earliest time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> places@.len() == 0,
+    out matches Some(first) ==> first < places@.len()
+        && forall|i: int| 0 <= i < places@.len() ==> holds_no_less(places@[first as int], #[trigger] places@[i]),
+))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+fn first_to_hold(places: &[(u64, Timestamp)]) -> Option<usize> {
+    if places.is_empty() { return None; }
+    let mut first = 0;
+    let mut next = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            first < next <= places@.len(),
+            forall|i: int| 0 <= i < next ==> holds_no_less(places@[first as int], #[trigger] places@[i]),
+        decreases places@.len() - next,
+    ))]
+    while next < places.len() {
+        let (held, one) = (places[first], places[next]);
+        if one.0 < held.0 || (one.0 == held.0 && one.1.0 < held.1.0) { first = next; }
+        next += 1;
+    }
+    Some(first)
 }
 
 /// A quota account an operator's register read asks about: the holder's own name for it (as its pins name it, before
@@ -319,7 +378,8 @@ impl PinRegister {
             quota: asked.account.quota,
             live: account_charge(asked.account, None, pins.clone(), witnessed),
         }).collect();
-        Self { limits, occupancy, accounts }
+        let holding = HoldingPins::of(pins.into_iter().filter(|(_, pin)| pin.holds(witnessed)).map(|(name, pin)| (0, name, *pin)));
+        Self { limits, occupancy, accounts, holding }
     }
 
     /// The slots of `class` a new key can still take.
@@ -1429,11 +1489,23 @@ mod tests {
 
         let both = BTreeMap::from([(String::from("census"), read), (String::from("version"), durable)]);
         assert_eq!(PinOccupancy::of(both.values(), None), PinOccupancy { read: 1, durable: 1, system: 0 });
-        let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(both.values(), None), accounts: Vec::new() };
+        let register = PinRegister { limits: DEFAULT_PIN_LIMITS, occupancy: PinOccupancy::of(both.values(), None), accounts: Vec::new(), holding: None };
         assert_eq!((register.free(PinClass::Read), register.free(PinClass::Durable), register.free(PinClass::System)),
             (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1, DEFAULT_PIN_LIMITS.system));
-        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 }, accounts: Vec::new() }.free(PinClass::Durable), 0);
+        assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 }, accounts: Vec::new(), holding: None }.free(PinClass::Durable), 0);
         assert_eq!(PinOccupancy::of(both.values(), at_least(Timestamp(100))), PinOccupancy::default());
+    }
+
+    #[test]
+    fn the_register_names_the_oldest_live_pin_and_counts_them_all() {
+        let pin = |time, expires| HistoryPinState { time: Timestamp(time), expires: Timestamp(expires), at: Some(3), after: None, cursor_started: None, class: PinClass::Read, settling: None, account: None };
+        let pins = BTreeMap::from([(String::from("a"), pin(30, 200)), (String::from("b"), pin(10, 100)), (String::from("c"), pin(20, 200))]);
+        let holding = |witnessed| PinRegister::read(DEFAULT_PIN_LIMITS, &pins, &[], witnessed).holding;
+        assert_eq!(holding(None), Some(HoldingPins { name: "b".into(), time: Timestamp(10), expires: Timestamp(100), pins: 3 }));
+        assert_eq!(holding(at_least(Timestamp(100))), Some(HoldingPins { name: "c".into(), time: Timestamp(20), expires: Timestamp(200), pins: 2 }), "a lapsed pin holds nothing");
+        assert_eq!(holding(at_least(Timestamp(200))), None);
+        let one = pin(10, 100);
+        assert_eq!(HoldingPins::of([(7, &String::from("late"), one), (5, &String::from("low"), pin(40, 100))]).unwrap().name, "low", "the version decides before the time");
     }
 
     #[test]

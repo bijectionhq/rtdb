@@ -3524,7 +3524,8 @@
         "rtdb_history::writer_evidence::path::VerifiedSeal::opens_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
         "rtdb_history::writer_evidence::path::VerifiedSeal::seal": "rust/crates/history/src/writer_evidence/path.rs",
         "rtdb_history::writer_evidence::path::VerifiedSeal::segment_id": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::admits_replay": "rust/crates/history/src/writer_evidence/path.rs"
+        "rtdb_history::writer_evidence::path::admits_replay": "rust/crates/history/src/writer_evidence/path.rs",
+        "rtdb_history::history_pin::first_to_hold": "rust/crates/history/src/history_pin.rs"
       },
       "areas_only": [
         "rust/crates/history/src/frame_header/opening.rs",
@@ -4150,6 +4151,12 @@
           "file": "rust/crates/history/src/history_pin.rs",
           "find": " && left.fence.0 == right.fence.0",
           "replace": ""
+        },
+        "the_youngest_pin_is_named": {
+          "function": "rtdb_history::history_pin::first_to_hold",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "(one.0 == held.0 && one.1.0 < held.1.0) { first = next; }",
+          "replace": "(one.0 == held.0 && one.1.0 > held.1.0) { first = next; }"
         }
       }
     },

@@ -822,6 +822,10 @@ message PinRegister {
   repeated PinRegisterClass classes = 1;
   // Exactly one entry per account the request named, in request order.
   repeated PinRegisterAccount accounts = 2;
+  // The live pins and which of them keeps the oldest history. Absent where
+  // there is none, and for a caller who may not read every row of the
+  // database: such a caller learns no pin of another holder but by the counts.
+  HoldingPins holding = 3;
 }
 
 message ReadPinRegisterReply {

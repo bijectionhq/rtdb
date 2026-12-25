@@ -1,5 +1,6 @@
 //! The requested and committed history floor and the hold that clamped it.
 
+use rtdb_history::history_pin::HoldingPins;
 use rtdb_log::restorable_floor::RestorableFloor;
 
 /// What kept a raise below the cut it asked for: the floor never passes a cut something still reads.
@@ -25,7 +26,7 @@ pub struct FloorClamp {
 }
 
 /// What a raise left in force.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FloorRaise {
     /// The cut the raise asked for.
     pub requested: u64,
@@ -36,4 +37,6 @@ pub struct FloorRaise {
     pub floor: RestorableFloor,
     /// What held the raise below `requested`, if anything did.
     pub clamp: Option<FloorClamp>,
+    /// The pins that hold below `requested`, where one of them is what clamped the raise. `None` where only a reaction lane is.
+    pub pins: Option<HoldingPins>,
 }

@@ -234,6 +234,9 @@ pub(crate) fn raised_floor(request: DecodedRaiseFloor, raised: &proto::RaisedFlo
     answer(raised.clamp.as_ref().is_none_or(|clamp| {
         proto::FloorHolder::try_from(clamp.holder).is_ok_and(|holder| holder != proto::FloorHolder::Unspecified)
     }), "a clamp names no holder")?;
+    answer(raised.clamp.as_ref().and_then(|clamp| clamp.pins.as_ref().map(|pins| (clamp.holder, pins))).is_none_or(|(holder, pins)| {
+        holder == proto::FloorHolder::Hold as i32 && rtdb_history::history_pin::HoldingPins::try_from(pins).is_ok()
+    }), "a clamp names pins that do not hold it")?;
     answer(raised.floor.as_ref().is_some_and(|floor| floor.database_id.as_ref() == request.database.0),
         "a raise did not name the database's floor in force")
 }

@@ -681,6 +681,7 @@ entity RaisedFloor {
     -- A live history pin without a cursor, a live scoped hold and a pinned read hold the version selected by the surviving time map.
     -- A time-based hold strictly inside a refused AsOf interval holds the restore cap the refusal identifies.
     -- A linked fork child holds its birth cut.
+    -- A raise that a pin clamps names the pin that keeps the oldest history, its time and expiry, and how many pins hold below the requested cut, to a caller who may read the whole database. Any other caller learns only that a pin holds.
     -- A disposed, unlinked child holds nothing.
     -- No ordered raise passes the fence of a standing suspension. The writer refuses every raise while the database is suspended, so the caller resumes it first.
     -- The answer names the holder that clamped it.
@@ -985,7 +986,9 @@ rule ReadPinRegister {
     -- It also reports each quota account the reader names (owner decision 5, Phase 21): the holder's name, the quota asked, and the account's live keys, the account_charge a new pin of that account is judged against when no request hands one over, at the same witness and in the order named.
     -- A hosted reader names its accounts as its pins name them, scoped to its own principal (PinAccount::of over principal and holder), so it reads only its own accounts.
     -- Each reading is a Budget reading (Logkeeper Budget.classes for the classes, Budget.slots quota for an account): a budget and the charged count held against it; while a handover is unsettled a live count may exceed its budget by the unsettled handovers (PinRegisterBudget).
-    -- It changes nothing, takes no slot and names no other holder, so it discloses nothing about any other principal's pin but the count of its class.
+    -- It names the live pin that keeps the oldest history, with its time and its expiry, and says how many live pins there are.
+    -- Only a caller who may read the whole database is told that name. To any other it discloses nothing about another principal's pin but the count of its class.
+    -- It changes nothing and takes no slot.
     -- The durable fold (DbHead::pin_register), the hosted data verb ReadPinRegister and the embedded data plane (pin_register) answer with the same PinRegister value (history_pin::PinRegister::read).
     -- A caller never counts the register's members itself.
     -- The hosted answer names the cut it was counted at with the writer's signed cut, and the pool signer states the register, the accounts asked and that cut together.

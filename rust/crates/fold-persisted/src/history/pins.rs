@@ -583,7 +583,9 @@ mod tests {
         for read in 0..budget.read as u64 {
             meta = classed(&meta, 200 + read, &format!("census-{read}"), PinClass::Read)?;
         }
-        assert_eq!(meta.pin_register(&[], None), PinRegister { limits: budget, occupancy: PinOccupancy { read: budget.read, durable: budget.durable, system: 0 }, accounts: Vec::new() });
+        let register = meta.pin_register(&[], None);
+        assert_eq!(register.holding.as_ref().map(|holding| holding.pins), Some(budget.durable + budget.read));
+        assert_eq!(register.clone(), PinRegister { limits: budget, occupancy: PinOccupancy { read: budget.read, durable: budget.durable, system: 0 }, accounts: Vec::new(), holding: register.holding.clone() });
         let full = classed(&meta, 300, "census-overflow", PinClass::Read).unwrap_err();
         assert_eq!(refused_class(&full), Some(PinClass::Read), "only the read class's own members refuse a read hold");
         let freed = release(&meta, "version-0")?;

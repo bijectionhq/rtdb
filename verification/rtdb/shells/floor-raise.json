@@ -49,7 +49,7 @@
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
       "require": {
-        "a live history pin clamps the raise at its cursor or surviving held version": "for \\(_, pin\\) in head\\.meta\\.live_pins\\(None\\) \\{\\s*let at = match pin\\.after \\{\\s*Some\\(after\\) => after,\\s*None => retention_version_at\\(head, &self\\.buffers, pin\\.time\\)\\.await\\?\\.0,\\s*\\};\\s*hold\\(FloorHolder::Hold, at\\);",
+        "a live history pin clamps the raise at its cursor or surviving held version": "for \\(_, pin\\) in head\\.meta\\.live_pins\\(None\\) \\{\\s*hold\\(FloorHolder::Hold, self\\.held_at\\(head, pin\\)\\.await\\?\\);[\\s\\S]*?async fn held_at\\(&self, head: &HeadState, pin: HistoryPinState\\) -> Result<u64> \\{\\s*Ok\\(match pin\\.after \\{\\s*Some\\(after\\) => after,\\s*None => retention_version_at\\(head, &self\\.buffers, pin\\.time\\)\\.await\\?\\.0,\\s*\\}\\)",
         "a scoped hold clamps the raise at its surviving held version": "if let Some\\(floor\\) = head\\.meta\\.live_scoped_hold_floor\\(None\\) \\{\\s*hold\\(FloorHolder::ScopedHold, retention_version_at\\(head, &self\\.buffers, floor\\)\\.await\\?\\.0\\);",
         "a pinned read clamps the raise at its surviving held version": "if let Some\\(time\\) = pinned_floor_time \\{\\s*hold\\(FloorHolder::PinnedCut, retention_version_at\\(head, &self\\.buffers, time\\)\\.await\\?\\.0\\);"
       }

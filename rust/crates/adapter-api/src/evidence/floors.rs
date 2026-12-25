@@ -188,6 +188,8 @@ pub fn raised_floor_digest(database_id: &[u8], raised: &proto::RaisedFloor) -> [
     if let Some(clamp) = &raised.clamp {
         hash.update(clamp.holder.to_be_bytes());
         hash.update(clamp.at.to_be_bytes());
+        put_present(&mut hash, clamp.pins.is_some());
+        if let Some(pins) = &clamp.pins { put_bytes(&mut hash, &prost::Message::encode_to_vec(pins)); }
     }
     hash.finalize().into()
 }
@@ -361,7 +363,7 @@ mod tests {
             requested: 40,
             raised_to: 30,
             floor: cut(30),
-            clamp: Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 30 }),
+            clamp: Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 30, pins: None }),
             seal: Bytes::new(),
         }
     }
@@ -380,7 +382,8 @@ mod tests {
         assert_ne!(base, changed(|raised| raised.raised_to = 29));
         assert_ne!(base, changed(|raised| raised.floor = cut(31)));
         assert_ne!(base, changed(|raised| raised.clamp = None));
-        assert_ne!(base, changed(|raised| raised.clamp = Some(proto::FloorClamp { holder: proto::FloorHolder::ForkBirth as i32, at: 30 })));
+        assert_ne!(base, changed(|raised| raised.clamp = Some(proto::FloorClamp { holder: proto::FloorHolder::ForkBirth as i32, at: 30, pins: None })));
+        assert_ne!(base, changed(|raised| raised.clamp.as_mut().unwrap().pins = Some(proto::HoldingPins { name: "feed".into(), ..Default::default() })));
         assert_eq!(base, changed(|raised| raised.seal = Bytes::from_static(b"x")));
 
         let signer = PoolSigner::new(1, &[7; 32]);
@@ -398,12 +401,12 @@ mod tests {
         let signer = PoolSigner::new(1, &[7; 32]);
         let mut receipt = raised();
         receipt.clamp = Some(proto::FloorClamp {
-            holder: proto::FloorHolder::Hold as i32, at: receipt.raised_to,
+            holder: proto::FloorHolder::Hold as i32, at: receipt.raised_to, pins: None,
         });
         seal_raise(&mut receipt, &database, "cell", "pool", &signer).unwrap();
         assert!(verify_raise(&receipt, &database, &signer.slot()).is_ok());
         receipt.clamp = Some(proto::FloorClamp {
-            holder: proto::FloorHolder::TieGroup as i32, at: receipt.raised_to,
+            holder: proto::FloorHolder::TieGroup as i32, at: receipt.raised_to, pins: None,
         });
         assert!(verify_raise(&receipt, &database, &signer.slot()).is_err());
         seal_raise(&mut receipt, &database, "cell", "pool", &signer).unwrap();

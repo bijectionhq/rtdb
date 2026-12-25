@@ -4482,16 +4482,20 @@ async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_of
     use proto::raise_floor_reply::Outcome;
     let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: Some(9), ..Default::default() };
     let decoded = DecodedRaiseFloor::try_from(&request).unwrap();
-    let hold = Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 5 });
+    let pins = proto::HoldingPins { name: "feed".into(), time_micros: Some(3), expires_micros: Some(8), pins: Some(2) };
+    let hold = Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 5, pins: Some(pins.clone()) });
+    let answer = raised(9, 5, hold.clone());
 
     let reply = verbs::raise_floor(BOUND, decoded, |requested| async move {
         assert_eq!(requested, Version(9));
-        Ok(raised(9, 5, hold))
+        Ok(answer)
     }).await.unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Raised(ref answer)) if answer.clamp == hold));
 
     for wrong in [raised(10, 10, None), raised(9, 10, None), raised(9, 5, None), raised(9, 4, hold),
-                  raised(9, 5, Some(proto::FloorClamp { holder: proto::FloorHolder::Unspecified as i32, at: 5 }))] {
+                  raised(9, 5, Some(proto::FloorClamp { holder: proto::FloorHolder::ForkBirth as i32, at: 5, pins: Some(pins) })),
+                  raised(9, 5, Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 5, pins: Some(proto::HoldingPins::default()) })),
+                  raised(9, 5, Some(proto::FloorClamp { holder: proto::FloorHolder::Unspecified as i32, at: 5, pins: None }))] {
         assert!(verbs::raise_floor(BOUND, decoded, |_| async move { Ok(wrong) }).await.is_err());
     }
     let other = proto::RaiseFloorRequest { database_id: Bytes::from_static(&[3; 16]), ..request };
@@ -4694,6 +4698,7 @@ async fn read_pin_register_answers_the_bound_register_and_refuses_another_databa
         occupancy: PinOccupancy { read: 1, durable: 192, system: 2 },
         accounts: accounts.into_iter().map(|account| PinAccountOccupancy { holder: account.holder, quota: account.quota, live: 1 })
             .collect(),
+        holding: None,
     }), evidence.clone());
     let orders = proto::PinAccount { holder: Bytes::from_static(b"orders"), quota: Some(4) };
     let bound = proto::ReadPinRegisterRequest {
