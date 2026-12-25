@@ -280,16 +280,16 @@ impl Node {
     }
 
     /// Opens a statement over a cell-admitted read with its existing row authority, the wire
-    /// request's budget and the node's execution services. `user` is the account that the request was admitted as.
+    /// request's budget and the node's execution services, for the account of `principal`, which the request was admitted as.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_cell_statement(
         &self, database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>,
-        clock: Timestamp, user: Option<&str>, reader_scope: ReaderScope, cpu: Option<&ReadCpuAllowance>,
+        clock: Timestamp, principal: &Principal, reader_scope: ReaderScope, cpu: Option<&ReadCpuAllowance>,
         cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
         let snapshot = crate::admitted_snapshot(read, storage).await?;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
-        let settings = ReadSettings::at(clock, "UTC", rtdb_query::Asker::in_public(user), reader_scope, DeliveryGuard::Unguarded(Unguarded::Transport));
+        let settings = ReadSettings::at(clock, "UTC", rtdb_query::Asker::in_public(principal.user_id()), reader_scope, DeliveryGuard::Unguarded(Unguarded::Transport));
         QueryAdmission::new(
             catalog, self.query_host(), self.wire_observation(cpu), settings, memory,
             Default::default(), cancellation, self.run.query_owner(),
@@ -299,7 +299,7 @@ impl Node {
     /// Admits a cut-pinned read-only analytical statement over a [`rtdb_database::read_capture::StatelessAnalyticalReader`]
     /// with full statement settings (timezone, `SNAPSHOT_TIME`, `default_valid_time`, `scan_iid_range`), binding its
     /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit IFC `ReaderScope`. `delivery` judges
-    /// every batch before it leaves.
+    /// every batch before it leaves, and `principal` is the one that the read was opened for.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_analytical_statement(
         &self,
@@ -308,6 +308,7 @@ impl Node {
         read: HeldRead,
         delivery: Arc<crate::serving::ViewedQueryDelivery>,
         settings: crate::AnalyticalStatementSettings,
+        principal: &Principal,
         cpu: Option<&ReadCpuAllowance>,
         cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
@@ -315,7 +316,7 @@ impl Node {
         let mut read_settings = ReadSettings::at(
             settings.current_time,
             settings.timezone,
-            rtdb_query::Asker::new(settings.user.as_deref(), &settings.search_path),
+            rtdb_query::Asker::new(principal.user_id(), &settings.search_path),
             reader.reader_scope().clone(),
             DeliveryGuard::Judged(delivery),
         );

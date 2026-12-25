@@ -48,11 +48,11 @@ pub struct QueryBasis<C> {
 
 impl<C> QueryBasis<C> {
     /// What a statement reads under: its observed clock, time zone and search path, `SNAPSHOT_TIME` cap and
-    /// admitted scope, and `user`, the account of the principal that it was admitted for.
-    pub fn read_settings<V>(&self, user: Option<&str>, reader_scope: V, delivery_guard: Arc<dyn rtdb_query::QueryDeliveryGuard>) -> rtdb_query::ReadSettings<V> {
+    /// admitted scope, for the account of `principal`, which it was admitted for.
+    pub fn read_settings<V>(&self, principal: &rtdb_auth::Principal, reader_scope: V, delivery_guard: Arc<dyn rtdb_query::QueryDeliveryGuard>) -> rtdb_query::ReadSettings<V> {
         rtdb_query::ReadSettings {
             system_time_cap: self.snapshot_time,
-            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone(), rtdb_query::Asker::new(user, &self.search_path), reader_scope, rtdb_query::DeliveryGuard::Judged(delivery_guard))
+            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone(), rtdb_query::Asker::new(principal.user_id(), &self.search_path), reader_scope, rtdb_query::DeliveryGuard::Judged(delivery_guard))
         }
     }
 

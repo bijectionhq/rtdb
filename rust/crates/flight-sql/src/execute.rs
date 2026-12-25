@@ -338,7 +338,6 @@ impl Service {
         let settings = AnalyticalStatementSettings {
             current_time,
             timezone,
-            user: call.session.caller.principal.user_id().map(str::to_owned),
             search_path,
             snapshot_time,
             default_valid_time: valid_at,
@@ -354,6 +353,7 @@ impl Service {
                 opened.read.clone(),
                 Arc::clone(&opened.delivery),
                 settings,
+                &call.session.caller.principal,
                 None,
                 cancellation,
             )

@@ -2994,7 +2994,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
             None, node.now(),
         ).await.unwrap();
         let context = node.admit_cell_statement(
-            "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), caller.principal.user_id(), view.reader_scope,
+            "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), &caller.principal, view.reader_scope,
             None, &cancel,
         ).await.unwrap();
         let statement = context.binding().prepare(rtdb_session::StatementOptions::in_public(), "SELECT 1::BIGINT FROM protected_rows", None).unwrap();

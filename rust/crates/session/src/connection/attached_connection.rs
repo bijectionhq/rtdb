@@ -209,11 +209,11 @@ impl Node {
                 _ => None,
             };
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
-                let settings = basis.read_settings(principal.user_id(), principal.decision_visibility(database), guard);
+                let settings = basis.read_settings(principal, principal.decision_visibility(database), guard);
                 self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
                     .map(QueryAdmission::for_decisions)
             } else {
-                let settings = basis.read_settings(principal.user_id(), authority.reader_scope().clone(), guard);
+                let settings = basis.read_settings(principal, authority.reader_scope().clone(), guard);
                 let settings = ReadSettings { snapshot_token, ..settings };
                 self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
             }

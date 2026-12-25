@@ -18,8 +18,6 @@ use slice_step::id_slices;
 pub struct AnalyticalStatementSettings {
     pub current_time: rtdb_value::instant_text::Instant,
     pub timezone: String,
-    /// The account that the caller was admitted as.
-    pub user: Option<String>,
     pub search_path: Vec<String>,
     pub snapshot_time: Option<rtdb_value::timestamp::Timestamp>,
     pub default_valid_time: Option<rtdb_value::timestamp::Timestamp>,

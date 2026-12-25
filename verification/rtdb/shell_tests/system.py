@@ -319,8 +319,11 @@ class SystemShellTests(ShellCase):
             ("queries-filter", "held wire statements compare the admitted database before catalog opening",
              "if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }", ""),
             ("queries-filter", "plain attached queries use the authorized scope",
-             "let settings = basis.read_settings(principal.user_id(), authority.reader_scope().clone(), guard);",
-             "let settings = basis.read_settings(principal.user_id(), principal.reader_scope(database), guard);"),
+             "let settings = basis.read_settings(principal, authority.reader_scope().clone(), guard);",
+             "let settings = basis.read_settings(principal, principal.reader_scope(database), guard);"),
+            ("queries-filter", "a transaction is resolved for the account of the principal that sends it",
+             "let namespace = principal.receipt_namespace().into_bytes();\n        options.user = principal.user_id().map(str::to_owned);",
+             "let namespace = principal.receipt_namespace().into_bytes();"),
             ("queries-filter", "a plain query filters a hidden winning version",
              "Self::Query(scope) => Ok(scope.for_table(governed).admits(label)),",
              "Self::Query(_) => Ok(true),"),
@@ -357,8 +360,8 @@ class SystemShellTests(ShellCase):
             ("decisions-refuse", "a native count is cleared before it counts",
              "visibility.clear(rows.meta().visibility(&range.table).is_some(), DecisionSupport::Open)?;", ""),
             ("decisions-refuse", "a SQL read recorded in an OCC claim uses decision visibility",
-             "let settings = basis.read_settings(principal.user_id(), principal.decision_visibility(database), guard);",
-             "let settings = basis.read_settings(principal.user_id(), principal.reader_scope(database).for_decision(), guard);"),
+             "let settings = basis.read_settings(principal, principal.decision_visibility(database), guard);",
+             "let settings = basis.read_settings(principal, principal.reader_scope(database).for_decision(), guard);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
