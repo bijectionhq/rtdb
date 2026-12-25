@@ -571,10 +571,11 @@ fn dimensions(geometry: &crate::Geometry) -> (bool, bool, bool) {
 use crate::overlay::construct;
 
 /// The topological boundary of an admitted value, and the rounding it
-/// reports. Points have none; a line's is its ends of odd degree (OGC's mod
-/// 2 rule); areas' is the exposed boundary of their union, cut where edges
-/// cross (each crossing rounded to binary64) and joined into lines. A cut
-/// along the antimeridian is interior and no part of it.
+/// reports. Points have none; a line's is the points that an odd number of
+/// its directions leave, however often a piece is written; areas' is the
+/// exposed boundary of their union, cut where edges cross (each crossing
+/// rounded to binary64) and joined into lines. A cut along the antimeridian
+/// is interior and no part of it.
 fn boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut GeometryWork) -> Result<(crate::Geometry, f64, Created), GeometryRefusal> {
     let mut created = Created::default();
     let empty = || serde_json::json!({ "type": "GeometryCollection", "geometries": [] });
@@ -582,20 +583,7 @@ fn boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut Geomet
     let value = match dimensions(geometry) {
         (_, false, false) => (empty(), 0.0),
         (false, true, false) => {
-            let mut degree: Vec<([u64; 3], Pos, usize)> = Vec::new();
-            for line in geometry.lines() {
-                work.charge(line.len())?;
-                let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
-                    continue;
-                };
-                for end in [first, last] {
-                    match degree.iter_mut().find(|(k, ..)| *k == key(end)) {
-                        Some(entry) => entry.2 += 1,
-                        None => degree.push((key(end), end, 1)),
-                    }
-                }
-            }
-            let ends: Vec<Pos> = degree.into_iter().filter(|(.., n)| n % 2 == 1).map(|(_, p, _)| p).collect();
+            let ends = crate::topology::relation::line_ends(geometry, work)?;
             if ends.is_empty() {
                 (empty(), 0.0)
             } else {

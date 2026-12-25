@@ -10183,3 +10183,4 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Read, not proved: that the rows of a live page stand in that order.
   Owes the areas `page_range` (2 new functions, 1 new control) and `row_heads` (2 new functions, 1 new control), and the build and tests of `rtdb-query-scan` (new: `the_next_row_is_the_first_of_a_later_id`).
 - fix(writer,cell): a history window or a census register that is recorded is never told as not applied, whatever fails behind it (`WriterCore::set_history_window`, `edit_census_register`, `LifecycleActs::on_writer_locked`). By reading. Owes the build and the tests of `rtdb-writer` and `rtdb-cell`.
+- fix(geometry): `relate` and the term `boundary` find the ends of lines at every vertex, by the exact location. Owes the build of `rtdb-geometry` and its wasm, and the tests `a_line_that_folds_back_ends_at_the_folds` and that of the realized boundaries in `generator_tests.rs`.

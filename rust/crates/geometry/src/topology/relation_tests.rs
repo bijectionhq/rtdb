@@ -398,3 +398,22 @@ fn a_line_through_a_crossing_meets_the_boundary_there() {
     let work = &mut GeometryWork::with_limits(100_000_000, 64 << 20);
     assert_eq!(matrix(&both, &line, work).unwrap(), "1020F1FF2");
 }
+
+/// A line that starts within itself and folds back at both sides ends at the folds. The matrix says so also against a shape that
+/// is far from it, a point on it and an empty one.
+#[test]
+fn a_line_that_folds_back_ends_at_the_folds() {
+    let folded = geometry(json!({"type":"LineString","coordinates":[[1,0],[2,0],[0,0],[1,0]]}));
+    let work = &mut GeometryWork::default();
+    assert_eq!(line_ends(&folded, work).unwrap(), [[2.0, 0.0], [0.0, 0.0]]);
+    for (other, expected) in [
+        (json!({"type":"Point","coordinates":[5,5]}), "FF1FF00F2"),
+        (json!({"type":"Point","coordinates":[1,0]}), "0F1FF0FF2"),
+        (json!({"type":"Point","coordinates":[2,0]}), "FF10F0FF2"),
+        (json!({"type":"MultiPoint","coordinates":[[2,0],[0,0]]}), "FF10FFFF2"),
+        (json!({"type":"GeometryCollection","geometries":[]}), "FF1FF0FF2"),
+        (json!({"type":"LineString","coordinates":[[0,0],[2,0]]}), "1FFF0FFF2"),
+    ] {
+        assert_eq!(matrix(&folded, &geometry(other.clone()), work).unwrap(), expected, "{other}");
+    }
+}

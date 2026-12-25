@@ -722,8 +722,8 @@ impl PreparedTopology {
     }
 
     /// The dimension of a value's boundary outside `covered` (a point set,
-    /// by frame vertex): 1 for areas that leave something out, 0 when some endpoint of odd degree of
-    /// its lines is uncovered, else none (-1).
+    /// by frame vertex): 1 for areas that leave something out, 0 when some end of its lines is
+    /// uncovered, else none (-1).
     fn boundary_dimension(
         &self,
         geometry: &Geometry,
@@ -736,34 +736,45 @@ impl PreparedTopology {
         if self.dimension < 1 {
             return Ok(-1);
         }
-        let mut ends = Vec::new();
-        line_ends(geometry, &mut ends);
-        work.charge(ends.len())?;
-        for end in ends {
-            let vertex = arcs::embed(&self.frame, end).map(f64::to_bits);
-            if covered.is_some_and(|set| set.contains(&vertex)) {
-                continue;
-            }
-            if self.locate(&self.vertex(end), work)? == 1 {
+        for vertex in self.line_vertices(geometry, work)? {
+            let covered = covered.is_some_and(|set| set.contains(&arcs::embed(&self.frame, vertex).map(f64::to_bits)));
+            if !covered && self.locate(&self.vertex(vertex), work)? == 1 {
                 return Ok(0);
             }
         }
         Ok(-1)
     }
+
+    /// The vertices of a value's lines in their order, each direction once, as it is written first. Every end is one of
+    /// them: an edge leaves a point within it both ways, so without a vertex the number of directions is even. A line that
+    /// folds back ends at the fold, and one that another line goes on along does not end there.
+    fn line_vertices(&self, geometry: &Geometry, work: &mut GeometryWork) -> Result<Vec<Pos>, GeometryRefusal> {
+        let lines = geometry.lines();
+        let count = lines.iter().map(|line| line.len()).sum::<usize>();
+        work.charge(count)?;
+        work.allocate(count.saturating_mul(80))?;
+        let mut seen = std::collections::BTreeSet::new();
+        Ok(lines
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|vertex| seen.insert(arcs::embed(&self.frame, *vertex).map(f64::to_bits)))
+            .collect())
+    }
 }
 
-/// The first and last positions of every line of a value.
-fn line_ends(geometry: &Geometry, ends: &mut Vec<Pos>) {
-    match (&geometry.coords, geometry.kind) {
-        (Coords::Collection(members), _) => members.iter().for_each(|member| line_ends(member, ends)),
-        (Coords::Points(line), Kind::LineString) => ends.extend(line.first().into_iter().chain(line.last())),
-        (Coords::Lines(lines), Kind::MultiLineString) => {
-            for line in lines {
-                ends.extend(line.first().into_iter().chain(line.last()));
+/// The ends of a value that is lines alone: the points that an odd number of directions leave along them.
+pub(crate) fn line_ends(geometry: &Geometry, work: &mut GeometryWork) -> Result<Vec<Pos>, GeometryRefusal> {
+    work.scoped(|work| {
+        let topology = PreparedTopology::new(geometry, work)?;
+        let mut ends = Vec::new();
+        for vertex in topology.line_vertices(geometry, work)? {
+            if topology.locate(&topology.vertex(vertex), work)? == 1 {
+                ends.push(vertex);
             }
-        },
-        _ => {},
-    }
+        }
+        Ok(ends)
+    })
 }
 
 pub(crate) fn evaluate(

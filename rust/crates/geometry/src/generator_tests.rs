@@ -94,6 +94,10 @@ fn realize_answers_values_unions_and_boundaries() {
     let line = json!({"type":"LineString","coordinates":[[0.,0.],[1.,1.],[2.,0.]]});
     let ends = realize(json!({"kind":"boundary","of":value(line)}), 0.0, "nearest");
     assert_eq!(ends["value"]["value"], json!({"type":"MultiPoint","coordinates":[[0,0],[2,0]]}));
+    // One line runs along the other: they end where the longer one does, and not where the shorter one stops on it.
+    let along = json!({"type":"MultiLineString","coordinates":[[[0.,0.],[1.,0.]],[[0.,0.],[2.,0.]]]});
+    let ends = realize(json!({"kind":"boundary","of":value(along)}), 0.0, "nearest");
+    assert_eq!(ends["value"]["value"], json!({"type":"MultiPoint","coordinates":[[0,0],[2,0]]}));
     // Two overlapping squares: their union's boundary crosses at rounded
     // points, reported, and held to the nearest side only.
     let overlap = json!({"kind":"boundary","of":{"kind":"union","left":value(square(0., 0.)),"right":value(square(0.5, 0.5))}});
