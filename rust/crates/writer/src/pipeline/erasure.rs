@@ -9,6 +9,7 @@ use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, ti
 use uuid::Uuid;
 
 use super::{AppendAuthority, HeadState, WriterCore};
+use crate::after_apply::AfterApply;
 use cover_step::{Arming, Job};
 use owed_run::{Ask, Refusal, Told};
 
@@ -1031,7 +1032,7 @@ impl ErasureView<'_> {
     /// the erase's recorded in-flight deadline less the delivery margin (`EraseInflight::require_acknowledged`). Refuses
     /// `rtdb/erase-acknowledged-late` otherwise, and on a retry past that instant too: the erase stands, unacknowledged.
     /// An erase that reached no version and closed no unit owes no entry and hides nothing, so it needs no check.
-    pub async fn require_acknowledgeable(&self, position: u64) -> Result<()> {
+    pub async fn require_acknowledgeable(&self, position: u64) -> AfterApply<()> {
         self.require_told(position).await?;
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         let Some(entry) = rtdb_erase_ledger::erase_ledger::written_entry(store, domain, database, position).await? else {
@@ -1040,7 +1041,7 @@ impl ErasureView<'_> {
         let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
         let now = time.witness_scope().await?;
         let inflight = entry.inflight()?;
-        inflight.require_acknowledged(entry.t_e, now.upper()).map_err(|refused| {
+        Ok(inflight.require_acknowledged(entry.t_e, now.upper()).map_err(|refused| {
             // An adapter submit answers this as an outcome and not as an error, so the incident is raised here.
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL, refused.code.name,
@@ -1051,7 +1052,7 @@ impl ErasureView<'_> {
                 Some(by) => refused.with_context("acknowledge-by", by.0.into()),
                 None => refused,
             }
-        })
+        })?)
     }
 
     /// The domain's masking marks. A process without them can publish no erase, so it commits none.
@@ -1143,12 +1144,12 @@ impl ErasureView<'_> {
     /// ended one raise the mark. A sealed segment and an End do not by themselves.
     /// An erase at or below the image this state was opened from is not asked: a root is published only over marked ones
     /// ([`Self::told_through`]). The birth root of a regional import is the exception, and regional import is closed.
-    pub(super) async fn require_told(&self, position: u64) -> Result<()> {
+    pub(super) async fn require_told(&self, position: u64) -> AfterApply<()> {
         let Some(owed) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else { return Ok(()) };
-        let told = self.told_mark(owed).await.map_err(Anomaly::with_prior_use_unknown)?;
+        let told = self.told_mark(owed).await?;
         if !decision::may_tell(told, Some(owed), position) {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_PENDING,
-                "The outcome under this key is not settled; repeat the request under the same key to settle it").with_prior_use_unknown());
+                "The outcome under this key is not settled; repeat the request under the same key to settle it").into());
         }
         Ok(())
     }

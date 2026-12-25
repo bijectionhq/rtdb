@@ -2991,6 +2991,8 @@ class TransactionShellTests(ShellCase):
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
              "self.handle.publish_publication(\n            admission, id, manifest, terminal, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,\n        )",
              "self.handle.publish_publication(\n            admission, id, manifest, None, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,\n        )"),
+            ("a cancelled write of the adapter keeps its outcome open",
+             "ok_or_else(|| interrupted().with_prior_use_unknown())?", "ok_or_else(interrupted)?"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -3093,6 +3095,10 @@ class TransactionShellTests(ShellCase):
              "let copies = closures.into_iter().collect();"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "staged-publication", "no write of the adapter is cancelled as one that was not applied",
+            "self.serve_keyed(cancellation, self.handle.abandon_publication(admission, id, manifest)).await",
+            ("cancellation.run_until_cancelled(self.handle.abandon_publication(admission, id, manifest)).await.ok_or_else(interrupted)?",))
 
     def test_scoped_erasure_removes_staged_unit_custody(self):
         shell = "staged-publication"

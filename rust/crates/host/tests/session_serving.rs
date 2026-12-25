@@ -122,6 +122,30 @@ async fn a_cancelled_write_leaves_its_key_unsettled() {
     assert_eq!(error.retry(), rtdb_value::error::Retry::ResolveFirst);
 }
 
+/// The writer may have the call when it is cancelled, and a Stage or an Abandon has no receipt that a later call compares.
+#[tokio::test]
+async fn a_cancelled_stage_or_abandon_is_not_told_as_not_applied() {
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+
+    let (cell, _clock, _writer, seat) = clocked_writer().await;
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let binding = driver.adapter_submit_writer().await.unwrap();
+    let id = PublicationId {
+        database: binding.db_log, principal: [4; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
+    };
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let staged = driver.adapter_stage_publication(
+        binding, None, id.clone(), PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None,
+        Part::new(vec![], vec![note_write(b"k", Some("one"))], None).unwrap(), DecisionVisibility::unrestricted(), &cancellation,
+    ).await.unwrap_err();
+    let abandoned = driver.adapter_abandon(binding, None, id, [0; 32], &cancellation).await.unwrap_err();
+    for error in [staged, abandoned] {
+        assert_eq!(error.code, rtdb_database::errors::REQUEST_CANCELLED);
+        assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+    }
+}
+
 #[tokio::test]
 async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer_head() {
     async fn titles(context: &Arc<QueryContext>, sql: &str) -> Vec<Value> {

@@ -13,7 +13,8 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Asked {
-    /// Its caller may ask again.
+    /// It decides no publication. Its loss is told as an unavailable writer, which does not say that the step was not applied:
+    /// a lost Stage or Abandon may stand.
     Step,
     /// It decides a publication.
     Publication,
@@ -76,7 +77,7 @@ impl<S> Queued<S> {
     pub(super) fn split(self) -> (S, Asked) { (self.submission, self.asked) }
 }
 
-/// The submission that `ask` makes of this caller's reply, for a request that its caller may ask again.
+/// The submission that `ask` makes of this caller's reply, for a request that decides no publication.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires call_requires(ask, (reply,)),
     ensures

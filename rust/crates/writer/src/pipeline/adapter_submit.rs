@@ -4,6 +4,7 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
+use crate::after_apply::AfterApply;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
@@ -209,7 +210,7 @@ impl WriteView<'_> {
     /// `receipt` with its own frame and that frame's inclusion proof under the original seal of the batch holding it
     /// ([`Self::adapter_exact_seal`]). A key whose answer was erased or undone has the frame at its position when the log or
     /// its archive still holds one ([`Self::erased_decision`]). No frame for any other answer that recorded none.
-    pub(super) async fn submit_seal(&self, receipt: Receipt) -> Result<(Receipt, Option<SealedFrame>)> {
+    pub(super) async fn submit_seal(&self, receipt: Receipt) -> AfterApply<(Receipt, Option<SealedFrame>)> {
         let seal = match &receipt.adapter {
             Some(adapter::Evidence::Unrecorded(adapter::Refusal::RetryUnverifiable { position })) =>
                 Box::pin(self.erased_decision(*position)).await,
@@ -239,15 +240,15 @@ impl WriteView<'_> {
 
     /// A caller-supplied receipt is a nomination. Only the durable Home row
     /// can select a frame, including after a checkpoint replaced the writer.
-    pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
+    pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt) -> AfterApply<Option<SealedFrame>> {
         if !opens_frame(receipt) { return Ok(None); }
         let stored = self.current_tx_status(&receipt.key, None).await?
-            .answer(&self.database.current_receipts().await?)?.map_err(Anomaly::with_prior_use_unknown)?;
+            .answer(&self.database.current_receipts().await?)??;
         if !stored.same_recorded_decision(receipt) {
-            return Err(super::missing_receipt());
+            return Err(super::missing_receipt().into());
         }
         if receipt.admission.is_some() && stored.admission != receipt.admission {
-            return Err(super::missing_receipt());
+            return Err(super::missing_receipt().into());
         }
         self.adapter_exact_seal(&stored).await
     }
@@ -260,10 +261,11 @@ impl WriteView<'_> {
     /// this retry: the archive keeps the frame until every receipt decided in its pack has passed its horizon
     /// (`Archive::evidence_bound`). `rtdb.adapter/cut-retired` therefore answers only a call that outlived the horizon of
     /// a receipt it had already read.
-    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
+    /// The receipt stands, so every failure here says that the write may have applied.
+    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> AfterApply<Option<SealedFrame>> {
         if !opens_frame(receipt) { return Ok(None); }
         let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
-        let at = self.cut_lsn(receipt.basis.version()).map_err(Anomaly::with_prior_use_unknown)?;
+        let at = self.cut_lsn(receipt.basis.version())?;
         let head = adapter::Head {
             cut: rtdb_value::coord::LogCut {
                 log: rtdb_value::coord::LogId::of(receipt.basis.database), through: receipt.basis.version(),
@@ -271,23 +273,22 @@ impl WriteView<'_> {
             time: Some(receipt.system_time),
         };
         if !receipt.adapter.as_ref().is_none_or(|answer| answer.matches_recorded_head(head)) {
-            return Err(super::missing_receipt());
+            return Err(super::missing_receipt().into());
         }
         let found = self.original_home_frame(receipt.basis, at, lookup, head.time).await;
         let seal = match found {
-            Ok(Some(frame)) => Some(self.commit_shown(frame).await.map_err(Anomaly::with_prior_use_unknown)?),
+            Ok(Some(frame)) => Some(self.commit_shown(frame).await?),
             missing => {
                 // Below the floor a missing frame is a collected one, whichever way the lookup noticed.
                 rtdb_fold_persisted::read::require_retained_cut(
                     self.database.require_prefix()?.transactions.head(),
                     rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
-                ).map_err(Anomaly::with_prior_use_unknown)?;
-                missing.map_err(Anomaly::with_prior_use_unknown)?
+                )?;
+                missing?
             }
         };
         if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {
-            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "No signature here shows this adapter submit's batch committed")
-                .with_prior_use_unknown());
+            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "No signature here shows this adapter submit's batch committed").into());
         }
         Ok(seal)
     }

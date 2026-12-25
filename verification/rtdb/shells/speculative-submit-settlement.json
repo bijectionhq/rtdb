@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal": "async fn resolve_serial_transaction\\([^)]*\\) -> Result<SerialReceipt> \\{\\s*let refreshed = if request\\.validates_only\\(\\) \\{ self\\.refresh\\(\\)\\.await \\} else \\{ self\\.refresh_for_write\\(\\)\\.await \\};\\s*refreshed\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, premises, None\\)\\.await\\? \\{\\s*return self\\.finish_transaction_replay\\(receipt\\)\\.await;",
+        "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal": "async fn resolve_serial_transaction\\([^)]*\\) -> Result<SerialReceipt> \\{\\s*let refreshed = if request\\.validates_only\\(\\) \\{ self\\.refresh\\(\\)\\.await \\} else \\{ self\\.refresh_for_write\\(\\)\\.await \\};\\s*refreshed\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, premises, None\\)\\.await\\? \\{\\s*return Ok\\(self\\.finish_transaction_replay\\(receipt\\)\\.await\\?\\);",
         "later epoch checks cannot share the wave predecessor": "if index != 0 && input\\.premises\\.epochs\\.is_some\\(\\) \\{ break; \\}",
         "the fresh typed order checks its serving scope": "TransactionOrder::Typed \\{ epoch, grant, scope, require_dedicated_turn \\} => \\{\\s*if let Some\\(scope\\) = scope \\{\\s*Box::pin\\(self\\.require_scope_in_pool\\(scope\\.epoch, scope\\.pool\\.as_deref\\(\\)\\)\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
       }

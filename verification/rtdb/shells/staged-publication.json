@@ -290,7 +290,11 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
+        "a cancelled write of the adapter keeps its outcome open": "async fn serve_keyed<T>\\([^\\n]*\\n\\s*cancellation\\.run_until_cancelled\\(write\\)\\.await\\.ok_or_else\\(\\|\\| interrupted\\(\\)\\.with_prior_use_unknown\\(\\)\\)\\?\\s*\\}",
         "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.serve_keyed\\(cancellation,\\s*self\\.handle\\.publish_publication\\(\\s*admission,\\s*id,\\s*manifest,\\s*terminal,\\s*within,\\s*visibility,\\s*turn,\\s*require_turn_support,\\s*custody_edep,\\s*write_admission,\\s*generation_lease,\\s*descendant_reader,\\s*\\)\\)\\.await"
+      },
+      "forbid": {
+        "no write of the adapter is cancelled as one that was not applied": "run_until_cancelled\\(\\s*self\\.handle\\.(?:adapter_submit_ordered|publish_publication|stage_publication|abandon_publication)\\("
       }
     },
     {

@@ -1528,8 +1528,8 @@ impl HostedDatabase {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, Default::default(), Default::default(), None, None, None, cancellation).await
     }
 
-    /// Runs a write under a retry key. A cancelled call, started or not, ends it without the writer's comparison of the
-    /// key's receipt, so prior use of the key stays unknown.
+    /// Runs a write of the adapter. The writer may have applied it when the call is cancelled, and nothing compared the
+    /// receipt of its key, so the outcome stays unknown.
     async fn serve_keyed<T>(&self, cancellation: &CancellationToken, write: impl Future<Output = Result<T>>) -> Result<T> {
         cancellation.run_until_cancelled(write).await.ok_or_else(|| interrupted().with_prior_use_unknown())?
     }
@@ -1563,8 +1563,7 @@ impl HostedDatabase {
         visibility: rtdb_value::labels::DecisionVisibility, cancellation: &CancellationToken,
     ) -> Result<rtdb_writer::publication::StagedPart> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request: None };
-        cancellation.run_until_cancelled(self.handle.stage_publication(admission, id, key, expected, part, visibility))
-            .await.ok_or_else(interrupted)?
+        self.serve_keyed(cancellation, self.handle.stage_publication(admission, id, key, expected, part, visibility)).await
     }
 
     pub async fn adapter_publish(
@@ -1591,8 +1590,7 @@ impl HostedDatabase {
         manifest: rtdb_value::hash::Digest, cancellation: &CancellationToken,
     ) -> Result<u64> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request: None };
-        cancellation.run_until_cancelled(self.handle.abandon_publication(admission, id, manifest))
-            .await.ok_or_else(interrupted)?
+        self.serve_keyed(cancellation, self.handle.abandon_publication(admission, id, manifest)).await
     }
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.

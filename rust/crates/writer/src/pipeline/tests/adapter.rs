@@ -6146,7 +6146,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     changed.system_time.0 += 1;
     let Some(Evidence::Applied { head, .. }) = &mut changed.adapter else { panic!("applied submit") };
     head.time = Some(changed.system_time);
-    assert!(writer.write_view().adapter_exact_seal(&changed).await.unwrap_err().prior_use_unknown());
+    assert!(Anomaly::from(writer.write_view().adapter_exact_seal(&changed).await.unwrap_err()).prior_use_unknown());
     let mut changed = applied.clone();
     let Some(Evidence::Applied { batch_digest, .. }) = &mut changed.adapter else { panic!("applied submit") };
     batch_digest[0] ^= 1;
@@ -6177,7 +6177,7 @@ async fn a_deposed_writer_reopens_no_frame_once_its_lease_lapses() {
 
     let _successor = cell.writer(DATABASE, 2).await;
     assert!(writer.seat.phase.serving().is_some(), "the writer has not learned of its successor");
-    let refused = writer.write_view().reopen_adapter_frame(&applied).await.unwrap_err();
+    let refused = Anomaly::from(writer.write_view().reopen_adapter_frame(&applied).await.unwrap_err());
     assert_eq!(refused.code.name, "rtdb/no-writer");
     assert!(refused.prior_use_unknown());
 }

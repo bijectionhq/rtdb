@@ -97,6 +97,7 @@ use rtdb_lineage::lineage::hold_fence::HoldGate;
 use rtdb_history::{SectionFamily, frame_header::FrameCoordinates};
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
+use crate::after_apply::AfterApply;
 use rtdb_log::segment_log::{AppendFailure, Claim};
 
 use rtdb_tx::log_entry::RecordLog;
@@ -296,7 +297,7 @@ impl Origin {
             return self.reply_sync(database, result);
         };
         let sealed = match result {
-            Ok(answer) => database.write_view().submit_seal(answer.into_receipt()).await,
+            Ok(answer) => database.write_view().submit_seal(answer.into_receipt()).await.map_err(Anomaly::from),
             Err(error) => Err(error),
         };
         Self::send_live(database, reply, sealed);
@@ -3449,14 +3450,20 @@ impl Writes<'_> {
         // Every erase finishes the one before it, and its own entry and mark come before the answer.
         if erases { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
         let read = self.database.missed_prefix();
-        let result = match Box::pin(self.apply_router_once(writer_epoch, planned, request, looked_up)).await {
-            Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
-            applied => applied,
+        let receipt = match Box::pin(self.apply_router_once(writer_epoch, planned, request, looked_up)).await {
+            Ok(receipt) => receipt,
+            Err(refused) => {
+                let refused = self.database.refused_after_miss(read, refused).await;
+                Box::pin(self.recover_after_failure()).await;
+                return Err(refused);
+            }
         };
-        if result.is_err() { Box::pin(self.recover_after_failure()).await; }
-        if erases && result.is_ok() { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
-        result
+        if erases { Box::pin(self.finish_applied_erase()).await?; }
+        Ok(receipt)
     }
+
+    /// Finishes the erase that this writer just applied. The erase stands whether that succeeds or not.
+    async fn finish_applied_erase(&mut self) -> AfterApply<()> { Ok(self.database.erasure_work().finish_owed_erasure().await?) }
 
     async fn require_router_purge(&self, erased_at: Version, model: rtdb_value::id::Iid) -> Result<()> {
         use rtdb_erase_ledger::erase_ledger;
@@ -3661,15 +3668,15 @@ impl Writes<'_> {
             .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
             .map(|(receipt, _)| receipt);
         let receipt = Recorded::at(applied, found).answer(&current)?.map_err(unread_status)?;
-        self.tell(receipt).await
+        Ok(self.tell(receipt).await?)
     }
 
     /// The receipt as a status may report it. One that names an erase waits until the erase reached its descendants: a
     /// writer that stopped between the commit and the mark left that undone.
-    async fn tell(&mut self, receipt: Receipt) -> Result<Receipt> {
+    async fn tell(&mut self, receipt: Receipt) -> AfterApply<Receipt> {
         if !self.database.write_view().tells_of_own_erase(&receipt) { return Ok(receipt); }
         if self.database.authority().is_ok() {
-            self.database.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+            self.database.erasure_work().finish_owed_erasure().await?;
         }
         self.database.erasure().require_told(receipt.basis.position()).await?;
         Ok(receipt)
@@ -4186,7 +4193,7 @@ impl WriteView<'_> {
         if self.tells_of_own_erase(&receipt)
             && let Err(pending) = self.database.erasure().require_told(receipt.basis.position()).await
         {
-            return pending.with_prior_use_unknown();
+            return pending.into();
         }
 
         let public = LabelScope::default();

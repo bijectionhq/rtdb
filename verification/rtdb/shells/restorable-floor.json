@@ -178,7 +178,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "a retry reads the original receipt position": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let found = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await;"
+        "a retry reads the original receipt position": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\) -> AfterApply<Option<SealedFrame>> \\{\\n\\s+if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let found = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await;"
       }
     },
     {

@@ -917,6 +917,8 @@ class ProtocolsShellTests(ShellCase):
             ("a local frame cannot be substituted for a retained Xact opening",
              "        if !opens_frame(receipt) { return Ok(None); }\n        let lookup",
              "        let lookup"),
+            ("a reply behind a recorded receipt fails only with an unknown outcome",
+             "-> AfterApply<(Receipt, Option<SealedFrame>)> {", "-> Result<(Receipt, Option<SealedFrame>)> {"),
             ("only an applied batch or a signed refusal opens its frame",
              "receipt.decision.is_some() || matches!", "matches!"),
             ("exact submit retries use the original receipt position",

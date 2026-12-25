@@ -384,7 +384,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::ReopenAdapterFrame { receipt, reply } => {
-                let result = db.write_view().reopen_adapter_frame(&receipt).await;
+                let result = db.write_view().reopen_adapter_frame(&receipt).await.map_err(Anomaly::from);
                 finish(db, status, reply, result);
             }
             Self::ExactSeal { position, reply } => {
@@ -676,7 +676,7 @@ impl AfterCutControl {
                 let result = async {
                     let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, Some(looked_up)).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
-                    db.write_view().submit_seal(receipt).await
+                    db.write_view().submit_seal(receipt).await.map_err(Anomaly::from)
                 }.await;
                 finish(db, status, reply.into_reply(), result);
             }

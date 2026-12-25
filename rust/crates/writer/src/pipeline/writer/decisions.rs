@@ -1579,7 +1579,7 @@ impl WriterCore {
         let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
         refreshed.map_err(Anomaly::with_prior_use_unknown)?;
         if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {
-            return self.finish_transaction_replay(receipt).await;
+            return Ok(self.finish_transaction_replay(receipt).await?);
         }
         self.resolve_missed_transaction(request, order, premises).await
     }
@@ -1724,7 +1724,7 @@ impl WriterCore {
         let planned = match planned {
             Planned::Answer(unsent) => {
                 let receipt = unsent.answer(self).await?;
-                if receipt.replayed { return self.finish_transaction_replay(receipt).await; }
+                if receipt.replayed { return Ok(self.finish_transaction_replay(receipt).await?); }
                 Planned::Answer(Unsent::Current(receipt))
             }
             planned => planned,
@@ -1759,11 +1759,7 @@ impl WriterCore {
                         sequence: ticket.sequence(), event: ReservationEvent::Ended,
                     })).await?;
                 }
-                if receipt.erasure.is_some() {
-                    self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
-                    self.erasure().require_acknowledgeable(receipt.basis.position()).await.map_err(Anomaly::with_prior_use_unknown)?;
-                }
-                return Ok(SerialReceipt { receipt, new_position: None });
+                return Ok(self.finish_transaction_replay(receipt).await?);
             }
             Planned::Append(write) => write,
             Planned::Rehearsed(_) => return Err(order_error("A decision whose copies stand was only rehearsed")),
@@ -1790,7 +1786,7 @@ impl WriterCore {
         let receipt = submission::applied_receipt(&request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?;
         if erases {
             // The erase is durable. Whatever keeps it from being acknowledged leaves its outcome to a retry, never refused.
-            let acknowledged: Result<()> = async {
+            let acknowledged: AfterApply<()> = async {
                 // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
                 // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
                 if let Some(fence) = hold
@@ -1808,15 +1804,15 @@ impl WriterCore {
                 self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
                 Ok(())
             }.await;
-            acknowledged.map_err(Anomaly::with_prior_use_unknown)?;
+            acknowledged?;
         }
         Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
     }
 
-    async fn finish_transaction_replay(&mut self, receipt: Answer) -> Result<SerialReceipt> {
+    async fn finish_transaction_replay(&mut self, receipt: Answer) -> AfterApply<SerialReceipt> {
         if receipt.erasure.is_some() {
-            self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
-            self.erasure().require_acknowledgeable(receipt.basis.position()).await.map_err(Anomaly::with_prior_use_unknown)?;
+            self.erasure_work().finish_owed_erasure().await?;
+            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
         }
         Ok(SerialReceipt { receipt, new_position: None })
     }

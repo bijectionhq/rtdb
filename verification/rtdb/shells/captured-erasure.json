@@ -387,7 +387,8 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the acknowledgement check judges the recorded entry on a fresh keeper round": "let now = time\\.witness_scope\\(\\)\\.await\\?;\\s*let inflight = entry\\.inflight\\(\\)\\?;\\s*inflight\\.require_acknowledged\\(entry\\.t_e, now\\.upper\\(\\)\\)"
+        "a check behind an applied erase fails only with an unknown outcome": "async fn require_acknowledgeable\\(&self, position: u64\\) -> AfterApply<\\(\\)> \\{[\\s\\S]*?async fn require_told\\(&self, position: u64\\) -> AfterApply<\\(\\)> \\{",
+        "the acknowledgement check judges the recorded entry on a fresh keeper round": "let now = time\\.witness_scope\\(\\)\\.await\\?;\\s*let inflight = entry\\.inflight\\(\\)\\?;\\s*Ok\\(inflight\\.require_acknowledged\\(entry\\.t_e, now\\.upper\\(\\)\\)"
       }
     },
     {
@@ -396,7 +397,8 @@
       ],
       "require": {
         "a fresh erase is checked after its ledger refresh and before its receipt": "self\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s*self\\.publish_exact_mirror\\(\\);\\s*self\\.erasure\\(\\)\\.report_due\\(\\)\\.await;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;",
-        "a replayed erase receipt is checked again": "fn finish_transaction_replay[\\s\\S]*?finish_owed_erasure\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
+        "a fresh erase that stands fails only with an unknown outcome": "let acknowledged: AfterApply<\\(\\)> = async \\{[\\s\\S]*?\\}\\.await;\\s*acknowledged\\?;",
+        "a replayed erase receipt is checked again": "fn finish_transaction_replay\\(&mut self, receipt: Answer\\) -> AfterApply<SerialReceipt> \\{[\\s\\S]*?finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -513,6 +515,22 @@
       ],
       "require": {
         "an applied head is given out after its erase ledgers were read": "Self::AppliedHead\\(reply\\) => \\{\\s*let result = async \\{\\s*db\\.read_erases_once\\(\\)\\.await\\?;\\s*db\\.require_prefix\\(\\)\\?\\.capture_basis\\(db\\.applied_head\\(\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "a router erase that stands is finished behind its apply": "let receipt = match Box::pin\\(self\\.apply_router_once\\([^\\n]*\\)\\)\\.await \\{[\\s\\S]*?\\};\\s*if erases \\{ Box::pin\\(self\\.finish_applied_erase\\(\\)\\)\\.await\\?; \\}\\s*Ok\\(receipt\\)\\s*\\}\\s*(?:///[^\\n]*\\n\\s*)*async fn finish_applied_erase\\(&mut self\\) -> AfterApply<\\(\\)> \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/after_apply.rs"
+      ],
+      "require": {
+        "a failure behind an applied write is marked before it leaves": "pub struct MayStand\\(Anomaly\\);[\\s\\S]*?fn from\\(failed: Anomaly\\) -> Self \\{ Self\\(failed\\.with_prior_use_unknown\\(\\)\\) \\}[\\s\\S]*?fn from\\(failed: MayStand\\) -> Self \\{ failed\\.0 \\}"
       }
     }
   ]
