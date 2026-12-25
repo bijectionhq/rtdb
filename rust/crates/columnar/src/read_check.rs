@@ -1,11 +1,11 @@
 use std::sync::Arc;
-use arrow_array::{Array, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
+use arrow_array::{Array, cast::AsArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}, list_value::ListValue, uri::UriParts, value::Value};
 
 use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::scalar_reader_accepts, to_field};
 use rtdb_budget::memory::MemoryBudget;
-use crate::values::union_read_type;
+use crate::values::held_type;
 
 pub struct ColumnPresence<'a> {
     field: &'a Field,
@@ -56,34 +56,11 @@ impl<'a> ColumnPresence<'a> {
 }
 
 fn stored_alias(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Option<Field>> {
-    match field.data_type() {
-        DataType::Union(fields, UnionMode::Dense) => {
-            let leg = crate::parts::leg(fields, array, row)?;
-            let logical = union_read_type(logical, leg.field)?;
-            stored_alias(&logical, leg.field, leg.array, leg.row)
-        }
-        DataType::RunEndEncoded(ends, child) => {
-            let physical;
-            let value = if let LogicalType::RunEndEncoded { value, .. } = logical { value.as_ref() }
-                else { physical = from_field(child)?; &physical };
-            macro_rules! in_run {
-                ($ty:ty) => {{
-                    let run = array.as_run::<$ty>();
-                    stored_alias(value, child, run.values().as_ref(), run.get_physical_index(row))
-                }}
-            }
-            match ends.data_type() {
-                DataType::Int16 => in_run!(Int16Type),
-                DataType::Int32 => in_run!(Int32Type),
-                DataType::Int64 => in_run!(Int64Type),
-                _ => Err(layout()),
-            }
-        }
-        _ => {
-            let expected = to_field(field.name(), logical)?;
-            Ok((expected.data_type() == field.data_type() && expected.metadata() != field.metadata()).then_some(expected))
-        }
+    if let Some(held) = crate::parts::held(field, array, row)? {
+        return stored_alias(&held_type(logical, &held)?, held.field, held.array, held.row);
     }
+    let expected = to_field(field.name(), logical)?;
+    Ok((expected.data_type() == field.data_type() && expected.metadata() != field.metadata()).then_some(expected))
 }
 
 // A named union leg can override its child's type. Track whether the read
@@ -92,31 +69,10 @@ fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usiz
     if logical == &LogicalType::Nothing {
         return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
     }
+    if let Some(held) = crate::parts::held(field, array, row)? {
+        return present_as(&held_type(logical, &held)?, held.field, held.array, held.row);
+    }
     match field.data_type() {
-        DataType::Union(fields, UnionMode::Dense) => {
-            let leg = crate::parts::leg(fields, array, row)?;
-            let selected = union_read_type(logical, leg.field)?;
-            return present_as(&selected, leg.field, leg.array, leg.row);
-        }
-        DataType::RunEndEncoded(ends, child) => {
-            let derived;
-            let logical = match logical {
-                LogicalType::RunEndEncoded { value, .. } => value.as_ref(),
-                _ => { derived = from_field(child)?; &derived }
-            };
-            macro_rules! in_run {
-                ($ty:ty) => {{
-                    let runs = array.as_run::<$ty>();
-                    present_as(logical, child, runs.values().as_ref(), runs.get_physical_index(row))
-                }}
-            }
-            return match ends.data_type() {
-                DataType::Int16 => in_run!(Int16Type),
-                DataType::Int32 => in_run!(Int32Type),
-                DataType::Int64 => in_run!(Int64Type),
-                _ => Err(layout()),
-            };
-        }
         DataType::Null if array.is_null(row) || logical == &LogicalType::Null => return Ok((false, field.is_nullable())),
         _ if array.is_null(row) => return Ok((false, true)),
         _ if logical == &LogicalType::Null => return Ok((false, false)),
@@ -171,28 +127,8 @@ fn required(ty: &LogicalType) -> &LogicalType {
 }
 
 fn present(field: &Field, array: &dyn Array, row: usize) -> Result<bool> {
-    match field.data_type() {
-        DataType::Null => Ok(false),
-        DataType::Union(fields, UnionMode::Dense) => {
-            let leg = crate::parts::leg(fields, array, row)?;
-            present(leg.field, leg.array, leg.row)
-        }
-        DataType::RunEndEncoded(ends, child) => {
-            macro_rules! in_run {
-                ($ty:ty) => {{
-                    let runs = array.as_run::<$ty>();
-                    present(child, runs.values().as_ref(), runs.get_physical_index(row))
-                }}
-            }
-            match ends.data_type() {
-                DataType::Int16 => in_run!(Int16Type),
-                DataType::Int32 => in_run!(Int32Type),
-                DataType::Int64 => in_run!(Int64Type),
-                _ => Err(layout()),
-            }
-        }
-        _ => Ok(array.is_valid(row)),
-    }
+    if let Some(held) = crate::parts::held(field, array, row)? { return present(held.field, held.array, held.row); }
+    Ok(field.data_type() != &DataType::Null && array.is_valid(row))
 }
 
 /// Checks value-dependent reads from a column whose Arrow layout has already been validated.
@@ -400,19 +336,8 @@ impl ReadPlan {
                 return plan.check(leg.field, leg.array, leg.row, memory);
             }
             Self::Run(plan) => {
-                let DataType::RunEndEncoded(ends, child) = field.data_type() else { return Err(layout()); };
-                macro_rules! check_run {
-                    ($ty:ty) => {{
-                        let run = array.as_run::<$ty>();
-                        plan.check(child, run.values().as_ref(), run.get_physical_index(row), memory)
-                    }}
-                }
-                return match ends.data_type() {
-                    DataType::Int16 => check_run!(Int16Type),
-                    DataType::Int32 => check_run!(Int32Type),
-                    DataType::Int64 => check_run!(Int64Type),
-                    _ => Err(layout()),
-                };
+                let held = crate::parts::held(field, array, row)?.ok_or_else(layout)?;
+                return plan.check(held.field, held.array, held.row, memory);
             }
             _ => {}
         }
@@ -477,6 +402,7 @@ fn needs_check(field: &Field, under_struct: bool) -> bool {
 
 // Returns whether the selected cell reads as a timestamp, for range endpoints.
 fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) -> Result<bool> {
+    if let Some(held) = crate::parts::held(field, array, row)? { return check_cell(held.field, held.array, held.row, false); }
     match field.data_type() {
         DataType::Null => {
             if !field.is_nullable() && !under_struct {
@@ -486,24 +412,6 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
         _ if array.is_null(row) => {}
         DataType::Timestamp(..) => return Ok(true),
         DataType::Utf8 if extension(field) == Some(crate::ExtensionType::Uri) => { UriParts::parse(array.as_string::<i32>().value(row))?; }
-        DataType::Union(fields, UnionMode::Dense) => {
-            let leg = crate::parts::leg(fields, array, row)?;
-            return check_cell(leg.field, leg.array, leg.row, false);
-        }
-        DataType::RunEndEncoded(ends, child) => {
-            macro_rules! check_run {
-                ($ty:ty) => {{
-                    let runs = array.as_run::<$ty>();
-                    check_cell(child, runs.values().as_ref(), runs.get_physical_index(row), false)
-                }};
-            }
-            return match ends.data_type() {
-                DataType::Int16 => check_run!(Int16Type),
-                DataType::Int32 => check_run!(Int32Type),
-                DataType::Int64 => check_run!(Int64Type),
-                _ => Err(layout()),
-            };
-        }
         DataType::Struct(fields) => {
             for (child, column) in fields.iter().zip(array.as_struct().columns()) {
                 check_cell(child, column.as_ref(), row, true)?;

@@ -1,5 +1,5 @@
-use arrow_array::{Array, PrimitiveArray, RunArray, StringArray, StructArray, types::*};
-use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit, UnionMode};
+use arrow_array::{Array, PrimitiveArray, StringArray, StructArray, types::*};
+use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit};
 use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, uri::UriParts, value::Value};
 
 use crate::{EXTENSION_NAME_KEY, ExtensionType, read_value};
@@ -253,18 +253,8 @@ fn scalar_hash_with(
 /// Hashes in physical schema order, matching vector hashes used in JVM HLL metadata.
 pub fn hash_cell(field: &Field, array: &dyn Array, row: usize, seed: u32) -> Result<i32> {
     if row >= array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
-    match field.data_type() {
-        DataType::RunEndEncoded(ends, values) => return match ends.data_type() {
-            DataType::Int16 => { let runs = downcast::<RunArray<Int16Type>>(array)?; hash_cell(values, runs.values().as_ref(), runs.get_physical_index(row), seed) }
-            DataType::Int32 => { let runs = downcast::<RunArray<Int32Type>>(array)?; hash_cell(values, runs.values().as_ref(), runs.get_physical_index(row), seed) }
-            DataType::Int64 => { let runs = downcast::<RunArray<Int64Type>>(array)?; hash_cell(values, runs.values().as_ref(), runs.get_physical_index(row), seed) }
-            _ => Err(layout_error()),
-        },
-        DataType::Union(fields, UnionMode::Dense) => {
-            let leg = crate::parts::leg(fields, array, row).map_err(|_| layout_error())?;
-            return hash_cell(leg.field, leg.array, leg.row, seed);
-        }
-        _ => {}
+    if let Some(held) = crate::parts::held(field, array, row).map_err(|_| layout_error())? {
+        return hash_cell(held.field, held.array, held.row, seed);
     }
     if array.is_null(row) { return Ok(0); }
     match field.data_type() {
@@ -352,6 +342,19 @@ mod tests {
         let column = arrow_array::Float16Array::from(vec![half]);
         let field = Field::new("half", DataType::Float16, false);
         assert_eq!(hash_cell(&field, &column, 0, seed).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_cell_of_a_sliced_run_hashes_as_the_value_of_its_run() {
+        let ends = arrow_array::Int32Array::from(vec![2, 5, 6]);
+        let runs = arrow_array::RunArray::<Int32Type>::try_new(&ends, &UInt64Array::from(vec![Some(7), None, Some(9)])).unwrap();
+        let field = Field::new("x", runs.data_type().clone(), false);
+        let runs = runs.slice(1, 5);
+        let hash = |value: Option<u64>| value.map_or(0, |value| hash_value(&Value::U64(value), 3).unwrap());
+        for (row, value) in [Some(7), None, None, None, Some(9)].into_iter().enumerate() {
+            assert_eq!(hash_cell(&field, &runs, row, 3).unwrap(), hash(value), "{row}");
+        }
+        assert!(crate::parts::runs(&runs, 4..6).is_err());
     }
 
     #[test]

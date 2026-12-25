@@ -232,8 +232,8 @@ impl<'a> ArrowCell<'a> {
     }
 
     pub fn physical(mut self) -> Result<Self> {
-        while let Some(child) = self.selected_child()? {
-            self = child;
+        while let Some(held) = self.held()? {
+            self = Self { field: held.field, array: held.array, row: held.row };
         }
         Ok(self)
     }
@@ -250,53 +250,23 @@ impl<'a> ArrowCell<'a> {
         if *logical == LogicalType::Nothing {
             return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
         }
-        let Some(child) = self.selected_child()? else {
+        let Some(held) = self.held()? else {
             return Ok((self, logical.clone()));
         };
-        let selected = match (self.field.data_type(), logical) {
-            (DataType::RunEndEncoded(..), LogicalType::RunEndEncoded { value, .. }) => Some(value.as_ref()),
-            (DataType::Union(..), LogicalType::Union(legs)) => legs.iter().find(|leg| {
-                crate::leg_name(leg).is_ok_and(|name| &name == child.field.name())
-            }),
-            _ => None,
-        };
-        child.logical_position(selected)
+        let selected = crate::values::held_type(logical, &held)?;
+        Self { field: held.field, array: held.array, row: held.row }.logical_position(Some(&*selected))
     }
 
     pub fn has_scalar_storage(self, scalar: &rtdb_value::logical::ScalarType) -> bool {
         crate::schema::scalar_reader_accepts(scalar, self.field.data_type())
     }
 
-    fn selected_child(self) -> Result<Option<Self>> {
+    fn held(self) -> Result<Option<crate::parts::Held<'a, 'a>>> {
         let Self { field, array, row } = self;
         if field.data_type() != array.data_type() || row >= array.len() {
             return Err(layout());
         }
-        Ok(Some(match field.data_type() {
-                DataType::Union(fields, UnionMode::Dense) => {
-                    let leg = crate::parts::leg(fields, array, row).map_err(|_| layout())?;
-                    Self { field: leg.field, array: leg.array, row: leg.row }
-                }
-                DataType::RunEndEncoded(ends, field) => {
-                    macro_rules! run {
-                        ($ty:ty) => {{
-                            let run = array.as_run::<$ty>();
-                            Self {
-                                field,
-                                array: run.values().as_ref(),
-                                row: run.get_physical_index(row),
-                            }
-                        }};
-                    }
-                    match ends.data_type() {
-                        DataType::Int16 => run!(Int16Type),
-                        DataType::Int32 => run!(Int32Type),
-                        DataType::Int64 => run!(Int64Type),
-                        _ => return Err(layout()),
-                    }
-                }
-                _ => return Ok(None),
-        }))
+        crate::parts::held(field, array, row).map_err(|_| layout())
     }
 
     pub fn logical_type(self) -> Result<LogicalType> {

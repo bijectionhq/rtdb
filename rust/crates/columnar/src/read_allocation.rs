@@ -1,4 +1,4 @@
-use arrow_array::{Array, RunArray, StructArray, types::{BinaryType, Int16Type, Int32Type, Int64Type, Utf8Type}};
+use arrow_array::{Array, StructArray, types::{BinaryType, Utf8Type}};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
 
@@ -40,18 +40,8 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
     if field.data_type() != array.data_type() { return Err(layout()); }
     let base = CELL_BYTES;
     if field.data_type() == &DataType::Null && !field.is_nullable() && copy.is_none() { return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")); }
-    if let DataType::RunEndEncoded(ends, values) = field.data_type() {
-        let child = match ends.data_type() {
-            DataType::Int16 => { let runs = cast::<RunArray<Int16Type>>(array)?; estimate_cell_bytes(values, runs.values().as_ref(), runs.get_physical_index(row), copy)? },
-            DataType::Int32 => { let runs = cast::<RunArray<Int32Type>>(array)?; estimate_cell_bytes(values, runs.values().as_ref(), runs.get_physical_index(row), copy)? },
-            DataType::Int64 => { let runs = cast::<RunArray<Int64Type>>(array)?; estimate_cell_bytes(values, runs.values().as_ref(), runs.get_physical_index(row), copy)? },
-            _ => return Err(layout()),
-        };
-        return add(base, child);
-    }
-    if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
-        let leg = crate::parts::leg(fields, array, row)?;
-        return add(base, estimate_cell_bytes(leg.field, leg.array, leg.row, copy)?);
+    if let Some(held) = crate::parts::held(field, array, row)? {
+        return add(base, estimate_cell_bytes(held.field, held.array, held.row, copy)?);
     }
     if array.is_null(row) {
         return copy.map_or(Ok(base), |padding| null_copy_bytes(field, padding));

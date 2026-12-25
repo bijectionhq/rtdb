@@ -94,28 +94,9 @@ fn read_id<'a>(field: &Field, array: &'a dyn Array, row: usize, owned: bool) -> 
 
 fn id_cell<'f, 'a>(field: &'f Field, array: &'a dyn Array, row: usize) -> Result<(&'f Field, &'a dyn Array, usize)> {
     if row >= array.len() || field.data_type() != array.data_type() { return Err(invalid()); }
-    match field.data_type() {
-        DataType::Union(fields, UnionMode::Dense) => {
-            let leg = crate::parts::leg(fields, array, row).map_err(|_| invalid())?;
-            id_cell(leg.field, leg.array, leg.row)
-        }
-        DataType::RunEndEncoded(ends, child) => {
-            macro_rules! read_run {
-                ($ty:ty) => {{
-                    let runs = array.as_run::<$ty>();
-                    id_cell(child, runs.values().as_ref(), runs.get_physical_index(row))
-                }};
-            }
-            match ends.data_type() {
-                DataType::Int16 => read_run!(Int16Type),
-                DataType::Int32 => read_run!(Int32Type),
-                DataType::Int64 => read_run!(Int64Type),
-                _ => Err(invalid()),
-            }
-        }
-        _ if array.is_null(row) => Err(invalid()),
-        _ => Ok((field, array, row)),
-    }
+    if let Some(held) = crate::parts::held(field, array, row).map_err(|_| invalid())? { return id_cell(held.field, held.array, held.row); }
+    if array.is_null(row) { return Err(invalid()); }
+    Ok((field, array, row))
 }
 
 pub(crate) fn borrow_id_scalar<'a>(

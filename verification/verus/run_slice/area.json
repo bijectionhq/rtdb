@@ -2,6 +2,7 @@
   "summary": "A slice of a run-end encoded column keeps exactly the runs that hold its rows, and each row keeps its run. The writers, the reader and the copy of a batch take the runs of a slice from here.",
   "caller_sources": [
     "rust/crates/columnar/src/conform/physical.rs",
+    "rust/crates/columnar/src/parts.rs",
     "rust/crates/format/src/batch_ipc/slice.rs",
     "rust/crates/format/src/ipc/canonical.rs",
     "rust/crates/format/src/ipc/decoded_schema.rs"

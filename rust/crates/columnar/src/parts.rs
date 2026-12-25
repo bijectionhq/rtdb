@@ -5,9 +5,9 @@
 
 use std::{ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, GenericByteArray, ListArray, MapArray, PrimitiveArray, UnionArray, types::ByteArrayType};
-use arrow_buffer::NullBuffer;
-use arrow_schema::{DataType, Field, UnionFields};
+use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, GenericByteArray, ListArray, MapArray, PrimitiveArray, RunArray, UnionArray, types::{ByteArrayType, Int16Type, Int32Type, Int64Type, RunEndIndexType}};
+use arrow_buffer::{ArrowNativeType, NullBuffer};
+use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::page::{Bits, Flaw, Page, Texts, fixed_span, leg_row, long_row_span, row_span};
@@ -118,6 +118,48 @@ pub(crate) fn leg<'f, 'a>(fields: &'f UnionFields, array: &'a dyn Array, row: us
     let (id, row) = union_row(union, row)?;
     let (_, field) = fields.iter().find(|(leg, _)| *leg == id).ok_or_else(layout)?;
     Ok(Leg { id, field, array: union.child(id).as_ref(), row })
+}
+
+/// The values of a run-end encoded column, and which of them hold `rows`.
+pub(crate) fn runs(array: &dyn Array, rows: Range<usize>) -> Result<(&dyn Array, Range<usize>)> {
+    fn of<'a, R: RunEndIndexType>(array: &'a dyn Array, rows: &Range<usize>) -> Option<(&'a dyn Array, Option<Range<usize>>)> {
+        let runs = array.as_any().downcast_ref::<RunArray<R>>()?;
+        let (ends, values) = (runs.run_ends(), runs.values().as_ref());
+        let start = ends.offset().checked_add(rows.start);
+        let end = ends.offset().checked_add(rows.end);
+        let held = start.zip(end).and_then(|(start, end)| crate::runs_of_rows(ends.values(), start, end, |end| end.as_usize()));
+        Some((values, held.filter(|held| held.end <= values.len())))
+    }
+    if rows.end > array.len() { return Err(layout()); }
+    let (values, held) = of::<Int16Type>(array, &rows)
+        .or_else(|| of::<Int32Type>(array, &rows))
+        .or_else(|| of::<Int64Type>(array, &rows))
+        .ok_or_else(layout)?;
+    Ok((values, held.ok_or_else(layout)?))
+}
+
+/// The cell that a cell of a union or of a run-end encoded column stands for.
+pub(crate) struct Held<'f, 'a> {
+    pub(crate) field: &'f Arc<Field>,
+    pub(crate) array: &'a dyn Array,
+    pub(crate) row: usize,
+    /// The leg of the union, or none in a run.
+    pub(crate) leg: Option<i8>,
+}
+
+/// One step into a dense union or a run-end encoded column. `None` where `field` is neither, so the cell is its own.
+pub(crate) fn held<'f, 'a>(field: &'f Field, array: &'a dyn Array, row: usize) -> Result<Option<Held<'f, 'a>>> {
+    Ok(Some(match field.data_type() {
+        DataType::Union(fields, UnionMode::Dense) => {
+            let leg = leg(fields, array, row)?;
+            Held { field: leg.field, array: leg.array, row: leg.row, leg: Some(leg.id) }
+        }
+        DataType::RunEndEncoded(_, field) => {
+            let (array, runs) = runs(array, row..row.checked_add(1).ok_or_else(layout)?)?;
+            Held { field, array, row: runs.start, leg: None }
+        }
+        _ => return Ok(None),
+    }))
 }
 
 fn width(width: i32) -> Result<usize> { usize::try_from(width).map_err(|_| layout()) }

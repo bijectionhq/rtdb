@@ -3,7 +3,7 @@ use std::{borrow::Cow, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 
-use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array, ListArray, MapArray, NullArray, RunArray, StringArray, StructArray, UnionArray, make_array, types::{BinaryType, Date32Type, Date64Type, Decimal128Type, Decimal256Type, Decimal32Type, Decimal64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float16Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type, IntervalDayTimeType, IntervalMonthDayNanoType, IntervalYearMonthType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType, UInt16Type, UInt32Type, UInt64Type, UInt8Type}};
+use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array, ListArray, MapArray, NullArray, StringArray, StructArray, UnionArray, make_array, types::{BinaryType, Date32Type, Date64Type, Decimal128Type, Decimal256Type, Decimal32Type, Decimal64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float16Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type, IntervalDayTimeType, IntervalMonthDayNanoType, IntervalYearMonthType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType, UInt16Type, UInt32Type, UInt64Type, UInt8Type}};
 use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
@@ -244,12 +244,15 @@ pub fn read_execution_owned_entity_id<'a>(field: &Field, array: &'a dyn Array, r
 /// `read_value` for a caller that has derived `logical` from `field` once, for many cells of the column.
 pub fn read_value_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Value> { read_typed(logical, field, array, row) }
 
-pub(crate) fn union_read_type<'a>(logical: &'a LogicalType, child: &Field) -> Result<Cow<'a, LogicalType>> {
-    if let LogicalType::Union(legs) = logical
-        && let Some(leg) = legs.iter().find(|leg| crate::schema::leg_name(leg).is_ok_and(|name| name == *child.name())) {
-        return Ok(Cow::Borrowed(leg));
-    }
-    from_field(child).map(Cow::Owned)
+/// The type that a cell of `logical` has in the leg or the run where it stands.
+pub(crate) fn held_type<'a>(logical: &'a LogicalType, held: &crate::parts::Held<'_, '_>) -> Result<Cow<'a, LogicalType>> {
+    let named = match logical {
+        LogicalType::RunEndEncoded { value, .. } if held.leg.is_none() => Some(value.as_ref()),
+        LogicalType::Union(legs) if held.leg.is_some() =>
+            legs.iter().find(|leg| crate::schema::leg_name(leg).is_ok_and(|name| name == *held.field.name())),
+        _ => None,
+    };
+    named.map_or_else(|| from_field(held.field).map(Cow::Owned), |named| Ok(Cow::Borrowed(named)))
 }
 
 /// `read_value` with the field's logical type already derived, so nested cells reuse their parent's types.
@@ -264,26 +267,8 @@ fn read_selected<'a, T>(
     if row >= array.len() { return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")); }
     if field.data_type() != array.data_type() { return Err(layout_error()); }
     if matches!(logical, LogicalType::Nothing) { return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")); }
-    if let DataType::RunEndEncoded(ends, values) = field.data_type() {
-        let derived;
-        let value = match logical { LogicalType::RunEndEncoded { value, .. } => value.as_ref(), _ => { derived = from_field(values)?; &derived } };
-        fn read_run<'a, R: arrow_array::types::RunEndIndexType, T>(
-            logical: &LogicalType, field: &Field, array: &'a dyn Array, row: usize,
-            read_leaf: impl Fn(&LogicalType, &Field, &'a dyn Array, usize) -> Result<T> + Copy,
-        ) -> Result<T> {
-            let runs = downcast::<RunArray<R>>(array)?;
-            read_selected(logical, field, runs.values().as_ref(), runs.get_physical_index(row), read_leaf)
-        }
-        return match ends.data_type() {
-            DataType::Int16 => read_run::<Int16Type, _>(value, values, array, row, read_leaf),
-            DataType::Int32 => read_run::<Int32Type, _>(value, values, array, row, read_leaf),
-            DataType::Int64 => read_run::<Int64Type, _>(value, values, array, row, read_leaf),
-            _ => Err(layout_error()),
-        };
-    }
-    if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
-        let leg = crate::parts::leg(fields, array, row)?;
-        return read_selected(&union_read_type(logical, leg.field)?, leg.field, leg.array, leg.row, read_leaf);
+    if let Some(held) = crate::parts::held(field, array, row)? {
+        return read_selected(&held_type(logical, &held)?, held.field, held.array, held.row, read_leaf);
     }
     if let LogicalType::Maybe(inner) = logical
         && array.is_valid(row)
@@ -529,23 +514,10 @@ fn numeric_aliases_agree(
             }
             Some(true)
         }
-        DataType::RunEndEncoded(ends, child) if matches!(child.data_type(), DataType::Union(..)) => {
+        DataType::RunEndEncoded(_, child) if matches!(child.data_type(), DataType::Union(..)) => {
             let LogicalType::RunEndEncoded { value, .. } = element else { return None; };
-            macro_rules! run {
-                ($ty:ty) => {{
-                    let runs = array.as_any().downcast_ref::<RunArray<$ty>>()?;
-                    if range.is_empty() { return Some(true); }
-                    let start = runs.get_physical_index(range.start);
-                    let end = runs.get_physical_index(range.end - 1);
-                    numeric_aliases_agree(child, runs.values().as_ref(), start..end + 1, value)
-                }};
-            }
-            match ends.data_type() {
-                DataType::Int16 => run!(Int16Type),
-                DataType::Int32 => run!(Int32Type),
-                DataType::Int64 => run!(Int64Type),
-                _ => None,
-            }
+            let (values, runs) = crate::parts::runs(array, range).ok()?;
+            numeric_aliases_agree(child, values, runs, value)
         }
         _ => Some(true),
     }
@@ -736,7 +708,7 @@ pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_
 mod tests {
     use super::*;
     use rtdb_value::list_value::ListView;
-    use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, UInt32Array, UInt64Array};
+    use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, RunArray, UInt32Array, UInt64Array};
     use arrow_buffer::{OffsetBuffer, i256};
 
     #[test]
