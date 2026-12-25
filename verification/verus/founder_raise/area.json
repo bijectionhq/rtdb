@@ -1,0 +1,100 @@
+{
+  "summary": "The stale work bound in the signed founder register only grows, and each raise of it takes exactly the next revision. An equal or a lower bound changes nothing.",
+  "caller_sources": [
+    "rust/crates/tx/src/founder_authority.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::raise::raise": "rust/crates/tx/src/founder_authority/raise.rs",
+    "proof::laws::two_raises_keep_the_highest_bound": "verification/verus/founder_raise/laws.rs"
+  },
+  "controls": {
+    "a_lower_bound_is_taken": {
+      "defect": "A raise to a lower bound lowers it, and work that was admitted passes the bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "find": "if requested < held { return Raise::Lower; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_bound_takes_a_revision": {
+      "defect": "A raise that changes nothing takes a revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "find": "if requested == held { return Raise::Same; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_skips_a_revision": {
+      "defect": "A raise leaves a gap in the revisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "find": "if revision == u64::MAX { Raise::Exhausted } else { Raise::To { revision: revision + 1 } }",
+          "replace": "if revision >= u64::MAX - 1 { Raise::Exhausted } else { Raise::To { revision: revision + 2 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_keeps_the_revision": {
+      "defect": "Two registers with different bounds bear one revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "find": "Raise::To { revision: revision + 1 }",
+          "replace": "Raise::To { revision }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/founder_authority/raise.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_raise_lowers_the_bound": {
+      "defect": "A raise that the register refuses still counts.",
+      "mutate": [
+        {
+          "file": "verification/verus/founder_raise/laws.rs",
+          "find": "Raise::Same | Raise::Lower => Some((first, once))",
+          "replace": "Raise::Same | Raise::Lower => Some((second, once))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/founder_raise/laws.rs",
+          "function": "two_raises_keep_the_highest_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

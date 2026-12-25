@@ -8,6 +8,9 @@ use rtdb_domain::names::CellName;
 
 use crate::family::{array, decode, invalid, proto};
 
+mod raise;
+use raise::{Raise, raise};
+
 const SIGNATURE_DOMAIN: &[u8] = b"rtdb.control/founder-authority/v2\0";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -38,20 +41,21 @@ pub enum FounderEditOutcome {
 
 impl FounderEdit {
     pub fn apply(self, current: &FounderAuthority) -> Result<FounderEditOutcome> {
-        let mut next = current.clone();
-        match self {
-            Self::RaiseStaleWorkBound(requested) => {
-                if let StaleWorkBound::Declared(held) = current.stale_work_bound {
-                    if requested == held { return Ok(FounderEditOutcome::Unchanged); }
-                    if requested < held {
-                        return Ok(FounderEditOutcome::Lowered);
-                    }
-                }
-                next.stale_work_bound = StaleWorkBound::Declared(requested);
-            }
-        }
-        next.entry_revision = advance(current.entry_revision)?;
-        Ok(FounderEditOutcome::Raised(next))
+        let Self::RaiseStaleWorkBound(requested) = self;
+        let held = match current.stale_work_bound {
+            StaleWorkBound::Undeclared => None,
+            StaleWorkBound::Declared(held) => Some(held),
+        };
+        Ok(match raise(held, requested, current.entry_revision.get()) {
+            Raise::Same => FounderEditOutcome::Unchanged,
+            Raise::Lower => FounderEditOutcome::Lowered,
+            Raise::Exhausted => return Err(invalid("The founder revision is exhausted")),
+            Raise::To { revision } => FounderEditOutcome::Raised(FounderAuthority {
+                stale_work_bound: StaleWorkBound::Declared(requested),
+                entry_revision: positive(revision, "entry revision")?,
+                ..current.clone()
+            }),
+        })
     }
 }
 
@@ -102,10 +106,6 @@ pub fn signing_bytes(canonical_body: &[u8], trust_revision: NonZeroU64) -> Vec<u
 
 fn positive(value: u64, field: &'static str) -> Result<NonZeroU64> {
     NonZeroU64::new(value).ok_or_else(|| invalid(format!("A founder authority requires a positive {field}")))
-}
-
-fn advance(revision: NonZeroU64) -> Result<NonZeroU64> {
-    revision.checked_add(1).ok_or_else(|| invalid("The founder revision is exhausted"))
 }
 
 #[cfg(test)]

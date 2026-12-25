@@ -11527,3 +11527,11 @@ verification/verus/condition_kind/laws.rs	condition_kind	verus	keep	r-w1-core	Th
 verification/verus/condition_kind/proof.rs	-	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
 verification/verus/condition_kind/proof.rs	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
 rust/crates/tx/src/publication.rs	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
+rust/crates/tx/src/founder_authority/raise.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+verification/verus/founder_raise/area.json	-	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+verification/verus/founder_raise/area.json	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+verification/verus/founder_raise/laws.rs	-	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+verification/verus/founder_raise/laws.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+verification/verus/founder_raise/proof.rs	-	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+verification/verus/founder_raise/proof.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+rust/crates/tx/src/founder_authority.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active

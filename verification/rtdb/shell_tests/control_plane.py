@@ -1103,10 +1103,10 @@ class ControlPlaneShellTests(ShellCase):
             ("Founder settlement requires current Control authority for the founder and ownership of the retry key",
              "caller.as_control(Some(receipt)) != CallerStep::Held", ("caller.as_control(None) != CallerStep::Held",)),
             ("a stale-work raise only changes the bound and advances the one revision by exactly one",
-             "let mut next = current.clone();",
-             ("let mut next = FounderAuthority::birth(current.cell.clone(), current.founder, current.stale_work_bound)?;",)),
+             "..current.clone()",
+             ("..FounderAuthority::birth(current.cell.clone(), current.founder, current.stale_work_bound)?",)),
             ("a stale-work raise only changes the bound and advances the one revision by exactly one",
-             "revision.checked_add(1)", ("revision.checked_add(2)",)),
+             "raise(held, requested, current.entry_revision.get())", ("raise(None, requested, current.entry_revision.get())",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

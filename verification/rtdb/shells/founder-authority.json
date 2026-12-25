@@ -24,7 +24,7 @@
         "rust/crates/tx/src/founder_authority.rs"
       ],
       "require": {
-        "a stale-work raise only changes the bound and advances the one revision by exactly one": "(?s)let mut next = current\\.clone\\(\\);\\s*match self \\{\\s*Self::RaiseStaleWorkBound\\(requested\\) => \\{.*?if requested == held \\{ return Ok\\(FounderEditOutcome::Unchanged\\); \\}\\s*if requested < held \\{\\s*return Ok\\(FounderEditOutcome::Lowered\\);\\s*\\}\\s*\\}\\s*next\\.stale_work_bound = StaleWorkBound::Declared\\(requested\\);\\s*\\}\\s*\\}\\s*next\\.entry_revision = advance\\(current\\.entry_revision\\)\\?;.*?fn advance\\(revision: NonZeroU64\\) -> Result<NonZeroU64> \\{\\s*revision\\.checked_add\\(1\\)"
+        "a stale-work raise only changes the bound and advances the one revision by exactly one": "match raise\\(held, requested, current\\.entry_revision\\.get\\(\\)\\) \\{\\s*Raise::Same => FounderEditOutcome::Unchanged,\\s*Raise::Lower => FounderEditOutcome::Lowered,\\s*Raise::Exhausted => return Err\\([^\\n]*\\),\\s*Raise::To \\{ revision \\} => FounderEditOutcome::Raised\\(FounderAuthority \\{\\s*stale_work_bound: StaleWorkBound::Declared\\(requested\\),\\s*entry_revision: positive\\(revision, \"entry revision\"\\)\\?,\\s*\\.\\.current\\.clone\\(\\)\\s*\\}\\)"
       }
     },
     {
