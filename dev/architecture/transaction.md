@@ -941,9 +941,10 @@ It returns the part digest and the exact manifest for subsequent replacement, pu
 PublicationMoved names the changed staging premise with a Manifest, Root, Placement or Lease cause.
 PublicationWrongDatabase identifies a target mismatch before key classification.
 StagingExhausted means Stage would exceed the available staging stock, after every part whose lease is over gave its room back.
-The next flush gives that room back as well. A part without a lease keeps its room until a Publish or an Abandon.
+The next flush gives that room back as well. Every part has a lease: a Stage without `lease_until_micros` is refused, and so is one that ends more than thirty seconds ahead.
+The reply of a Stage is worth nothing after its lease. A publisher that needs longer renews.
 The discard takes the whole publication of such a part and closes its key in the same record (`Directory::close_publications`), and an erase of a unit that a part carries does the same.
-A closed key refuses every Stage and Publish until its release ends its retention, so the caller begins again under a new key: otherwise a Publish could apply the parts that were staged later without the lost one and without its guards.
+A closed key refuses every Stage and Publish until its release ends its retention, and for at least thirty seconds after the closing (`publication_step::closed_for`), so the caller begins again under a new key: otherwise a Publish could apply the parts that were staged later without the lost one and without its guards.
 Publish requires the current writer epoch and returns the ordinary Submit reply, including the requested receipt seal.
 `PublishPages` uses the same decision and retained receipt, and returns bounded slices of the canonical SubmitReply under one commitment.
 The commitment names the database, keyed receipt and manifest, and binds the full reply including its original frame and cut evidence.

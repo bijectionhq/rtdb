@@ -665,13 +665,14 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-    let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let lease = rtdb_tx::publication::StageLease::Requested { until: writer.longest_lease().await };
+    let part = Part::new(Vec::new(), Vec::new(), None).unwrap().with_stage_lease(Some(lease));
     let incarnation = writer.head().meta.fence_incarnation();
     writer.options.staging_stock_bytes = 8192;
     let writer = crate::pipeline::WriterHandle::new(writer);
     let staged = writer.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), DecisionVisibility::unrestricted()).await.unwrap();
     let held = writer.applied_head().await.unwrap().meta.staging_root().clone();
-    let tail = part.clone().with_fence_claims(vec![FenceClaim { fence, value: NonZeroU64::MIN }])
+    let tail = part.clone().with_stage_lease(None).with_fence_claims(vec![FenceClaim { fence, value: NonZeroU64::MIN }])
         .with_expected_incarnation(Some(incarnation)).unwrap();
     let publish = || writer.publish_publication(admission, id.clone(), staged.manifest, Some(tail.clone()), None,
         DecisionVisibility::unrestricted());
@@ -11248,13 +11249,14 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     core.options.staging_stock_bytes = 1 << 20;
     let objects = core.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&core.options.memory);
+    let lease = rtdb_tx::publication::StageLease::Requested { until: core.longest_lease().await };
     let writer = WriterHandle::new(core);
     let binding = writer.adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let stage = async |retry: u8, ops| {
         let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: b"reaction".to_vec() };
-        let part = Part::new(Vec::new(), ops, None).unwrap();
+        let part = Part::new(Vec::new(), ops, None).unwrap().with_stage_lease(Some(lease));
         let staged = writer.stage_publication_part(admission, publication.clone(), key, None, part, DecisionVisibility::unrestricted()).await.unwrap();
         (publication, staged.manifest)
     };
@@ -12398,7 +12400,8 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
             columns: Default::default(), bound_debits: Default::default(),
         };
         let part = Part::new(Vec::new(), vec![adapter::Mutation::Put { table: table.clone(), row }], None).unwrap();
-        let body = crate::publication::stored_body(part).unwrap();
+        let lease = rtdb_tx::publication::StageLease::Requested { until: root.longest_lease().await };
+        let body = crate::publication::stored_body(part.with_stage_lease(Some(lease))).unwrap();
         answers.push(root.stage_stored_part(admission, &id, PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, body, 8192, &team).await);
     }
     let [own, closed, open, admitted]: [_; 4] = answers.try_into().unwrap();

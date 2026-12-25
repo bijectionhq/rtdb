@@ -725,13 +725,14 @@ The participant installs the edit with the closure and retains the returned payl
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 On the single-log writer, a staged leg can carry a keeper-time deadline up to thirty seconds ahead.
 Renewal orders a new deadline on the authenticated leaf before the existing lease lapses and preserves the body digest and manifest.
-A Publish with leased legs requires every named part to have a lease.
+Every staged part has a lease of at most thirty seconds, and a Stage without one is refused.
 The common transaction decision checks the earliest authenticated deadline against its assigned keeper commit time before resolving any effects.
 An identical retry that has a retained receipt answers that receipt before consulting staging.
 An expired lease prevents settlement by Publish, and Abandon can still release the expired part's bytes and custody.
 A grant at or past the cutoff appends an empty frame and the edit is refused as a lapsed lease.
 A Publish across owners carries the earliest deadline of every owner's part into its one decision, so it is refused unless its grant lies before all of them.
-A handoff carries a part's lease with its leaf, and a leased Stage first discards, at every owner, the parts whose deadline the keepers' lower bound has reached, retiring their payload keys.
+A handoff carries a part's lease with its leaf.
+Each flush discards the publications with a part whose deadline the keepers' lower bound has reached, and so does a Stage that finds no room.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 Each single-log Stage can authenticate a checked change prefix for public, non-expiring `Unchanged` guards.
 Typed `Unchanged` and witnessed guards compare the transaction versions of row and definition writes against their basis, including writes at the basis's system time.

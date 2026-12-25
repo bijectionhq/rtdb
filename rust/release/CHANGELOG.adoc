@@ -1421,7 +1421,12 @@ That closes the key of the publication: until the retention of adapter receipts 
 An erase took only the staged parts out that carried the erased unit, and a restore took all of them. The key stayed open to other manifests, so a Publish could apply the parts that were left, or staged later, without the lost ones and without their guards.
 A key that lost a part is closed now. Each Stage and Publish under it is refused with `StagedErased` or `StagedRestored`, whatever manifest it names, until the retention of adapter receipts has passed. An erase takes the other parts of the publication with it.
 Stage all parts again under a new key. A key that its caller abandoned is reopened by a restore to before the Abandon, as before.
-A part that was staged without a lease keeps its room until a Publish or an Abandon.
+
+=== Every staged part has a lease
+
+`AdmitPublicationPart` without `lease_until_micros` is refused as an invalid request now. A part without a lease kept its room until a Publish or an Abandon, so a publisher that ended in between kept it for good.
+A lease ends at most 30 seconds after the time of the keepers. A publisher that needs longer renews it, by admitting the same part again with a later end. After the end the reply of the Stage is worth nothing.
+A key that lost a part stays closed for at least 30 seconds, also in a database whose history window is shorter.
 
 === A writer that cannot finish its recovery is reported
 

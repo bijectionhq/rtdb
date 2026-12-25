@@ -19,7 +19,9 @@
     "proof::publication_step::key_answer": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::publication_step::release_stands": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::laws::a_publication_has_every_part_or_none": "verification/verus/publication_step/laws.rs",
-    "proof::laws::a_key_that_lost_a_part_stays_closed": "verification/verus/publication_step/laws.rs"
+    "proof::laws::a_key_that_lost_a_part_stays_closed": "verification/verus/publication_step/laws.rs",
+    "proof::publication_step::closed_for": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::laws::no_live_stage_outlives_the_closing": "verification/verus/publication_step/laws.rs"
   },
   "controls": {
     "a_named_payload_goes": {
@@ -274,6 +276,45 @@
         {
           "file": "verification/verus/publication_step/laws.rs",
           "function": "a_key_that_lost_a_part_stays_closed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_short_window_opens_a_closed_key_early": {
+      "defect": "A closed key opens again after the receipt window, also when a Stage before the closing still has a lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "if window < longest { longest } else { window }",
+          "replace": "if window < longest { window } else { window }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "closed_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_open_a_closed_key_early": {
+      "defect": "Code and contract keep a closed key only for the receipt window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "    out >= LONGEST_LEASE,\n    out == window || out == LONGEST_LEASE,",
+          "replace": "    out == window,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "if window < longest { longest } else { window }",
+          "replace": "window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "no_live_stage_outlives_the_closing",
           "category": "assertion failed"
         }
       ]

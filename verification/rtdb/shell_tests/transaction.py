@@ -3065,7 +3065,7 @@ class TransactionShellTests(ShellCase):
             ("a unit erase retires closed staging before it publishes its ledger entry",
              "self.retire_staged_payload_keys().await?;\n                self.erasure().write_owed_ledger_entry", "self.erasure().write_owed_ledger_entry"),
             ("the part descriptor authenticates and charges its decision fold set",
-             "decision_fold_set.as_ref(), lease.is_some(),", "None, lease.is_some(),"),
+             "decision_fold_set.as_ref(), true,", "None, true,"),
             ("the part descriptor authenticates and charges its decision fold set",
              "part.decision_fold_set = decision_fold_set;", ""),
             ("the fold set retains the mark and exact folded copies above it",

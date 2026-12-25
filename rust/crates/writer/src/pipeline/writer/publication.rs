@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
-use super::publication_step::{KeyAnswer, Lapse, Released, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
+use super::publication_step::{KeyAnswer, Lapse, Released, closed_for, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionVisibility, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
@@ -220,8 +220,8 @@ pub(super) enum StagingRootInstall<'a> {
         units: &'a rtdb_tx::publication::StageUnits,
         staging_limit: u64,
         manifest: [u8; 32],
-        lease_until: Option<Timestamp>,
-        lease_cutoff: Option<Timestamp>,
+        lease_until: Timestamp,
+        lease_cutoff: Timestamp,
     },
     Abandon,
 }
@@ -296,20 +296,19 @@ impl WriterCore {
     ) -> Result<crate::publication::StagedPart> {
         use rtdb_tx::publication::StageLease;
 
+        // A part that nobody renews must end by itself, so no part is held without an end.
+        let Some(StageLease::Requested { until } | StageLease::Admitted { until, .. }) = body.stage_lease() else {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A staged part must have a lease"));
+        };
         body.part().require_reaction_admission()?;
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
-        let body = if let Some(lease) = body.stage_lease() {
-            let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
-            let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-            if !may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0) {
-                return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
-                    "A stage lease must expire after the keeper witness and within thirty seconds"));
-            }
-            body.with_stage_lease(StageLease::Admitted { until, witnessed_upper: witnessed.upper() })
-        } else {
-            body
-        };
+        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
+        if !may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A stage lease must expire after the keeper witness and within thirty seconds"));
+        }
+        let body = body.with_stage_lease(StageLease::Admitted { until, witnessed_upper: witnessed.upper() });
         let part = body.part();
         let head = self.applied_head()?;
         let snapshot = head.snapshot();
@@ -341,10 +340,7 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
         let predecessor = meta.staging_root().clone();
-        let lease_until = body.stage_lease().map(|lease| match lease {
-            StageLease::Requested { until } | StageLease::Admitted { until, .. } => until,
-        });
-        let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, body.stage_lease()).await?;
+        let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, until).await?;
         // Whoever knows the salt can test guesses of an erased body, so it is drawn at random and never derived from it.
         let mut salt = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
@@ -359,7 +355,7 @@ impl WriterCore {
         prepared.unchanged_prefix = unchanged_prefix;
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;
         let edit = edit.unwrap_or_else(|| StagingRootEdit::new(predecessor.clone(), predecessor));
-        let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, manifest: staged.manifest, lease_until, lease_cutoff };
+        let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, manifest: staged.manifest, lease_until: until, lease_cutoff };
         self.install_stage(admission, id, &pages, &staged_units, edit, install).await?;
         if expected.is_some() {
             self.retire_staged_payload_keys().await?;
@@ -367,11 +363,23 @@ impl WriterCore {
         Ok(staged)
     }
 
+    /// The end of the longest lease that a Stage may ask for now.
+    #[cfg(test)]
+    pub(in crate::pipeline) async fn longest_lease(&self) -> Timestamp {
+        let witnessed = self.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
+        Timestamp(witnessed.lower().0 + super::publication_step::LONGEST_LEASE)
+    }
+
+    /// Stages `part`, under the longest lease if it asks for none.
     #[cfg(test)]
     pub(in crate::pipeline) async fn stage_publication_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part, staging_limit: u64,
     ) -> Result<crate::publication::StagedPart> {
+        let part = if part.stage_lease().is_some() { part } else {
+            let until = self.longest_lease().await;
+            part.with_stage_lease(Some(rtdb_tx::publication::StageLease::Requested { until }))
+        };
         self.stage_stored_part(admission, id, key, expected, crate::publication::stored_body(part)?, staging_limit,
             &DecisionVisibility::unrestricted()).await
     }
@@ -434,10 +442,12 @@ impl WriterCore {
         Ok(released)
     }
 
+    /// How long the release of a publication is kept and answers for its key, counted from the closing ([`closed_for`]).
     fn publication_release_retention(&self) -> Result<std::time::Duration> {
-        Ok(rtdb_tx::transact::adapter_receipt_retention(
+        let receipts = rtdb_tx::transact::adapter_receipt_retention(
             self.options.adapter_receipt_retention, self.durable_transactions()?.head().meta.readable_window(),
-        ))
+        );
+        Ok(std::time::Duration::from_micros(closed_for(u64::try_from(receipts.as_micros()).unwrap_or(u64::MAX))))
     }
 
     pub(in crate::pipeline) async fn retire_staging_releases(&mut self, epoch: super::super::AppendAuthority) -> Result<()> {
@@ -714,20 +724,14 @@ impl WriterCore {
         }
         let edit = match install {
             StagingRootInstall::Stage { lease_until, lease_cutoff, .. } => {
-                if lease_until.is_some() != lease_cutoff.is_some() {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION,
-                        "A leased Stage must bind its ordered cutoff"));
-                }
                 let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
                 let at = self.publication_decision_time(witnessed.upper())?;
-                if let Some(cutoff) = lease_cutoff {
-                    self.require_live_publication_time(at, cutoff).await?;
-                }
-                if lease_until.is_some_and(|until| !within_longest(until.0, witnessed.lower().0)) {
+                self.require_live_publication_time(at, lease_cutoff).await?;
+                if !within_longest(lease_until.0, witnessed.lower().0) {
                     return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                         "A stage lease exceeds thirty seconds at the ordered decision"));
                 }
-                edit.at_stage_decision(at, lease_cutoff)?
+                edit.at_stage_decision(at, Some(lease_cutoff))?
             }
             StagingRootInstall::Abandon => edit,
         };

@@ -487,17 +487,18 @@ message AdmitPublicationPartRequest {
   reserved "reader_scope_token";
   reserved 7;
   reserved "standing";
-  // Lease this leg until an absolute keeper-time deadline. It must be in
-  // the next 30 seconds. Admit the part again with the same body, expected_part
-  // naming that body, and a later deadline to renew before it lapses.
+  // Required. The keeper time until which the part is held for its publication.
+  // It must be in the next 30 seconds. Admit the part again with the same body,
+  // expected_part naming that body, and a later deadline to renew before it lapses.
   optional sint64 lease_until_micros = 8;
 }
 
 message AdmitPublicationPartReply {
   bytes part_digest = 1;
   bytes manifest = 2;
-  // Present for a leased publication part. The installed lease lasts at least until
-  // this acknowledged deadline; repeating an older request cannot shorten it.
+  // Always present. The installed lease lasts at least until this acknowledged
+  // deadline, and repeating an older request cannot shorten it. After the deadline
+  // the reply is worth nothing: no Publish takes the part, and the key can be closed.
   optional sint64 lease_until_micros = 3;
 }
 

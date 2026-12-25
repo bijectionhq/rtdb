@@ -6,7 +6,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71)": "let witnessed = self\\.seat\\.phase\\.writer\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.witness\\(\\)\\.await\\?;\\s*if !may_lease\\(rtdb_value::lapse::before\\(until,\\s*witnessed\\.witnessed_upper\\(\\)\\), until\\.0, witnessed\\.lower\\(\\)\\.0\\) \\{"
+        "a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71)": "(?s)async fn stage_within_room\\(.*?let Some\\(StageLease::Requested \\{ until \\} \\| StageLease::Admitted \\{ until, \\.\\. \\}\\) = body\\.stage_lease\\(\\) else \\{\\s*return Err\\(.*?let witnessed = self\\.seat\\.phase\\.writer\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.witness\\(\\)\\.await\\?;\\s*if !may_lease\\(rtdb_value::lapse::before\\(until,\\s*witnessed\\.witnessed_upper\\(\\)\\), until\\.0, witnessed\\.lower\\(\\)\\.0\\) \\{"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Stage append rechecks the strict lease cutoff after preparation": "(?s)let at = self\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\?;\\s*if let Some\\(cutoff\\) = lease_cutoff \\{\\s*self\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;.*?edit\\.at_stage_decision\\(at, lease_cutoff\\)\\?"
+        "Stage append rechecks the strict lease cutoff after preparation": "(?s)let at = self\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\?;\\s*self\\.require_live_publication_time\\(at, lease_cutoff\\)\\.await\\?;.*?edit\\.at_stage_decision\\(at, Some\\(lease_cutoff\\)\\)\\?"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "the Home append cutoff includes the held and proposed deadlines": "(?s)pub\\(crate\\) async fn stage_lease_cutoff\\(.*?let previous = self\\.leaf\\(root, &entry_key\\(id, address\\)\\)\\.await\\?;\\s*Ok\\(Some\\(previous\\.and_then\\(\\|part\\| part\\.lease_until\\)\\.map_or\\(until, \\|previous\\| previous\\.min\\(until\\)\\)\\)\\)"
+        "the Home append cutoff includes the held and proposed deadlines": "(?s)pub\\(crate\\) async fn stage_lease_cutoff\\(.*?let previous = self\\.leaf\\(root, &entry_key\\(id, address\\)\\)\\.await\\?;\\s*Ok\\(previous\\.and_then\\(\\|part\\| part\\.lease_until\\)\\.map_or\\(until, \\|previous\\| previous\\.min\\(until\\)\\)\\)"
       }
     },
     {
@@ -30,7 +30,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "a renewal installs only a later deadline, and only at the digest the owner holds (SHARD-v2 R71)": "lease\\.filter\\(\\|\\(until, _\\)\\| previous\\.lease_until\\.is_none_or\\(\\|held\\| \\*until > held\\)\\)"
+        "a renewal installs only a later deadline, and only at the digest the owner holds (SHARD-v2 R71)": "if previous\\.lease_until\\.is_some_and\\(\\|held\\| until <= held\\) \\{ return Ok\\(\\(staged, None\\)\\); \\}\\s*if expected != Some\\(previous\\.digest\\)"
       }
     },
     {
@@ -38,7 +38,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "a replacement cannot discard the held lease": "if previous\\.and_then\\(\\|part\\| part\\.lease_until\\)\\.is_some\\(\\) && lease\\.is_none\\(\\)"
+        "no part is staged without an admitted lease, so none is held without an end": "let until = match body\\.stage_lease\\(\\) \\{\\s*Some\\(StageLease::Admitted \\{ until, witnessed_upper \\}\\) if witnessed_upper < until => until,\\s*_ => return Err\\([\\s\\S]*?part\\.lease_until = Some\\(until\\);"
       }
     },
     {
@@ -99,7 +99,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Stage append refuses a leased edit without a cutoff": "if lease_until\\.is_some\\(\\) != lease_cutoff\\.is_some\\(\\) \\{\\s*return Err\\("
+        "a closed key stays closed for the longest lease at least": "fn publication_release_retention\\(&self\\)[\\s\\S]*?Duration::from_micros\\(closed_for\\(u64::try_from\\(receipts\\.as_micros\\(\\)\\)\\.unwrap_or\\(u64::MAX\\)\\)\\)"
       }
     },
     {

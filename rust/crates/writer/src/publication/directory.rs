@@ -45,8 +45,20 @@ pub struct PreparedStagePart {
 }
 
 #[cfg(test)]
+impl PreparedStagePart {
+    /// `part` with its admitted lease, or with one until [`Self::HELD_UNTIL`].
+    fn held(part: Part, salt: [u8; 32]) -> Self {
+        let body = StoredPartBody::seal(part).expect("a stored body");
+        let lease = body.stage_lease().unwrap_or(publication::StageLease::Admitted { until: Self::HELD_UNTIL, witnessed_upper: Timestamp(0) });
+        Self::new(body.with_stage_lease(lease), salt)
+    }
+
+    const HELD_UNTIL: Timestamp = Timestamp(30_000_000);
+}
+
+#[cfg(test)]
 impl From<Part> for PreparedStagePart {
-    fn from(body: Part) -> Self { Self::new(StoredPartBody::seal(body).expect("a stored body"), [6; 32]) }
+    fn from(part: Part) -> Self { Self::held(part, [6; 32]) }
 }
 
 impl PreparedStagePart {
@@ -89,15 +101,12 @@ impl<'a> Directory<'a> {
         Self { pages, memory }
     }
 
-    /// The strict append bound for a lease-bearing Stage is the earlier of the held and proposed deadlines.
+    /// The strict append bound for a Stage whose lease ends at `until` is the earlier of the held and proposed deadlines.
     pub(crate) async fn stage_lease_cutoff(
-        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, lease: Option<rtdb_tx::publication::StageLease>,
-    ) -> Result<Option<Timestamp>> {
-        let Some(rtdb_tx::publication::StageLease::Admitted { until, .. }) = lease else {
-            return Ok(None);
-        };
+        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, until: Timestamp,
+    ) -> Result<Timestamp> {
         let previous = self.leaf(root, &entry_key(id, address)).await?;
-        Ok(Some(previous.and_then(|part| part.lease_until).map_or(until, |previous| previous.min(until))))
+        Ok(previous.and_then(|part| part.lease_until).map_or(until, |previous| previous.min(until)))
     }
 
     /// Stages one part of `id` in `root` (`expected` the digest it replaces), charged against `limit`; answers the part and
@@ -114,20 +123,13 @@ impl<'a> Directory<'a> {
         let mut parts = self.entries(root, id).await?;
         let previous = parts.get(&address);
         use rtdb_tx::publication::StageLease;
-        let lease = match body.stage_lease() {
-            Some(StageLease::Admitted { until, witnessed_upper }) if witnessed_upper < until => Some((until, witnessed_upper)),
-            Some(_) => return Err(invalid("The part's lease was not admitted")),
-            None => None,
+        let until = match body.stage_lease() {
+            Some(StageLease::Admitted { until, witnessed_upper }) if witnessed_upper < until => until,
+            _ => return Err(invalid("The part's lease was not admitted")),
         };
-        if previous.and_then(|part| part.lease_until).is_some() && lease.is_none()
-        {
-            return Err(moved(PublicationMoveCause::Lease));
-        }
         if let Some(previous) = previous.filter(|part| part.commits(body.bytes())) {
             let staged = StagedPart { part: previous.digest, manifest: manifest(&parts) };
-            let Some((until, _)) = lease.filter(|(until, _)| previous.lease_until.is_none_or(|held| *until > held)) else {
-                return Ok((staged, None));
-            };
+            if previous.lease_until.is_some_and(|held| until <= held) { return Ok((staged, None)); }
             if expected != Some(previous.digest) { return Err(moved(PublicationMoveCause::Manifest)); }
             let mut part = previous.clone();
             part.lease_until = Some(until);
@@ -148,14 +150,14 @@ impl<'a> Directory<'a> {
         };
         let body_bytes = body.bytes().len() as u64;
         let extensions = StagingPartRef::charge_extensions(
-            body_bytes, !units.is_empty(), unchanged_prefix.as_ref(), decision_fold_set.as_ref(), lease.is_some(),
+            body_bytes, !units.is_empty(), unchanged_prefix.as_ref(), decision_fold_set.as_ref(), true,
         ).ok_or_else(exhausted)?;
         let charge = part_charge(&address, &key, body_bytes, units.len(), extensions).ok_or_else(exhausted)?;
         let next_charge = revise(root.charged_bytes(), old_charge, charge, limit).map_err(stock_refusal)?;
         let mut part = StagingPartRef::store_body(self.pages, self.memory, body.bytes(), salt, units).await?;
         part.unchanged_prefix = unchanged_prefix;
         part.decision_fold_set = decision_fold_set;
-        part.lease_until = lease.map(|(until, _)| until);
+        part.lease_until = Some(until);
         let empty = BTreeSet::new();
         let previous_units = previous.map_or(&empty, StagingPartRef::units);
         let custody = custody_edits(&key, previous_units, part.units());
@@ -654,6 +656,9 @@ mod tests {
         DbHead::genesis([1; 16]).fold_control(&section, 8).unwrap()
     }
 
+    /// What the lease of a part adds to its charge.
+    const LEASE_BYTES: u64 = 9;
+
     #[test]
     fn a_custody_interval_selects_one_unit_and_keeps_the_whole_address() {
         let held = UnitDigest([0xff; 32]);
@@ -778,9 +783,11 @@ mod tests {
             .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(40), 4096).await.unwrap();
         let held = edit.unwrap().next;
-        assert_eq!(directory.stage_lease_cutoff(&StagingRoot::EMPTY, &id, &key, body(60).stage_lease()).await.unwrap(), Some(Timestamp(60)));
-        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, body(60).stage_lease()).await.unwrap(), Some(Timestamp(40)));
-        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, body(20).stage_lease()).await.unwrap(), Some(Timestamp(20)));
+        assert_eq!(directory.stage_lease_cutoff(&StagingRoot::EMPTY, &id, &key, Timestamp(60)).await.unwrap(), Timestamp(60));
+        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, Timestamp(60)).await.unwrap(), Timestamp(40));
+        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, Timestamp(20)).await.unwrap(), Timestamp(20));
+        let unleased = PreparedStagePart::new(StoredPartBody::seal(Part::new(Vec::new(), Vec::new(), None).unwrap()).unwrap(), [6; 32]);
+        assert!(directory.stage(&held, &id, key, None, unleased, 4096).await.is_err(), "no part is held without an end");
     }
 
     #[tokio::test]
@@ -811,7 +818,7 @@ mod tests {
             let body_bytes = body(b"old-unit").encode().len() as u64;
             let address = key.cell.encode().len() + key.name.len();
             let charge = body_bytes + (address + old.0.len() + custody_key(old, &entry).len()) as u64
-                + 75 * body_bytes.div_ceil(65536);
+                + 75 * body_bytes.div_ceil(65536) + LEASE_BYTES;
             let short = directory.stage(&before, &id, key.clone(), None, body(b"old-unit"), charge - 1).await.unwrap_err();
             assert_eq!(short.code, crate::errors::STAGING_EXHAUSTED);
             let (first, stage) = directory.stage(&before, &id, key.clone(), None, body(b"old-unit"), charge).await.unwrap();
@@ -955,16 +962,16 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
-        let limit = (body(5).encode().len() + key.cell.encode().len() + key.name.len()) as u64;
+        let limit = (body(5).encode().len() + key.cell.encode().len() + key.name.len()) as u64 + LEASE_BYTES;
         let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(5), limit).await.unwrap();
         let edit = Framed::encode(&edit.unwrap()).unwrap().decode::<StagingRootEdit>().unwrap();
         let held = edit.apply(&StagingRoot::EMPTY).unwrap();
         assert_eq!(held.charged_bytes(), limit);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0).await.unwrap(), (first, None));
         // A retry draws its own salt and still finds the held part. The same body staged anew commits to other digests.
-        let redrawn = PreparedStagePart::new(StoredPartBody::seal(body(5)).unwrap(), [7; 32]);
+        let redrawn = PreparedStagePart::held(body(5), [7; 32]);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, redrawn, 0).await.unwrap(), (first, None));
-        let anew = PreparedStagePart::new(StoredPartBody::seal(body(5)).unwrap(), [7; 32]);
+        let anew = PreparedStagePart::held(body(5), [7; 32]);
         let (anew, _) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, anew, limit).await.unwrap();
         assert!(anew.part != first.part && anew.manifest != first.manifest);
         let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit).await.unwrap_err();
@@ -1063,16 +1070,16 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let directory = Directory::new(&pages, &memory);
         let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 32).await.unwrap();
+        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 50).await.unwrap();
         let root = edit.unwrap().next;
-        assert_eq!(root.charged_bytes(), 18);
-        assert_eq!(directory.stage(&root, &id, PartKey { cell: PartCell::at(Cell::At(8)), name: vec![2] }, None, body.clone(), 32).await.unwrap_err().code,
+        assert_eq!(root.charged_bytes(), 27);
+        assert_eq!(directory.stage(&root, &id, PartKey { cell: PartCell::at(Cell::At(8)), name: vec![2] }, None, body.clone(), 50).await.unwrap_err().code,
             crate::errors::STAGING_EXHAUSTED);
-        let (second, edit) = directory.stage(&root, &id, PartKey { cell: PartCell::HOME, name: vec![2] }, None, body.clone(), 32).await.unwrap();
+        let (second, edit) = directory.stage(&root, &id, PartKey { cell: PartCell::HOME, name: vec![2] }, None, body.clone(), 50).await.unwrap();
         let root = edit.unwrap().next;
         let other = PublicationId { key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(), ..id.clone() };
         let address = PartKey { cell: PartCell::HOME, name: vec![2] };
-        let (unrelated, edit) = directory.stage(&root, &other, address.clone(), None, body.clone(), 32).await.unwrap();
+        let (unrelated, edit) = directory.stage(&root, &other, address.clone(), None, body.clone(), 50).await.unwrap();
         let root = edit.unwrap().next;
         drop(directory);
         let pages = PackedPageStore::from_bytes(pages.into_bytes());
@@ -1107,15 +1114,15 @@ mod tests {
         assert!(reachable.contains(&receipt_root));
         assert!(abandoned_bodies.is_disjoint(&reachable));
         assert!(retained_bodies.is_subset(&reachable));
-        assert_eq!(released, 20);
-        assert_eq!(abandon.next.charged_bytes(), 2);
+        assert_eq!(released, 38);
+        assert_eq!(abandon.next.charged_bytes(), 11);
         assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot(), 1).await.is_ok());
         let retention = std::time::Duration::from_micros(4);
         let head = with_staging(&abandon.next);
         let retained = recovered.release_for(&head.witnessed(Timestamp(4)), &id, ReleaseSlot::Abandon, retention)
             .await.unwrap().unwrap();
         assert_eq!(retained.manifest, second.manifest);
-        assert_eq!(retained.released_bytes.get(), 20);
+        assert_eq!(retained.released_bytes.get(), 38);
         let expired = recovered.release_for(&head.witnessed(Timestamp(5)), &id, ReleaseSlot::Abandon, retention)
             .await.unwrap_err();
         assert_eq!(expired.kind, Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired));

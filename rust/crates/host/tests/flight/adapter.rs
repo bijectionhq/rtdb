@@ -25,6 +25,8 @@ use super::{Client, Running, support::{FlightServer, Grpc}};
 const POOL_LOG: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool-log", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 const TENANT: DatabaseId = DatabaseId([17; 16]);
+/// The end of the lease of a staged part, for a cell whose keepers start at zero.
+const STAGED_UNTIL_MICROS: i64 = 20_000_000;
 
 /// A `rtdb.data.v1.Data` client on a fixture's listener. gRPC keeps no session: every call carries its own
 /// `authorization`, and names its database and writer epoch in its typed request.
@@ -2682,7 +2684,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             target: Some(target.clone()), part_name: Bytes::from_static(b"one"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
         });
         let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
@@ -2752,7 +2754,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             target: Some(target.clone()), part_name: Bytes::from_static(b"held-range"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
         });
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let tail = proto::Guard {
@@ -2807,7 +2809,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             target: Some(target.clone()), part_name: Bytes::from_static(b"global"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: write(1).mutations, ..Default::default() }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
         });
         let staged = client.client.admit_publication_part(part).await.unwrap().into_inner();
         let publication = client.request(proto::PublishRequest { target: Some(target), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() });
@@ -2898,7 +2900,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let stage = |retry, part| proto::AdmitPublicationPartRequest {
             target: Some(target(retry)), part_name: Bytes::from_static(b"program"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part: Some(part), replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
+            part: Some(part), replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
         };
         let program = |retry, name, witness| {
             let new = Row { units: Default::default(), ..row(name, b"") };
@@ -3059,7 +3061,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part_name: Bytes::from_static(name),
             replaces: Some(proto::admit_publication_part_request::Replaces::of(None)),
-            lease_until_micros: None,
+            lease_until_micros: Some(STAGED_UNTIL_MICROS),
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
                     table: Some(table()), row: 0, terms: vec![], generation_units: vec![],
@@ -3326,7 +3328,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 })) }],
                 rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: data }], ..Default::default()
             }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
         });
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, custody_edep: Some(41), within: Some(proto::HistoryWindow::open()), ..Default::default() };
@@ -3999,7 +4001,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
             })) }],
             ..Default::default()
         }),
-        replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
+        replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
     });
     let staged = fixture.data.admit_publication_part(request).await.unwrap().into_inner();
     let publish = proto::PublishRequest { target: Some(target(1)), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() };

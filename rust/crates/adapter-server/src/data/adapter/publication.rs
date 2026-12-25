@@ -217,8 +217,10 @@ impl WriteCall {
         let expected = proto::admit_publication_part_request::Replaces::told(request.replaces.as_ref())
             .map_err(rtdb_adapter_api::status::field_refused)?.map(|bytes| digest(bytes)).transpose()?;
         let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
+        let until = request.lease_until_micros
+            .ok_or_else(|| invalid_request_status("A stage must name lease_until_micros, the keeper time until which its part is held"))?;
         let (change, writer, id) = self.publication_binding(Step::Stage, &target).await?;
-        let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
+        let lease = Some(StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_stage_lease(lease);
         let (visibility, _) = self.submit_admission(part_rights(Some(&part)), None)
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
@@ -232,7 +234,7 @@ impl WriteCall {
             .await.map_err(|error| stage_refusal(error, &bindings))?;
         Ok(proto::AdmitPublicationPartReply {
             part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest),
-            lease_until_micros: request.lease_until_micros,
+            lease_until_micros: Some(until),
         })
     }
 

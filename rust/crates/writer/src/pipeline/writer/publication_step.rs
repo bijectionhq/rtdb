@@ -7,7 +7,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The longest lease of a staged part, in microseconds.
+/// The longest lease of a staged part, in microseconds. Every part has a lease, and one that is held longer was renewed.
 pub const LONGEST_LEASE: i64 = 30_000_000;
 
 /// Whether a staged part's lease is live at the time that the record gets.
@@ -53,6 +53,19 @@ pub fn lapse(at: i64, cutoff: i64, ordered: i64) -> Lapse {
     }
 }
 
+/// How long a key that was closed stays closed, counted from the closing, in microseconds: `window`, for which a receipt answers
+/// a retry, and at least the longest lease. A Stage before the closing was told of a lease that can run that long, whatever the
+/// history window of the database is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= window,
+    out >= LONGEST_LEASE,
+    out == window || out == LONGEST_LEASE,
+))]
+pub fn closed_for(window: u64) -> u64 {
+    let longest = LONGEST_LEASE as u64;
+    if window < longest { longest } else { window }
+}
+
 /// The release that stands for a publication's key.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -94,7 +107,7 @@ pub fn key_answer(released: Option<Released>) -> KeyAnswer {
 pub fn release_stands(by_caller: bool, undone: bool) -> bool { !by_caller || !undone }
 
 /// Whether a staged part is over: it has a lease, and even the earliest time that the keepers may mean, `earliest`, has reached
-/// its end. No Publish can take such a part, and a part without a lease stays until somebody publishes or abandons it.
+/// its end. No Publish can take such a part.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) && end <= earliest)))]
 pub fn is_over(until: Option<i64>, earliest: i64) -> bool {
     match until {
@@ -111,6 +124,11 @@ mod tests {
     fn only_a_part_whose_lease_the_keepers_have_passed_is_over() {
         assert!(is_over(Some(20), 20) && is_over(Some(20), 21));
         assert!(!is_over(Some(20), 19) && !is_over(None, i64::MAX));
+    }
+
+    #[test]
+    fn a_key_stays_closed_for_the_longest_lease_at_least() {
+        assert_eq!([0, 29_999_999, 30_000_001].map(closed_for), [30_000_000, 30_000_000, 30_000_001]);
     }
 
     #[test]

@@ -57,6 +57,19 @@ fn a_key_that_lost_a_part_stays_closed(same: bool, undone: bool)
     assert(stands && answer is Gone);
 }
 
+/// No reply of a Stage that could still be live outlives the closing of its key. The Stage was admitted at a time `earliest`, which
+/// is no later than the record that closed the key at `closed`: record times never fall. The key opens at a time `now` of the
+/// keepers that lies `closed_for` after the closing, and by then its lease is over, however short the window `window` is.
+fn no_live_stage_outlives_the_closing(until: i64, earliest: i64, closed: i64, window: u64, now: i64)
+    requires
+        earliest <= closed,
+        until <= earliest + LONGEST_LEASE,
+{
+    let kept = closed_for(window);
+    let over = is_over(Some(until), now);
+    assert(closed + kept <= now ==> over);
+}
+
 /// A part whose lease still runs at `now` stays.
 fn a_part_that_can_be_published_stays(until: i64, earliest: i64, now: i64)
     requires
