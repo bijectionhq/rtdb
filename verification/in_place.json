@@ -5110,6 +5110,7 @@
         "rtdb_typed::read::held_windows::windows_of": "rust/crates/typed/src/read/held_windows.rs",
         "rtdb_typed::read::page_bytes::PageBytes::cap": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::ends_with": "rust/crates/typed/src/read/page_bytes.rs",
+        "rtdb_typed::read::page_bytes::PageBytes::holds": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::new": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::take": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_room::WalkCount::advance": "rust/crates/typed/src/read/page_room.rs",

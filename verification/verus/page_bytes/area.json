@@ -11,7 +11,8 @@
     "proof::page_bytes::PageBytes::new": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::cap": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::take": "rust/crates/typed/src/read/page_bytes.rs",
-    "proof::page_bytes::PageBytes::ends_with": "rust/crates/typed/src/read/page_bytes.rs"
+    "proof::page_bytes::PageBytes::ends_with": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::PageBytes::holds": "rust/crates/typed/src/read/page_bytes.rs"
   },
   "controls": {
     "a_new_page_holds_a_row": {
@@ -146,6 +147,23 @@
         {
           "file": "rust/crates/typed/src/read/page_bytes.rs",
           "function": "ends_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parts_are_weighed_one_by_one": {
+      "defect": "Each part of a finished page is held against the ceiling alone, and their sum passes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "self.kept += part;",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "holds",
           "category": "postcondition not satisfied"
         }
       ]

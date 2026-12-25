@@ -86,6 +86,20 @@ impl PageBytes {
         Room::Taken
     }
 
+    /// Weighs one more part of a page that is whole already, and says whether it fits. `None` is a size without a number.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            final(self).cap_of() == old(self).cap_of(),
+            out == (part is Some && old(self).kept() + part->0 <= old(self).cap_of()),
+            final(self).kept() == old(self).kept() + (if out { part->0 as int } else { 0 }),
+    ))]
+    pub(super) fn holds(&mut self, part: Option<u64>) -> bool {
+        if !self.ends_with(part) { return false; }
+        let Some(part) = part else { return false };
+        self.kept += part;
+        true
+    }
+
     /// Whether the page can end with another cursor than that of its last row.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has_room(beside)))]
     pub(super) fn ends_with(&self, beside: Option<u64>) -> bool {
@@ -99,6 +113,14 @@ impl PageBytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_page_is_weighed_by_each_of_its_parts() {
+        let mut page = PageBytes::new(10);
+        assert!(page.holds(Some(4)) && page.holds(Some(6)) && page.holds(Some(0)));
+        assert!(!page.holds(Some(1)) && !page.holds(None) && !page.holds(Some(u64::MAX)));
+        assert_eq!(page, PageBytes { cap: 10, kept: 10, holds_row: false });
+    }
 
     #[test]
     fn a_page_takes_what_fits_with_its_cursor_and_ends_after_a_row() {

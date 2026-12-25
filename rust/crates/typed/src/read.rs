@@ -4170,84 +4170,53 @@ fn select_page<'r, R: Clone + 'r>(
 }
 
 fn check_materialized_answer_bytes(answer: &Answer<AdapterRow>, max_page_bytes: Option<u64>) -> Result<()> {
-    let Some(cap) = max_page_bytes else { return Ok(()) };
-    let exceeded = || crate::errors::read_page_bytes_exceeded(cap);
-    let page_bytes = |page: &RankedPage<AdapterRow>| -> Result<u64> {
-        let mut total = crate::query::checked_footprint_bytes(&page.footprint).ok_or_else(exceeded)?;
-        if let Some(cursor) = &page.resume {
-            let c = crate::query::checked_ranked_cursor_bytes(cursor).ok_or_else(exceeded)?;
-            total = total.checked_add(c).ok_or_else(exceeded)?;
-        }
-        if let Some(meta) = &page.meta {
-            let m = crate::query::checked_ranked_page_meta_bytes(meta).ok_or_else(exceeded)?;
-            total = total.checked_add(m).ok_or_else(exceeded)?;
-        }
-        for ((row, _), _) in &page.rows {
-            let r = crate::query::checked_row_page_bytes(row).ok_or_else(exceeded)?;
-            total = total.checked_add(r).ok_or_else(exceeded)?;
-        }
-        Ok(total)
+    use crate::query::{
+        checked_described_bytes, checked_footprint_bytes, checked_fused_report_bytes, checked_keyset_bytes, checked_ranked_cursor_bytes,
+        checked_ranked_page_meta_bytes, checked_row_page_bytes,
     };
-    let total = match answer {
+    fn ranked(page: &RankedPage<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
+        hold(checked_footprint_bytes(&page.footprint))?;
+        if let Some(cursor) = &page.resume { hold(checked_ranked_cursor_bytes(cursor))?; }
+        if let Some(meta) = &page.meta { hold(checked_ranked_page_meta_bytes(meta))?; }
+        for ((row, _), _) in &page.rows { hold(checked_row_page_bytes(row))?; }
+        Ok(())
+    }
+    let Some(cap) = max_page_bytes else { return Ok(()) };
+    let mut page = PageBytes::new(cap);
+    let mut hold = |part: Option<u64>| if page.holds(part) { Ok(()) } else { Err(crate::errors::read_page_bytes_exceeded(cap)) };
+    match answer {
         Answer::Rows { rows, resume } => {
-            let mut total = resume.as_ref().map_or(Ok(0u64), |k| crate::query::checked_keyset_bytes(k).ok_or_else(exceeded))?;
-            for (row, _) in rows {
-                let r = crate::query::checked_row_page_bytes(row).ok_or_else(exceeded)?;
-                total = total.checked_add(r).ok_or_else(exceeded)?;
-            }
-            total
+            if let Some(cursor) = resume { hold(checked_keyset_bytes(cursor))?; }
+            for (row, _) in rows { hold(checked_row_page_bytes(row))?; }
         }
         Answer::SectionRows { rows, .. } => {
-            let mut total = 256u64;
-            for (row, _) in rows {
-                let r = crate::query::checked_row_page_bytes(row).ok_or_else(exceeded)?;
-                total = total.checked_add(r).ok_or_else(exceeded)?;
-            }
-            total
+            hold(Some(256))?;
+            for (row, _) in rows { hold(checked_row_page_bytes(row))?; }
         }
-        Answer::Ranked(page) => page_bytes(page)?,
+        Answer::Ranked(page) => ranked(page, &mut hold)?,
         Answer::Nearest { page, .. } => {
-            page_bytes(page)?.checked_add(std::mem::size_of::<crate::query::VectorServed>() as u64).ok_or_else(exceeded)?
+            ranked(page, &mut hold)?;
+            hold(Some(std::mem::size_of::<crate::query::VectorServed>() as u64))?;
         }
-        Answer::Described(described) => crate::query::checked_described_bytes(described).ok_or_else(exceeded)?,
+        Answer::Described(described) => hold(checked_described_bytes(described))?,
         Answer::Joined { left, right, resume, .. } => {
-            let mut total = page_bytes(left)?;
-            for rp in right {
-                let rb = page_bytes(rp)?;
-                total = total.checked_add(rb).ok_or_else(exceeded)?;
-            }
+            ranked(left, &mut hold)?;
+            for page in right { ranked(page, &mut hold)?; }
             if let Some(cursor) = resume {
-                let c = u64::try_from(std::mem::size_of::<JoinCursor>()).map_err(|_| exceeded())?;
-                total = total.checked_add(c).ok_or_else(exceeded)?;
-                if let Some(lc) = &cursor.left {
-                    total = total.checked_add(crate::query::checked_ranked_cursor_bytes(lc).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
-                }
-                if let Some(rc) = &cursor.right {
-                    total = total.checked_add(crate::query::checked_ranked_cursor_bytes(rc).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
-                }
+                hold(Some(std::mem::size_of::<JoinCursor>() as u64))?;
+                for side in [&cursor.left, &cursor.right].into_iter().flatten() { hold(checked_ranked_cursor_bytes(side))?; }
             }
-            total
         }
         Answer::Fused { page, footprints, served, truncated } => {
-            let mut total = crate::query::checked_footprint_bytes(&page.footprint)
-                .and_then(|bytes| bytes.checked_add(crate::query::checked_fused_report_bytes(served, truncated)?))
-                .ok_or_else(exceeded)?;
-            if let Some(cursor) = &page.resume {
-                total = total.checked_add(crate::query::checked_ranked_cursor_bytes(cursor).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
-            }
-            for fp in footprints {
-                total = total.checked_add(crate::query::checked_footprint_bytes(fp).ok_or_else(exceeded)?).ok_or_else(exceeded)?;
-            }
-            for (hit, _) in &page.rows {
-                let r = crate::query::checked_row_page_bytes(&hit.row.0).ok_or_else(exceeded)?;
-                total = total.checked_add(r).ok_or_else(exceeded)?;
-            }
-            total
+            hold(checked_footprint_bytes(&page.footprint))?;
+            hold(checked_fused_report_bytes(served, truncated))?;
+            if let Some(cursor) = &page.resume { hold(checked_ranked_cursor_bytes(cursor))?; }
+            for footprint in footprints { hold(checked_footprint_bytes(footprint))?; }
+            for (hit, _) in &page.rows { hold(checked_row_page_bytes(&hit.row.0))?; }
         }
-        _ => 0,
-    };
-    if total > cap {
-        return Err(exceeded());
+        // These hold no rows. The reply weighs the finished page of every answer (`bounded_read_page`).
+        Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. }
+        | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => {}
     }
     Ok(())
 }
