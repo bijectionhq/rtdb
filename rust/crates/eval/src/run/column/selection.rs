@@ -249,9 +249,8 @@ impl ProgramRun<'_> {
                 let connective = if matches!(node, SelectionNode::And { .. }) { Connective::And } else { Connective::Or };
                 boolean_result(self.connective(connective, left, right, batch, mask, ctx)?, ctx)
             }
-            SelectionNode::In { volatility, .. } | SelectionNode::Between { volatility, .. } => {
-                // A page that fails is asked again, which would draw a volatile operand twice.
-                if len > 1 && !volatility.is_volatile() {
+            SelectionNode::In { .. } | SelectionNode::Between { .. } => {
+                if len > 1 {
                     match self.short_form(node, batch, mask, ctx) {
                         Err(error) if is_of_a_row(&error) => ctx.check_cancelled()?,
                         truths => return boolean_result(truths?, ctx),
@@ -373,7 +372,8 @@ impl ProgramRun<'_> {
                     };
                 }
                 // Only the rows for which the left operand fails read the right one in its place. Row by row, each operand
-                // is evaluated once for a row, however deep the connectives are nested.
+                // is evaluated once more for a row, however deep the connectives are nested, and a volatile one gives the
+                // value that the page drew (`draws.rs`).
                 let mut truths = arrow_array::builder::BooleanBuilder::with_capacity(len);
                 for row in mask.iter() {
                     ctx.check_cancelled()?;

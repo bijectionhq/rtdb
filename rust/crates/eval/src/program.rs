@@ -111,6 +111,10 @@ impl<const N: usize> BoundOperator<N> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RunConstSlot(pub usize);
 
+/// Index into the draws that [`crate::run::ProgramRun`] keeps for the volatile expressions of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawSlot(pub usize);
+
 /// Compiled or dynamic pattern for `LIKE` / `ILIKE` evaluation.
 #[derive(Clone, Debug)]
 pub enum LikePattern {
@@ -173,6 +177,11 @@ pub enum LoweredNode {
         analyzer: &'static str,
         args: Vec<ProgramNode>,
         result_type: LogicalType,
+    },
+    /// A volatile expression. The run keeps what it gives for each row of a page (`draws.rs`).
+    Drawn {
+        slot: DrawSlot,
+        inner: Box<ProgramNode>,
     },
     Cast {
         input: Box<ProgramNode>,
@@ -242,6 +251,7 @@ impl LoweredNode {
             | Self::RowCopy { data_type, .. }
             | Self::Like { data_type, .. } => data_type,
             Self::Call { result_type, .. } | Self::TextScore { result_type, .. } => result_type,
+            Self::Drawn { inner, .. } => inner.data_type(),
             Self::Cast { plan, .. } => plan.result_type(),
             Self::Selection(sel) => sel.data_type(),
         }
@@ -278,6 +288,7 @@ pub struct Program {
     pub(crate) root: ProgramNode,
     pub(crate) result_type: LogicalType,
     pub(crate) run_const_count: usize,
+    pub(crate) draw_count: usize,
 }
 
 impl Program {
@@ -287,6 +298,7 @@ impl Program {
             schema,
             catalog,
             next_slot: 0,
+            next_draw: 0,
         };
         let (root, _) = binder.bind_node(expr)?;
         let result_type = root.data_type().clone();
@@ -294,6 +306,7 @@ impl Program {
             root,
             result_type,
             run_const_count: binder.next_slot,
+            draw_count: binder.next_draw,
         })
     }
 
@@ -357,7 +370,7 @@ fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
                 LoweredNode::Column { .. }
                 | LoweredNode::Parameter { .. }
                 | LoweredNode::Correlated { .. } => {}
-                LoweredNode::RunConst { inner, .. } | LoweredNode::Cast { input: inner, .. } => {
+                LoweredNode::RunConst { inner, .. } | LoweredNode::Drawn { inner, .. } | LoweredNode::Cast { input: inner, .. } => {
                     bytes = bytes
                         .checked_add(node_retained_bytes(inner)?)
                         .ok_or_else(program_size_error)?;
@@ -542,6 +555,7 @@ struct ProgramBinder<'a> {
     schema: &'a Schema,
     catalog: &'a FunctionCatalog,
     next_slot: usize,
+    next_draw: usize,
 }
 
 impl<'a> ProgramBinder<'a> {
@@ -771,6 +785,7 @@ impl<'a> ProgramBinder<'a> {
                     (dispatch.clone(), return_type.clone())
                 };
                 facts.volatility = facts.volatility.combine(dispatch.volatility());
+                let draws = dispatch.volatility().is_volatile();
                 let is_lowered = dispatch_is_lowered(&dispatch, &arg_types, self.catalog)?;
                 let node = if is_lowered {
                     ProgramNode::Lowered(LoweredNode::Call {
@@ -784,6 +799,13 @@ impl<'a> ProgramBinder<'a> {
                         args: bound_args,
                         result_type,
                     })
+                };
+                let node = if draws {
+                    let slot = DrawSlot(self.next_draw);
+                    self.next_draw += 1;
+                    ProgramNode::Lowered(LoweredNode::Drawn { slot, inner: Box::new(node) })
+                } else {
+                    node
                 };
                 Ok(self.wrap_run_const(node, facts))
             }
@@ -859,7 +881,6 @@ impl<'a> ProgramBinder<'a> {
                 let (hi, hf) = self.bind_node(high)?;
                 let facts = of.combine(lf).combine(hf);
                 let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Between {
-                    volatility: facts.volatility,
                     operand: Box::new(op),
                     low: Box::new(lo),
                     high: Box::new(hi),
@@ -898,7 +919,6 @@ impl<'a> ProgramBinder<'a> {
                     bound.push(n);
                 }
                 let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::In {
-                    volatility: facts.volatility,
                     input: Box::new(input),
                     values: bound,
                     negated: *negated,

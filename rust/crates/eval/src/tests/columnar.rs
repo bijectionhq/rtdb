@@ -327,7 +327,7 @@ fn searched_case_keeps_volatile_payloads_in_row_order() {
 }
 
 #[test]
-fn a_volatile_operand_of_a_short_form_is_drawn_once_for_a_row() {
+fn a_repeat_after_a_failure_never_draws_again() {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct Draws(AtomicU64);
@@ -346,22 +346,41 @@ fn a_volatile_operand_of_a_short_form_is_drawn_once_for_a_row() {
     let params = BoundParameters::empty();
     let x = Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::I64));
     let int = |value| Expr::Literal(Value::I64(value));
+    // The draws are 0, 1/8, 2/8 and so on.
     let random = Expr::call(rtdb_lang::ScalarId::Random, vec![]).unwrap();
     // It fails where `x` is 0, and the other comparison does not decide.
     let fails = Expr::binary(BinaryOp::Divide, int(1), x);
-    let between = Expr::Between {
-        operand: Box::new(random.clone()), low: Box::new(int(0)), high: Box::new(fails.clone()),
-        symmetric: false, order: rtdb_value::order::PredicateOrder::Shared,
+    let between = |low, high, symmetric| Expr::Between {
+        operand: Box::new(random.clone()), low: Box::new(low), high: Box::new(high),
+        symmetric, order: rtdb_value::order::PredicateOrder::Shared,
     };
-    let listed = Expr::In { expr: Box::new(random), values: vec![int(5), fails], negated: false };
-    for short in [between, listed] {
+    let listed = Expr::In { expr: Box::new(random.clone()), values: vec![int(5), fails.clone()], negated: false };
+    // The first draw is 0, so `1 / draw` fails for the first row. A second draw would let that failure go.
+    let ty = LogicalType::Scalar(ScalarType::I64);
+    let eighths = Expr::binary(BinaryOp::Multiply, random.clone(), Expr::Literal(Value::F64(8.0)));
+    let plan = rtdb_lang::CastPlan::plan(&eighths.data_type(), &rtdb_lang::CastTarget::Logical(ty)).unwrap();
+    let draw = Expr::Cast { expr: Box::new(eighths), plan };
+    let joined = |op, other| Expr::binary(op, Expr::binary(BinaryOp::GtEq, Expr::binary(BinaryOp::Divide, int(1), draw.clone()), int(0)),
+        Expr::Literal(Value::Bool(other)));
+    let both = joined(BinaryOp::And, true);
+    for failing in [between(int(0), fails, false), listed, both.clone(), joined(BinaryOp::Or, false), Expr::unary(UnaryOp::IsTrue, both)] {
         let draws = Draws(AtomicU64::new(0));
         let ctx = EvalContext { entropy: Some(&draws), ..test_ctx(&effects, &budget, &scope, &[]) };
-        let program = Program::bind_builtin(&short, &schema).unwrap();
+        let program = Program::bind_builtin(&failing, &schema).unwrap();
         let batch = batch_with_i64(vec![Value::I64(1), Value::I64(1), Value::I64(0)], &budget);
-        assert!(ProgramRun::with_builtins(&program, &params).eval_values(&batch, &ctx).is_err(), "{short:?}");
-        assert_eq!(draws.0.load(Ordering::Relaxed), 3, "{short:?}");
+        assert!(ProgramRun::with_builtins(&program, &params).eval_values(&batch, &ctx).is_err(), "{failing:?}");
+        assert_eq!(draws.0.load(Ordering::Relaxed), 3, "{failing:?}");
     }
+
+    // The bounds of a symmetric form are read twice and drawn once, in a page and in a row.
+    let draws = Draws(AtomicU64::new(0));
+    let ctx = EvalContext { entropy: Some(&draws), ..test_ctx(&effects, &budget, &scope, &[]) };
+    let program = Program::bind_builtin(&between(int(5), random.clone(), true), &schema).unwrap();
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    run.eval_values(&batch_with_i64(vec![Value::I64(1), Value::I64(1)], &budget), &ctx).unwrap();
+    assert_eq!(draws.0.load(Ordering::Relaxed), 4);
+    run.eval_row(crate::ExpressionRow::Values(&[Value::I64(1)]), &ctx).unwrap();
+    assert_eq!(draws.0.load(Ordering::Relaxed), 6, "a new row has draws of its own");
 }
 
 #[test]

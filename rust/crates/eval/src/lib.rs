@@ -14,6 +14,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+mod draws;
 pub mod fold;
 pub mod parameters;
 pub mod program;
@@ -25,7 +26,7 @@ pub mod errors;
 pub use fold::fold_unconditional_immutable;
 pub use parameters::{ParameterValues, Parameters};
 pub use program::{
-    LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
+    DrawSlot, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
 };
 pub use run::{ExpressionRow, ProgramRun, RowInput};
 pub use row_mask::RowMask;

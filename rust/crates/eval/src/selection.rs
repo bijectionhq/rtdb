@@ -51,7 +51,6 @@ pub enum SelectionNode {
         data_type: LogicalType,
     },
     Between {
-        volatility: Volatility,
         operand: Box<ProgramNode>,
         low: Box<ProgramNode>,
         high: Box<ProgramNode>,
@@ -64,7 +63,6 @@ pub enum SelectionNode {
         data_type: LogicalType,
     },
     In {
-        volatility: Volatility,
         input: Box<ProgramNode>,
         values: Vec<ProgramNode>,
         negated: bool,

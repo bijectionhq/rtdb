@@ -262,7 +262,10 @@ fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputB
     Ok(keys)
 }
 
+/// Whether `expression` can be a key of the side with `schema`. A volatile one is none: the condition is asked for each pair,
+/// and a page of keys that fails is computed again.
 fn belongs_to(expression: &Expr, schema: &Schema) -> bool {
+    if expression.is_volatile() { return false; }
     let columns = expression.referenced_columns();
     !columns.is_empty() && columns.iter().all(|id| schema.get(*id).is_some())
 }
@@ -291,6 +294,18 @@ mod tests {
 
     fn input(id: u32) -> Relation {
         Relation::empty(Schema::new(vec![Field { id: ColumnId(id), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap())
+    }
+
+    #[test]
+    fn a_volatile_operand_is_no_key() {
+        let left = input(0); let right = input(1);
+        let random = Expr::call(rtdb_lang::ScalarId::Random, vec![]).unwrap();
+        let drawn = Expr::binary(BinaryOp::Add, left.schema().fields()[0].expression(), random);
+        let condition = Expr::binary(BinaryOp::Eq, drawn, right.schema().fields()[0].expression());
+        let memory = MemoryBudget::new(1024 * 1024);
+        let layout = JoinLayout::new(&left, &right, Some(&condition), &memory).unwrap();
+        assert_eq!(layout.left.key_count(), 0);
+        assert_eq!(layout.comparisons, vec![condition]);
     }
 
     #[test]

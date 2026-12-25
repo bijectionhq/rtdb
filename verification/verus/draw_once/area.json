@@ -1,0 +1,178 @@
+{
+  "summary": "A volatile expression is drawn once for a row of a page. Whoever asks again after a failure, or reads an operand twice, gets the value that was drawn (DRAW-ONCE-1). Read, not proved: that the evaluator asks for a volatile expression only through these draws, and forgets them before the next page or row.",
+  "caller_sources": [
+    "rust/crates/eval/src/run.rs",
+    "rust/crates/eval/src/run/column.rs",
+    "rust/crates/eval/src/run/column/drawn.rs",
+    "rust/crates/eval/src/program.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::draws::Draws::new": "rust/crates/eval/src/draws.rs",
+    "proof::draws::Draws::ask": "rust/crates/eval/src/draws.rs",
+    "proof::draws::Draws::piece": "rust/crates/eval/src/draws.rs",
+    "proof::draws::Draws::at": "rust/crates/eval/src/draws.rs",
+    "proof::draws::Draws::undrawn": "rust/crates/eval/src/draws.rs",
+    "proof::draws::Draws::reach": "rust/crates/eval/src/draws.rs",
+    "proof::draws::Draws::keep": "rust/crates/eval/src/draws.rs",
+    "proof::draws::Draws::found": "rust/crates/eval/src/draws.rs",
+    "proof::laws::a_repeat_never_draws_again": "verification/verus/draw_once/laws.rs"
+  },
+  "controls": {
+    "a_repeat_draws_again": {
+      "defect": "A page that is asked again draws for all its rows, so a failure that the first draw met can go.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "if self.at(row).is_none() {",
+          "replace": "if self.at(row).is_none() || rows.len() > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "undrawn",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_new_page_has_a_draw": {
+      "defect": "The first row of a page has a draw before anything was drawn.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "Self { places: Vec::new(), pieces: Vec::new() }",
+          "replace": "Self { places: vec![Some((0, 0))], pieces: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_places_are_lost": {
+      "defect": "The question is answered for no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "        Ok(self.found(rows))",
+          "replace": "        Ok(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_value_is_of_the_first_piece": {
+      "defect": "Each place is read in the first piece.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "Some(&self.pieces[piece].1)",
+          "replace": "Some(&self.pieces[0].1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_row_has_a_draw": {
+      "defect": "The draws that are kept are not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "{ self.places[row] } else { None }",
+          "replace": "{ None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_row_has_no_room": {
+      "defect": "The place of a row lies past the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "while self.places.len() <= row {",
+          "replace": "while self.places.len() < row {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_gets_the_draw_of_another": {
+      "defect": "Each row of a piece gets the value of its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "Some((new, i))",
+          "replace": "Some((new, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "keep",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_places_are_not_those_of_the_rows": {
+      "defect": "Each row is told the place of the first draw.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "places.push(place);",
+          "replace": "places.push((0, 0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/draws.rs",
+          "function": "found",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_second_answer_is_empty": {
+      "defect": "The law speaks of a second answer that nobody got.",
+      "mutate": [
+        {
+          "file": "verification/verus/draw_once/laws.rs",
+          "find": "    Ok((first, second))\n",
+          "replace": "    Ok((first, Vec::new()))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/draw_once/laws.rs",
+          "function": "a_repeat_never_draws_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

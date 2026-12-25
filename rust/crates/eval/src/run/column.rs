@@ -8,10 +8,12 @@ use rtdb_lang::{CastPlan, CastTarget, Operand, kernel::EvaluationPolicy};
 use super::*;
 
 mod calls;
+mod drawn;
 mod nested;
 mod scalars;
 mod selection;
 mod text;
+pub(super) use drawn::Kept;
 use scalars::evaluate_rows;
 use selection::{SelectedPiece, filtered_mask, merge_vectors};
 
@@ -238,6 +240,7 @@ impl ProgramRun<'_> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<(ChargedColumn, LogicalType)> {
+        self.open();
         let root = &self.program.root;
         let result_type = output_type(root, ctx);
         let result = self
@@ -269,6 +272,7 @@ impl ProgramRun<'_> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
+        self.open();
         self.eval_vector(&self.program.root, batch, &RowMask::All(batch.len), ctx)?
             .boolean(batch.len, ctx, "Predicate must evaluate to a boolean")
     }
@@ -380,6 +384,7 @@ impl ProgramRun<'_> {
             ProgramNode::Lowered(LoweredNode::Struct { fields, .. }) => {
                 self.eval_vector_struct(fields, batch, mask, ctx)
             }
+            ProgramNode::Lowered(LoweredNode::Drawn { slot, inner }) => self.drawn(*slot, inner, EvalInput::Batch(batch), mask, ctx),
             ProgramNode::Lowered(LoweredNode::RowCopy { columns, .. }) => {
                 self.eval_vector_row_copy(columns, batch, mask, ctx)
             }

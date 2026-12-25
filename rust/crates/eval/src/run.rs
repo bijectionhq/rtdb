@@ -99,6 +99,8 @@ pub struct ProgramRun<'a> {
     catalog: &'a FunctionCatalog,
     parameters: &'a dyn ParameterValues,
     slots: Vec<Slot>,
+    /// The draws of the volatile expressions for the page or the row that is evaluated now.
+    kept: Vec<column::Kept>,
     late_unary: BTreeMap<(ScalarId, [LogicalType; 1]), Result<BoundKernel>>,
     late_binary: BTreeMap<(ScalarId, [LogicalType; 2]), Result<BoundKernel>>,
 }
@@ -114,6 +116,7 @@ impl<'a> ProgramRun<'a> {
             catalog,
             parameters,
             slots: vec![Slot::Pending; program.run_const_count],
+            kept: (0..program.draw_count).map(|_| column::Kept::new()).collect(),
             late_unary: BTreeMap::new(),
             late_binary: BTreeMap::new(),
         }
@@ -172,6 +175,7 @@ impl<'a> ProgramRun<'a> {
     ) -> Result<PredicateSelection> {
         let reservation = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len))?;
         let _scratch = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len) * 2)?;
+        self.open();
         let passes = self.passing(&self.program.root, batch, &RowMask::All(batch.len), ctx)?;
         let mut mask = BooleanBufferBuilder::new(batch.len);
         for passes in passes.iter() {
@@ -183,6 +187,7 @@ impl<'a> ProgramRun<'a> {
     /// Whether the predicate is true for one row, as a WHERE and an ON ask it: a conjunct that is false or unknown keeps the
     /// failure of another one from the row.
     pub fn row_passes(&mut self, row: ExpressionRow<'_>, ctx: &EvalContext<'_>) -> Result<bool> {
+        self.open();
         self.passes(&self.program.root, EvalInput::Row(row), ctx)
     }
 
@@ -218,6 +223,7 @@ impl<'a> ProgramRun<'a> {
         if batch.len == 0 {
             return Ok(Vec::new());
         }
+        self.open();
         let mask = RowMask::All(batch.len);
         self.eval_node_masked(&self.program.root, EvalInput::Batch(batch), &mask, ctx)
     }
@@ -225,6 +231,7 @@ impl<'a> ProgramRun<'a> {
     /// Evaluates the bound program on a single [`ExpressionRow`] without allocating a batch.
     pub fn eval_row(&mut self, row: ExpressionRow<'_>, ctx: &EvalContext<'_>) -> Result<Value> {
         ctx.check_cancelled()?;
+        self.open();
         let mask = RowMask::All(1);
         let mut values = self.eval_node_masked(&self.program.root, EvalInput::Row(row), &mask, ctx)?;
         Ok(values.pop().unwrap_or(Value::Null))
@@ -233,6 +240,7 @@ impl<'a> ProgramRun<'a> {
     /// Captures a reached list without unpacking its Arrow cells.
     pub fn eval_capture(&mut self, row: ExpressionRow<'_>, ctx: &EvalContext<'_>) -> Result<OverlayValue> {
         ctx.check_cancelled()?;
+        self.open();
         let input = EvalInput::Row(row);
         let mask = RowMask::All(1);
         let mut captured = self.eval_captured_node(&self.program.root, input, &mask, ctx)?;
@@ -436,6 +444,8 @@ impl<'a> ProgramRun<'a> {
             LoweredNode::Call { dispatch, args, result_type } => {
                 self.eval_call(dispatch, args, result_type, batch, mask, ctx)
             }
+
+            LoweredNode::Drawn { slot, inner } => self.drawn_values(*slot, inner, batch, mask, ctx),
 
             LoweredNode::TextScore { column, analyzer, args, .. } => {
                 let [document, probe] = args.as_slice() else {
