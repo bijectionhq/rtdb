@@ -33,6 +33,9 @@ use super::{
 };
 use crate::{ErasureStorage, progress::EraseEvidence};
 use super::super::collection;
+use search_step::{is_below, ordered_below, searched_below};
+
+mod search_step;
 
 /// One database the erase job may reach, with the newest root it can still read and its lineage chain nearest first.
 #[derive(Clone)]
@@ -220,14 +223,8 @@ impl SourceCuts {
         }
         for (line, path) in &self.paths {
             let Some(&through) = self.through.get(&database_id(*line)) else { continue };
-            let below = if through >= position {
-                position
-            } else if !path.keys().any(|database| family.contains(database)) {
-                through.saturating_add(1)
-            } else {
-                reflected.get(line).copied().unwrap_or(u64::MAX)
-            };
-            self.below.insert(database_id(*line), below);
+            let descends = path.keys().any(|database| family.contains(database));
+            self.below.insert(database_id(*line), ordered_below(position, through, descends, reflected.get(line).copied()));
         }
         self
     }
@@ -706,21 +703,13 @@ pub(super) fn may_hold_emptied(file: &publication::File, closed_units: &[[u8; 32
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
 
-/// The version below which a file is searched by unit for versions that no entry names, `None` where it holds none. A file with
-/// `undone` versions is searched whole. `first` is the earliest version in the file, and its table shows no row below
-/// `shown_from`.
-fn searched_below(undone: bool, first: u64, shown_from: u64) -> Option<u64> {
-    if undone { Some(u64::MAX) } else { (first < shown_from).then_some(shown_from) }
-}
-
 /// Leaves out of `found` each version that is not below `below`.
 pub(super) fn keep_below(found: &mut HeldVersions, below: u64) {
-    if below == u64::MAX { return; }
     found.versions.retain(|_, marks| {
-        marks.retain(|mark| mark.version < below);
+        marks.retain(|mark| is_below(mark.version, below));
         !marks.is_empty()
     });
-    found.unread.retain(|row| row.version.version < below);
+    found.unread.retain(|row| is_below(row.version.version, below));
 }
 
 /// Extend the ledger's selection for this file view alone.

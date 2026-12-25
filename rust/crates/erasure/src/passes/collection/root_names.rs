@@ -4,6 +4,9 @@
 //! numbers. A family of 200 roots over 100,000 files then takes a few megabytes.
 
 use super::*;
+use number_set::NumberSet;
+
+mod number_set;
 
 /// How many names one catalog may add. A larger catalog is walked for each question.
 pub(super) const MAX_NAMES_OF_ROOT: usize = 65_536;
@@ -28,7 +31,7 @@ pub(super) enum Remembered {
 #[derive(Default)]
 pub(super) struct RootNames {
     numbers: BTreeMap<ObjectKey, u32>,
-    roots: BTreeMap<Asked, Option<Walked<Vec<u64>>>>,
+    roots: BTreeMap<Asked, Option<Walked<NumberSet>>>,
     words: usize,
 }
 
@@ -36,10 +39,7 @@ impl RootNames {
     /// `None` where the catalog was not walked yet, or was forgotten.
     pub(super) fn recall(&self, asked: &Asked, object: &ObjectKey) -> Option<Remembered> {
         let Some(names) = self.roots.get(asked)? else { return Some(Remembered::TooLarge) };
-        let named = self.numbers.get(object).is_some_and(|&number| {
-            let (word, bit) = place(number);
-            names.seen().get(word).is_some_and(|held| held & bit != 0)
-        });
+        let named = self.numbers.get(object).is_some_and(|&number| names.seen().holds(number));
         Some(Remembered::Names(Walked::new(named, names.is_gapped().then_some(()))))
     }
 
@@ -51,21 +51,16 @@ impl RootNames {
             return;
         };
         if self.numbers.len() + names.len() > MAX_NAMES || self.words >= MAX_WORDS { *self = Self::default(); }
-        let mut set = Vec::new();
+        let mut set = NumberSet::empty();
         for name in names {
             // The bound above keeps every number far below the end of its type.
             let next = self.numbers.len() as u32;
-            let (word, bit) = place(*self.numbers.entry(name).or_insert(next));
-            if set.len() <= word { set.resize(word + 1, 0); }
-            set[word] |= bit;
+            set.add(*self.numbers.entry(name).or_insert(next));
         }
-        self.words += set.len();
+        self.words += set.words();
         self.roots.insert(asked, Some(Walked::new(set, gapped.then_some(()))));
     }
 }
-
-/// The word of `number` in a set, and its bit there.
-fn place(number: u32) -> (usize, u64) { ((number / 64) as usize, 1 << (number % 64)) }
 
 #[cfg(test)]
 mod tests {

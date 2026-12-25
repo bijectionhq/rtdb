@@ -1,0 +1,71 @@
+{
+  "summary": "The names that one catalog holds, as numbers in packed words. A number that was added is found, none is lost by a later one, and no other is found. So a stored object that a root names is not taken for one that no root names. That each name keeps one number while a set is held, and that a walk that met a gap says so, stays with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection/root_names.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+    "proof::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+    "proof::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+    "proof::word_bits::marked": "rust/crates/value/src/word_bits.rs",
+    "proof::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
+    "proof::laws::a_walk_is_remembered_as_it_was": "verification/verus/named_numbers/laws.rs",
+    "proof::laws::a_later_name_takes_none_away": "verification/verus/named_numbers/laws.rs"
+  },
+  "controls": {
+    "a_word_is_overwritten": {
+      "defect": "A number is written over the 63 others of its word, and objects that a root names are deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "self.words[word] | (1u64 << place)",
+          "replace": "1u64 << place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "function": "add",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_next_number_is_marked": {
+      "defect": "The bit of the neighbour is set, so the added name is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "let place = (number % 64) as u64;",
+          "replace": "let place = ((number / 64) % 64) as u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "function": "add",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_word_is_not_asked": {
+      "defect": "Names whose number lies in the last word are not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "word < self.words.len() && (self",
+          "replace": "word + 1 < self.words.len() && (self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

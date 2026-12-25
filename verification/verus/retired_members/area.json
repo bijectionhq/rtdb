@@ -1,0 +1,69 @@
+{
+  "summary": "What the review of an erase closes at each database of the family before the entry leaves the ledger. A database that shares versions with the issuer up to the erase admits no fork at or below the last of them, and later ones stay possible. One that shares none that is known holds the entry until its disposal is settled. That the walk over the ancestors gives the shared versions, and that the fence is written at the register that also acquires each fork, stays with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+    "proof::members::closing": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+    "proof::laws::no_fork_is_born_on_the_shared_prefix": "verification/verus/retired_members/laws.rs",
+    "proof::laws::later_history_stays_open": "verification/verus/retired_members/laws.rs",
+    "proof::laws::an_unknown_branch_holds_the_entry_until_it_ends": "verification/verus/retired_members/laws.rs"
+  },
+  "controls": {
+    "the_last_shared_version_stays_open": {
+      "defect": "A fork at the last shared version is still born, and it shows the erased rows without an entry that names them.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "find": "Closing::Fence(if through < u64::MAX { through + 1 } else { through })",
+          "replace": "Closing::Fence(through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "function": "closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_cut_counts": {
+      "defect": "A database is fenced past what it shares, and forks of its own history are refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "find": "if through < held { through } else { held }",
+          "replace": "if through < held { held } else { through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "function": "shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_branch_lets_go": {
+      "defect": "A database whose shared versions are not known and that lives on lets the entry leave.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "find": "None => if ended { Closing::Gone } else { Closing::Waits },",
+          "replace": "None => Closing::Gone,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "function": "closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

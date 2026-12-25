@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 use super::{Collected, CollectionRecords, Reclamation};
 use crate::passes::erasure::ErasureIncident;
+use members::{Closing, closing, shared};
+
+mod members;
 
 /// What the next erase in the order waits for.
 #[derive(Clone, Copy, Debug)]
@@ -198,7 +201,7 @@ impl Reclamation<'_> {
                 let mut losses = Ancestry::of(store, issuer);
                 while let Some(inherited) = losses.parent().await? {
                     if inherited.birth.birth != Birth::DeclaredLoss { break; }
-                    origins.insert(inherited.birth.database, position.min(inherited.through));
+                    origins.insert(inherited.birth.database, shared(inherited.through, position));
                 }
                 for &parent in &scope {
                     // A fork off a loss predecessor shares only the prefix up to
@@ -207,15 +210,18 @@ impl Reclamation<'_> {
                     let mut ancestry = Ancestry::of(store, parent);
                     while through.is_none() {
                         let Some(inherited) = ancestry.parent().await? else { break };
-                        through = origins.get(&inherited.birth.database).map(|cut| inherited.through.min(*cut));
+                        through = origins.get(&inherited.birth.database).map(|cut| shared(inherited.through, *cut));
                     }
-                    if let Some(cut) = through {
-                        fence_forks(store, parent, cut + 1).await?;
-                    } else if collection.disposal_settled(parent).await?.is_none() {
+                    let ended = through.is_none() && collection.disposal_settled(parent).await?.is_some();
+                    match closing(through, ended) {
+                        Closing::Fence(floor) => fence_forks(store, parent, floor).await?,
+                        Closing::Gone => {}
                         // Permanent custody can precede the manifest. Without a shared
                         // cut or terminal disposal there is no evidence this branch closed.
-                        result.pending += 1;
-                        break 'positions;
+                        Closing::Waits => {
+                            result.pending += 1;
+                            break 'positions;
+                        }
                     }
                 }
             } else {

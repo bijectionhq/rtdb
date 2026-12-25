@@ -1,0 +1,87 @@
+{
+  "summary": "What an erase by unit searches beside the rows that its ledger entry names. A file with versions that a restore undid is searched whole, and one with versions of an earlier table of the name below the first that the table shows. A line of history that holds the erase orders it at its own version, one that the reached databases inherit from past what they share, and one of a reached database where it reflected the erase. That the earliest version of a file, the restores and the reflections are read right stays with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/plan.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::search_step::searched_below": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+    "proof::search_step::is_below": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+    "proof::search_step::ordered_below": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+    "proof::laws::a_version_out_of_sight_is_found": "verification/verus/erase_search/laws.rs",
+    "proof::laws::what_is_inherited_is_older": "verification/verus/erase_search/laws.rs",
+    "proof::laws::an_erase_that_is_not_reflected_comes_last": "verification/verus/erase_search/laws.rs"
+  },
+  "controls": {
+    "a_restored_file_is_searched_in_part": {
+      "defect": "Versions that a restore undid stay stored above the first version that the table shows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "if undone { Some(u64::MAX) }",
+          "replace": "if undone { Some(shown_from) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "function": "searched_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_search_drops_a_version_of_a_whole_file": {
+      "defect": "A version is found in a file that is searched whole, and it is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "{ below == u64::MAX || version < below }",
+          "replace": "{ version < below }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "function": "is_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_without_a_reflection_counts_as_seen": {
+      "defect": "A database that did not reflect the erase yet orders its newer rows behind it, and they stay.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "None => u64::MAX }",
+          "replace": "None => position }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "function": "ordered_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_shared_version_is_newer": {
+      "defect": "A row at the fork itself counts as newer than the erase, and it stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "if !descends { return through + 1; }",
+          "replace": "if !descends { return through; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "function": "ordered_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
