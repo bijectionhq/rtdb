@@ -16,7 +16,7 @@
     "proof::hot_run::repeat": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
     "proof::hot_run::HotRun::on": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
     "proof::hot_run::HotRun::step": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
-    "proof::laws::a_takeover_seals_only_a_free_version": "verification/verus/hot_run/laws.rs",
+    "proof::laws::a_takeover_sends_until_a_head_says_that_the_version_is_gone": "verification/verus/hot_run/laws.rs",
     "proof::laws::a_handoff_ends_at_an_edit": "verification/verus/hot_run/laws.rs",
     "proof::laws::a_wake_seals_over_an_edit": "verification/verus/hot_run/laws.rs",
     "proof::laws::a_lost_seal_is_a_moved_head": "verification/verus/hot_run/laws.rs",
@@ -79,7 +79,7 @@
         },
         {
           "file": "verification/verus/hot_run/laws.rs",
-          "function": "a_takeover_seals_only_a_free_version",
+          "function": "a_takeover_sends_until_a_head_says_that_the_version_is_gone",
           "category": "invariant not satisfied at end of loop body"
         },
         {
@@ -106,7 +106,7 @@
       "expect": [
         {
           "file": "verification/verus/hot_run/laws.rs",
-          "function": "a_takeover_seals_only_a_free_version",
+          "function": "a_takeover_sends_until_a_head_says_that_the_version_is_gone",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -128,7 +128,7 @@
       "expect": [
         {
           "file": "verification/verus/hot_run/laws.rs",
-          "function": "a_takeover_seals_only_a_free_version",
+          "function": "a_takeover_sends_until_a_head_says_that_the_version_is_gone",
           "category": "invariant not satisfied at end of loop body"
         },
         {
@@ -155,7 +155,7 @@
       "expect": [
         {
           "file": "verification/verus/hot_run/laws.rs",
-          "function": "a_takeover_seals_only_a_free_version",
+          "function": "a_takeover_sends_until_a_head_says_that_the_version_is_gone",
           "category": "invariant not satisfied at end of loop body"
         },
         {
@@ -209,7 +209,7 @@
         },
         {
           "file": "verification/verus/hot_run/laws.rs",
-          "function": "a_takeover_seals_only_a_free_version",
+          "function": "a_takeover_sends_until_a_head_says_that_the_version_is_gone",
           "category": "invariant not satisfied at end of loop body"
         },
         {

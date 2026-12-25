@@ -64,8 +64,11 @@ pub open spec fn may_end(end: End<(), (), (), ()>, heard: Heard) -> bool {
 
 /// **A takeover holds a writer only when the log answered its seal.** Whatever it hears and in whatever order, it sends the
 /// seal at most `more + 1` times, and never while a send without an answer was not read for. Once a head says that the
-/// version is gone, nothing is sent any more.
-pub fn a_takeover_seals_only_a_free_version(answers: Vec<Answer>, more: u32, pinned: bool) -> (heard: Ghost<Heard>)
+/// version is gone, nothing is sent any more. Nothing here says that the version is still free: a `Stale` head decides nothing,
+/// and a seal that landed after the read makes the log refuse the next send.
+pub fn a_takeover_sends_until_a_head_says_that_the_version_is_gone(
+    answers: Vec<Answer>, more: u32, pinned: bool,
+) -> (heard: Ghost<Heard>)
     ensures heard@.sends <= more + 1,
 {
     let mut answers = answers;
