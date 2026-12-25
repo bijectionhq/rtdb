@@ -1,0 +1,211 @@
+{
+  "summary": "What a replay of a fork hears of its child. The birth is read before the end, and the end before anything that speaks of the id, so an ended child is never told as a spent id. A caller that names the parent hears of an end without a birth, or of a spent id, only if no record of the child names another origin. It hears of no such fork only after the birth record, the disposition and the lineage registers were read.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/reads.rs"
+  ],
+  "required_functions": {
+    "proof::replay_run::begin": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+    "proof::replay_run::ReplayRun::on": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+    "proof::replay_run::ReplayRun::step": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+    "proof::laws::an_ended_child_is_never_told_as_spent": "verification/verus/replay_run/laws.rs",
+    "proof::laws::a_spent_id_is_judged_by_its_origin": "verification/verus/replay_run/laws.rs",
+    "proof::laws::an_unread_birth_is_not_told_as_none": "verification/verus/replay_run/laws.rs",
+    "proof::laws::a_traced_fork_is_unsettled": "verification/verus/replay_run/laws.rs"
+  },
+  "controls": {
+    "a_replay_begins_at_the_end": {
+      "defect": "The end is read first, so a child that ends meanwhile is told as a living birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "    Next::Ask(Act::ReadBirth, ReplayRun { names_parent, stage: Stage::Birth })\n",
+          "replace": "    Next::Ask(Act::ReadEnd, ReplayRun { names_parent, stage: Stage::Birth })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_of_another_origin_is_told": {
+      "defect": "A caller that names the parent hears of the end of a child of another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "                        Next::Ask(Act::JudgeOrigin, ReplayRun { names_parent, stage: Stage::OriginOfEnd(end) })\n",
+          "replace": "                        Next::Done(Ok(Heard::Ended { end, birth: None, unread: false }))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_id_of_another_origin_is_told": {
+      "defect": "A caller that names the parent hears that an id of another birth is spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "                    Next::Ask(Act::JudgeOrigin, ReplayRun { names_parent, stage: Stage::OriginOfSpent })\n",
+          "replace": "                    Next::Done(Ok(Heard::Spent))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cut_is_not_verified": {
+      "defect": "A birth is told to a caller whose cut the parent's log does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "                        Next::Ask(Act::JudgeCut, ReplayRun { names_parent, stage: Stage::Cut(birth) })\n",
+          "replace": "                        Next::Done(Ok(Heard::Born(birth)))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_traces_are_not_read": {
+      "defect": "A fork under way is told as one that nothing tells of.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "                    Next::Ask(Act::ReadTraces, ReplayRun { names_parent, stage: Stage::Traces })\n",
+          "replace": "                    Next::Done(Ok(Heard::Unborn))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_birth_is_told_as_read": {
+      "defect": "The end of a child whose birth could not be read is told as an end without a birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "                Seen::Unread(_) => Next::Done(Ok(Heard::Ended { end, birth: None, unread: true })),",
+          "replace": "                Seen::Unread(_) => Next::Done(Ok(Heard::Ended { end, birth: None, unread: false })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_loses_its_reason": {
+      "defect": "A failed read is told as an answer that belongs to another act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unheard::Failed(why))),",
+          "replace": "            (_, Told::Failed(_)) => Next::Done(Err(Unheard::Odd)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/replay_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_living_child_is_claimed_to_have_ended": {
+      "defect": "A child without an end is claimed to be told as ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "find": "    run.on(Told::End(Some(end)))",
+          "replace": "    run.on(Told::End(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "function": "an_ended_child_is_never_told_as_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_id_needs_no_parent": {
+      "defect": "A caller that names no parent is claimed to have the origin judged too.",
+      "mutate": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "find": "    let run = ReplayRun { names_parent: true, stage: Stage::Spent(seen) };",
+          "replace": "    let run = ReplayRun { names_parent: false, stage: Stage::Spent(seen) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "function": "a_spent_id_is_judged_by_its_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_birth_is_claimed_to_be_a_failure": {
+      "defect": "A birth that was read as none is claimed to be a failure.",
+      "mutate": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "find": "stage: Stage::Spent(Seen::Unread(why)) };",
+          "replace": "stage: Stage::Spent(Seen::Nothing) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "function": "an_unread_birth_is_not_told_as_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untraced_fork_is_claimed_to_be_unsettled": {
+      "defect": "A fork that nothing tells of is claimed to be under way.",
+      "mutate": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "find": "    run.on(Told::Traces(true))",
+          "replace": "    run.on(Told::Traces(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replay_run/laws.rs",
+          "function": "a_traced_fork_is_unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

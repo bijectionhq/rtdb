@@ -2,17 +2,22 @@
 //! that follow a Restore whose reply was lost settle a pending restore first. A read that needs the folded head (restore
 //! points) or a head this node may seal (a restore's time) runs under the turn.
 
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use rtdb_cell_membership::dispatch::DispatchBudget;
+use rtdb_effects::plan::drive;
 use rtdb_store::register::Db;
+use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
+use super::replay_run::{self, Act, Heard, Told, Unheard};
 use crate::lifecycle::dispatch_unavailable;
 use super::verbs::over;
 use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, TerminalReplay};
 use crate::lifecycle::fork_list_step::{self, ParentStands};
+use rtdb_cell_records::records::DatabaseEnd;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 
 /// Each entry of a page reads one head.
@@ -46,27 +51,7 @@ impl LifecycleActs {
             LifecycleRead::Head { db } => LifecycleReadAnswer::Head(self.heads.head_view(db).await?),
             LifecycleRead::Basis { db } => LifecycleReadAnswer::Head(self.heads.basis_view(db).await?),
             LifecycleRead::RestorePoints { db } => LifecycleReadAnswer::RestorePoints(self.restore_points(db).await?),
-            LifecycleRead::ForkBirth { child, log_cut } => {
-                let birth = self.heads.fork_birth(child).await;
-                let asked = log_cut.as_ref().map(|(parent, ..)| *parent);
-                if let Some(end) = self.fork_end(child).await? {
-                    let unread = birth.is_err();
-                    // The caller judges a signed fork itself. A birth that is no fork, or that is gone, is judged here.
-                    if matches!(birth, Ok(None)) && let Some(parent) = asked { self.require_fork_of(child, parent).await?; }
-                    return Ok(LifecycleReadAnswer::ForkEnded { end, birth: birth.unwrap_or_default(), unread });
-                }
-                if !matches!(birth, Ok(Some(_))) && self.heads.fork_id_spent(child).await? {
-                    if let Some(parent) = asked { self.require_fork_of(child, parent).await?; }
-                    return Err(super::birth::fork_id_spent(child));
-                }
-                let birth = birth?;
-                match (&birth, log_cut) {
-                    (Some(_), Some((parent, cut, seal))) => self.heads.verify_fork_log_cut(parent, cut, &seal).await?,
-                    (None, Some((parent, ..))) if self.fork_told(child, parent).await? => return Ok(LifecycleReadAnswer::ForkUnsettled),
-                    (_, _) => {}
-                }
-                LifecycleReadAnswer::ForkBirth(birth)
-            }
+            LifecycleRead::ForkBirth { child, log_cut } => self.replay_fork(child, log_cut.as_ref()).await?,
             LifecycleRead::ForkTime { minimum } => {
                 let witness = self.heads.fork_time(minimum).await?;
                 LifecycleReadAnswer::ForkTime {
@@ -97,6 +82,48 @@ impl LifecycleActs {
         })
     }
 
+    /// What a replay hears of the fork `child`. `log_cut` names the parent and a cut of its log ([`replay_run`]).
+    async fn replay_fork(&self, child: Db, log_cut: Option<&(Db, TerminalCut, Vec<u8>)>) -> Result<LifecycleReadAnswer> {
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.replay_act(child, log_cut, act).await.unwrap_or_else(Told::Failed))
+        };
+        let Ok(end) = drive(replay_run::begin(log_cut.is_some()), port).await;
+        match end {
+            Ok(Heard::Ended { end, birth, unread }) => Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }),
+            Ok(Heard::Spent) => Err(super::birth::fork_id_spent(child)),
+            Ok(Heard::Born(birth)) => Ok(LifecycleReadAnswer::ForkBirth(Some(birth))),
+            Ok(Heard::Unsettled) => Ok(LifecycleReadAnswer::ForkUnsettled),
+            Ok(Heard::Unborn) => Ok(LifecycleReadAnswer::ForkBirth(None)),
+            Err(Unheard::Failed(error)) => Err(error),
+            Err(Unheard::Odd) => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_ANSWER, format!("{child}: a read of its replay was answered as another one"),
+            )),
+        }
+    }
+
+    async fn replay_act(
+        &self, child: Db, log_cut: Option<&(Db, TerminalCut, Vec<u8>)>, act: Act,
+    ) -> Result<Told<Vec<u8>, DatabaseEnd, Anomaly>> {
+        Ok(match (act, log_cut) {
+            (Act::ReadBirth, _) => match self.heads.fork_birth(child).await {
+                Ok(birth) => Told::Birth(birth),
+                Err(error) => Told::Unread(error),
+            },
+            (Act::ReadEnd, _) => Told::End(self.fork_end(child).await?),
+            (Act::ReadSpent, _) => Told::Spent(self.heads.fork_id_spent(child).await?),
+            (Act::JudgeOrigin, Some((parent, ..))) => {
+                self.require_fork_of(child, *parent).await?;
+                Told::OfParent
+            }
+            (Act::JudgeCut, Some((parent, cut, seal))) => {
+                self.heads.verify_fork_log_cut(*parent, *cut, seal).await?;
+                Told::CutHeld
+            }
+            (Act::ReadTraces, Some((parent, ..))) => Told::Traces(self.fork_told(child, *parent).await?),
+            (Act::JudgeOrigin | Act::JudgeCut | Act::ReadTraces, None) => Told::Odd,
+        })
+    }
+
     /// Whether anything tells of a fork of `parent` as `child`: its birth record in the cell, its disposition in this pool, or a
     /// lineage register. The register is read last, because it keeps what the other two lose with a disposal.
     async fn fork_told(&self, child: Db, parent: Db) -> Result<bool> {
@@ -106,9 +133,7 @@ impl LifecycleActs {
     }
 
     /// How the fork `child` ended. A loss says what its successor shares, also before anybody recorded that.
-    async fn fork_end(&self, child: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
-        use rtdb_cell_records::records::DatabaseEnd;
-
+    async fn fork_end(&self, child: Db) -> Result<Option<DatabaseEnd>> {
         Ok(match self.heads.database_end(child).await? {
             Some(DatabaseEnd::Lost(mut loss)) => {
                 if loss.surviving.is_none() { loss.surviving = self.heads.surviving_cut(loss.successor).await?; }

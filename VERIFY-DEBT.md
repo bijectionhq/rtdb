@@ -9869,3 +9869,6 @@ rtdb-format, rtdb-value, rtdb-query-operators and rtdb-resolve (`mutation_encodi
   Owes the new area `outside_readers` with its 4 controls, a build of `rtdb-reclaim`, its tests in `outside`, and the shell plants of `reverse-birth`, `shared-reach` and `suspension`.
 - **A feed never waits while a read is owed (adapter-server, 2026-12-25, by reading).** `verbs/answer_step.rs::proceed` answers read on, wait or end after each step of the loop of `verbs.rs`.
   Owes the area `answer_fit` with 4 more planted errors, the shell `sub-reader-common-to`, and the build and tests of `rtdb-adapter-server`.
+- **The replay of a fork is a proved plan (cell, 2026-12-25, by reading).** `acts/replay_run.rs` orders the reads of `LifecycleRead::ForkBirth` and says what its caller hears; the driver `replay_act` reads.
+  Owes the new area `replay_run` (7 functions, 11 controls), the shell `fork-discard-fence` with its changed planted errors, and the build and the tests of `rtdb-cell` (`lifecycle_cutover`) and of `rtdb-host` (`cell`).
+  Read, not proved: that the birth record, the disposition and the lineage register together miss no fork (`fork_told`).

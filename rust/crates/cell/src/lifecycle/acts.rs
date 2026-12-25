@@ -633,6 +633,7 @@ mod loss_run;
 mod movement;
 mod parking;
 mod pending_resume;
+mod replay_run;
 mod restoration;
 mod resume_run;
 mod on_writer;

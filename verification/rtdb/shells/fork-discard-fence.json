@@ -106,9 +106,9 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "a replay of a spent id says so and writes nothing": "if\\s+!matches!\\(birth,\\s+Ok\\(Some\\(_\\)\\)\\)\\s+\\&\\&\\s+self\\.heads\\.fork_id_spent\\(child\\)\\.await\\?\\s+\\{\\s+if\\s+let\\s+Some\\(parent\\)\\s+=\\s+asked\\s+\\{\\s+self\\.require_fork_of\\(child,\\s+parent\\)\\.await\\?;\\s+\\}\\s+return\\s+Err\\(super::birth::fork_id_spent\\(child\\)\\);",
-        "a replay tells no end of a birth of another origin": "if\\s+matches!\\(birth,\\s+Ok\\(None\\)\\)\\s+&&\\s+let\\s+Some\\(parent\\)\\s+=\\s+asked\\s+\\{\\s+self\\.require_fork_of\\(child,\\s+parent\\)\\.await\\?;\\s+\\}",
-        "a replay tells the end of a child before it says that the id is spent": "if\\s+let\\s+Some\\(end\\)\\s+=\\s+self\\.fork_end\\(child\\)\\.await\\?\\s+\\{\\s+let\\s+unread\\s+=\\s+birth\\.is_err\\(\\);\\s+(?://[^\\n]*\\n\\s*)*if\\s+matches!\\(birth,\\s+Ok\\(None\\)\\)[^\\n]*\\n\\s*return\\s+Ok\\(LifecycleReadAnswer::ForkEnded\\s+\\{\\s+end,\\s+birth:\\s+birth\\.unwrap_or_default\\(\\),\\s+unread\\s+\\}\\);\\s+\\}\\s+if\\s+!matches!\\(birth,"
+        "a replay of a spent id says so and writes nothing": "drive\\(replay_run::begin\\(log_cut\\.is_some\\(\\)\\),\\s+port\\)\\.await;[\\s\\S]*?Ok\\(Heard::Spent\\)\\s+=>\\s+Err\\(super::birth::fork_id_spent\\(child\\)\\),[\\s\\S]*?\\(Act::ReadSpent,\\s+_\\)\\s+=>\\s+Told::Spent\\(self\\.heads\\.fork_id_spent\\(child\\)\\.await\\?\\),",
+        "a replay tells no end of a birth of another origin": "\\(Act::JudgeOrigin,\\s+Some\\(\\(parent,\\s+\\.\\.\\)\\)\\)\\s+=>\\s+\\{\\s+self\\.require_fork_of\\(child,\\s+\\*parent\\)\\.await\\?;\\s+Told::OfParent\\s+\\}",
+        "a replay tells the end of a child before it says that the id is spent": "drive\\(replay_run::begin\\(log_cut\\.is_some\\(\\)\\),\\s+port\\)\\.await;[\\s\\S]*?Ok\\(Heard::Ended\\s+\\{\\s+end,\\s+birth,\\s+unread\\s+\\}\\)\\s+=>\\s+Ok\\(LifecycleReadAnswer::ForkEnded\\s+\\{\\s+end,\\s+birth,\\s+unread\\s+\\}\\),[\\s\\S]*?\\(Act::ReadEnd,\\s+_\\)\\s+=>\\s+Told::End\\(self\\.fork_end\\(child\\)\\.await\\?\\),"
       }
     },
     {
