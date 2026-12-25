@@ -1,9 +1,10 @@
 //! How one attempt of an erase job comes to send its keyring swaps, against the disposal of the issuer, without its I/O.
 //!
-//! The attempt stores its intent, which names every keyring that it may change and until when. Then it asks whether the
-//! disposal ended the erases of the issuer. The disposal writes that mark first and reads the intents after it
-//! (`collection/end_run.rs`). So whichever comes second sees the other: an intent that stood before the mark is closed, and a
-//! later one stops here. While a relative still reads the files there is no mark, and the attempt goes on.
+//! The attempt stores its intent, which names every keyring that it may change and until when. Then it asks whether its erase
+//! ended: the ledger retired it, or the disposal ended every erase of the issuer. The disposal reads the intents after each of
+//! these (`collection/end_run.rs`). So whichever comes second sees the other: an intent that stood before is closed, and a
+//! later one stops here. While a relative still reads the files there is no mark, and an attempt for an erase that is not
+//! retired goes on.
 //! `verification/verus/swap_or_mark` proves both sides together, over every order of their steps.
 
 #![allow(unexpected_cfgs)]
@@ -16,7 +17,7 @@ use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 pub enum Act {
     /// Store the intent.
     Announce,
-    /// Read whether the erases of the issuer ended.
+    /// Read whether the erase is retired, or every erase of the issuer ended.
     Ask,
 }
 
@@ -29,7 +30,7 @@ pub enum Told<F> {
 }
 
 pub enum Unfinished<F> {
-    /// The disposal of the issuer ended its erases.
+    /// The erase is retired, or the disposal of the issuer ended its erases.
     Ended,
     /// The answer belongs to another act.
     Unsettled,
@@ -56,7 +57,7 @@ verus! {
 
 /// The intent stands.
 pub uninterp spec fn announced() -> bool;
-/// The erases of the issuer were open at a time when the intent stood already.
+/// The erase was open at a time when the intent stood already.
 pub uninterp spec fn open_since() -> bool;
 
 pub open spec fn answered<F>(act: Act, told: Told<F>) -> bool {

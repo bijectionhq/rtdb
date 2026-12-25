@@ -3122,6 +3122,9 @@ async fn a_patch_that_a_fork_beside_a_loss_takes_up_after_the_first_walk_stays()
         let stored = patches(&cell, CHILD).await;
         assert!(stored > 0, "the successor's erase patched the fork's file, and no other file holds the row");
         // What an archived and retired erase leaves. Its patches stay, and the ledger holds the disposal no more.
+        for &position in rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), cell.storage.domain_name(), CHILD).await.unwrap().iter() {
+            rtdb_erase_ledger::retirement::retire_for_test(cell.store.as_ref(), cell.storage.domain_name(), CHILD, position).await.unwrap();
+        }
         let [entries, ..] = rtdb_erase_ledger::erase_ledger::prefixes(cell.storage.domain_name(), CHILD).unwrap();
         for entry in cell.store.list(Some(entries.key())).await.unwrap() {
             cell.lose(&entry.key).await;

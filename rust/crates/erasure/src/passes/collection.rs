@@ -3674,12 +3674,16 @@ impl Reclamation<'_> {
 
     /// Carries out one act of [`end_run`] on `db_id`. An error says nothing of whether a write landed.
     async fn end_act(
-        &self, db_id: Uuid, act: end_run::Act,
+        &self, family: &mut Reachability<'_>, db_id: Uuid, act: end_run::Act,
     ) -> Result<end_run::Told<(disposal_evidence::DisposalInventory, BTreeMap<ObjectKey, Vec<Claim>>), Swept, Anomaly>> {
         use end_run::{Act, Told};
 
         let store = self.storage.store().as_ref();
         Ok(match act {
+            Act::Look => {
+                let stored = disposal_evidence::patches(store, self.storage.domain_name(), db_id).await?;
+                Told::Read(self.unread_patches(family, db_id, stored).await?.read)
+            }
             Act::Mark => {
                 ending::close(store, db_id, EndMark::Erases).await?;
                 Told::Marked
@@ -3699,7 +3703,7 @@ impl Reclamation<'_> {
                 }
                 Told::Listed((inventory, outstanding))
             }
-            Act::Close => Told::Closed(
+            Act::Settle | Act::Close => Told::Closed(
                 crate::progress::EraseProgressRecords::new(store, self.storage.domain_name()).close_issuer_swaps(db_id).await?,
             ),
         })
@@ -3713,9 +3717,9 @@ impl Reclamation<'_> {
         // objects goes.
         let linked = self.has_lineage_holds(db_id).await? || !lineage::close_to_children(store, db_id).await?;
         // A fork beside a declared loss is not linked here, and it can read a patch. Then its family still follows the ledger,
-        // and a new fork of it writes the punctures that it logged there. So the mark waits for the last such reader. Once
-        // there is none, the jobs, the ledger and the progress end by the mark before anything is listed, so whatever one of
-        // them stores later is in the lists below.
+        // and a new fork of it writes the punctures that it logged there. So the mark waits for the last such reader. Where a fork
+        // stands beside a loss, every erase is retired here (`owes_beside_loss`), so no new swap starts, and [`end_run`] closes
+        // the ones that were left over and asks for a reader once more before it writes the mark.
         let mut ledger_kept = linked || {
             let stored = disposal_evidence::patches(store, self.storage.domain_name(), db_id).await?;
             self.unread_patches(family, db_id, stored).await?.read
@@ -3723,12 +3727,13 @@ impl Reclamation<'_> {
         // The ledger and the progress are all that a receipt can be made from, so each erase gets its last word before they go.
         // One that waits keeps both, and everything else is swept meanwhile, since its end is part of the evidence.
         ledger_kept |= self.erases_wait(db_id, log, ledger_kept).await?;
-        // [`end_run`] writes the mark first, and closes the swaps of the stored intents last.
-        let port = |act| async move {
-            Ok::<_, std::convert::Infallible>(self.end_act(db_id, act).await.unwrap_or_else(end_run::Told::Failed))
-        };
-        let Ok(end) = rtdb_effects::plan::drive(end_run::begin(ledger_kept), port).await;
-        let (inventory, outstanding) = match end {
+        // The jobs, the ledger and the progress end by the mark before anything is listed, so whatever one of them stores later is
+        // in the lists below.
+        let Ok((end, _)) = rtdb_effects::plan::drive(rtdb_effects::plan::lent(end_run::begin(ledger_kept), &mut *family), |(act, family)| async move {
+            let told = self.end_act(&mut *family, db_id, act).await.unwrap_or_else(end_run::Told::Failed);
+            Ok::<_, std::convert::Infallible>((told, family))
+        }).await;
+        let ((inventory, outstanding), marked) = match end {
             Ok(listed) => listed,
             Err(end_run::Unfinished::Waits(swept)) => return Ok(swept),
             Err(end_run::Unfinished::Unclosed) => return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() }),
@@ -3737,6 +3742,7 @@ impl Reclamation<'_> {
                 return Err(Anomaly::from_code(crate::errors::ERASE_JOB, "An answer of the disposal belongs to another act"));
             }
         };
+        ledger_kept = !marked;
         // An unresolved create may have only a claim and no listed bytes.
         // Leave its authority with orphan settlement until the send resolves.
         for key in outstanding.keys() {

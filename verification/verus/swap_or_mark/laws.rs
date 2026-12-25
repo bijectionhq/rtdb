@@ -6,11 +6,11 @@
 //! intent, so a job that starts again takes a new number. A closed intent is one whose keyrings all refuse its swaps.
 //! No attempt can swap for an intent that is closed: the keyring decides that, and it is no part of this model.
 //!
-//! That no relative comes back once none was found is a premise, `reader` never rises again. It is read for a child: the disposal
-//! closes the database to children before it asks. It does not hold for a fork that stands beside a declared loss. A swap of an
-//! attempt that was left over can land in a file of such a fork after the first look and before the mark. No file is lost,
-//! because the disposal asks for the readers of each patch again after the mark and keeps the patch. But the mark then stands
-//! while that fork reads, and a later write to this ledger for a new fork of it is refused.
+//! No relative comes back once a pass that is about to write the mark found none ([`a_swap_that_lands_keeps_it`]). A relative
+//! comes to read what an erase stored only where a swap lands in a file of it. A pass begins only once every erase of the issuer
+//! is retired or no relative is left. It closes the left swaps before it asks for a reader, and an attempt for a retired erase
+//! sends none. Two things are read: that a retired erase stays retired, and that no relative joins once none is left, because
+//! the database and those that it continues are closed to children by then.
 
 use crate::{contract::Next, end_run, end_run::EndRun, send_run, send_run::SendRun};
 use vstd::prelude::*;
@@ -25,6 +25,10 @@ pub type EndTurn = end_run::Turn<(), (), ()>;
 pub ghost struct Shared {
     /// The erases of the issuer are ended.
     pub mark: bool,
+    /// The ledger retired the erase that this attempt works for.
+    pub retired: spec_fn(nat) -> bool,
+    /// No relative is left, and none can join.
+    pub alone: bool,
     /// A relative still reads files that an erase of the issuer has to change.
     pub reader: bool,
     pub stored: spec_fn(nat) -> bool,
@@ -75,11 +79,11 @@ pub open spec fn attempt_does(shared: Shared, n: nat, stage: send_run::Stage) ->
 }
 
 /// `told` is a true answer over the store as it stands.
-pub open spec fn attempt_hears(shared: Shared, stage: send_run::Stage, told: SendTold) -> bool {
+pub open spec fn attempt_hears(shared: Shared, n: nat, stage: send_run::Stage, told: SendTold) -> bool {
     match (stage, told) {
         (_, send_run::Told::Failed(_)) => true,
         (send_run::Stage::Announcing, send_run::Told::Announced) => true,
-        (send_run::Stage::Asking, send_run::Told::Ended(ended)) => ended == shared.mark,
+        (send_run::Stage::Asking, send_run::Told::Ended(ended)) => ended == (shared.mark || (shared.retired)(n)),
         _ => false,
     }
 }
@@ -97,10 +101,10 @@ pub open spec fn attempt_moves(w: World, n: nat, told: SendTold, landed: bool) -
 
 // What a pass of the disposal does.
 
-pub open spec fn pass_after(turn: EndTurn, marks: bool) -> Pass {
+pub open spec fn pass_after(turn: EndTurn) -> Pass {
     match turn {
         Next::Ask(_, run) => Pass::Runs { stage: run.stage, found: None },
-        Next::Done(Ok(_)) => Pass::Deletes { marks },
+        Next::Done(Ok((_, marks))) => Pass::Deletes { marks },
         Next::Done(Err(_)) => Pass::Over,
     }
 }
@@ -109,15 +113,17 @@ pub open spec fn pass_does(shared: Shared, stage: end_run::Stage<()>) -> Shared 
     if stage is Marking { Shared { mark: true, ..shared } } else { shared }
 }
 
-/// The last act lists the intents and closes them one after another. It says that all are closed only if each is that it found.
+/// The first and the last act list the intents and close them one after another. Each says that all are closed only if each is
+/// that it found.
 pub open spec fn pass_hears(
     shared: Shared, stage: end_run::Stage<()>, found: Option<spec_fn(nat) -> bool>, told: EndTold,
 ) -> bool {
     match (stage, told) {
         (_, end_run::Told::Failed(_)) => true,
+        (end_run::Stage::Looking, end_run::Told::Read(read)) => !read ==> !shared.reader,
         (end_run::Stage::Marking, end_run::Told::Marked) => true,
         (end_run::Stage::Listing { .. }, end_run::Told::Listed(_) | end_run::Told::Waits(_)) => true,
-        (end_run::Stage::Closing { .. }, end_run::Told::Closed(all)) =>
+        (end_run::Stage::Settling | end_run::Stage::Closing { .. }, end_run::Told::Closed(all)) =>
             all ==> (found matches Some(found) && forall|n: nat| #[trigger] found(n) ==> (shared.closed)(n)),
         _ => false,
     }
@@ -129,7 +135,7 @@ pub open spec fn pass_moves(w: World, d: nat, told: EndTold, landed: bool) -> Wo
     let run = EndRun { stage: (w.passes)(d)->stage };
     World {
         shared: if told is Failed && !landed { w.shared } else { pass_does(w.shared, run.stage) },
-        passes: put(w.passes, d, pass_after(run.follows(told), run.marks())),
+        passes: put(w.passes, d, pass_after(run.follows(told))),
         ..w
     }
 }
@@ -157,9 +163,20 @@ pub open spec fn senders_in(attempts: spec_fn(nat) -> Attempt, these: spec_fn(na
     forall|n: nat| (#[trigger] attempts(n)) is Sends ==> these(n)
 }
 
+/// No attempt starts to send any more, or no relative is left that it could matter to.
+pub open spec fn over(shared: Shared) -> bool { shared.alone || forall|n: nat| #[trigger] (shared.retired)(n) }
+
+/// No swap can land any more in a file of a relative.
+pub open spec fn quiet(w: World) -> bool { over(w.shared) && (w.shared.alone || senders_in(w.attempts, w.shared.closed)) }
+
 pub open spec fn pass_stands(w: World, pass: Pass) -> bool {
     match pass {
-        Pass::Runs { stage: end_run::Stage::Marking, .. } => !w.shared.reader,
+        Pass::Runs { stage: end_run::Stage::Settling, found } => {
+            &&& over(w.shared)
+            &&& found matches Some(found) ==> w.shared.alone || senders_in(w.attempts, found)
+        },
+        Pass::Runs { stage: end_run::Stage::Looking, .. } => quiet(w),
+        Pass::Runs { stage: end_run::Stage::Marking, .. } => quiet(w) && !w.shared.reader,
         Pass::Runs { stage: end_run::Stage::Listing { marks }, .. } => marks ==> w.shared.mark,
         Pass::Runs { stage: end_run::Stage::Closing { marks, .. }, found } => marks ==> {
             &&& w.shared.mark
@@ -171,7 +188,8 @@ pub open spec fn pass_stands(w: World, pass: Pass) -> bool {
 }
 
 pub open spec fn sound(w: World) -> bool {
-    &&& w.shared.mark ==> !w.shared.reader
+    &&& w.shared.mark ==> !w.shared.reader && quiet(w)
+    &&& w.shared.alone ==> !w.shared.reader
     &&& forall|n: nat| #[trigger] (w.shared.closed)(n) ==> (w.shared.stored)(n)
     &&& forall|n: nat| attempt_stands(w.shared, n, #[trigger] (w.attempts)(n))
     &&& forall|d: nat| pass_stands(w, #[trigger] (w.passes)(d))
@@ -179,6 +197,7 @@ pub open spec fn sound(w: World) -> bool {
 
 pub open spec fn begins(w: World) -> bool {
     &&& !w.shared.mark
+    &&& w.shared.alone ==> !w.shared.reader
     &&& forall|n: nat| !(#[trigger] (w.shared.stored)(n))
     &&& forall|n: nat| !(#[trigger] (w.shared.closed)(n))
     &&& forall|n: nat| (#[trigger] (w.attempts)(n)) is Idle
@@ -218,16 +237,16 @@ proof fn an_attempt_that_begins_keeps_it(w: World, n: nat, turn: SendTurn)
     no_new_sender(w, next);
 }
 
-/// A pass begins as production begins it. It finds no reader before it may write the mark.
+/// A pass begins as production begins it. Where nobody needs the erases, each is retired or no relative is left.
 proof fn a_pass_that_begins_keeps_it(w: World, d: nat, needed: bool, turn: EndTurn)
     requires
         sound(w),
         (w.passes)(d) is Idle,
-        !needed ==> !w.shared.reader,
+        !needed ==> over(w.shared),
         turn == end_run::first::<(), (), ()>(needed),
-    ensures sound(World { passes: put(w.passes, d, pass_after(turn, !needed)), ..w }),
+    ensures sound(World { passes: put(w.passes, d, pass_after(turn)), ..w }),
 {
-    let next = World { passes: put(w.passes, d, pass_after(turn, !needed)), ..w };
+    let next = World { passes: put(w.passes, d, pass_after(turn)), ..w };
     assert forall|e: nat| pass_stands(next, #[trigger] (next.passes)(e)) by {
         assert(pass_stands(w, (w.passes)(e)));
     }
@@ -239,14 +258,36 @@ proof fn no_new_sender(w: World, next: World)
         sound(w),
         next.passes == w.passes,
         next.shared.mark == w.shared.mark,
-        next.shared.reader == w.shared.reader,
+        next.shared.reader ==> w.shared.reader,
+        w.shared.alone ==> next.shared.alone,
+        forall|n: nat| (w.shared.retired)(n) ==> #[trigger] (next.shared.retired)(n),
         forall|n: nat| (w.shared.closed)(n) ==> #[trigger] (next.shared.closed)(n),
         forall|n: nat| (#[trigger] (next.attempts)(n)) is Sends ==> (w.attempts)(n) is Sends,
-    ensures forall|d: nat| pass_stands(next, #[trigger] (next.passes)(d)),
+    ensures
+        forall|d: nat| pass_stands(next, #[trigger] (next.passes)(d)),
+        quiet(w) ==> quiet(next),
 {
+    if over(w.shared) && !w.shared.alone {
+        assert forall|n: nat| #[trigger] (next.shared.retired)(n) by {
+            assert((w.shared.retired)(n));
+        }
+    }
+    if quiet(w) && !w.shared.alone {
+        assert forall|n: nat| (#[trigger] (next.attempts)(n)) is Sends implies (next.shared.closed)(n) by {
+            assert((w.attempts)(n) is Sends);
+            assert((w.shared.closed)(n));
+        }
+    }
     assert forall|d: nat| pass_stands(next, #[trigger] (next.passes)(d)) by {
         assert(pass_stands(w, (w.passes)(d)));
         match (w.passes)(d) {
+            Pass::Runs { stage: end_run::Stage::Settling, found: Some(found) } => {
+                if !w.shared.alone {
+                    assert forall|n: nat| (#[trigger] (next.attempts)(n)) is Sends implies found(n) by {
+                        assert((w.attempts)(n) is Sends);
+                    }
+                }
+            }
             Pass::Runs { stage: end_run::Stage::Closing { marks: true, .. }, found: Some(found) } => {
                 assert forall|n: nat| (#[trigger] (next.attempts)(n)) is Sends implies found(n) by {
                     assert((w.attempts)(n) is Sends);
@@ -268,7 +309,7 @@ proof fn a_step_of_an_attempt_keeps_it(w: World, n: nat, told: SendTold, landed:
     requires
         sound(w),
         (w.attempts)(n) is Runs,
-        attempt_hears(w.shared, (w.attempts)(n)->Runs_0, told),
+        attempt_hears(w.shared, n, (w.attempts)(n)->Runs_0, told),
     ensures sound(attempt_moves(w, n, told, landed)),
 {
     let next = attempt_moves(w, n, told, landed);
@@ -280,8 +321,10 @@ proof fn a_step_of_an_attempt_keeps_it(w: World, n: nat, told: SendTold, landed:
         assert((w.shared.closed)(m));
     }
     if (next.attempts)(n) is Sends {
-        // It asked over its stored intent, and there was no mark. So no pass that marks has listed the intents yet.
+        // It asked over its stored intent, and there was no mark and its erase was not retired. So no pass that marks has closed or
+        // listed the intents yet, unless no relative is left.
         assert(!w.shared.mark);
+        assert(!(w.shared.retired)(n));
         assert forall|d: nat| pass_stands(next, #[trigger] (next.passes)(d)) by {
             assert(pass_stands(w, (w.passes)(d)));
         }
@@ -300,6 +343,13 @@ proof fn a_step_of_a_pass_keeps_it(w: World, d: nat, told: EndTold, landed: bool
 {
     let next = pass_moves(w, d, told, landed);
     assert(pass_stands(w, (w.passes)(d)));
+    let (stage, found) = ((w.passes)(d)->stage, (w.passes)(d)->found);
+    if stage is Settling && told == end_run::Told::<(), (), ()>::Closed(true) && !w.shared.alone {
+        assert forall|n: nat| (#[trigger] (w.attempts)(n)) is Sends implies (w.shared.closed)(n) by {
+            assert(found->0(n));
+        }
+        assert(quiet(w));
+    }
     assert forall|n: nat| attempt_stands(next.shared, n, #[trigger] (next.attempts)(n)) by {
         assert(attempt_stands(w.shared, n, (w.attempts)(n)));
     }
@@ -308,11 +358,12 @@ proof fn a_step_of_a_pass_keeps_it(w: World, d: nat, told: EndTold, landed: bool
     }
 }
 
-/// The last act lists the intents that stand now. Under the mark no attempt can begin to send any more.
+/// The first and the last act list the intents that stand now. No attempt can begin to send any more, under the mark or once
+/// every erase is retired.
 proof fn a_listing_of_the_intents_keeps_it(w: World, d: nat)
     requires
         sound(w),
-        (w.passes)(d) matches Pass::Runs { stage: end_run::Stage::Closing { .. }, found: None },
+        (w.passes)(d) matches Pass::Runs { stage, found: None } && (stage is Settling || stage is Closing),
     ensures sound(intents_listed(w, d)),
 {
     let next = intents_listed(w, d);
@@ -350,41 +401,74 @@ proof fn a_closed_intent_keeps_it(w: World, n: nat)
 /// Then the pass goes on, whatever became of the attempts.
 proof fn a_pass_ends_without_the_attempts(w: World, d: nat, found: spec_fn(nat) -> bool)
     requires
-        (w.passes)(d) matches Pass::Runs { stage: end_run::Stage::Closing { .. }, found: Some(listed) } && listed == found,
+        (w.passes)(d) matches Pass::Runs { stage, found: Some(listed) } && (stage is Settling || stage is Closing) && listed == found,
         forall|n: nat| #[trigger] found(n) ==> (w.shared.closed)(n),
     ensures
         pass_hears(w.shared, (w.passes)(d)->stage, (w.passes)(d)->found, end_run::Told::Closed(true)),
-        (pass_moves(w, d, end_run::Told::Closed(true), true).passes)(d) is Deletes,
+        (w.passes)(d)->stage is Closing ==> (pass_moves(w, d, end_run::Told::Closed(true), true).passes)(d) is Deletes,
+        (w.passes)(d)->stage is Settling ==> (pass_moves(w, d, end_run::Told::Closed(true), true).passes)(d)
+            == (Pass::Runs { stage: end_run::Stage::Looking, found: None }),
 {
 }
 
-/// The last relative ends.
-proof fn a_reader_that_leaves_keeps_it(w: World)
-    requires sound(w),
-    ensures sound(World { shared: Shared { reader: false, ..w.shared }, ..w }),
+/// **No relative comes back behind a pass that is about to write the mark, or behind the mark.** A swap that lands is the only way
+/// in which one comes to read what an erase stored. While such a swap can land no pass has got that far.
+proof fn a_swap_that_lands_keeps_it(w: World, n: nat)
+    requires
+        sound(w),
+        !w.shared.alone,
+        (w.attempts)(n) is Sends,
+        !(w.shared.closed)(n),
+    ensures sound(World { shared: Shared { reader: true, ..w.shared }, ..w }),
 {
-    let next = World { shared: Shared { reader: false, ..w.shared }, ..w };
-    assert forall|n: nat| attempt_stands(next.shared, n, #[trigger] (next.attempts)(n)) by {
-        assert(attempt_stands(w.shared, n, (w.attempts)(n)));
+    let next = World { shared: Shared { reader: true, ..w.shared }, ..w };
+    assert(!quiet(w));
+    assert forall|m: nat| attempt_stands(next.shared, m, #[trigger] (next.attempts)(m)) by {
+        assert(attempt_stands(w.shared, m, (w.attempts)(m)));
     }
     assert forall|d: nat| pass_stands(next, #[trigger] (next.passes)(d)) by {
         assert(pass_stands(w, (w.passes)(d)));
     }
 }
 
-/// **While a relative reads the files, a new attempt can swap them.** A disposal may have closed the ones before it, and it
-/// never says that the erases ended.
+/// The ledger retires an erase.
+proof fn an_erase_that_retires_keeps_it(w: World, n: nat)
+    requires sound(w),
+    ensures sound(World { shared: Shared { retired: put(w.shared.retired, n, true), ..w.shared }, ..w }),
+{
+    let next = World { shared: Shared { retired: put(w.shared.retired, n, true), ..w.shared }, ..w };
+    assert forall|m: nat| attempt_stands(next.shared, m, #[trigger] (next.attempts)(m)) by {
+        assert(attempt_stands(w.shared, m, (w.attempts)(m)));
+    }
+    no_new_sender(w, next);
+}
+
+/// A relative stops reading. `last`: it was the last one, and none can join.
+proof fn a_reader_that_leaves_keeps_it(w: World, last: bool)
+    requires sound(w),
+    ensures sound(World { shared: Shared { reader: false, alone: w.shared.alone || last, ..w.shared }, ..w }),
+{
+    let next = World { shared: Shared { reader: false, alone: w.shared.alone || last, ..w.shared }, ..w };
+    assert forall|n: nat| attempt_stands(next.shared, n, #[trigger] (next.attempts)(n)) by {
+        assert(attempt_stands(w.shared, n, (w.attempts)(n)));
+    }
+    no_new_sender(w, next);
+}
+
+/// **While a relative reads the files, a new attempt can swap them, for an erase that is not retired.** A disposal may have closed
+/// the ones before it, and it never says that the erases ended.
 proof fn a_reader_keeps_the_swap_possible(w: World, n: nat)
     requires
         sound(w),
         w.shared.reader,
+        !(w.shared.retired)(n),
         (w.attempts)(n) is Idle,
     ensures ({
         let begun = World { attempts: put(w.attempts, n, attempt_after(send_run::first::<()>())), ..w };
         let announced = attempt_moves(begun, n, send_run::Told::Announced, true);
         let sends = attempt_moves(announced, n, send_run::Told::Ended(false), true);
-        &&& attempt_hears(begun.shared, (begun.attempts)(n)->Runs_0, send_run::Told::Announced)
-        &&& forall|ended: bool| #[trigger] attempt_hears(announced.shared, (announced.attempts)(n)->Runs_0, send_run::Told::Ended(ended))
+        &&& attempt_hears(begun.shared, n, (begun.attempts)(n)->Runs_0, send_run::Told::Announced)
+        &&& forall|ended: bool| #[trigger] attempt_hears(announced.shared, n, (announced.attempts)(n)->Runs_0, send_run::Told::Ended(ended))
             ==> !ended
         &&& (sends.attempts)(n) is Sends
         &&& !(sends.shared.closed)(n)

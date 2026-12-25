@@ -392,6 +392,17 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
     }
 }
 
+/// Moves the frontier of `issuer` to its next erase, at `position`, without the evidence that a collection needs. The entry stays.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn retire_for_test(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Retirement> {
+    let previous = frontier(store, domain, issuer).await?;
+    let record = Retirement { through: position, floor: position + 1, digest: [0; 32], entries: entries(previous) + 1 };
+    publish(store, domain, EligibleRetirement {
+        issuer, previous, record, generations: PurgedGenerations::default(), keeper_lower: Timestamp(0),
+        windows: RetirementWindows { w_floor: Duration::ZERO, skew_ceil: Duration::ZERO },
+    }).await
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

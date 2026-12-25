@@ -1181,6 +1181,7 @@ The table says what is registered. A run record says what passed.
 | [`implied_constants`](../verus/implied_constants/area.json) | 2 | 4 | `rust/crates/plan/src/implied_constants.rs` |
 | [`import_end`](../verus/import_end/area.json) | 4 | 4 | `rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs` |
 | [`import_run`](../verus/import_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
+| [`image_answer`](../verus/image_answer/area.json) | 11 | 6 | `rust/crates/erase-ledger/src/carried/answer.rs` |
 | [`index_edit`](../verus/index_edit/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/live/transaction/index_step.rs`, `rust/crates/tx/src/transact/index_change.rs` |
 | [`ingress_route`](../verus/ingress_route/area.json) | 13 | 10 | `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
@@ -1616,7 +1617,7 @@ The table says what is registered. A run record says what passed.
 | [`suspension_scope`](../verus/suspension_scope/area.json) | 8 | 7 | `rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs` |
 | [`swap_answer`](../verus/swap_answer/area.json) | 4 | 2 | `rust/crates/keys/src/keyrings/swap_answer.rs` |
 | [`swap_floor`](../verus/swap_floor/area.json) | 5 | 4 | `rust/crates/erasure/src/passes/erasure/swap/floor.rs` |
-| [`swap_or_mark`](../verus/swap_or_mark/area.json) | 18 | 3 | `rust/crates/erasure/src/passes/collection/end_run.rs`, `rust/crates/erasure/src/passes/erasure/swap/send_run.rs` |
+| [`swap_or_mark`](../verus/swap_or_mark/area.json) | 20 | 5 | `rust/crates/erasure/src/passes/collection/end_run.rs`, `rust/crates/erasure/src/passes/erasure/swap/send_run.rs` |
 | [`sweep_run`](../verus/sweep_run/area.json) | 7 | 7 | `rust/crates/row-deadlines/src/head_fence.rs`, `rust/crates/row-deadlines/src/sweep_run.rs` |
 | [`system_time`](../verus/system_time/area.json) | 146 | 121 | `rust/crates/erase-ledger/src/operations.rs`, `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/live/event_revision.rs`, `rust/crates/fold-persisted/src/meta/clock.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/tx/src/model/granted.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/tx/src/system_time.rs`, `rust/crates/tx/src/time_window/fit.rs`, `rust/crates/tx/src/transact/erasure_ids.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/submit/erasure.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/writer/src/pipeline/sequencer.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`table_commit`](../verus/table_commit/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/commit_step.rs` |

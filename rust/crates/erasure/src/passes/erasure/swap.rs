@@ -171,7 +171,7 @@ pub(super) struct PunctureIntent<'a> {
 }
 
 impl PunctureIntent<'_> {
-    /// Stores the intent of one attempt over `rings`, and refuses where the disposal of the issuer ended its erases.
+    /// Stores the intent of one attempt over `rings`, and refuses where the erase ended ([`Self::erase_ended`]).
     /// [`send_run`] decides the order. After this the attempt may send, until `send_until`.
     async fn announce(&self, store: &UnitStore, send_until: NonZeroU64, rings: BTreeSet<KeyringId>) -> Result<()> {
         use send_run::{Act, Told, Unfinished};
@@ -181,7 +181,7 @@ impl PunctureIntent<'_> {
         let port = |act| async move {
             let told = match act {
                 Act::Announce => self.record(send_until, rings.clone()).await.map(|()| Told::Announced),
-                Act::Ask => ending::is_closed(store, self.issuer, WriterKind::EraseJob.ended_by()).await.map(Told::Ended).map_err(Anomaly::from),
+                Act::Ask => self.erase_ended(store).await.map(Told::Ended),
             };
             Ok::<_, Infallible>(told.unwrap_or_else(Told::Failed))
         };
@@ -189,9 +189,16 @@ impl PunctureIntent<'_> {
         end.map_err(|unfinished| match unfinished {
             Unfinished::Failed(error) => error,
             Unfinished::Ended => Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED,
-                format!("The disposal of {} ended its erases, so nothing is swapped for them any more", self.issuer)),
+                format!("The erase of {} at {} is retired or its disposal ended it, so nothing is swapped for it any more", self.issuer, self.position)),
             Unfinished::Unsettled => super::corrupt("An answer of the swap's announcement belongs to another act"),
         })
+    }
+
+    /// Whether the disposal of the issuer ended its erases, or the ledger retired this one. A retired erase left nothing in a file
+    /// that a relative reads, so an attempt that started before has nothing to swap. Neither is ever taken back.
+    async fn erase_ended(&self, store: &UnitStore) -> Result<bool> {
+        Ok(ending::is_closed(store, self.issuer, WriterKind::EraseJob.ended_by()).await?
+            || rtdb_erase_ledger::retirement::at(store, self.domain, self.issuer, self.position).await?.is_some())
     }
 
     /// The persisted send_until is the generation for closure and claim retention.
@@ -1288,6 +1295,23 @@ fn exhausted_swap_returns_the_object_that_witnessed_the_maximum() {
         assert_eq!(error.context["key"], "b");
         assert_eq!(error.context["closed_through"], floor);
     }
+}
+
+/// Unrun. An attempt that began before the ledger retired its erase sends nothing, and one for the next erase goes on.
+#[tokio::test]
+async fn an_attempt_for_a_retired_erase_is_refused_after_its_intent() {
+    let store = Arc::new(rtdb_unit_store::memory::units());
+    let issuer = Uuid::from_u128(1);
+    let lineage = rtdb_keys::names::LineageId(issuer.into_bytes());
+    let (marks, marking) = store.as_ref().clone().confined_to(lineage).publication(UploadTag::erase_job(Arc::clone(&store), issuer, 4));
+    let intent = |position| PunctureIntent { pass: [1; 16], marking: marking.as_ref(), marks: marks.as_ref(), domain: "test", issuer, position };
+    let rings = BTreeSet::from([KeyringId { lineage, keyring: [7; 16] }]);
+    let send_until = NonZeroU64::new(9).unwrap();
+    intent(4).announce(&store, send_until, rings.clone()).await.unwrap();
+
+    rtdb_erase_ledger::retirement::retire_for_test(&store, "test", issuer, 4).await.unwrap();
+    assert!(intent(4).announce(&store, send_until, rings.clone()).await.is_err());
+    intent(5).announce(&store, send_until, rings).await.unwrap();
 }
 
 #[tokio::test]
