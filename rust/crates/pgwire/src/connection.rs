@@ -288,7 +288,7 @@ async fn startup(
                 let mut device_auth_completed = false;
                 let outcome = match matched_method {
                     None => MethodOutcome::NoRule,
-                    Some(Method::Trust) => auth.name_trusted(user)?,
+                    Some(Method::Trust) => auth.name_trusted(user, remote.as_deref())?,
                     Some(method @ (Method::Password | Method::ClientCredentials)) => {
                         Writer::new(&mut *stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
                         let password = arrives(host, config, Reader::new(&mut *stream, Arc::clone(host.memory())).read(STARTUP_LIMIT))
@@ -307,20 +307,20 @@ async fn startup(
                             let (id, secret) = client_credentials(secret)?;
                             listener.client_credentials(auth, id, secret, remote.as_deref()).await?
                         } else {
-                            MethodOutcome::Proved(auth.prove_password(user.unwrap_or_default(), secret).await?)
+                            auth.password_login(user.unwrap_or_default(), secret, remote.as_deref()).await?
                         }
                     }
                     Some(Method::DeviceAuth) => {
-                        let device = auth.start_device_auth(user.unwrap_or_default()).await?;
+                        let device = auth.start_device_auth(user.unwrap_or_default(), remote.as_deref()).await?;
                         let mut writer = Writer::new(&mut *stream, Arc::clone(host.memory()));
                         writer.auth(0).await.map_err(Failure::into_anomaly)?;
                         writer
                             .notice(&format!("\nHello! Please head over here to authenticate:\n\n{}\n", device.url()))
                             .await
                             .map_err(Failure::into_anomaly)?;
-                        let principal = device.await_principal(cancellation).await?;
+                        let outcome = device.await_login(cancellation).await?;
                         device_auth_completed = true;
-                        principal.proved_account().map_or(MethodOutcome::NoRule, MethodOutcome::Proved)
+                        outcome
                     }
                 };
                 let principal = auth.admit_login(outcome, parsed.capability_chain.as_ref().map(|chain| chain.as_slice()), proof, roots, host.node().now()).await?;

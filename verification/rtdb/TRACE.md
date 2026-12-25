@@ -1355,6 +1355,7 @@ The table says what is registered. A run record says what passed.
 | [`log_extent`](../verus/log_extent/area.json) | 7 | 13 | `rust/crates/erasure/src/passes/erasure/extent.rs` |
 | [`log_headroom`](../verus/log_headroom/area.json) | 10 | 9 | `rust/crates/writer/src/pipeline/log_budget.rs`, `rust/crates/writer/src/pipeline/log_headroom.rs` |
 | [`log_relief`](../verus/log_relief/area.json) | 9 | 7 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
+| [`login_rules`](../verus/login_rules/area.json) | 14 | 11 | `rust/crates/auth/src/login_step.rs` |
 | [`lose_run`](../verus/lose_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/seats/lose_run.rs`, `rust/crates/lineage/src/lineage/hold_fence/drain_step.rs` |
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 12 | 8 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |
 | [`loss_evidence`](../verus/loss_evidence/area.json) | 17 | 21 | `rust/crates/log/src/lost_end/evidence.rs`, `rust/crates/log/src/lost_end/link.rs` |
@@ -1475,7 +1476,7 @@ The table says what is registered. A run record says what passed.
 | [`patch_timeline`](../verus/patch_timeline/area.json) | 5 | 5 | `rust/crates/query-operators/src/patch/timeline.rs` |
 | [`pause_step`](../verus/pause_step/area.json) | 3 | 3 | `rust/crates/value/src/pause/pause_step.rs` |
 | [`peer_admission`](../verus/peer_admission/area.json) | 8 | 4 | `rust/crates/cell-membership/src/membership/peer_step.rs` |
-| [`peer_identity`](../verus/peer_identity/area.json) | 12 | 13 | `rust/crates/identity/src/peer_step.rs` |
+| [`peer_identity`](../verus/peer_identity/area.json) | 13 | 14 | `rust/crates/identity/src/peer_step.rs` |
 | [`peer_opening`](../verus/peer_opening/area.json) | 4 | 4 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/open_step.rs` |
 | [`peer_order`](../verus/peer_order/area.json) | 7 | 9 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/order_step.rs` |
 | [`peer_read_index`](../verus/peer_read_index/area.json) | 5 | 3 | `rust/crates/adapter-server/src/data/service/index_step.rs` |
@@ -1511,6 +1512,7 @@ The table says what is registered. A run record says what passed.
 | [`privilege_words`](../verus/privilege_words/area.json) | 4 | 6 | `rust/crates/lang/src/privilege_words.rs` |
 | [`probe_rows`](../verus/probe_rows/area.json) | 11 | 12 | `rust/crates/columnar/src/probe_rows.rs` |
 | [`projection_step`](../verus/projection_step/area.json) | 11 | 13 | `rust/crates/format/src/ipc/projection_step.rs` |
+| [`provider_proof`](../verus/provider_proof/area.json) | 10 | 7 | `rust/crates/auth/src/oidc/proof_step.rs` |
 | [`provider_text`](../verus/provider_text/area.json) | 16 | 13 | `rust/crates/blob/src/object/provider_text.rs`, `rust/crates/blob/src/read_back.rs` |
 | [`publication_rule`](../verus/publication_rule/area.json) | 22 | 26 | `rust/crates/fold-core/src/forget_rule.rs`, `rust/crates/fold-core/src/publish_rule.rs` |
 | [`publication_step`](../verus/publication_step/area.json) | 15 | 15 | `rust/crates/writer/src/pipeline/writer/publication_step.rs` |

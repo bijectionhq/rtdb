@@ -103,10 +103,11 @@ pub struct RtdbAbi {
         database: u64, mode: u32,
         user: *const u8, user_length: usize,
         secret: *const u8, secret_length: usize,
+        remote: *const u8, remote_length: usize,
         out: *mut u64, error: *mut u64,
     ) -> i32,
     pub database_start_device_auth: unsafe extern "C" fn(
-        database: u64, user: *const u8, user_length: usize, out: *mut u64, error: *mut u64,
+        database: u64, user: *const u8, user_length: usize, remote: *const u8, remote_length: usize, out: *mut u64, error: *mut u64,
     ) -> i32,
     pub device_auth_url: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
     pub device_auth_wait: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
@@ -485,7 +486,7 @@ unsafe extern "C" fn session_open(
             if app_name.is_empty() {
                 return Err(invalid("session_open requires a non-empty application_name"));
             }
-            let principal = auth::authenticate(&database.0, authentication, user, user_length, secret, secret_length)?;
+            let principal = auth::authenticate(&database.0, authentication, user, user_length, secret, secret_length, std::ptr::null(), 0)?;
             let session = database.0.server.node().session(database.0.catalog(db_name)?, principal)?;
             *out = handles::insert(Handle::Session(statement::SessionHandle::new(
                 Arc::clone(&database.0),

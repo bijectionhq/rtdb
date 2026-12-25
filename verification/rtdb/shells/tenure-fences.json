@@ -372,7 +372,7 @@
         "rust/crates/identity/src/network_caps/cell.rs"
       ],
       "require": {
-        "the framed TLS dial independently checks the cell": "if !same_cell\\(&peer\\.scope\\.cell, &own\\.scope\\.cell\\) \\{\\s*return Err\\(invalid\\(\\\"The Cell peer certificate names another cell\\\"\\)\\);"
+        "the framed TLS dial independently checks the cell": "if !peer_step::may_connect\\(same_cell\\(&peer\\.scope\\.cell, &own\\.scope\\.cell\\), peer\\.scope\\.same_pool\\(&own\\.scope\\), peer\\.shares_home\\(&own\\)\\) \\{\\s*return Err\\(invalid\\(\"The Cell peer certificate names another cell, or another storage domain for this pool\"\\)\\);"
       }
     },
     {

@@ -23,7 +23,7 @@ async fn authenticate(auth: &Authenticator, headers: &HeaderMap, peer: Option<&s
     let credentials = Credentials::parse(headers).ok()?;
     let outcome = match &credentials {
         Credentials::Basic { user, secret, .. } if auth.method_for(Some(user), peer) == Some(AuthMethod::Password) => {
-            rtdb_auth::MethodOutcome::Proved(auth.prove_password(user, secret).await.ok()?)
+            auth.password_login(user, secret, peer).await.ok()?
         }
         Credentials::Client { id, secret, .. } => auth.resolve_client_credentials(id, secret, peer).await.ok()?,
         _ => return None,

@@ -1,0 +1,144 @@
+{
+  "summary": "A provider proves an account only for an active token of this issuer, this client and this audience, its claims and its answer about the user say the same, and the proof lasts no longer than the end of the token or its greatest age.",
+  "caller_sources": [
+    "rust/crates/auth/src/oidc.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::proof_step::is_text": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::vouched": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::claims_agree": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::user_agrees": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::time_until": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::time_left": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::laws::a_token_of_another_client_proves_nobody": "verification/verus/provider_proof/laws.rs",
+    "proof::laws::no_subject_agrees_with_none": "verification/verus/provider_proof/laws.rs",
+    "proof::laws::an_ended_token_has_no_time_left": "verification/verus/provider_proof/laws.rs",
+    "proof::laws::a_proof_never_outlives_its_age": "verification/verus/provider_proof/laws.rs"
+  },
+  "controls": {
+    "any_text_is_the_text": {
+      "defect": "A provider answer that names any issuer passes for ours.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(text) => matches!(lex::compare(text, wanted), Ordering::Equal),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "is_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_token_is_vouched": {
+      "defect": "A token that the provider calls inactive proves an account.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "answered && active && is_text(said.issuer",
+          "replace": "answered && is_text(said.issuer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "vouched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claims_of_another_subject": {
+      "defect": "Signed claims about another account are taken for this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": " && said.for_us && is_text(said.subject, subject)\n}\n\n/// Whether the provider",
+          "replace": " && said.for_us\n}\n\n/// Whether the provider"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "claims_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_for_another_audience": {
+      "defect": "An answer about the user for another audience is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "answered && said.for_us && is_text(said.subject",
+          "replace": "answered && is_text(said.subject"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "user_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_time_counts_one": {
+      "defect": "A moment that has passed leaves time.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "as u64 } else { 0 }\n}\n\n/// How long",
+          "replace": "as u64 } else { 1 }\n}\n\n/// How long"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "time_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_token_before_its_time": {
+      "defect": "A token that is not valid yet proves its account.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "        if start > now {\n            return Left::Refused;\n        }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_end_wins": {
+      "defect": "A proof lasts until the later of its two ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "if age < end { age } else { end }",
+          "replace": "if age < end { end } else { age }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

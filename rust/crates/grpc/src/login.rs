@@ -133,13 +133,13 @@ async fn outcome(
     match credentials {
         Credentials::None if with_chain => Ok(MethodOutcome::NoRule),
         Credentials::None => match listener.select(authenticator, None, peer).map_err(auth_error)? {
-            Some(Method::Trust) => authenticator.name_trusted(None).map_err(auth_error),
+            Some(Method::Trust) => authenticator.name_trusted(None, peer).map_err(auth_error),
             _ => Err(unauthenticated("authentication required")),
         },
         Credentials::Bearer(_) => Err(unauthenticated("unknown session")),
         Credentials::Basic { user, secret, .. } => match listener.select(authenticator, Some(user), peer).map_err(auth_error)? {
-            Some(Method::Trust) => authenticator.name_trusted(Some(user)).map_err(auth_error),
-            Some(Method::Password) => authenticator.prove_password(user, secret).await.map(MethodOutcome::Proved).map_err(auth_error),
+            Some(Method::Trust) => authenticator.name_trusted(Some(user), peer).map_err(auth_error),
+            Some(Method::Password) => authenticator.password_login(user, secret, peer).await.map_err(auth_error),
             Some(Method::ClientCredentials) => {
                 Err(unauthenticated("send client credentials as `authorization: Client <base64(client-id:client-secret)>`"))
             }

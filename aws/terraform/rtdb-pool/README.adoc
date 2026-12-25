@@ -8,7 +8,7 @@ Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control rol
 The issuer checks that binding against the cell storage domain before issuing task certificates.
 Every task of the pool then carries that domain in its certificate.
 Tasks of one pool whose certificates name different domains, or of which only one names a domain, refuse each other.
-The binding of a pool never changes. If the name of a retired pool is given out again, stop every task of the old pool first: one that still runs under its old certificate reaches no task of the new one.
+Only the break-glass input `allow_domain_rebind` of the cell lets an operator bind a pool anew. Stop every task of the pool before that: one that still runs under its old certificate reaches no task of the pool any more. If the name of a retired pool is given out again, stop every task of the old pool first: one that still runs under its old certificate reaches no task of the new one.
 
 == Inputs
 

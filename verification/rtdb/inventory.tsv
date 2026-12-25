@@ -15623,3 +15623,21 @@ rust/crates/value/src/error/code.rs	receipt_lifetime	verus	keep	r-w1-log-link	Ex
 rust/crates/value/src/error/kind.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/error/same_kind.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/outcome.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/auth/src/login_step.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+rust/crates/value/src/lex.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+rust/crates/auth/src/lib.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+verification/verus/login_rules/area.json	-	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+verification/verus/login_rules/area.json	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+verification/verus/login_rules/laws.rs	-	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+verification/verus/login_rules/laws.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+verification/verus/login_rules/proof.rs	-	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+verification/verus/login_rules/proof.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
+rust/crates/auth/src/oidc/proof_step.rs	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+rust/crates/value/src/lex.rs	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+rust/crates/auth/src/oidc.rs	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+verification/verus/provider_proof/area.json	-	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+verification/verus/provider_proof/area.json	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+verification/verus/provider_proof/laws.rs	-	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+verification/verus/provider_proof/laws.rs	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+verification/verus/provider_proof/proof.rs	-	verus	keep	r-w10-system	what a provider proves [auth]	design	active
+verification/verus/provider_proof/proof.rs	provider_proof	verus	keep	r-w10-system	what a provider proves [auth]	design	active

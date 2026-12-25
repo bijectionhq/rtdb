@@ -42,8 +42,8 @@ impl CellAdmission {
         let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("The Cell peer presented no certificate"))?;
             let peer = self.identity.peer(chain, now, usage)?;
-            if !same_cell(&peer.scope.cell, &own.scope.cell) {
-                return Err(invalid("The Cell peer certificate names another cell"));
+            if !peer_step::may_connect(same_cell(&peer.scope.cell, &own.scope.cell), peer.scope.same_pool(&own.scope), peer.shares_home(&own)) {
+                return Err(invalid("The Cell peer certificate names another cell, or another storage domain for this pool"));
             }
             let not_after = peer.not_after;
             Ok((peer, not_after))

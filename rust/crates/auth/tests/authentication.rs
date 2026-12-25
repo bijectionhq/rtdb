@@ -76,7 +76,7 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     let MethodOutcome::Named(name) = trust.trust_outcome(None, Some("127.0.0.1")).unwrap() else {
         panic!("trust must name the configured root account");
     };
-    let named = trust.configured_named(name).unwrap();
+    let named = trust.configured_named(name.who().clone()).unwrap();
     assert_eq!(named.configured_account(), principal.configured_account());
     assert_eq!(named.rights_on("rtdb"), principal.rights_on("rtdb"));
     assert!(named.proved_account().is_none());
@@ -153,7 +153,7 @@ async fn configured_users_require_proof_and_reject_unsupported_oauth() {
     assert_eq!(wrong.code, absent.code);
     assert!(auth.authenticate_default_trust().is_err());
     assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code.name, "rtdb.auth/client-credentials-unsupported");
-    assert_eq!(auth.start_device_auth("alice").await.err().unwrap().code.name, "rtdb.auth/device-auth-unsupported");
+    assert_eq!(auth.start_device_auth("alice", None).await.err().unwrap().code.name, "rtdb.auth/device-auth-unsupported");
 }
 
 #[tokio::test]
@@ -166,6 +166,6 @@ async fn trust_names_only_when_a_rule_matches() {
     let auth = open(AuthConfig::UserList { users: BTreeMap::new(), rules, grants: Grants::new() }).await;
     assert!(matches!(auth.trust_outcome(Some("reader"), Some("127.0.0.2")).unwrap(), MethodOutcome::NoRule));
     assert!(matches!(auth.trust_outcome(Some("reader"), Some("127.0.0.1")).unwrap(),
-        MethodOutcome::Named(name) if name.as_str() == "reader"));
+        MethodOutcome::Named(name) if name.who().as_str() == "reader"));
     assert!(matches!(auth.trust_outcome(None, Some("127.0.0.1")).unwrap(), MethodOutcome::NoRule));
 }

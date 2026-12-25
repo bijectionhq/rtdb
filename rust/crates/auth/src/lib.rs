@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+mod login_step;
 mod oidc;
 mod password;
 mod policy_step;
@@ -218,6 +219,17 @@ impl MethodRule {
     pub fn any(method: Method) -> Self {
         Self { method, user: None, remote_address: None }
     }
+
+    /// The rule as it reads for a caller at `address`, which is none where it is not known.
+    fn seen_from(&self, address: Option<IpAddr>) -> login_step::Rule<'_> {
+        use login_step::Place;
+        let place = match (&self.remote_address, address) {
+            (None, _) => Place::Anywhere,
+            (Some(_), None) => Place::Unknown,
+            (Some(block), Some(address)) => if block.contains(address) { Place::Inside } else { Place::Outside },
+        };
+        login_step::Rule { user: self.user.as_deref().map(str::as_bytes), place, gives: false }
+    }
 }
 
 /// An IP address or CIDR block that a rule's `remoteAddress` names; a bare address is a full /32 or /128.
@@ -256,16 +268,11 @@ impl AddressBlock {
     }
 
     pub fn contains(&self, address: IpAddr) -> bool {
-        let mask = |bits: u32| if self.prefix_length == 0 { 0 } else { u128::MAX << (bits - u32::from(self.prefix_length)) };
+        let prefix = u128::from(self.prefix_length);
         match (self.network, address.to_canonical()) {
-            (IpAddr::V4(network), IpAddr::V4(address)) => {
-                let mask = mask(32) as u32;
-                u32::from(network) & mask == u32::from(address) & mask
-            }
-            (IpAddr::V6(network), IpAddr::V6(address)) => {
-                let mask = mask(128);
-                u128::from(network) & mask == u128::from(address) & mask
-            }
+            (IpAddr::V4(network), IpAddr::V4(address)) =>
+                login_step::in_block(u32::from(network).into(), u32::from(address).into(), 32, prefix),
+            (IpAddr::V6(network), IpAddr::V6(address)) => login_step::in_block(network.into(), address.into(), 128, prefix),
             _ => false,
         }
     }
@@ -288,20 +295,23 @@ impl From<AddressBlock> for String {
 /// Matches in order; an address-constrained matching user rejects an unknown address immediately.
 /// A remote address that isn't an IP literal is treated as unknown.
 pub fn method_for(rules: &[MethodRule], user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
-    let caller = remote_address.and_then(|address| address.parse::<IpAddr>().ok());
-    for rule in rules {
-        if rule.user.as_deref().is_some_and(|required| Some(required) != user) {
-            continue;
-        }
-        let Some(block) = &rule.remote_address else {
-            return Some(rule.method);
-        };
-        let caller = caller?;
-        if block.contains(caller) {
-            return Some(rule.method);
-        }
-    }
-    None
+    chosen(&seen_from(rules, remote_address), user)
+}
+
+fn address_of(remote_address: Option<&str>) -> Option<IpAddr> {
+    remote_address.and_then(|address| address.parse().ok())
+}
+
+fn seen_from<'a>(rules: &'a [MethodRule], remote_address: Option<&str>) -> Vec<(Method, login_step::Rule<'a>)> {
+    let caller = address_of(remote_address);
+    rules.iter().map(|rule| (rule.method, rule.seen_from(caller))).collect()
+}
+
+/// The method of the rule that decides for `user` ([`login_step::deciding_rule`]).
+fn chosen(rules: &[(Method, login_step::Rule<'_>)], user: Option<&str>) -> Option<Method> {
+    let seen: Vec<_> = rules.iter().map(|(_, rule)| *rule).collect();
+    let at = login_step::deciding_rule(&seen, user.map(str::as_bytes))?;
+    rules.get(at).map(|(method, _)| *method)
 }
 
 #[derive(Clone, Debug)]
@@ -537,10 +547,11 @@ impl rtdb_trust::authorization::RecordedWriteCoverage for RecordedConfiguredPoli
     fn covers_write(&self, actor: &rtdb_domain::tenant::TenantSelector, labels: &[Vec<u8>]) -> bool {
         let Ok(Some(policy)) = self.config.account_policy(&self.realm, actor) else { return false };
         let grant = policy.grant_on(&self.database);
-        grant.rights.contains(Right::Write) && match &grant.labels {
-            LabelCoverage::All => true,
-            LabelCoverage::Only(scope) => labels.iter().all(|label| scope.write.contains(label)),
-        }
+        let (all, each) = match &grant.labels {
+            LabelCoverage::All => (true, true),
+            LabelCoverage::Only(scope) => (false, labels.iter().all(|label| scope.write.contains(label))),
+        };
+        login_step::covers_write(grant.rights.contains(Right::Write), all, each)
     }
 }
 
@@ -611,23 +622,48 @@ impl Authenticator {
                 Authentication::UserList { users, rules, grants, passwords }
             }
             AuthConfig::OpenIdConnect(config) => {
-                Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), monotonic, oidc, cell.clone()).await?)
+                Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), monotonic, oidc).await?)
             }
         };
         Ok(Arc::new(Self { authentication, memory, cell }))
     }
 
     pub fn method_for(&self, user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
+        chosen(&self.login_rules(remote_address), user)
+    }
+
+    /// The login rules in their order, as they read for a caller at this address. A form without rules of its own has at most one.
+    fn login_rules(&self, remote_address: Option<&str>) -> Vec<(Method, login_step::Rule<'_>)> {
+        use login_step::Place;
+        let every = |method, place| vec![(method, login_step::Rule { user: None, place, gives: false })];
         match &self.authentication {
-            Authentication::Disabled => None,
-            Authentication::SingleRootUser { .. } => Some(Method::Password),
-            Authentication::InsecureLocalRoot => remote_address
-                .and_then(|address| address.parse::<IpAddr>().ok())
-                .filter(|address| address.to_canonical().is_loopback())
-                .map(|_| Method::Trust),
-            Authentication::UserList { rules, .. } => method_for(rules, user, remote_address),
-            Authentication::OpenIdConnect(provider) => method_for(&provider.rules, user, remote_address),
+            Authentication::Disabled => Vec::new(),
+            Authentication::SingleRootUser { .. } => every(Method::Password, Place::Anywhere),
+            Authentication::InsecureLocalRoot => {
+                let near = address_of(remote_address).is_some_and(|address| address.to_canonical().is_loopback());
+                every(Method::Trust, if near { Place::Inside } else { Place::Outside })
+            }
+            Authentication::UserList { rules, .. } => seen_from(rules, remote_address),
+            Authentication::OpenIdConnect(provider) => seen_from(&provider.rules, remote_address),
         }
+    }
+
+    /// Who a login lets in, asked last and in one place for every method ([`login_step::lets_in`]).
+    fn let_in<T>(&self, login: Login<T>, name: fn(&T) -> &str) -> Result<T> {
+        let rules: Vec<_> = self.login_rules(login.from.as_deref()).into_iter()
+            .map(|(method, rule)| login_step::Rule { gives: method == login.by, ..rule })
+            .collect();
+        // A client is known by its id, which is no user name that a rule could be for.
+        let typed = login.asked.as_deref().filter(|_| login.by != Method::ClientCredentials);
+        if login_step::lets_in(&rules, typed.map(str::as_bytes), name(&login.who).as_bytes()) {
+            return Ok(login.who);
+        }
+        let asked = login.asked.as_deref().unwrap_or_default();
+        Err(match login.by {
+            Method::Password => password_failed(asked),
+            Method::ClientCredentials => client_failed(asked),
+            Method::Trust | Method::DeviceAuth => authentication_required(),
+        })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -664,20 +700,20 @@ impl Authenticator {
     #[cfg(any(test, feature = "test-support"))]
     pub fn trust_outcome(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
         match self.method_for(user, remote_address) {
-            Some(Method::Trust) => self.name_trusted(user),
+            Some(Method::Trust) => self.name_trusted(user, remote_address),
             None => Ok(MethodOutcome::NoRule),
             Some(_) => Err(authentication_required()),
         }
     }
 
     /// Produces the account name after a listener has selected Trust.
-    pub fn name_trusted(&self, user: Option<&str>) -> Result<MethodOutcome> {
+    pub fn name_trusted(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
         let name = match (user, &self.authentication) {
             (Some(user), _) => user,
             (None, Authentication::InsecureLocalRoot) => ROOT_USERNAME,
             (None, _) => return Err(authentication_required()),
         };
-        Ok(MethodOutcome::Named(UserName::new(name)?))
+        Ok(MethodOutcome::Named(Login::new(UserName::new(name)?, Method::Trust, user, remote_address)))
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -688,14 +724,17 @@ impl Authenticator {
         remote_address: Option<&str>,
     ) -> Result<MethodOutcome> {
         match self.method_for(Some(user), remote_address) {
-            Some(Method::Trust) => Ok(MethodOutcome::Named(UserName::new(user)?)),
-            Some(Method::Password) => {
-                let account = self.prove_password(user, password).await?;
-                Ok(MethodOutcome::Proved(account))
-            }
+            Some(Method::Trust) => self.name_trusted(Some(user), remote_address),
+            Some(Method::Password) => self.password_login(user, password, remote_address).await,
             Some(_) => Err(authentication_required()),
             None => Ok(MethodOutcome::NoRule),
         }
+    }
+
+    /// Proves the account `user` by its password, for a listener that selected this method for that name.
+    pub async fn password_login(&self, user: &str, password: &str, remote_address: Option<&str>) -> Result<MethodOutcome> {
+        let account = self.prove_password(user, password).await?;
+        Ok(MethodOutcome::Proved(Login::new(account, Method::Password, Some(user), remote_address)))
     }
 
     pub async fn resolve_client_credentials(
@@ -707,10 +746,7 @@ impl Authenticator {
         match &self.authentication {
             Authentication::OpenIdConnect(provider) => {
                 let account = provider.authenticate_client_credentials(id, secret).await?;
-                if self.method_for(Some(account.identity.subject()), remote_address) != Some(Method::ClientCredentials) {
-                    return Err(Anomaly::from_code(crate::errors::FAILED, format!("Client credentials authentication failed for client: {id}")));
-                }
-                Ok(MethodOutcome::Proved(account))
+                Ok(MethodOutcome::Proved(Login::new(account, Method::ClientCredentials, Some(id), remote_address)))
             }
             _ => Err(Anomaly::from_code(crate::errors::CLIENT_CREDENTIALS_UNSUPPORTED, "Authenticator does not support client credentials")),
         }
@@ -726,11 +762,17 @@ impl Authenticator {
         }
     }
 
-    pub fn configured(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn configured(&self, account: ProvedAccount) -> Result<Arc<Principal>> { self.configured_proved(account) }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn configured_named(&self, name: UserName) -> Result<Arc<Principal>> { self.configured_trusted(name) }
+
+    fn configured_proved(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
         self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh)
     }
 
-    pub fn configured_named(&self, name: UserName) -> Result<Arc<Principal>> {
+    fn configured_trusted(&self, name: UserName) -> Result<Arc<Principal>> {
         let incarnation = self.local_incarnation(name.as_str());
         self.configured_with_proof(AccountIdentity::Local { name, incarnation }, AccountProof::Named, None)
     }
@@ -794,7 +836,7 @@ impl Authenticator {
     }
 
     /// Admits a login from the matched rule's [`MethodOutcome`], an optional capability chain,
-    /// and the transport's non-optional [`ConnectionProof`] (N-7).
+    /// and the transport's non-optional [`ConnectionProof`] (N-7). The login rules must let in the name that was proved.
     ///
     /// A chain on `ConnectionProof::Anonymous` is refused before the verifier runs.
     /// `Proved` + chain yields account-capability authority; `Named | NoRule` + chain yields
@@ -808,33 +850,26 @@ impl Authenticator {
         roots: Option<&dyn TrustRootLookup>,
         now: Timestamp,
     ) -> Result<Arc<Principal>> {
-        match chain {
-            Some(raw) => {
-                require_chain_key(proof)?;
-                let Some(roots) = roots else {
-                    return Err(invalid_capability());
-                };
-                let bearer = match outcome {
-                    MethodOutcome::Proved(account) => ChainBearer::Account(account),
-                    MethodOutcome::Named(_) | MethodOutcome::NoRule => ChainBearer::KeyOnly,
-                };
-                self.admit_capability_chain_with_lookup(
-                    raw,
-                    proof,
-                    bearer,
-                    roots,
-                    WallTime::from_micros(now.0),
-                )
-                .await
-            }
-            None => self.admit_configured(outcome),
-        }
+        use login_step::Admitted;
+        let bearer = match login_step::admitted(outcome.shown(), chain.is_some(), proof.is_keyed(), roots.is_some()) {
+            Admitted::Configured => return self.admit_configured(outcome),
+            Admitted::ChainOfAccount => match outcome {
+                MethodOutcome::Proved(login) => ChainBearer::Account(self.let_in(login, ProvedAccount::subject)?),
+                MethodOutcome::Named(_) | MethodOutcome::NoRule => return Err(authentication_required()),
+            },
+            Admitted::ChainOfKey => ChainBearer::KeyOnly,
+            Admitted::NoKey => return Err(chain_requires_key()),
+            Admitted::NoRoots => return Err(invalid_capability()),
+            Admitted::Nobody => return Err(authentication_required()),
+        };
+        let (Some(raw), Some(roots)) = (chain, roots) else { return Err(invalid_capability()) };
+        self.admit_capability_chain_with_lookup(raw, proof, bearer, roots, WallTime::from_micros(now.0)).await
     }
 
     pub fn admit_configured(&self, outcome: MethodOutcome) -> Result<Arc<Principal>> {
         match outcome {
-            MethodOutcome::Proved(account) => self.configured(account),
-            MethodOutcome::Named(name) => self.configured_named(name),
+            MethodOutcome::Proved(login) => self.configured_proved(self.let_in(login, ProvedAccount::subject)?),
+            MethodOutcome::Named(login) => self.configured_trusted(self.let_in(login, UserName::as_str)?),
             MethodOutcome::NoRule => Err(authentication_required()),
         }
     }
@@ -850,7 +885,8 @@ impl Authenticator {
         }
     }
 
-    pub async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
+    /// Checks a password and no login rule. A listener asks [`Self::password_login`].
+    async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
         match &self.authentication {
             Authentication::SingleRootUser { password: configured } => {
                 let expected = Sha256::digest(configured.expose().as_bytes());
@@ -862,8 +898,12 @@ impl Authenticator {
                 }
             }
             Authentication::UserList { users, passwords, .. } => {
-                if let Some(account) = users.get(user)
-                    && passwords.verify(&account.password, password).await?
+                let listed = users.get(user);
+                // A name that is not listed costs a check too, so the time of the answer does not tell which names are.
+                let Some(checked) = listed.or_else(|| users.values().next()) else { return Err(password_failed(user)) };
+                let verified = passwords.verify(&checked.password, password).await?;
+                if let Some(account) = listed
+                    && verified
                 {
                     let identity = AccountIdentity::Local { name: UserName::new(user)?, incarnation: Some(account.incarnation) };
                     return Ok(ProvedAccount { identity, refresh: None });
@@ -875,21 +915,25 @@ impl Authenticator {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn verify_password(&self, user: &str, password: &str) -> Result<Arc<Principal>> {
-        self.configured(self.prove_password(user, password).await?)
+        self.configured_proved(self.prove_password(user, password).await?)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn verify_client_credentials(&self, client_id: &str, client_secret: &str) -> Result<Arc<Principal>> {
         match &self.authentication {
             Authentication::OpenIdConnect(provider) =>
-                self.configured(provider.authenticate_client_credentials(client_id, client_secret).await?),
+                self.configured_proved(provider.authenticate_client_credentials(client_id, client_secret).await?),
             _ => Err(Anomaly::from_code(crate::errors::CLIENT_CREDENTIALS_UNSUPPORTED, "Authenticator does not support client credentials")),
         }
     }
 
-    pub async fn start_device_auth(&self, _user: &str) -> Result<DeviceAuthorization> {
+    /// Starts a device authorization for a caller that typed `user`. Whoever answers the provider can be somebody else, so the
+    /// login that comes of it is judged by the name that is proved then.
+    pub async fn start_device_auth(&self, user: &str, remote_address: Option<&str>) -> Result<DeviceAuthorization> {
         match &self.authentication {
-            Authentication::OpenIdConnect(provider) => provider.device().await,
+            Authentication::OpenIdConnect(provider) => provider.device(user, remote_address).await,
             _ => Err(Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "Authenticator does not support device authorization")),
         }
     }
@@ -922,7 +966,15 @@ pub fn require_chain_key(proof: ConnectionProof) -> Result<()> {
     if proof.is_keyed() {
         return Ok(());
     }
-    Err(Anomaly::from_code(errors::CHAIN_REQUIRES_KEY, "A capability chain requires a TLS client key proof"))
+    Err(chain_requires_key())
+}
+
+fn client_failed(id: &str) -> Anomaly {
+    Anomaly::from_code(errors::FAILED, format!("Client credentials authentication failed for client: {id}"))
+}
+
+fn chain_requires_key() -> Anomaly {
+    Anomaly::from_code(errors::CHAIN_REQUIRES_KEY, "A capability chain requires a TLS client key proof")
 }
 
 fn decode_chain(raw: &[u8]) -> Result<Chain> {
@@ -1017,11 +1069,44 @@ impl std::fmt::Debug for ProvedAccount {
     }
 }
 
+impl ProvedAccount {
+    fn subject(&self) -> &str { self.identity.subject() }
+}
+
+/// What one login showed: who, by which method, the name it was asked for and the address it came from. It lets nobody in by
+/// itself: [`Authenticator::admit_login`] and [`Authenticator::admit_configured`] read the login rules over it, and nothing else
+/// makes a principal of it.
+#[derive(Clone, Debug)]
+pub struct Login<T> {
+    who: T,
+    by: Method,
+    asked: Option<String>,
+    from: Option<String>,
+}
+
+impl<T> Login<T> {
+    fn new(who: T, by: Method, asked: Option<&str>, from: Option<&str>) -> Self {
+        Self { who, by, asked: asked.map(str::to_owned), from: from.map(str::to_owned) }
+    }
+
+    pub fn who(&self) -> &T { &self.who }
+}
+
 #[derive(Clone, Debug)]
 pub enum MethodOutcome {
-    Proved(ProvedAccount),
-    Named(UserName),
+    Proved(Login<ProvedAccount>),
+    Named(Login<UserName>),
     NoRule,
+}
+
+impl MethodOutcome {
+    fn shown(&self) -> login_step::Shown {
+        match self {
+            Self::Proved(_) => login_step::Shown::Account,
+            Self::Named(_) => login_step::Shown::Name,
+            Self::NoRule => login_step::Shown::Nothing,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1299,7 +1384,8 @@ impl Principal {
     /// a birth-gated Erase.
     pub fn require_erasure(&self, database: &str) -> Result<()> {
         let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::held_rights);
-        if self.tenant_member().is_some() && rights.contains(Right::Erase) && self.labels_on(database) == &LabelCoverage::All {
+        let all_labels = self.labels_on(database) == &LabelCoverage::All;
+        if login_step::over_whole_database(self.tenant_member().is_some(), rights.contains(Right::Erase), all_labels) {
             return Ok(());
         }
         Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Erasure requires authority over the whole database"))
@@ -1356,7 +1442,7 @@ impl Principal {
                 cell.position()?;
             }
             let grant = policy.grant_on(database);
-            if grant.control == DatabaseControl::Granted && grant.labels == LabelCoverage::All {
+            if login_step::over_whole_database(true, grant.control == DatabaseControl::Granted, grant.labels == LabelCoverage::All) {
                 return Ok(());
             }
         }
@@ -1866,7 +1952,7 @@ mod tests {
         ).await.unwrap();
 
         let err = auth.admit_login(
-            MethodOutcome::Named(UserName::new("alice").unwrap()),
+            auth.name_trusted(Some("alice"), Some("127.0.0.1")).unwrap(),
             Some(b"chain-bytes"),
             ConnectionProof::Anonymous,
             None,
@@ -1876,7 +1962,7 @@ mod tests {
         assert_eq!(err.kind, errors::CHAIN_REQUIRES_KEY.kind);
 
         let named = auth.admit_login(
-            MethodOutcome::Named(UserName::new("alice").unwrap()),
+            auth.name_trusted(Some("alice"), Some("127.0.0.1")).unwrap(),
             None,
             ConnectionProof::Anonymous,
             None,

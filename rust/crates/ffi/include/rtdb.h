@@ -105,14 +105,19 @@ typedef struct RtdbAbi {
         const uint8_t *remote, size_t remote_length,
         uint32_t *out, RtdbHandle *error);
 
+    /* remote is the address of the caller, as for database_auth_method. The login rules are read again over the name that was
+     * proved, so a login by a method that they do not give to that name is refused. session_open names no address: rules that
+     * name one refuse it. */
     int32_t (*database_authenticate)(
         RtdbHandle database, uint32_t mode,
         const uint8_t *user, size_t user_length,
         const uint8_t *secret, size_t secret_length,
+        const uint8_t *remote, size_t remote_length,
         RtdbHandle *out, RtdbHandle *error);
 
     int32_t (*database_start_device_auth)(
-        RtdbHandle database, const uint8_t *user, size_t user_length, RtdbHandle *out, RtdbHandle *error);
+        RtdbHandle database, const uint8_t *user, size_t user_length, const uint8_t *remote, size_t remote_length,
+        RtdbHandle *out, RtdbHandle *error);
     int32_t (*device_auth_url)(RtdbHandle challenge, RtdbHandle *out, RtdbHandle *error);
     int32_t (*device_auth_wait)(RtdbHandle challenge, RtdbHandle *out, RtdbHandle *error);
     int32_t (*principal_user_id)(RtdbHandle principal, RtdbHandle *out, RtdbHandle *error);

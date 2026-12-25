@@ -17,7 +17,7 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "erasure requires a proved actor and whole-target label coverage": "(?s)pub fn require_erasure\\(.*?if self\\.tenant_member\\(\\)\\.is_some\\(\\) && rights\\.contains\\(Right::Erase\\) && self\\.labels_on\\(database\\) == &LabelCoverage::All \\{\\s*return Ok\\(\\(\\)\\);"
+        "erasure requires a proved actor and whole-target label coverage": "pub fn require_erasure\\([\\s\\S]+?let all_labels = self\\.labels_on\\(database\\) == \\&LabelCoverage::All;\\s*if login_step::over_whole_database\\(self\\.tenant_member\\(\\)\\.is_some\\(\\), rights\\.contains\\(Right::Erase\\), all_labels\\) \\{\\s*return Ok\\(\\(\\)\\);"
       }
     },
     {

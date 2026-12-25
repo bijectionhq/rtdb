@@ -887,9 +887,11 @@ class ControlPlaneShellTests(ShellCase):
     def test_cell_peer_admission_mutants(self):
         for shell, law, original, mutant in (
             ("tenure-fences", "the framed TLS dial independently checks the cell",
-             "if !same_cell(&peer.scope.cell, &own.scope.cell) {", "if false {"),
+             "if !peer_step::may_connect(same_cell(&peer.scope.cell, &own.scope.cell), peer.scope.same_pool(&own.scope), peer.shares_home(&own)) {",
+             "if false {"),
             ("n1-idle-floor", "The listener verifies the presented chain and installs its certificate expiry",
-             "if !same_cell(&peer.scope.cell, &own.scope.cell) {", "if false {"),
+             "if !peer_step::may_connect(same_cell(&peer.scope.cell, &own.scope.cell), peer.scope.same_pool(&own.scope), peer.shares_home(&own)) {",
+             "if false {"),
             ("cell-ingress", "the ingress dials an authenticated member of the exact pool in its own cell",
              "self.admission.admit(stream, Usage::Server)", "unchecked_channel(stream)"),
             ("terminal-principal-revocations", "only a same-cell operator certificate admits a connection", 'let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;', "unchecked"),

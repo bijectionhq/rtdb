@@ -170,7 +170,7 @@
         "rust/crates/identity/src/network_caps/cell.rs"
       ],
       "require": {
-        "The listener verifies the presented chain and installs its certificate expiry": "pub fn admit\\(&self, stream: NetStream, usage: Usage\\) -> Result<CellChannel> \\{[\\s\\S]*?stream\\.admit_peer_lifetime\\(Arc::clone\\(&self\\.wall\\), \\|stream, now\\| \\{\\s*let chain = stream\\.peer_chain\\(\\)\\.ok_or_else\\([^;]*\\)\\?;\\s*let peer = self\\.identity\\.peer\\(chain, now, usage\\)\\?;\\s*if !same_cell\\(&peer\\.scope\\.cell, &own\\.scope\\.cell\\) \\{[\\s\\S]*?let not_after = peer\\.not_after;\\s*Ok\\(\\(peer, not_after\\)\\)"
+        "The listener verifies the presented chain and installs its certificate expiry": "pub fn admit\\(&self, stream: NetStream, usage: Usage\\) -> Result<CellChannel> \\{[\\s\\S]*?stream\\.admit_peer_lifetime\\(Arc::clone\\(&self\\.wall\\), \\|stream, now\\| \\{\\s*let chain = stream\\.peer_chain\\(\\)\\.ok_or_else\\([^;]*\\)\\?;\\s*let peer = self\\.identity\\.peer\\(chain, now, usage\\)\\?;\\s*if !peer_step::may_connect\\(same_cell\\(&peer\\.scope\\.cell, &own\\.scope\\.cell\\), peer\\.scope\\.same_pool\\(&own\\.scope\\), peer\\.shares_home\\(&own\\)\\) \\{[\\s\\S]*?let not_after = peer\\.not_after;\\s*Ok\\(\\(peer, not_after\\)\\)"
       }
     },
     {

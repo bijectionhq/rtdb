@@ -60,7 +60,8 @@ async fn admit(user: &str, auth: &Authenticator) -> Arc<Principal> {
         let proof = match PROOF.get() {
             Some(proof) => proof,
             None => {
-                let proof = tokio::task::unconstrained(auth.prove_password(user, "fixture-password")).await.unwrap();
+                let proof = tokio::task::unconstrained(auth.verify_password(user, "fixture-password")).await.unwrap()
+                    .proved_account().unwrap();
                 PROOF.get_or_init(|| proof)
             }
         };

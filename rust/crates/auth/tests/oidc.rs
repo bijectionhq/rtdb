@@ -127,6 +127,12 @@ impl HttpExchange for Script {
 }
 
 async fn setup(extra: Vec<(u16, Value)>, gate: bool) -> (Arc<Authenticator>, Arc<Script>, Arc<TestClock>) {
+    setup_with(vec![MethodRule::any(Method::Password)], extra, gate).await
+}
+
+async fn setup_with(
+    rules: Vec<MethodRule>, extra: Vec<(u16, Value)>, gate: bool,
+) -> (Arc<Authenticator>, Arc<Script>, Arc<TestClock>) {
     let memory = MemoryBudget::new(8 << 20);
     let mut responses = VecDeque::from([(
         200,
@@ -154,7 +160,7 @@ async fn setup(extra: Vec<(u16, Value)>, gate: bool) -> (Arc<Authenticator>, Arc
         jwks: Mutex::new(None),
     });
     let auth = Authenticator::open(
-        AuthConfig::OpenIdConnect(config(Some("rtdb".into()))),
+        AuthConfig::OpenIdConnect(OidcConfig { rules, ..config(Some("rtdb".into())) }),
         memory,
         clock.clone(),
         Some(OidcTransport { http: script.clone(), wall: clock.clone() }),
@@ -643,9 +649,38 @@ async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     });
 }
 
+/// The typed name only picks the method. Who is let in is the proved name, by its own rule and method.
+#[tokio::test(start_paused = true)]
+async fn a_rule_for_another_name_lets_nobody_in() {
+    let rule = |user: &str, method| MethodRule { user: Some(user.into()), ..MethodRule::any(method) };
+    let device = || vec![
+        (200, json!({"device_code":"device", "verification_uri_complete":"https://issuer.example/activate", "interval":0, "expires_in":60})),
+        (200, json!({"access_token":"device-token", "expires_in":60})),
+        (200, json!({"sub":"mallory", "aud":"rtdb"})),
+    ];
+    for (rules, let_in) in [
+        (vec![rule("svc", Method::DeviceAuth)], false),
+        (vec![rule("svc", Method::DeviceAuth), rule("mallory", Method::Password)], false),
+        (vec![rule("svc", Method::DeviceAuth), rule("mallory", Method::DeviceAuth)], true),
+    ] {
+        let (auth, _, _) = setup_with(rules, device(), false).await;
+        let outcome = auth.start_device_auth("svc", None).await.unwrap().await_login(&CancellationToken::new()).await.unwrap();
+        assert_eq!(auth.admit_configured(outcome).is_ok(), let_in);
+    }
+    let password = || vec![
+        (200, json!({"access_token":"access", "expires_in":60})),
+        (200, json!({"sub":"alice", "aud":"rtdb"})),
+    ];
+    let rules = vec![rule("alice", Method::DeviceAuth), MethodRule::any(Method::Password)];
+    let (auth, _, _) = setup_with(rules, password(), false).await;
+    let outcome = auth.password_login("alice@example.com", "secret", None).await.unwrap();
+    assert!(auth.admit_configured(outcome).is_err());
+}
+
 #[tokio::test(start_paused = true)]
 async fn device_flow_throttles_all_later_polls_on_slow_down_and_supports_cancellation() {
-    let (auth, _, _) = setup(
+    let (auth, _, _) = setup_with(
+        vec![MethodRule::any(Method::DeviceAuth)],
         vec![
             (200, json!({"device_code":"device", "verification_uri_complete":"https://issuer.example/activate?code=1", "interval":0, "expires_in":60})),
             (400, json!({"error":"slow_down"})),
@@ -657,16 +692,16 @@ async fn device_flow_throttles_all_later_polls_on_slow_down_and_supports_cancell
         false,
     )
     .await;
-    let device = auth.start_device_auth("ignored-login").await.unwrap();
+    let device = auth.start_device_auth("typed-login", None).await.unwrap();
     assert!(device.url().as_str().contains("code=1"));
     let start = tokio::time::Instant::now();
-    let principal = device.await_principal(&CancellationToken::new()).await.unwrap();
+    let principal = auth.admit_configured(device.await_login(&CancellationToken::new()).await.unwrap()).unwrap();
     assert!((Duration::from_secs(20)..Duration::from_secs(21)).contains(&start.elapsed()));
     assert_eq!(principal.user_id(), Some("device-subject"));
-    let device = auth.start_device_auth("ignored-login").await.unwrap();
+    let device = auth.start_device_auth("typed-login", None).await.unwrap();
     let cancellation = CancellationToken::new();
     cancellation.cancel();
-    assert_eq!(device.await_principal(&cancellation).await.err().unwrap().code.name, "rtdb.auth/cancelled");
+    assert_eq!(device.await_login(&cancellation).await.err().unwrap().code.name, "rtdb.auth/cancelled");
 }
 
 #[tokio::test]
@@ -690,7 +725,7 @@ async fn principals_and_device_requests_keep_response_payloads_charged_until_the
     assert!(script.memory.used_bytes() >= 4096);
     drop(clone);
     assert_eq!(script.memory.used_bytes(), 0);
-    let device = auth.start_device_auth("login").await.unwrap();
+    let device = auth.start_device_auth("login", None).await.unwrap();
     assert!(script.memory.used_bytes() >= 4096);
     drop(device);
     assert_eq!(script.memory.used_bytes(), 0);

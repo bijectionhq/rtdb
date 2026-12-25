@@ -5,7 +5,7 @@
       "paths": ["rust/crates/auth/src/lib.rs"],
       "require": {
         "only the recorded policy preimage decides configured write coverage": "(?s)pub fn verified\\(config: Arc<AuthConfig>, realm: rtdb_domain::names::CellName, database: String, recorded: &\\[u8; 32\\]\\) -> Result<Self> \\{\\s*if config\\.policy_digest\\(&realm\\)\\? != \\*recorded \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_trust::errors::CONFIGURATION_DRIFT,",
-        "configured write coverage needs Write and every written label": "(?s)let Ok\\(Some\\(policy\\)\\) = self\\.config\\.account_policy\\(&self\\.realm, actor\\) else \\{ return false \\};\\s*let grant = policy\\.grant_on\\(&self\\.database\\);\\s*grant\\.rights\\.contains\\(Right::Write\\) && match &grant\\.labels \\{\\s*LabelCoverage::All => true,\\s*LabelCoverage::Only\\(scope\\) => labels\\.iter\\(\\)\\.all\\(\\|label\\| scope\\.write\\.contains\\(label\\)\\),"
+        "configured write coverage needs Write and every written label": "let Ok\\(Some\\(policy\\)\\) = self\\.config\\.account_policy\\(\\&self\\.realm, actor\\) else \\{ return false \\};[\\s\\S]+?let grant = policy\\.grant_on\\(\\&self\\.database\\);[\\s\\S]+?LabelCoverage::All => \\(true, true\\),[\\s\\S]+?LabelCoverage::Only\\(scope\\) => \\(false, labels\\.iter\\(\\)\\.all\\(\\|label\\| scope\\.write\\.contains\\(label\\)\\)\\),[\\s\\S]+?login_step::covers_write\\(grant\\.rights\\.contains\\(Right::Write\\), all, each\\)"
       }
     },
     {

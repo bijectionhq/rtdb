@@ -1,0 +1,216 @@
+{
+  "summary": "A login lets in the name that was proved, only by the method that the first login rule for that name asks for, and the typed name, if there is one, must have the same method; no later rule stands in for one whose address cannot be compared, a chain needs the key of the connection, and a name that was only typed is no account.",
+  "caller_sources": [
+    "rust/crates/auth/src/lib.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::login_step::is_name": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::deciding_rule": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::is_given": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::lets_in": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::in_block": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::admitted": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::over_whole_database": "rust/crates/auth/src/login_step.rs",
+    "proof::login_step::covers_write": "rust/crates/auth/src/login_step.rs",
+    "proof::laws::no_rule_lets_nobody_in": "verification/verus/login_rules/laws.rs",
+    "proof::laws::no_weaker_method_by_another_name": "verification/verus/login_rules/laws.rs",
+    "proof::laws::a_chain_is_held_by_a_key": "verification/verus/login_rules/laws.rs",
+    "proof::laws::who_shows_nothing_is_nobody": "verification/verus/login_rules/laws.rs",
+    "proof::laws::a_full_block_is_one_address": "verification/verus/login_rules/laws.rs",
+    "proof::laws::a_part_is_not_the_whole": "verification/verus/login_rules/laws.rs"
+  },
+  "controls": {
+    "any_name_is_the_name": {
+      "defect": "A rule for one name is read as a rule for every caller with a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Some(name) => matches!(lex::compare(name, user), Ordering::Equal),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "is_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_rule_gives_the_method": {
+      "defect": "The login counts by a rule that does not ask for its method.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "            rules[at].gives\n",
+          "replace": "            true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "is_given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_typed_name_counts": {
+      "defect": "Whoever proves another account comes in by the rule for the name that was typed.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "is_given(rules, Some(who)) && (typed.is_none() || is_given(rules, typed))",
+          "replace": "if typed.is_none() { is_given(rules, Some(who)) } else { is_given(rules, typed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "lets_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_address_is_passed_over": {
+      "defect": "A rule whose address cannot be compared leaves the caller to a laxer rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "                    return None;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "deciding_rule",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_rule_for_elsewhere_decides": {
+      "defect": "A rule for another address block admits the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Place::Outside => {}",
+          "replace": "Place::Outside => return Some(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "deciding_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_bit_less_is_compared": {
+      "defect": "A block takes the addresses of its neighbour.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "let rest = width - prefix;",
+          "replace": "let rest = width - prefix + 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "in_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_without_a_key": {
+      "defect": "A capability chain counts on a connection that proved no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "    if !keyed {\n        return Admitted::NoKey;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_typed_name_carries_the_chain": {
+      "defect": "A name that a rule trusts carries a chain as an account.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "        Shown::Account => Admitted::ChainOfAccount,\n        Shown::Name | Shown::Nothing",
+          "replace": "        Shown::Account | Shown::Name => Admitted::ChainOfAccount,\n        Shown::Nothing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nobody_is_configured": {
+      "defect": "A login that showed nothing gets the configured rights.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "Shown::Nothing => Admitted::Nobody,",
+          "replace": "Shown::Nothing => Admitted::Configured,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "some_labels_are_the_whole": {
+      "defect": "A right over some labels counts for the whole database.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "    known && holds && all_labels\n}",
+          "replace": "    known && holds\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "over_whole_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_label_replaces_write": {
+      "defect": "A grant without Write covers a write of the labels that it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "    writes && (all_labels || each_label_named)\n}",
+          "replace": "    all_labels || each_label_named\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "covers_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

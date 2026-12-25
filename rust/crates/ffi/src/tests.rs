@@ -216,7 +216,7 @@ fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
     let mut principal = 0;
     let user = b"rtdb";
     let app = b"ffi-test";
-    ok(unsafe { (abi().database_authenticate)(native.database, 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut principal, &mut error) }, error);
+    ok(unsafe { (abi().database_authenticate)(native.database, 0, std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut principal, &mut error) }, error);
     let name = native.name.as_bytes();
     let mut session = 0;
     let status = unsafe { (abi().session_open_as)(other.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), principal, &mut session, &mut error) };
@@ -259,7 +259,7 @@ fn a_supplied_root_name_cannot_open_an_ffi_session_in_either_world() {
         let (mut principal, mut error) = (0, 0);
         let status = unsafe {
             (abi().database_authenticate)(world.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0,
-                &mut principal, &mut error)
+                std::ptr::null(), 0, &mut principal, &mut error)
         };
         assert_eq!(principal, 0);
         let authenticate = wire_refusal(status, error);

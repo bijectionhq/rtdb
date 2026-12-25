@@ -15,11 +15,13 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::{
-    AccessPolicy, AccountIdentity, Authority, Grants, MethodRule,
-    OidcSub, Principal, ProvedAccount, Secret,
+    AccessPolicy, AccountIdentity, Grants, MethodRule,
+    Login, Method, MethodOutcome, OidcSub, ProvedAccount, Secret,
 };
+use proof_step::Left;
 
 mod jwt;
+mod proof_step;
 
 #[derive(Clone, Debug)]
 pub struct OidcConfig {
@@ -146,8 +148,6 @@ pub(crate) struct Provider {
     wall: Arc<dyn WallClock>,
     issuer_exchange: IssuerExchange,
     memory: Arc<MemoryBudget>,
-    /// The cell whose recorded configured-policy revision decides this issuer's configured principals on a cell node.
-    cell: Option<Arc<crate::CellPolicy>>,
 }
 
 struct Token {
@@ -279,7 +279,6 @@ impl Provider {
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
         transport: Option<OidcTransport>,
-        cell: Option<Arc<crate::CellPolicy>>,
     ) -> Result<Arc<Self>> {
         let audience = config.audience.as_ref().filter(|audience| !audience.trim().is_empty()).cloned()
             .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;
@@ -344,7 +343,6 @@ impl Provider {
             wall,
             issuer_exchange: exchange,
             memory,
-            cell,
         }))
     }
 
@@ -428,11 +426,9 @@ impl Provider {
             },
         ).await?;
         let status = &response.body;
-        if response.status != 200 || status.get("active").and_then(Value::as_bool) != Some(true)
-            || string(status, "iss").ok() != Some(self.issuer.as_str())
-            || string(status, "client_id").ok() != Some(client)
-            || !self.audience_matches(status)
-        {
+        let asked = proof_step::Asked { issuer: self.issuer.as_bytes(), client: client.as_bytes() };
+        let active = status.get("active").and_then(Value::as_bool) == Some(true);
+        if !proof_step::vouched(response.status == 200, active, self.said(status), asked) {
             return Err(proof_refused());
         }
         let subject = OidcSub::new(string(status, "sub")?)?;
@@ -440,12 +436,8 @@ impl Provider {
         let proof_limit = token.started_at.tick().saturating_add(self.max_proof_age);
         token.expires_at = token.expires_at.min(self.proof_deadline(status, now, wall, proof_limit)?);
         if let Some(claims) = jwt_claims {
-            if string(&claims, "iss").ok() != Some(self.issuer.as_str())
-                || string(&claims, "client_id").ok() != Some(client)
-                || string(&claims, "sub").ok() != Some(subject.as_str())
-                || !self.audience_matches(&claims)
-                || token_time(&claims, "iat")?.is_none() || token_time(&claims, "exp")?.is_none()
-            {
+            let dated = token_time(&claims, "iat")?.is_some() && token_time(&claims, "exp")?.is_some();
+            if !proof_step::claims_agree(dated, self.said(&claims), asked, subject.as_str().as_bytes()) {
                 return Err(proof_refused());
             }
             token.expires_at = token.expires_at.min(self.proof_deadline(&claims, now, wall, proof_limit)?);
@@ -453,29 +445,28 @@ impl Provider {
         self.require_live(token)?;
         if let Some(endpoint) = &self.userinfo_endpoint {
             let userinfo = self.userinfo(endpoint, token).await?;
-            if userinfo.status != 200 || string(&userinfo.body, "sub").ok() != Some(subject.as_str())
-                || !self.audience_matches(&userinfo.body)
-            {
+            if !proof_step::user_agrees(userinfo.status == 200, self.said(&userinfo.body), subject.as_str().as_bytes()) {
                 return Err(proof_refused());
             }
         }
         Ok(subject)
     }
 
+    /// What an answer or a set of claims says of a token.
+    fn said<'a>(&self, body: &'a Value) -> proof_step::Said<'a> {
+        let part = |name| string(body, name).ok().map(str::as_bytes);
+        proof_step::Said { issuer: part("iss"), client: part("client_id"), subject: part("sub"), for_us: self.audience_matches(body) }
+    }
+
     fn proof_deadline(&self, claims: &Value, now: Tick, wall: WallTime, proof_limit: Tick) -> Result<Tick> {
-        let issued_at = token_time(claims, "iat")?;
-        if token_time(claims, "nbf")?.is_some_and(|not_before| not_before > wall)
-            || issued_at.is_some_and(|issued_at| issued_at > wall)
-        {
-            return Err(proof_refused());
+        let time = |name| Ok::<_, Anomaly>(token_time(claims, name)?.map(WallTime::as_micros));
+        let times = proof_step::Times { not_before: time("nbf")?, issued: time("iat")?, expires: time("exp")? };
+        let most = u64::try_from(self.max_proof_age.as_micros()).map_err(|_| proof_refused())?;
+        match proof_step::time_left(wall.as_micros(), times, most) {
+            Left::Refused => Err(proof_refused()),
+            Left::Unstated => Ok(proof_limit),
+            Left::AtMost(left) => Ok(proof_limit.min(now.saturating_add(Duration::from_micros(left)))),
         }
-        let expiry = token_time(claims, "exp")?.map_or(proof_limit, |expires| {
-            now.saturating_add(expires.saturating_duration_since(wall))
-        });
-        let age_limit = issued_at.map_or(proof_limit, |issued_at| {
-            now.saturating_add(issued_at.saturating_add(self.max_proof_age).saturating_duration_since(wall))
-        });
-        Ok(proof_limit.min(expiry).min(age_limit))
     }
 
     async fn jwt_claims(&self, token: &Secret) -> Result<Option<Value>> {
@@ -497,27 +488,12 @@ impl Provider {
         Ok(ProvedAccount { identity, refresh: Some(refresh) })
     }
 
-    /// The configured principal of an authenticated OIDC account.
-    fn admit(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
-        let policy = self.configured_policy(&account.identity);
-        Principal::admit(
-            Authority::Configured {
-                account: account.identity, policy, proof: crate::AccountProof::Proved, refresh: account.refresh, cell: self.cell.clone(),
-            },
-            &self.memory,
-        )
-    }
-
     pub(crate) fn configured_policy(&self, account: &AccountIdentity) -> AccessPolicy {
         let grants = match account {
             AccountIdentity::Oidc { issuer, sub } if *issuer == self.issuer => self.grants.get(sub.as_str()),
             _ => None,
         };
         AccessPolicy::for_account(grants)
-    }
-
-    async fn principal(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<Arc<Principal>> {
-        self.admit(self.authenticate_token(token, grant).await?)
     }
 
     pub async fn authenticate_password(self: &Arc<Self>, user: &str, password: &str) -> Result<ProvedAccount> {
@@ -568,7 +544,7 @@ impl Provider {
         .await
     }
 
-    pub async fn device(self: &Arc<Self>) -> Result<DeviceAuthorization> {
+    pub async fn device(self: &Arc<Self>, user: &str, remote_address: Option<&str>) -> Result<DeviceAuthorization> {
         let endpoint = self.device_endpoint.as_ref().ok_or_else(|| {
             Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "OIDC provider does not support device authorization flow - missing device_authorization_endpoint")
         })?;
@@ -589,6 +565,7 @@ impl Provider {
         let expires_at = expires_at(&response.body, started_at)?;
         let bytes = url.len()
             .checked_add(code.len())
+            .and_then(|bytes| bytes.checked_add(user.len())?.checked_add(remote_address.map_or(0, str::len)))
             .and_then(|bytes| bytes.checked_add(std::mem::size_of::<DeviceAuthorization>()))
             .ok_or_else(|| invalid("Device authorization is too large"))?;
         let reservation = self.memory.reserve(bytes)?;
@@ -599,6 +576,8 @@ impl Provider {
             interval: Duration::from_secs(if interval == 0 { 5 } else { interval }),
             _reservation: reservation,
             expires_at,
+            user: user.to_owned(),
+            remote_address: remote_address.map(str::to_owned),
         })
     }
 }
@@ -609,6 +588,8 @@ pub struct DeviceAuthorization {
     code: Secret,
     interval: Duration,
     expires_at: Tick,
+    user: String,
+    remote_address: Option<String>,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -617,8 +598,9 @@ impl DeviceAuthorization {
         &self.url
     }
 
-    /// Polls on the caller's task until authorized, expired, rejected or cancelled.
-    pub async fn await_principal(self, cancellation: &CancellationToken) -> Result<Arc<Principal>> {
+    /// Polls on the caller's task until authorized, expired, rejected or cancelled. The outcome is the account that was proved,
+    /// which the login rules still have to let in.
+    pub async fn await_login(self, cancellation: &CancellationToken) -> Result<MethodOutcome> {
         cancellation
             .run_until_cancelled(async {
                 let mut interval = self.interval;
@@ -639,7 +621,10 @@ impl DeviceAuthorization {
                                 None,
                                 &self.provider.memory,
                             )?;
-                            return self.provider.principal(token, RefreshGrant::Password).await;
+                            let account = self.provider.authenticate_token(token, RefreshGrant::Password).await?;
+                            return Ok(MethodOutcome::Proved(Login::new(
+                                account, Method::DeviceAuth, Some(&self.user), self.remote_address.as_deref(),
+                            )));
                         }
                         400 if response.body.get("error").and_then(Value::as_str) == Some("authorization_pending") => {
                             self.wait_for_poll(interval).await;
@@ -789,7 +774,7 @@ mod issuer_exchange_tests {
     async fn open(token_endpoint: &'static str) -> (Result<Arc<Provider>>, Vec<(String, bool)>) {
         let http = Arc::new(Recording { token_endpoint, seen: Mutex::new(Vec::new()) });
         let transport = OidcTransport { http: http.clone(), wall: rtdb_effects::system::wall() };
-        let provider = Provider::open(config(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), Some(transport), None).await;
+        let provider = Provider::open(config(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), Some(transport)).await;
         let seen = http.seen.lock().unwrap().clone();
         (provider, seen)
     }

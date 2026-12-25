@@ -30,6 +30,13 @@ pub open spec fn named_with(byte: u8) -> bool {
 
 }
 
+/// Whether a verified peer may hold a connection of the Cell protocols. A peer of our own pool needs our storage domain: one that
+/// still runs under a certificate from before the pool was bound anew is refused here, for every protocol at once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_cell && (same_pool ==> same_home))))]
+pub(crate) fn may_connect(same_cell: bool, same_pool: bool, same_home: bool) -> bool {
+    same_cell && (!same_pool || same_home)
+}
+
 /// Whether the peer is a member of the data pool that is asked for.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_pool && data && role is Member)))]
 pub(crate) fn is_pool_member(same_pool: bool, data: bool, role: PoolRole) -> bool {
