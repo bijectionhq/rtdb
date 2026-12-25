@@ -12,25 +12,22 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::{array, each_once, invalid, known, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
+pub(crate) use super::words::{branch, window as history_window};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
-use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
-
-pub(crate) fn table(table: &TableName) -> proto::TypedTable {
-    proto::TypedTable { schema: Some(table.schema.clone()), name: Some(table.name.clone()) }
-}
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
     let table = required(table, "a typed table")?;
     let schema = required(table.schema, "a typed table's schema")?;
     let name = required(table.name, "a typed table's name")?;
-    TableName::new(&schema, &name).ok_or_else(|| invalid("A typed table is app.<name> or sys.<name>"))
+    known(TableName::new(&schema, &name), "A typed table is app.<name> or sys.<name>")
 }
 
 /// `members` as the family carries a set: ascending, each once.
@@ -169,14 +166,8 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
                         sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
                     }),
                 }),
-                overflow: Some(match overflow {
-                    Overflow::Refuse => proto::Overflow::Refuse,
-                    Overflow::Clamp => proto::Overflow::Clamp,
-                } as i32),
-                on_expire: Some(match on_expire {
-                    rtdb_typed::model::OnExpire::Drop => proto::typed_index_def::total::OnExpire::Drop,
-                    rtdb_typed::model::OnExpire::Fold => proto::typed_index_def::total::OnExpire::Fold,
-                } as i32),
+                overflow: Some(self::overflow(*overflow)),
+                on_expire: Some(self::on_expire(*on_expire)),
             }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
             IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
@@ -231,16 +222,10 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
                     let max = required(bound.max, "the most of a total's bound")?;
                     Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
                 }).transpose()?,
-                on_expire: match proto::typed_index_def::total::OnExpire::try_from(required(on_expire, "a total's expiry policy")?) {
-                    Ok(proto::typed_index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
-                    Ok(proto::typed_index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
-                    Err(_) => return Err(invalid("A total requires a recognized expiry policy")),
-                },
-                overflow: match proto::Overflow::try_from(required(overflow, "a total's overflow policy")?) {
-                    Ok(proto::Overflow::Refuse) => Overflow::Refuse,
-                    Ok(proto::Overflow::Clamp) => Overflow::Clamp,
-                    Ok(proto::Overflow::Unspecified) | Err(_) => return Err(invalid("A total requires a recognized overflow policy")),
-                },
+                on_expire: known(words::on_expire_said(required(on_expire, "a total's expiry policy")?),
+                    "A total requires a recognized expiry policy")?,
+                overflow: known(words::overflow_said(required(overflow, "a total's overflow policy")?),
+                    "A total requires a recognized overflow policy")?,
                 group_by: total.group_by, sums: total.sums,
             } }
             Kind::Text(column) => IndexKind::Text {
@@ -336,52 +321,12 @@ fn uncovered_fields(fields: Vec<String>) -> Result<BTreeSet<String>> {
     each_once(fields, Ok, BTreeSet::len, "a definition's uncovered fields")
 }
 
-fn column(column: &Column) -> proto::TypedColumn {
-    use proto::typed_column::Kind;
-    let kind = match column {
-        Column::Id => Kind::Id(proto::Empty {}),
-        Column::Units => Kind::Units(proto::Empty {}),
-        Column::ValidFrom => Kind::ValidFrom(proto::Empty {}),
-        Column::ValidTo => Kind::ValidTo(proto::Empty {}),
-        Column::Expires => Kind::Expires(proto::Empty {}),
-        Column::Field(name) => Kind::Field(name.clone()),
-    };
-    proto::TypedColumn { kind: Some(kind) }
-}
-
 fn column_of(column: Option<proto::TypedColumn>) -> Result<Column> {
-    use proto::typed_column::Kind;
-    Ok(match required(required(column, "a predicate's column")?.kind, "a predicate column's kind")? {
-        Kind::Id(_) => Column::Id,
-        Kind::Units(_) => Column::Units,
-        Kind::ValidFrom(_) => Column::ValidFrom,
-        Kind::ValidTo(_) => Column::ValidTo,
-        Kind::Expires(_) => Column::Expires,
-        Kind::Field(name) => Column::Field(name),
-    })
-}
-
-fn compare(op: Compare) -> i32 {
-    (match op {
-        Compare::Eq => proto::CompareOp::Eq,
-        Compare::Ne => proto::CompareOp::Ne,
-        Compare::Lt => proto::CompareOp::Lt,
-        Compare::Le => proto::CompareOp::Le,
-        Compare::Gt => proto::CompareOp::Gt,
-        Compare::Ge => proto::CompareOp::Ge,
-    }) as i32
+    Ok(words::column_said(required(required(column, "a predicate's column")?.kind, "a predicate column's kind")?))
 }
 
 fn compare_of(op: Option<i32>) -> Result<Compare> {
-    match proto::CompareOp::try_from(required(op, "a comparison's operator")?) {
-        Ok(proto::CompareOp::Eq) => Ok(Compare::Eq),
-        Ok(proto::CompareOp::Ne) => Ok(Compare::Ne),
-        Ok(proto::CompareOp::Lt) => Ok(Compare::Lt),
-        Ok(proto::CompareOp::Le) => Ok(Compare::Le),
-        Ok(proto::CompareOp::Gt) => Ok(Compare::Gt),
-        Ok(proto::CompareOp::Ge) => Ok(Compare::Ge),
-        Ok(proto::CompareOp::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no comparison")),
-    }
+    known(words::compare_said(required(op, "a comparison's operator")?), "A tx outcome record names no comparison")
 }
 
 fn filter(node: &Filter) -> proto::Filter {
@@ -397,10 +342,7 @@ fn filter(node: &Filter) -> proto::Filter {
         Filter::Keyset { order, key, side } => Kind::Keyset(ProtoKeyset {
             order: order.iter().map(|key| proto::OrderKey { column: Some(column(&key.column)), descending: Some(key.descending) }).collect(),
             key: key.0.iter().map(value).collect(),
-            side: Some((match side {
-                KeysetSide::After => proto::KeysetSide::After,
-                KeysetSide::Through => proto::KeysetSide::Through,
-            }) as i32),
+            side: Some(words::side(*side)),
         }),
         Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
         Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
@@ -523,11 +465,7 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
                 column: column_of(key.column)?, descending: required(key.descending, "an order key's direction")?,
             })).collect::<Result<_>>()?,
             key: Keyset(values_of(keyset.key)?),
-            side: match proto::KeysetSide::try_from(required(keyset.side, "a keyset's side")?) {
-                Ok(proto::KeysetSide::After) => KeysetSide::After,
-                Ok(proto::KeysetSide::Through) => KeysetSide::Through,
-                Ok(proto::KeysetSide::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no keyset side")),
-            },
+            side: known(words::side_said(required(keyset.side, "a keyset's side")?), "A tx outcome record names no keyset side")?,
         },
         Kind::And(and) => Filter::And(filters(and.filters)?),
         Kind::Or(or) => Filter::Or(filters(or.filters)?),
@@ -574,26 +512,10 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
     })
 }
 
-fn valid_select(valid: ValidSelect) -> proto::ValidSelect {
-    use proto::valid_select::Kind;
-    proto::ValidSelect {
-        kind: Some(match valid {
-            ValidSelect::All => Kind::All(proto::Empty {}),
-            ValidSelect::At(instant) => Kind::At(instant),
-            ValidSelect::Overlaps(valid) => Kind::Overlaps(valid_time(valid)),
-            ValidSelect::Present(instant) => Kind::Present(instant),
-        }),
-    }
-}
+fn valid_select(valid: ValidSelect) -> proto::ValidSelect { words::valid_select(valid, valid_time) }
 
 fn valid_select_of(valid: proto::ValidSelect) -> Result<ValidSelect> {
-    use proto::valid_select::Kind;
-    Ok(match required(valid.kind, "a valid selection's kind")? {
-        Kind::All(_) => ValidSelect::All,
-        Kind::At(instant) => ValidSelect::At(instant),
-        Kind::Overlaps(valid) => ValidSelect::Overlaps(valid_time_of(Some(valid))?),
-        Kind::Present(instant) => ValidSelect::Present(instant),
-    })
+    words::valid_select_said(required(valid.kind, "a valid selection's kind")?, |time: proto::TypedValidTime| valid_time_of(Some(time)))
 }
 
 fn predicate(predicate: &Predicate) -> proto::Predicate {
@@ -661,22 +583,8 @@ pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
     })
 }
 
-fn instant(instant: Instant) -> proto::Instant {
-    use proto::instant::Kind;
-    proto::Instant {
-        kind: Some(match instant {
-            Instant::At(at) => Kind::At(at),
-            Instant::CommitTime { plus_micros } => Kind::CommitTimePlusMicros(plus_micros),
-        }),
-    }
-}
-
 fn instant_of(instant: proto::Instant) -> Result<Instant> {
-    use proto::instant::Kind;
-    Ok(match required(instant.kind, "an instant's kind")? {
-        Kind::At(at) => Instant::At(at),
-        Kind::CommitTimePlusMicros(plus_micros) => Instant::CommitTime { plus_micros },
-    })
+    Ok(words::instant_said(required(instant.kind, "an instant's kind")?))
 }
 
 fn put_row(row: &PutRow) -> proto::PutRow {
@@ -734,10 +642,7 @@ pub(crate) fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
         delta: Some(add.delta),
         min: Some(add.min),
         max: Some(add.max),
-        overflow: Some((match add.overflow {
-            Overflow::Refuse => proto::Overflow::Refuse,
-            Overflow::Clamp => proto::Overflow::Clamp,
-        }) as i32),
+        overflow: Some(overflow(add.overflow)),
         expires: add.expires,
         units_on_create: set(&add.units_on_create),
         bound_debits: bound_debits(&add.bound_debits),
@@ -782,11 +687,7 @@ pub(crate) fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
         delta: required(delta, "an add's delta")?,
         min: required(min, "an add's lower bound")?,
         max: required(max, "an add's upper bound")?,
-        overflow: match proto::Overflow::try_from(required(add.overflow, "an add's overflow")?) {
-            Ok(proto::Overflow::Refuse) => Overflow::Refuse,
-            Ok(proto::Overflow::Clamp) => Overflow::Clamp,
-            Ok(proto::Overflow::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no overflow")),
-        },
+        overflow: known(words::overflow_said(required(add.overflow, "an add's overflow")?), "A tx outcome record names no overflow")?,
         expires,
         units_on_create: set_of(add.units_on_create, "a counter's creation units")?,
         bound_debits: bound_debits_of(add.bound_debits)?,
@@ -976,31 +877,13 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
 }
 
 fn lost_history(lost: rtdb_typed::changes::LostHistory) -> proto::reaction_edit::LostHistory {
-    use proto::reaction_edit::lost_history::Reason;
-    use rtdb_typed::changes::LossReason;
-    proto::reaction_edit::LostHistory {
-        through: Some(lost.through.0),
-        reason: Some(match lost.reason {
-            LossReason::BelowFloor => Reason::BelowFloor,
-            LossReason::Inherited => Reason::Inherited,
-            LossReason::Unsigned => Reason::Unsigned,
-            LossReason::Erased => Reason::Erased,
-        } as i32),
-    }
+    proto::reaction_edit::LostHistory { through: Some(lost.through.0), reason: Some(words::loss(lost.reason)) }
 }
 
 fn lost_history_of(wire: proto::reaction_edit::LostHistory) -> Result<rtdb_typed::changes::LostHistory> {
-    use proto::reaction_edit::lost_history::Reason;
-    use rtdb_typed::changes::{LossReason, LostHistory};
-    Ok(LostHistory {
-        through: rtdb_value::coord::Version(required(wire.through, "the last version given up")?),
-        reason: match Reason::try_from(required(wire.reason, "the reason of a loss")?) {
-            Ok(Reason::BelowFloor) => LossReason::BelowFloor,
-            Ok(Reason::Inherited) => LossReason::Inherited,
-            Ok(Reason::Unsigned) => LossReason::Unsigned,
-            Ok(Reason::Erased) => LossReason::Erased,
-            Ok(Reason::Unspecified) | Err(_) => return Err(invalid("A loss names a known reason")),
-        },
+    Ok(rtdb_typed::changes::LostHistory {
+        through: Version(required(wire.through, "the last version given up")?),
+        reason: known(words::loss_said(required(wire.reason, "the reason of a loss")?), "A loss names a known reason")?,
     })
 }
 
@@ -1300,28 +1183,11 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
 }
 
 
-pub(crate) fn history_window(window: HistoryWindow) -> proto::HistoryWindow {
-    use proto::history_window::{Between, Kind};
-    proto::HistoryWindow {
-        kind: Some(match window {
-            HistoryWindow::NotBefore(not_before) => Kind::NotBefore(not_before.0),
-            HistoryWindow::Before(before) => Kind::Before(before.0),
-            HistoryWindow::Between { not_before, before } => Kind::Between(Between {
-                not_before: Some(not_before.0), before: Some(before.0),
-            }),
-        }),
-    }
-}
-
 pub(crate) fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
-    use proto::history_window::Kind;
-    Ok(match required(window.kind, "a history window's kind")? {
-        Kind::NotBefore(not_before) => HistoryWindow::NotBefore(Timestamp(not_before)),
-        Kind::Before(before) => HistoryWindow::Before(Timestamp(before)),
-        Kind::Between(between) => HistoryWindow::between(
-            Timestamp(required(between.not_before, "a history window's start")?),
-            Timestamp(required(between.before, "a history window's end")?),
-        ).ok_or_else(|| invalid("A history window requires not_before < before"))?,
+    words::window_said(required(window.kind, "a history window's kind")?, |sides: proto::history_window::Between| -> Result<HistoryWindow> {
+        let not_before = Timestamp(required(sides.not_before, "a history window's start")?);
+        let before = Timestamp(required(sides.before, "a history window's end")?);
+        known(HistoryWindow::between(not_before, before), "A history window requires not_before < before")
     })
 }
 
@@ -1565,19 +1431,8 @@ pub(crate) fn request_premises(submit: &Submit) -> Option<proto::RequestPremises
     })
 }
 
-pub(crate) fn branch(branch: Branch) -> i32 {
-    (match branch {
-        Branch::Primary => proto::Branch::Primary,
-        Branch::Alternative => proto::Branch::Alternative,
-    }) as i32
-}
-
 pub(crate) fn branch_of(branch: Option<i32>) -> Result<Branch> {
-    match proto::Branch::try_from(required(branch, "an applied branch")?) {
-        Ok(proto::Branch::Primary) => Ok(Branch::Primary),
-        Ok(proto::Branch::Alternative) => Ok(Branch::Alternative),
-        Ok(proto::Branch::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no branch")),
-    }
+    known(words::branch_said(required(branch, "an applied branch")?), "A tx outcome record names no branch")
 }
 
 pub(crate) fn add_result(add: &AddResult) -> proto::AddResult {
@@ -1592,28 +1447,19 @@ pub(crate) fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
 }
 
 pub(crate) fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdited {
-    use proto::row_deadline_edited::MinimumArm;
-    use rtdb_typed::submit::DeadlineMinimumArm;
     proto::RowDeadlineEdited {
         mutation_ordinal: Some(edited.mutation_ordinal),
         address: Some(row_deadline_address(&edited.address)),
         armed: edited.armed.map(|armed| proto::ArmedDeadline {
             at_micros: Some(armed.at_micros), event_id: Some(armed.event_id.as_bytes().to_vec()),
         }),
-        minimum_arm: edited.minimum_arm.map(|arm| match arm {
-            DeadlineMinimumArm::Absolute => MinimumArm::Absolute as i32,
-            DeadlineMinimumArm::CommitRelative => MinimumArm::CommitRelative as i32,
-        }),
+        minimum_arm: edited.minimum_arm.map(words::minimum_arm),
     }
 }
 
 pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
-    use proto::row_deadline_edited::MinimumArm;
-    use rtdb_typed::submit::DeadlineMinimumArm;
-    let minimum_arm = edited.minimum_arm.map(|arm| match MinimumArm::try_from(arm) {
-        Ok(MinimumArm::Absolute) => Ok(DeadlineMinimumArm::Absolute),
-        Ok(MinimumArm::CommitRelative) => Ok(DeadlineMinimumArm::CommitRelative),
-        Ok(MinimumArm::Unspecified) | Err(_) => Err(invalid("A minimum row deadline requires a recognized selected arm")),
+    let minimum_arm = edited.minimum_arm.map(|arm| {
+        known(words::minimum_arm_said(arm), "A minimum row deadline requires a recognized selected arm")
     }).transpose()?;
     if minimum_arm.is_some() && edited.armed.is_none() {
         return Err(invalid("A minimum row deadline's selected arm requires an armed deadline"));
@@ -1756,10 +1602,6 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
             Lineage::Evolves { added, adds, staged, bounds }
         }
     })
-}
-
-fn version_at(version: &VersionAt) -> proto::VersionAt {
-    proto::VersionAt { system_from: Some(version.system_from.0), ordinal: Some(version.ordinal), version: Some(version.version) }
 }
 
 fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
@@ -1933,8 +1775,19 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
 #[cfg(test)]
 mod tests {
     use prost::Message;
+    use rtdb_index::total::Overflow;
+    use rtdb_typed::filter::KeysetSide;
 
     use super::*;
+
+    #[test]
+    fn a_number_that_no_word_has_is_refused() {
+        for code in [0, 7, -1, i32::MAX] {
+            assert!(compare_of(Some(code)).is_err() && branch_of(Some(code)).is_err());
+            let lost = proto::reaction_edit::LostHistory { through: Some(1), reason: Some(code) };
+            assert!(lost_history_of(lost).is_err());
+        }
+    }
 
     #[test]
     fn a_retired_bound_movement_cannot_decode_as_a_mutation() {

@@ -12737,3 +12737,16 @@ verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets th
 verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/tx/src/family/words.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/typed/src/submit/branch.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/value/src/timestamp.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/messages.rs	-	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/area.json	-	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/area.json	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/laws.rs	-	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/laws.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/proof.rs	-	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/proof.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/tx/src/family.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/tx/src/family/typed.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+verification/verus/stored_words/messages.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active

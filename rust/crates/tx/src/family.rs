@@ -39,6 +39,9 @@ pub(crate) mod kept_fields;
 pub(crate) mod nesting;
 pub(crate) mod refusal;
 pub(crate) mod typed;
+mod words;
+pub(crate) use words::{placement, table_ref};
+use words::time_unit;
 
 pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_FAMILY_RECORD, message)
@@ -47,6 +50,11 @@ pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 /// `field`'s value, refusing its absence.
 pub(crate) fn required<T>(field: Option<T>, name: &str) -> Result<T> {
     field.ok_or_else(|| invalid(format!("A tx outcome record leaves out {name}")))
+}
+
+/// What a stored word says, refusing one that says nothing with `refusal`.
+pub(crate) fn known<T>(said: Option<T>, refusal: &str) -> Result<T> {
+    said.ok_or_else(|| invalid(refusal))
 }
 
 /// The set or map that `items` carry, refusing a member or a key carried twice. `held` counts what `C` holds.
@@ -63,7 +71,7 @@ pub(crate) fn each_once<I, T, C: FromIterator<T>>(
 
 /// `bytes` as an array of exactly `N` bytes.
 pub(crate) fn array<const N: usize>(bytes: Vec<u8>, name: &str) -> Result<[u8; N]> {
-    <[u8; N]>::try_from(bytes).map_err(|_| invalid(format!("A tx outcome record's {name} is not {N} bytes")))
+    rtdb_value::record_field::fixed(&bytes).ok_or_else(|| invalid(format!("A tx outcome record's {name} is not {N} bytes")))
 }
 
 /// A count or ordinal carried as a `uint64`, as the `usize` it indexes with.
@@ -73,10 +81,6 @@ pub(crate) fn index(value: u64, name: &str) -> Result<usize> {
 
 pub(crate) fn decode<M: prost::Message + Default>(bytes: &[u8]) -> Result<M> {
     M::decode(bytes).map_err(|error| invalid(error.to_string()))
-}
-
-pub(crate) fn table_ref(table: &TableRef) -> proto::TableRef {
-    proto::TableRef { schema: Some(table.schema.clone()), table: Some(table.table.clone()) }
 }
 
 pub(crate) fn table_of(table: Option<proto::TableRef>) -> Result<TableRef> {
@@ -134,45 +138,17 @@ pub(crate) fn cut_of(basis: Option<proto::Cut>) -> Result<Cut> {
     })
 }
 
-pub(crate) fn placement(class: &PlacementClass) -> proto::PlacementClass {
-    use proto::placement_class::Kind;
-    proto::PlacementClass {
-        kind: Some(match class {
-            PlacementClass::Home => Kind::Home(proto::Empty {}),
-            PlacementClass::PlaceBy { column } => Kind::PlaceBy(column.clone()),
-            PlacementClass::Group { name, column } => Kind::Group(proto::PlacementGroup { name: Some(name.clone()), column: Some(column.clone()) }),
-        }),
-    }
-}
-
 pub(crate) fn placement_of(class: Option<proto::PlacementClass>) -> Result<PlacementClass> {
-    use proto::placement_class::Kind;
-    Ok(match required(required(class, "a placement class")?.kind, "a placement class's kind")? {
-        Kind::Home(_) => PlacementClass::Home,
-        Kind::PlaceBy(column) => PlacementClass::PlaceBy { column },
-        Kind::Group(group) => PlacementClass::Group {
+    let kind = required(required(class, "a placement class")?.kind, "a placement class's kind")?;
+    words::placement_said(kind, |group: proto::PlacementGroup| -> Result<PlacementClass> {
+        Ok(PlacementClass::Group {
             name: required(group.name, "a locality group's name")?, column: required(group.column, "a locality group's column")?,
-        },
+        })
     })
 }
 
-fn time_unit(unit: TimeUnit) -> i32 {
-    (match unit {
-        TimeUnit::Second => proto::TimeUnit::Second,
-        TimeUnit::Millisecond => proto::TimeUnit::Millisecond,
-        TimeUnit::Microsecond => proto::TimeUnit::Microsecond,
-        TimeUnit::Nanosecond => proto::TimeUnit::Nanosecond,
-    }) as i32
-}
-
 fn time_unit_of(unit: Option<i32>) -> Result<TimeUnit> {
-    match proto::TimeUnit::try_from(required(unit, "a time unit")?) {
-        Ok(proto::TimeUnit::Second) => Ok(TimeUnit::Second),
-        Ok(proto::TimeUnit::Millisecond) => Ok(TimeUnit::Millisecond),
-        Ok(proto::TimeUnit::Microsecond) => Ok(TimeUnit::Microsecond),
-        Ok(proto::TimeUnit::Nanosecond) => Ok(TimeUnit::Nanosecond),
-        Ok(proto::TimeUnit::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no time unit")),
-    }
+    known(words::time_unit_said(required(unit, "a time unit")?), "A tx outcome record names no time unit")
 }
 
 /// A message field prost boxes where its message reaches itself, read as the message either way.

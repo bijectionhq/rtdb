@@ -1,0 +1,131 @@
+//! The declarations that `words.rs` reads: the things that a stored word names, and the messages that carry it.
+//!
+//! `words.rs` names every variant and every field of them, so it compiles against these declarations and the shipped ones
+//! only while both have the same. prost makes the shipped messages from `outcome.proto`. The numbers of the words are those
+//! of that file. No proof rests on which number a word has, only on that no two words of one kind have the same.
+
+pub mod filter {
+    use super::model::ValidTime;
+
+    pub enum Column { Id, Units, ValidFrom, ValidTo, Expires, Field(String) }
+    #[derive(Clone, Copy)]
+    pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
+    #[derive(Clone, Copy)]
+    pub enum KeysetSide { After, Through }
+    #[derive(Clone, Copy)]
+    pub enum ValidSelect { All, At(i64), Overlaps(ValidTime), Present(i64) }
+}
+
+pub mod model {
+    pub struct TableName { pub schema: String, pub name: String }
+    #[derive(Clone, Copy)]
+    pub struct ValidTime { pub from: i64, pub to: Option<i64> }
+    #[derive(Clone, Copy)]
+    pub enum OnExpire { Drop, Fold }
+}
+
+pub mod submit {
+    use crate::timestamp::Timestamp;
+
+    #[derive(Clone, Copy)]
+    pub enum Instant { At(i64), CommitTime { plus_micros: i64 } }
+    #[derive(Clone, Copy)]
+    pub enum HistoryWindow { NotBefore(Timestamp), Before(Timestamp), Between { not_before: Timestamp, before: Timestamp } }
+    #[derive(Clone, Copy)]
+    pub enum DeadlineMinimumArm { Absolute, CommitRelative }
+    #[derive(Clone, Copy)]
+    pub struct VersionAt { pub system_from: Timestamp, pub version: u64, pub ordinal: u64 }
+}
+
+pub mod changes {
+    #[derive(Clone, Copy)]
+    pub enum LossReason { BelowFloor, Inherited, Unsigned, Erased }
+}
+
+pub mod total {
+    #[derive(Clone, Copy)]
+    pub enum Overflow { Refuse, Clamp }
+}
+
+pub mod id {
+    pub struct TableRef { pub schema: String, pub table: String }
+    pub enum PlacementClass { Home, PlaceBy { column: String }, Group { name: String, column: String } }
+}
+
+pub mod logical {
+    #[derive(Clone, Copy)]
+    pub enum TimeUnit { Second, Millisecond, Microsecond, Nanosecond }
+}
+
+/// `rtdb.tx`.
+pub mod proto {
+    #[derive(Clone, Copy)]
+    pub struct Empty {}
+    pub struct TypedTable { pub schema: Option<String>, pub name: Option<String> }
+    pub struct TableRef { pub schema: Option<String>, pub table: Option<String> }
+    pub struct VersionAt { pub system_from: Option<i64>, pub ordinal: Option<u64>, pub version: Option<u64> }
+    pub struct TypedColumn { pub kind: Option<typed_column::Kind> }
+    pub mod typed_column {
+        use super::Empty;
+        pub enum Kind { Id(Empty), Units(Empty), ValidFrom(Empty), ValidTo(Empty), Expires(Empty), Field(String) }
+    }
+    #[derive(Clone, Copy)]
+    #[repr(i32)]
+    pub enum CompareOp { Unspecified = 0, Eq = 1, Ne = 2, Lt = 3, Le = 4, Gt = 5, Ge = 6 }
+    #[derive(Clone, Copy)]
+    #[repr(i32)]
+    pub enum KeysetSide { Unspecified = 0, After = 1, Through = 2 }
+    #[derive(Clone, Copy)]
+    #[repr(i32)]
+    pub enum Overflow { Unspecified = 0, Refuse = 1, Clamp = 2 }
+    #[derive(Clone, Copy)]
+    #[repr(i32)]
+    pub enum Branch { Unspecified = 0, Primary = 1, Alternative = 2 }
+    #[derive(Clone, Copy)]
+    #[repr(i32)]
+    pub enum TimeUnit { Unspecified = 0, Second = 1, Millisecond = 2, Microsecond = 3, Nanosecond = 4 }
+    pub mod typed_index_def {
+        pub mod total {
+            #[derive(Clone, Copy)]
+            #[repr(i32)]
+            pub enum OnExpire { Drop = 0, Fold = 1 }
+        }
+    }
+    pub mod row_deadline_edited {
+        #[derive(Clone, Copy)]
+        #[repr(i32)]
+        pub enum MinimumArm { Unspecified = 0, Absolute = 1, CommitRelative = 2 }
+    }
+    pub mod reaction_edit {
+        pub mod lost_history {
+            #[derive(Clone, Copy)]
+            #[repr(i32)]
+            pub enum Reason { Unspecified = 0, BelowFloor = 1, Inherited = 2, Unsigned = 3, Erased = 4 }
+        }
+    }
+    pub struct Instant { pub kind: Option<instant::Kind> }
+    pub mod instant {
+        #[derive(Clone, Copy)]
+        pub enum Kind { At(i64), CommitTimePlusMicros(i64) }
+    }
+    pub struct HistoryWindow { pub kind: Option<history_window::Kind> }
+    pub mod history_window {
+        #[derive(Clone, Copy)]
+        pub struct Between { pub not_before: Option<i64>, pub before: Option<i64> }
+        #[derive(Clone, Copy)]
+        pub enum Kind { NotBefore(i64), Before(i64), Between(Between) }
+    }
+    /// Carried whole. `kept_fields.rs` takes it apart, in the area `told`.
+    pub struct TypedValidTime { pub from: Option<i64> }
+    pub struct ValidSelect { pub kind: Option<valid_select::Kind> }
+    pub mod valid_select {
+        use super::{Empty, TypedValidTime};
+        pub enum Kind { All(Empty), At(i64), Overlaps(TypedValidTime), Present(i64) }
+    }
+    pub struct PlacementGroup { pub name: Option<String>, pub column: Option<String> }
+    pub struct PlacementClass { pub kind: Option<placement_class::Kind> }
+    pub mod placement_class {
+        use super::{Empty, PlacementGroup};
+        pub enum Kind { Home(Empty), PlaceBy(String), Group(PlacementGroup) }
+    }
+}
