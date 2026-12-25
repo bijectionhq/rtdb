@@ -166,6 +166,8 @@
     "proof::restore::owns": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::basis": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::nested_ticket": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::opens_for_writer": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::a_mark_changes_hands": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore::capture": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::eraser_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -705,6 +707,57 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "signed_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_selects_over_a_mark": {
+      "defect": "A writer takes the head that it selected without asking who owns the mark.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    if !restore::owns(held, turn, same_database) { return None; }\n",
+          "replace": "    let _ = (held, turn, same_database);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "opens_for_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_keeps_owning_after_the_mark": {
+      "defect": "A writer without a turn still owns the head after a restore marked it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "        (None, None) => true,\n        (Some(pending), Some(input)) if same_database =>",
+          "replace": "        (_, None) => true,\n        (Some(pending), Some(input)) if same_database =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "owns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_that_was_there_ends_no_access": {
+      "defect": "The law is asked of two looks at one mark.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "        restore::wrapped(before@) != restore::wrapped(after@),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "a_mark_changes_hands",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1558,6 +1558,40 @@ fn partial_restore(
     Some(release.is_some())
 }
 
+/// LAW: no writer appends under a restore's mark. What a writer finds when it opens the stored head, by the two steps that the
+/// register's gate takes in this order: it selects a view, and it asks whether the writer's turn owns the mark. A head that
+/// does not open is appended under by nobody.
+///
+/// Without a turn, a marked head never opens. With one, it opens only for the turn that was issued for this very mark, and
+/// shows the private head, never the public one. A head without a mark opens for no turn, so a turn ends with its mark.
+fn opens_for_writer<'a>(bytes: &'a [u8], turn: Option<&[u8]>, same_database: bool) -> (out: Option<&'a [u8]>)
+    ensures
+        restore::wrapped(bytes@) && turn is None ==> out is None,
+        !restore::wrapped(bytes@) && turn is Some ==> out is None,
+        out matches Some(head) && !restore::wrapped(bytes@) ==> head@ == bytes@,
+        out matches Some(head) && restore::wrapped(bytes@) ==> {
+            &&& restore::fits(bytes@) && same_database
+            &&& head@ == restore::current(bytes@)
+            &&& turn matches Some(input) && input@ == restore::ticket(bytes@.subrange(37, 69), restore::original(bytes@))
+        },
+{
+    let (selected, held) = restore::select(bytes, false)?;
+    let held = match &held { Some(pending) => Some(pending), None => None };
+    if !restore::owns(held, turn, same_database) { return None; }
+    Some(selected)
+}
+
+/// LAW: a mark that comes ends the access of every writer that had the head open before it, and a mark that goes ends the
+/// access of its turn. `turn` is what the writer held at both looks.
+fn a_mark_changes_hands(before: &[u8], after: &[u8], turn: Option<&[u8]>, same_database: bool) -> (out: (bool, bool))
+    requires
+        restore::wrapped(before@) != restore::wrapped(after@),
+    ensures
+        !(out.0 && out.1),
+{
+    (opens_for_writer(before, turn, same_database).is_some(), opens_for_writer(after, turn, same_database).is_some())
+}
+
 /// At the framing boundary write is an arbitrary stamp, including the
 /// placeholder before a comparison. The phase is the only byte that
 /// separates a complete claim from an edit stripped of its working head.
