@@ -2270,7 +2270,7 @@ impl SectionPageCut {
     pub(crate) fn check_after(&self, query: &Query, section: &SectionKey) -> Result<Option<[u8; 32]>> {
         let Some(after) = &query.section_after else { return Ok(None); };
         let context = SectionCursor::context(query, section, self.scope, self.erasures, self.incarnation);
-        if after.cut != self.cut.basis || after.context != context {
+        if !after.goes_on(self.cut.basis, context) {
             return Err(crate::query::page_ended());
         }
         Ok(Some(context))

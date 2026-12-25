@@ -1,0 +1,136 @@
+{
+  "summary": "What every typed read takes for granted of its request, and the one step that refuses all others. A reader that merges no staged rows gets none, a section cursor comes only to an operator that goes on at it, a page of expired rows has no filter that tells of their columns, and a reader that applies no filter is asked for none.",
+  "caller_sources": [
+    "rust/crates/typed/src/query.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::premise::may_go_on": "rust/crates/typed/src/query/premise.rs",
+    "proof::premise::refused": "rust/crates/typed/src/query/premise.rs",
+    "proof::premise::ties_fit": "rust/crates/typed/src/query/premise.rs",
+    "proof::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/typed/src/query/premise.rs"
+  },
+  "controls": {
+    "staged_rows_reach_the_primary_walk": {
+      "defect": "The primary walk gets staged rows, and its page leaves them out without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": "Kind::PrimaryRows => if asked.staged { Some(Refusal::PrimaryRows) } else { None },",
+          "replace": "Kind::PrimaryRows => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_cursor_reaches_a_unit_page": {
+      "defect": "A cursor inside a section comes to a page that looks at none, which begins again at its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": "Inside::Rows => matches!(kind, Kind::Rows),",
+          "replace": "Inside::Rows => matches!(kind, Kind::Rows | Kind::UnitRows),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "may_go_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_rows_join_an_indexed_place_set": {
+      "defect": "A staged row at a place whose membership the registry does not hold is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": "if asked.members && asked.staged { return Some(Refusal::Members); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_tells_of_an_expired_row": {
+      "defect": "A page of expired rows is filtered by a column that it may not show, and which rows are missing tells the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": " || matches!(asked.filtered, Filtered::Otherwise)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_range_is_filtered": {
+      "defect": "The seek of an empty range applies no filter, so it says that the range is not empty for a row that the request leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": "if asked.one_place && unfiltered && all_times",
+          "replace": "if asked.one_place && all_times"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_names_a_place_that_was_not_asked": {
+      "defect": "A page goes on at a place that the request does not select.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": "admitted && (temporal || !start)",
+          "replace": "temporal || !start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "ties_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cursor_of_a_timed_page_is_refused": {
+      "defect": "The cursor of a page over several slices of a row is refused, and the answer can't be read to its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "find": "admitted && (temporal || !start)",
+          "replace": "admitted && !start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/premise.rs",
+          "function": "ties_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

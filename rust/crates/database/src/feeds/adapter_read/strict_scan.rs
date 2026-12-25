@@ -33,8 +33,8 @@ pub(crate) async fn read_strict_scan_at(
         head.incarnation_at(head.cut().basis.position()));
     let (start, predecessor) = match &query.section_after {
         None => (cells.start, None),
-        Some(SectionCursor { cut: pinned, context: held, position: SectionPosition::StrictScan { next, predecessor } })
-            if *pinned == cut.basis && held == &context && *next > cells.start && u128::from(*next) < cells.end_wide() =>
+        Some(after @ SectionCursor { position: SectionPosition::StrictScan { next, predecessor }, .. })
+            if after.goes_on(cut.basis, context) && *next > cells.start && u128::from(*next) < cells.end_wide() =>
                 (*next, predecessor.clone()),
         Some(_) => return Err(rtdb_typed::query::page_ended()),
     };

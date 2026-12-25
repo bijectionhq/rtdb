@@ -73,7 +73,7 @@ impl JoinCursor {
     pub fn check(&self, cut: Cut, generation: [u8; 32]) -> rtdb_value::error::Result<()> {
         check_ranked_cut(self.cut, cut)?;
         for cursor in self.left.iter().chain(&self.right) { cursor.check_cut(cut)?; }
-        if self.generation != generation {
+        if !super::binding::same_digest(self.generation, generation) {
             return Err(super::page_ended());
         }
         Ok(())

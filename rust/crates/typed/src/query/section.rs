@@ -4,7 +4,7 @@ use rtdb_index::read_token::{SectionCursorToken, TokenPayload};
 use rtdb_value::{coord::Cut, error::Result};
 use serde::{Deserialize, Serialize};
 
-use super::Query;
+use super::{Query, binding::{admission, goes_on}};
 use crate::Sha256Writer;
 
 /// The first unexamined aggregate prefix, or the end of one examined row candidate.
@@ -44,11 +44,12 @@ impl SectionCursor {
         encoding().deserialize(authenticated).map_err(|_| SectionCursorToken::invalid())
     }
 
+    /// Whether the cursor was made by a page of the read at `cut` whose context is `context`.
+    pub fn goes_on(&self, cut: Cut, context: [u8; 32]) -> bool { goes_on((self.cut, self.context), (cut, context)) }
+
     pub fn scan_context(query: &Query, scope: [u8; 32], erasures: [u8; 32], incarnation: u64) -> [u8; 32] {
         let mut writer = Sha256Writer::with_prefix(b"rtdb.read/strict-scan-position/v1\0");
-        writer.update(&incarnation.to_be_bytes());
-        writer.update(&scope);
-        writer.update(&erasures);
+        writer.update(&admission(incarnation.to_be_bytes(), scope, erasures));
         // A strict scan reads a committed cut (`Query::check`), and `section_after` holds this digest.
         let Query { predicate, shape, staged: _, section_after: _ } = query;
         writer.value(&(predicate, shape));
@@ -63,9 +64,7 @@ impl SectionCursor {
         let SectionKey { table: _, identity, generation } = section;
         writer.update(identity);
         writer.update(&generation.to_be_bytes());
-        writer.update(&incarnation.to_be_bytes());
-        writer.update(&scope);
-        writer.update(&erasures);
+        writer.update(&admission(incarnation.to_be_bytes(), scope, erasures));
         let Query { predicate, shape, staged, section_after: _ } = query;
         writer.value(&(predicate, shape, staged));
         writer.finalize()

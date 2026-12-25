@@ -28,6 +28,10 @@ mod join_frontier;
 mod pair_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod region_end;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod binding;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod premise;
 mod ranked;
 mod section;
 mod fuse;
@@ -57,6 +61,7 @@ pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
+use premise::{Asked, Filtered, Inside, Kind, Refusal, Times};
 use ranked::RankOrder;
 
 /// What a function that serves one shape says of a query of another. Its caller matched the shape before.
@@ -380,12 +385,70 @@ impl Query {
     /// A physical fragment continues its own operator. A row keyset can
     /// remain as the original lower bound while a section is drained.
     pub(crate) fn admits_section(&self) -> bool {
-        let Some(cursor) = &self.section_after else { return true };
-        self.staged.is_empty() && match cursor.position {
-            SectionPosition::Rows { .. } => matches!(self.shape, Shape::Rows { .. }),
-            SectionPosition::Aggregate { .. } =>
-                matches!(self.shape, Shape::Count | Shape::Aggregate { .. } | Shape::CountContributors(_)),
-            SectionPosition::StrictScan { .. } => self.is_strict_scan(),
+        self.section_after.is_none() || self.staged.is_empty() && premise::may_go_on(self.kind(), self.inside())
+    }
+
+    fn inside(&self) -> Inside {
+        match self.section_after.as_ref().map(|cursor| &cursor.position) {
+            None => Inside::Nothing,
+            Some(SectionPosition::Rows { .. }) => Inside::Rows,
+            Some(SectionPosition::Aggregate { .. }) => Inside::Aggregate,
+            Some(SectionPosition::StrictScan { .. }) => Inside::StrictScan,
+        }
+    }
+
+    fn kind(&self) -> Kind {
+        match &self.shape {
+            Shape::Describe => Kind::Describe,
+            Shape::InstantSeries { .. } => Kind::Series,
+            Shape::Rows { .. } => Kind::Rows,
+            Shape::PrimaryRows { .. } => Kind::PrimaryRows,
+            Shape::UnitRows { .. } => Kind::UnitRows,
+            Shape::StrictScan { .. } => Kind::StrictScan,
+            Shape::Count => Kind::Count,
+            Shape::CompleteCount => Kind::CompleteCount,
+            Shape::CountContributors(_) => Kind::CountContributors,
+            Shape::Aggregate { .. } => Kind::Aggregate,
+            Shape::CompleteGroups { .. } => Kind::CompleteGroups,
+            Shape::LiveMin { .. } => Kind::LiveMin,
+            Shape::EmptyRange { .. } => Kind::EmptyRange,
+            Shape::FirstExpiry { .. } => Kind::FirstExpiry,
+            Shape::Total { .. } => Kind::Total,
+            Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => Kind::Ranked,
+            Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } => Kind::Composed,
+        }
+    }
+
+    /// The facts of the request that its reader takes for granted.
+    fn asked(&self, def: &TableDef) -> Asked {
+        use crate::filter::{Column, Compare, Filter};
+        let predicate = &self.predicate;
+        Asked {
+            kind: self.kind(),
+            inside: self.inside(),
+            staged: !self.staged.is_empty(),
+            members: predicate.has_membership(),
+            every_place: predicate.every_place(),
+            one_place: predicate.places.len() == 1 && predicate.families.is_empty(),
+            filtered: match &predicate.filter {
+                None => Filtered::No,
+                Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(_) }) => Filtered::ById,
+                Some(_) => Filtered::Otherwise,
+            },
+            names_unit: matches!(self.shape, Shape::UnitRows { .. }) && crate::read::query_unit(self).is_some(),
+            times: match predicate.valid {
+                ValidSelect::All => Times::All,
+                ValidSelect::At(_) => Times::At,
+                ValidSelect::Present(_) => Times::Present,
+                ValidSelect::Overlaps(_) => Times::Window,
+            },
+            expired: self.reads_expiry(),
+            in_key_order: matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order)),
+            moving: matches!(self.shape, Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time),
+            legal_hold: predicate.table.is_legal_hold(),
+            temporal: def.valid_time(),
+            expires: def.expires,
+            series: def.instant_series(),
         }
     }
 
@@ -411,31 +474,12 @@ impl Query {
 
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
-        if !self.admits_section() {
-            return Err("A section position must continue the same committed read operator".into());
-        }
-        if !self.is_describe() && def.instant_series() != matches!(self.shape, Shape::InstantSeries { .. }) {
-            return Err("Instant series require the native series operator".into());
-        }
+        if let Some(refusal) = premise::refused(self.asked(def)) { return Err(refusal.text().into()); }
         self.predicate.check_read(def)?;
-        if self.predicate.has_membership() && !self.staged.is_empty() {
-            return Err("An indexed place set requires a committed read".into());
-        }
         self.staged.check(&self.predicate, def)?;
         let project = |project: &Projection| project.check(def);
-        let row_project = |projection: &Projection| {
-            if !projection.admits_expired() { return project(projection); }
-            // Even a residual on a declared column would disclose its value through membership.
-            use crate::filter::{Column, Compare, Filter};
-            if !def.expires || !self.staged.is_empty() || self.section_after.is_some()
-                || !matches!(&self.predicate.filter, None | Some(Filter::Compare {
-                    column: Column::Id, op: Compare::Eq, value: Value::Id(_),
-                }))
-            {
-                return Err("Expiry requires a committed lifetime page with no filter except an exact id".into());
-            }
-            Ok(())
-        };
+        // `premise::refused` holds what a page of expired rows may ask for.
+        let row_project = |projection: &Projection| if projection.admits_expired() { Ok(()) } else { project(projection) };
         let index = |name: &str, fits: &dyn Fn(&IndexKind) -> bool| match def.index(name) {
             Some(index) if fits(&index.kind) => Ok(()),
             Some(_) => Err(format!("Index {name} of {} is of another kind", def.table)),
@@ -455,9 +499,7 @@ impl Query {
                 }
                 Ok(())
             }
-            Shape::Describe if self.predicate.every_place() && self.predicate.filter.is_none()
-                && self.predicate.valid == ValidSelect::All && self.staged.is_empty() && self.section_after.is_none() => Ok(()),
-            Shape::Describe => Err("Describe selects only a table".into()),
+            Shape::Describe | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) => Ok(()),
             Shape::Rows { project: projection, order, after, .. } => {
                 row_project(projection)?;
                 check_order(order, def)?;
@@ -465,15 +507,14 @@ impl Query {
                 if crate::read::primary_order(&self.predicate, order) {
                     return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time());
                 }
-                if projection.admits_expired() {
-                    return Err("Expiry requires primary row order".into());
-                }
                 let Some(after) = after else { return Ok(()) };
                 let fits = match after.ties(order) {
-                    Some(Ties::Row) => true,
-                    Some(ties) => (def.valid_time() || ties.same(Ties::Place)) && after.place(order).is_some_and(|place| {
-                        (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
-                    }),
+                    Some(ties) => premise::ties_fit(
+                        !ties.same(Ties::Row), ties.same(Ties::PlaceAndStart), def.valid_time(),
+                        after.place(order).is_some_and(|place| {
+                            (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
+                        }),
+                    ),
                     None => false,
                 };
                 if !fits {
@@ -486,18 +527,9 @@ impl Query {
             }
             Shape::UnitRows { project: projection, after, .. } => {
                 project(projection)?;
-                if crate::read::query_unit(self).is_none() {
-                    return Err("A unit page requires a binary unit in the predicate".into());
-                }
-                if !self.staged.is_empty() || self.section_after.is_some() {
-                    return Err("A unit page requires a committed view and a row-key continuation".into());
-                }
                 if let Some(after) = after {
                     let Some(key) = unit_page_key(after) else { return Err("A unit cursor holds one binary row key".into()); };
-                    let Some((place, id)) = rtdb_value::place::split_key(key) else { return Err("Invalid unit cursor row key".into()); };
-                    if !(1..=crate::model::MAX_KEY_BYTES).contains(&place.len())
-                        || !(1..=crate::model::MAX_KEY_BYTES).contains(&id.len()) || !self.predicate.admits_place(place)
-                    {
+                    if binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !self.predicate.admits_place(place)) {
                         return Err("The unit cursor must name a row key in the selected places".into());
                     }
                 }
@@ -505,42 +537,19 @@ impl Query {
             }
             Shape::PrimaryRows { project: projection, after, .. } => {
                 row_project(projection)?;
-                if !self.staged.is_empty() || self.section_after.is_some() {
-                    return Err("A primary row page requires a committed view and a storage-key continuation".into());
-                }
                 crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time())
             }
             Shape::StrictScan { cells, project: projection, .. } => {
-                if u128::from(cells.start) >= cells.end_wide() || !self.predicate.every_place()
-                    || self.predicate.filter.is_some() || !self.staged.is_empty() || self.predicate.table.is_legal_hold()
-                {
-                    return Err("A strict scan selects one base table and a nonempty cell window at a committed cut".into());
-                }
+                if u128::from(cells.start) >= cells.end_wide() { return Err(Refusal::StrictScan.text().into()); }
                 project(projection)
             }
-            Shape::Count => Ok(()),
-            Shape::CompleteCount if self.staged.is_empty() && self.section_after.is_none() => Ok(()),
-            Shape::CompleteCount => Err("A complete count requires a committed view and starts at the beginning".into()),
-            Shape::CountContributors(_) => Err("A count contributor read requires an authenticated observation".into()),
-            Shape::CompleteGroups { .. } if !self.staged.is_empty() || self.section_after.is_some() || self.predicate.every_place() => {
-                Err("Complete groups require a committed view of selected places starting at the beginning".into())
-            }
             Shape::LiveMin { index, column } => {
-                if !self.staged.is_empty() || self.section_after.is_some() || self.predicate.every_place() {
-                    return Err("A live minimum requires a committed view of selected places".into());
-                }
                 match def.index(index).map(|index| &index.kind) {
                     Some(IndexKind::Ordered { columns }) if columns.contains(column) => Ok(()),
                     _ => Err("A live minimum names a column of an ordered index".into()),
                 }
             }
             Shape::EmptyRange { index, lower, upper, .. } => {
-                if self.predicate.places.len() != 1 || !self.predicate.families.is_empty()
-                    || self.predicate.filter.is_some() || self.predicate.valid != ValidSelect::All
-                    || !self.staged.is_empty() || self.section_after.is_some() || def.valid_time() || def.expires
-                {
-                    return Err("An empty-range read requires one explicit place of a committed table without valid time or expiry".into());
-                }
                 if lower.len() > 64 || upper.len() > 64 || lower >= upper {
                     return Err("An empty-range read requires increasing binary hash bounds of at most 64 bytes".into());
                 }
@@ -551,13 +560,6 @@ impl Query {
                 }
             }
             Shape::FirstExpiry { after, through } => {
-                // A residual would disclose an expired row's declared columns through membership, and a moving present
-                // also changes at valid-time edges, which no expiry names.
-                if !def.expires || self.predicate.filter.is_some() || !self.staged.is_empty() || self.section_after.is_some()
-                    || matches!(self.predicate.valid, ValidSelect::Present(_))
-                {
-                    return Err("A first expiry requires a committed lifetime table without a filter or a moving present".into());
-                }
                 if through.is_some_and(|through| through <= *after) {
                     return Err("A first expiry requires an interval that ends after it starts".into());
                 }
@@ -582,13 +584,7 @@ impl Query {
                 }
                 Ok(())
             }
-            Shape::Total { index: name, group, frame } => {
-                if !self.staged.is_empty() {
-                    return Err("A signed total requires a committed view".into());
-                }
-                if frame.is_some_and(|frame| frame.moving_valid_time) && !matches!(self.predicate.valid, ValidSelect::At(_)) {
-                    return Err("A moving total requires a valid-time instant".into());
-                }
+            Shape::Total { index: name, group, frame: _ } => {
                 let Some(IndexKind::Total { group_by, .. }) = def.index(name).map(|index| &index.kind) else {
                     return Err(format!("Table {} has no total projection {name}", def.table));
                 };

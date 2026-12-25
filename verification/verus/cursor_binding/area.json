@@ -1,0 +1,132 @@
+{
+  "summary": "For which read a cursor is taken. The cut and the digest of the read that made it have to be those of the read that goes on, a ranked cursor also holds its ranking and whether a page before was approximate, and the digest is made so that two reads with one digest have the same index, scope, erased units, incarnation and request. A storage key in a cursor names one place and one id, each of a length that a row may have.",
+  "caller_sources": [
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/typed/src/query/ranked.rs",
+    "rust/crates/typed/src/query/section.rs",
+    "rust/crates/typed/src/query/spatial_join.rs",
+    "rust/crates/typed/src/read/primary.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/database/src/feeds/adapter_read/strict_scan.rs",
+    "rust/crates/value/src/coord/cut.rs",
+    "rust/crates/value/src/coord/line.rs",
+    "rust/crates/value/src/place/key.rs",
+    "rust/crates/value/src/timestamp.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::binding::admission": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::same_digest": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::at_cut": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::goes_on": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::ranking": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::row_named": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::a_digest_names_one_read": "rust/crates/typed/src/query/binding.rs"
+  },
+  "controls": {
+    "a_cursor_of_another_reader_goes_on": {
+      "defect": "The digest is not compared, so a cursor goes on for a reader with other rights or for another request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "Taken::GoesOn => same_digest(held.1, read.1),",
+          "replace": "Taken::GoesOn => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_of_an_older_cut_goes_on": {
+      "defect": "A page goes on at another version. Rows that changed between the two are missing or come twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "} else if held.is_at(read.database_id(), read.position()) {",
+          "replace": "} else if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "at_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_digest_leaves_out_the_erased_units": {
+      "defect": "Two reads that differ in what was erased have one digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "    out.extend_from_slice(&erasures);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_approximate_page_is_forgotten": {
+      "defect": "The page behind an approximate one says that its ranking is exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "return Ranking::Approximate;",
+          "replace": "return Ranking::AsAsked;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "ranking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_ranking_is_taken": {
+      "defect": "A cursor of another request is taken as one of this ranking.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "if same_digest(seal, as_asked) { Ranking::AsAsked } else { Ranking::Other }",
+          "replace": "Ranking::AsAsked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "ranking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_without_an_id_is_taken": {
+      "defect": "A cursor names a key that no row can have.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": " || row.1.len() == 0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "row_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

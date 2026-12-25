@@ -678,10 +678,7 @@ pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, tempor
     let Some(after) = after else { return Ok(()) };
     let (key, _) = primary_cursor(after, temporal)
         .ok_or("A primary row cursor holds a binary storage key and, for valid-time tables, a valid start")?;
-    let (place, id) = rtdb_value::place::split_key(key).ok_or("Invalid primary row cursor key")?;
-    if !(1..=crate::model::MAX_KEY_BYTES).contains(&place.len())
-        || !(1..=crate::model::MAX_KEY_BYTES).contains(&id.len()) || !predicate.admits_place(place)
-    {
+    if crate::query::binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !predicate.admits_place(place)) {
         return Err("The primary row cursor must name a row key in the selected places".into());
     }
     Ok(())

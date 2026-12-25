@@ -13,7 +13,7 @@ mod page_hits;
 
 use page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
 
-use super::Projection;
+use super::{Projection, binding::{self, Ranking, Taken, at_cut, same_digest}};
 use crate::{
     errors::read_page_bytes_exceeded,
     filter::{Keyset, Predicate},
@@ -209,13 +209,11 @@ impl RankedCursor {
 }
 
 pub(crate) fn check_ranked_cut(offered: Cut, selected: Cut) -> Result<()> {
-    if offered.database != selected.database {
-        return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database"));
+    match at_cut(offered, selected) {
+        Taken::GoesOn => Ok(()),
+        Taken::OtherDatabase => Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database")),
+        Taken::Ended => Err(page_ended()),
     }
-    if offered != selected {
-        return Err(page_ended());
-    }
-    Ok(())
 }
 
 /// The one refusal of a continuation that the database can no longer serve, of a section and a SQL page as of a ranked one. It
@@ -417,14 +415,16 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             if !cursor.position.score.0.is_finite() || cursor.position.score.0 < 0.0 {
                 return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Invalid ranked cursor score"));
             }
-            if cursor.generation != generation {
+            if !same_digest(cursor.generation, generation) {
                 return Err(page_ended());
             }
             let approximate = approximate_ranking(ranking);
-            after_approximate = matches!(order, RankOrder::Ascending) && cursor.ranking == cursor.position.binding(generation, approximate);
-            if after_approximate { ranking = approximate; }
-            if cursor.ranking != cursor.position.binding(generation, ranking) {
-                return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking"));
+            let sealed = |ranking| cursor.position.binding(generation, ranking);
+            let may_approximate = matches!(order, RankOrder::Ascending);
+            match binding::ranking(cursor.ranking, sealed(ranking), may_approximate.then(|| sealed(approximate))) {
+                Ranking::AsAsked => {}
+                Ranking::Approximate => (after_approximate, ranking) = (true, approximate),
+                Ranking::Other => return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),
             }
         }
         let after = after.map(|cursor| After::Version(&cursor.position));

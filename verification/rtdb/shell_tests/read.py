@@ -570,10 +570,12 @@ class ReadShellTests(ShellCase):
              "Self::Fused => valid_from.cmp(&other.valid_from),",
              ("Self::Fused => other.valid_from.cmp(&valid_from),", "Self::Fused => Ordering::Equal,")),
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
-             "if cursor.ranking != cursor.position.binding(generation, ranking) {", ("if false {", "if cursor.ranking != ranking {")),
+             "let sealed = |ranking| cursor.position.binding(generation, ranking);", ("let sealed = |ranking: [u8; 32]| ranking;",)),
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
-             'return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking"));',
-             ('return Err(stale("The ranked cursor no longer names this query, staged overlay and ranking"));',)),
+             "match binding::ranking(cursor.ranking, sealed(ranking),", ("match binding::ranking(sealed(ranking), sealed(ranking),",)),
+            ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
+             'Ranking::Other => return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking")),',
+             ('Ranking::Other => return Err(stale("The ranked cursor no longer names this query, staged overlay and ranking")),',)),
             ("a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)",
              "finish(partial(read, ranges, window, now, sums), overflow)",
              ("finish(partial(read, ranges, window, now, sums), Overflow::Clamp)",)),
@@ -1316,7 +1318,7 @@ class ReadShellTests(ShellCase):
             ("a continued vector page reads the routers of its first page",
              "!places.is_empty() && !mode.requires_exact() {", ("!places.is_empty() && !mode.requires_exact() && after.as_ref().is_none() {",)),
             ("the cursor of an approximate page tells every later page",
-             "if after_approximate { ranking = approximate; }", ("",)),
+             "(after_approximate, ranking) = (true, approximate)", ("after_approximate = true",)),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("answer-guard", law, original, mutants)
