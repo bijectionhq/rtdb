@@ -966,7 +966,7 @@ impl AdmittedBoundFit {
 
     /// The decoded false arm must name a nonempty subsequence of this request.
     pub fn admits_denials(&self, denials: &[BoundGroup]) -> bool {
-        fit::admits_denials(&self.0, denials)
+        fit::admits_denials(&self.0, denials, |group, denied| group == denied)
     }
 }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. A receipt holds copies of the groups, for every type of group. Replay accepts only nonempty ordered subsequences that the equality of the groups confirms, and every one that it never denies. That the equality never tells a copy from its original is a premise of the replay law. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -193,7 +193,8 @@
     "proof::window::HistoryWindow::between": "rust/crates/typed/src/submit/window.rs",
     "proof::window::HistoryWindow::from_bounds": "rust/crates/typed/src/submit/window.rs",
     "proof::window::HistoryWindow::before": "rust/crates/typed/src/submit/window.rs",
-    "proof::window::HistoryWindow::judge": "rust/crates/typed/src/submit/window.rs"
+    "proof::window::HistoryWindow::judge": "rust/crates/typed/src/submit/window.rs",
+    "proof::laws::copies_agree": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "a_refused_record_counts_as_taken": {
@@ -286,8 +287,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "assert(compared(groups@, denials@, 0)); }\n        return false;",
-          "replace": "assert(compared(groups@, denials@, 0)); }\n        return true;"
+          "find": "if denials.is_empty() { return false; }",
+          "replace": "if denials.is_empty() { return true; }"
         }
       ],
       "expect": [
@@ -320,8 +321,8 @@
       "mutate": [
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
-          "find": "crate::fit::admits_denials(groups, &selected)",
-          "replace": "crate::fit::admits_denials(&selected, groups)"
+          "find": "crate::fit::admits_denials(groups, &selected, same)",
+          "replace": "crate::fit::admits_denials(&selected, groups, same)"
         }
       ],
       "expect": [
@@ -2851,6 +2852,23 @@
         {
           "file": "rust/crates/typed/src/submit/window.rs",
           "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_copy_unlike": {
+      "defect": "The receipt is not said to hold copies of the groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "spec_fn(T, T) -> bool { |a: T, b: T| cloned(a, b) }",
+          "replace": "spec_fn(T, T) -> bool { |a: T, b: T| true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "copies_agree",
           "category": "postcondition not satisfied"
         }
       ]

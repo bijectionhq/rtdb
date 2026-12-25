@@ -6,19 +6,28 @@ use std::collections::BTreeMap;
 use rtdb_value::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
 use vstd::{
-    laws_cmp::obeys_cmp, pervasive::cloned, prelude::*, std_specs::{btree::*, cmp::PartialEqSpec},
+    laws_cmp::obeys_cmp, pervasive::cloned, prelude::*, std_specs::btree::*,
 };
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub open spec fn obeys_clone_comparison<T: Clone + PartialEq>() -> bool {
-        forall|a: T, b: T| #[trigger] cloned(a, b) ==> a.eq_spec(&b)
+    /// The second value is a copy of the first.
+    pub open spec fn copied<T: Clone>() -> spec_fn(T, T) -> bool { |a: T, b: T| cloned(a, b) }
+
+    /// `same` can say of the two values that they are equal.
+    pub open spec fn may_agree<T, F: Fn(&T, &T) -> bool>(same: F) -> spec_fn(T, T) -> bool {
+        |a: T, b: T| call_ensures(same, (&a, &b), true)
     }
 
-    pub(crate) open spec fn exact<T: PartialEq>(items: Seq<T>, failed: Seq<bool>, selected: Seq<T>) -> bool {
+    /// `same` never says of the two values that they differ.
+    pub open spec fn must_agree<T, F: Fn(&T, &T) -> bool>(same: F) -> spec_fn(T, T) -> bool {
+        |a: T, b: T| !call_ensures(same, (&a, &b), false)
+    }
+
+    pub(crate) open spec fn exact<T: Clone>(items: Seq<T>, failed: Seq<bool>, selected: Seq<T>) -> bool {
         &&& failed.len() == items.len()
         &&& selected.len() > 0
-        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at)
+        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at, copied())
             && forall|i: int| 0 <= i < items.len() ==> #[trigger] failed[i] == at.contains(i)
     }
 
@@ -71,12 +80,11 @@ pub(crate) fn mask<U>(count: usize, failed: &[(usize, U)]) -> Option<Vec<bool>> 
 
 /// A false arm needs at least one denial, with exactly one verdict per requested group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires obeys_clone_comparison::<T>(),
     ensures
         out.is_some() == (items@.len() == failed@.len() && failed@.contains(true)),
         out matches Some(selected) ==> exact(items@, failed@, selected@),
 ))]
-pub(crate) fn denials<T: Clone + PartialEq>(items: &[T], failed: &[bool]) -> Option<Vec<T>> {
+pub(crate) fn denials<T: Clone>(items: &[T], failed: &[bool]) -> Option<Vec<T>> {
     if failed.len() != items.len() { return None; }
     let mut selected = Vec::new();
     #[cfg(verus_keep_ghost)]
@@ -84,8 +92,8 @@ pub(crate) fn denials<T: Clone + PartialEq>(items: &[T], failed: &[bool]) -> Opt
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            obeys_clone_comparison::<T>(), failed.len() == items.len(), i <= items.len(),
-            occurrences(items@.take(i as int), selected@, at),
+            failed.len() == items.len(), i <= items.len(),
+            occurrences(items@.take(i as int), selected@, at, copied()),
             forall|q: int| 0 <= q < i ==> #[trigger] failed@[q] == at.contains(q),
         decreases items.len() - i,
     ))]
@@ -98,7 +106,7 @@ pub(crate) fn denials<T: Clone + PartialEq>(items: &[T], failed: &[bool]) -> Opt
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(cloned(*item, value));
-                assert(item.eq_spec(&value));
+                assert(copied()(*item, value));
                 at = at.push(i as int);
             }
             selected.push(value);
@@ -138,9 +146,9 @@ pub(crate) fn denials<T: Clone + PartialEq>(items: &[T], failed: &[bool]) -> Opt
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn projects<T: PartialEq, U>(items: Seq<T>, failed: Seq<(usize, U)>, selected: Seq<T>) -> bool {
+    pub(crate) open spec fn projects<T: Clone, U>(items: Seq<T>, failed: Seq<(usize, U)>, selected: Seq<T>) -> bool {
         &&& selected.len() > 0
-        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at)
+        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at, copied())
             && forall|q: int| 0 <= q < items.len() ==>
                 #[trigger] failed_at(failed, failed.len() as int, q) == at.contains(q)
     }
@@ -148,18 +156,17 @@ verus! {
 
 /// A receipt names precisely the requested positions with a failed crossing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires obeys_clone_comparison::<T>(),
     ensures
         out.is_some() == (failed@.len() > 0 &&
             forall|j: int| 0 <= j < failed@.len() ==> (#[trigger] failed@[j]).0 < items@.len()),
         out matches Some(selected) ==> projects(items@, failed@, selected@),
 ))]
-pub(crate) fn project<T: Clone + PartialEq, U>(items: &[T], failed: &[(usize, U)]) -> Option<Vec<T>> {
+pub(crate) fn project<T: Clone, U>(items: &[T], failed: &[(usize, U)]) -> Option<Vec<T>> {
     let mask = mask(items.len(), failed)?;
     let selected = denials(items, &mask)?;
     #[cfg(verus_keep_ghost)]
     proof! {
-        let at = choose|at: Seq<int>| #[trigger] occurrences(items@, selected@, at)
+        let at = choose|at: Seq<int>| #[trigger] occurrences(items@, selected@, at, copied())
             && forall|q: int| 0 <= q < items@.len() ==> #[trigger] mask@[q] == at.contains(q);
         assert forall|q: int| 0 <= q < items@.len() implies
             #[trigger] failed_at(failed@, failed@.len() as int, q) == at.contains(q) by {
@@ -194,9 +201,9 @@ verus! {
         exists|j: int| 0 <= j < crossed.len() && same(*#[trigger] crossed[j], keys[q])
     }
 
-    pub(crate) open spec fn names<T: PartialEq, K: Ord>(items: Seq<T>, keys: Seq<K>, crossed: Seq<&K>, selected: Seq<T>) -> bool {
+    pub(crate) open spec fn names<T: Clone, K: Ord>(items: Seq<T>, keys: Seq<K>, crossed: Seq<&K>, selected: Seq<T>) -> bool {
         &&& selected.len() > 0
-        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at)
+        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at, copied())
             && forall|q: int| 0 <= q < items.len() ==> #[trigger] at.contains(q) == crossed_at(keys, crossed, q)
     }
 }
@@ -324,7 +331,7 @@ fn locate<K: Ord>(index: &BTreeMap<K, usize>, crossed: &[&K]) -> Option<Vec<(usi
 /// The receipt lists each requested group whose own key crossed, once and in request order.
 /// The plan may report the keys in any order and more than once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires obeys_clone_comparison::<T>(), obeys_cmp::<K>(), btree_map_inv(index),
+    requires obeys_cmp::<K>(), btree_map_inv(index),
     ensures
         forall|keys: Seq<K>| #[trigger] indexes(keys, index@) && distinct(keys) && keys.len() == items@.len() ==> {
             &&& out.is_some() == (crossed@.len() > 0
@@ -332,7 +339,7 @@ fn locate<K: Ord>(index: &BTreeMap<K, usize>, crossed: &[&K]) -> Option<Vec<(usi
             &&& out matches Some(selected) ==> names(items@, keys, crossed@, selected@)
         },
 ))]
-pub(crate) fn denied<T: Clone + PartialEq, K: Ord>(items: &[T], index: &BTreeMap<K, usize>, crossed: &[&K]) -> Option<Vec<T>> {
+pub(crate) fn denied<T: Clone, K: Ord>(items: &[T], index: &BTreeMap<K, usize>, crossed: &[&K]) -> Option<Vec<T>> {
     let failed = locate(index, crossed)?;
     let selected = project(items, &failed);
     #[cfg(verus_keep_ghost)]
@@ -343,7 +350,7 @@ pub(crate) fn denied<T: Clone + PartialEq, K: Ord>(items: &[T], index: &BTreeMap
             &&& selected matches Some(s) ==> names(items@, keys, crossed@, s@)
         } by {
             if let Some(s) = selected {
-                let at = choose|at: Seq<int>| #[trigger] occurrences(items@, s@, at)
+                let at = choose|at: Seq<int>| #[trigger] occurrences(items@, s@, at, copied())
                     && forall|q: int| 0 <= q < items@.len() ==>
                         #[trigger] failed_at(failed@, failed@.len() as int, q) == at.contains(q);
                 assert forall|q: int| 0 <= q < items@.len() implies
@@ -372,75 +379,60 @@ pub(crate) fn denied<T: Clone + PartialEq, K: Ord>(items: &[T], index: &BTreeMap
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub open spec fn occurrences<T: PartialEq>(groups: Seq<T>, selected: Seq<T>, at: Seq<int>) -> bool {
+    /// `at` gives each selected value a place of its own among the groups, in their order, and `alike` holds of the two.
+    pub open spec fn occurrences<T>(groups: Seq<T>, selected: Seq<T>, at: Seq<int>, alike: spec_fn(T, T) -> bool) -> bool {
         &&& at.len() == selected.len()
         &&& forall|j: int| 0 <= j < at.len() ==> 0 <= #[trigger] at[j] < groups.len()
-            && groups[at[j]].eq_spec(&selected[j])
+            && alike(groups[at[j]], selected[j])
         &&& forall|j: int, k: int| 0 <= j < k < at.len() ==> #[trigger] at[j] < #[trigger] at[k]
     }
 
-    pub open spec fn admitted<T: PartialEq>(groups: Seq<T>, selected: Seq<T>) -> bool {
-        selected.len() > 0 && exists|at: Seq<int>| #[trigger] occurrences(groups, selected, at)
-    }
-
-    /// The first prefix with a complete occurrence map, or all groups on
-    /// exhaustion. An empty denial list is refused without a comparison.
-    pub open spec fn compared<T: PartialEq>(groups: Seq<T>, selected: Seq<T>, count: int) -> bool {
-        if selected.len() == 0 { count == 0 }
-        else if admitted(groups, selected) {
-            &&& exists|at: Seq<int>| #[trigger] occurrences(groups, selected, at)
-                && count == at[selected.len() - 1] + 1
-            &&& forall|at: Seq<int>| #[trigger] occurrences(groups, selected, at)
-                ==> count <= at[selected.len() - 1] + 1
-        } else { count == groups.len() }
+    pub open spec fn admitted<T>(groups: Seq<T>, selected: Seq<T>, alike: spec_fn(T, T) -> bool) -> bool {
+        selected.len() > 0 && exists|at: Seq<int>| #[trigger] occurrences(groups, selected, at, alike)
     }
 }
 
 /// Check an alternative's fit receipt against the submitted groups.
-/// Each denial consumes its own occurrence. No allocation or key encoding is needed.
+/// Each denial consumes its own occurrence. No allocation or key encoding is needed. `same` is the equality of the groups:
+/// the answer is yes only where it said so of each pair, and always where it would never say no.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires T::obeys_eq_spec(),
-    ensures out == admitted(groups@, denials@),
-        exists|count: int| 0 <= count <= groups.len() && #[trigger] compared(groups@, denials@, count),
+    requires forall|a: &T, b: &T| #[trigger] call_requires(same, (a, b)),
+    ensures
+        out ==> admitted(groups@, denials@, may_agree(same)),
+        admitted(groups@, denials@, must_agree(same)) ==> out,
 ))]
-pub fn admits_denials<T: PartialEq>(groups: &[T], denials: &[T]) -> bool {
-    if denials.is_empty() {
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(compared(groups@, denials@, 0)); }
-        return false;
-    }
+pub fn admits_denials<T, F: Fn(&T, &T) -> bool>(groups: &[T], denials: &[T], same: F) -> bool {
+    if denials.is_empty() { return false; }
     let mut i = 0;
     let mut j = 0;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost mut at = Seq::<int>::empty(); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            T::obeys_eq_spec(), i <= groups.len(), 0 < denials.len(), j <= denials.len(),
-            occurrences(groups@.take(i as int), denials@.take(j as int), at),
-            j == denials.len() ==> i == at[j - 1] + 1,
-            forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other)
-                && j == denials.len() ==> i <= other[j - 1] + 1,
-            forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other)
+            forall|a: &T, b: &T| #[trigger] call_requires(same, (a, b)),
+            i <= groups.len(), 0 < denials.len(), j <= denials.len(),
+            occurrences(groups@.take(i as int), denials@.take(j as int), at, may_agree(same)),
+            forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other, must_agree(same))
                 && j < denials.len() ==> i <= other[j as int],
         decreases groups.len() - i,
     ))]
     while i < groups.len() && j < denials.len() {
-        let same = groups[i] == denials[j];
+        let equal = same(&groups[i], &denials[j]);
         #[cfg(verus_keep_ghost)]
         proof! {
-            let next = if same { j + 1 } else { j as int };
+            let next = if equal { j + 1 } else { j as int };
             // Every complete match must still find its next item at or
             // beyond the unread suffix, even when equal groups repeat.
-            assert forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other)
+            assert forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other, must_agree(same))
                 && next < denials.len() implies i < other[next] by {
                 assert(i <= other[j as int]);
-                if same { assert(other[j as int] < other[next]); }
-                else if i == other[next] { assert(groups@[i as int].eq_spec(&denials@[next])); }
+                if equal { assert(other[j as int] < other[next]); }
+                else if i == other[next] { assert(must_agree(same)(groups@[i as int], denials@[next])); }
             }
         }
-        if same {
+        if equal {
             #[cfg(verus_keep_ghost)]
-            proof! { at = at.push(i as int); }
+            proof! { assert(may_agree(same)(groups@[i as int], denials@[j as int])); at = at.push(i as int); }
             j += 1;
         }
         i += 1;
@@ -448,13 +440,12 @@ pub fn admits_denials<T: PartialEq>(groups: &[T], denials: &[T]) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! {
         if j == denials.len() {
-            assert(occurrences(groups@, denials@, at));
-        } else if admitted(groups@, denials@) {
-            let other = choose|p: Seq<int>| occurrences(groups@, denials@, p);
+            assert(denials@.take(j as int) =~= denials@);
+            assert(occurrences(groups@, denials@, at, may_agree(same)));
+        } else if admitted(groups@, denials@, must_agree(same)) {
+            let other = choose|p: Seq<int>| #[trigger] occurrences(groups@, denials@, p, must_agree(same));
             assert(i <= other[j as int] < groups.len());
         }
-        // i increments once for each equality call.
-        assert(compared(groups@, denials@, i as int));
     }
     j == denials.len()
 }

@@ -3910,7 +3910,9 @@ class TransactionShellTests(ShellCase):
             ('replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)',
              'if !fit.admits_denials(fit_denials)', ('if fit_denials.is_empty()', 'if false')),
             ('replay compares each decoded denial with an occurrence in the admitted request',
-             'fit::admits_denials(&self.0, denials)', ('fit::admits_denials(denials, denials)',)),
+             'fit::admits_denials(&self.0, denials, |group, denied| group == denied)',
+             ('fit::admits_denials(denials, denials, |group, denied| group == denied)',
+              'fit::admits_denials(&self.0, denials, |_, _| true)')),
         ):
             self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
 

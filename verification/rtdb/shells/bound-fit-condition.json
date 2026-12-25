@@ -45,7 +45,7 @@
     {
       "paths": ["rust/crates/typed/src/submit.rs"],
       "require": {
-        "replay compares each decoded denial with an occurrence in the admitted request": "fn admits_denials\\(&self, denials: &\\[BoundGroup\\]\\) -> bool \\{\\s*fit::admits_denials\\(&self\\.0, denials\\)\\s*\\}",
+        "replay compares each decoded denial with an occurrence in the admitted request": "fn admits_denials\\(&self, denials: &\\[BoundGroup\\]\\) -> bool \\{\\s*fit::admits_denials\\(&self\\.0, denials, \\|group, denied\\| group == denied\\)\\s*\\}",
         "failed crossings select only the original requested groups": "fn denials\\(&self, positions: &BTreeMap<BoundKey, usize>, crossed: &\\[&BoundKey\\]\\) -> Option<Vec<BoundGroup>> \\{\\s*fit::denied\\(&self\\.0, positions, crossed\\)\\s*\\}",
         "admission and the plan index the same requested keys": "let fit = Self\\(groups\\);\\s*\\(!fit\\.0\\.is_empty\\(\\) && fit\\.positions\\(\\)\\.is_some\\(\\)\\)\\.then_some\\(fit\\)\\s*\\}[\\s\\S]*?fn positions\\(&self\\) -> Option<BTreeMap<BoundKey, usize>> \\{\\s*fit::index\\(self\\.0\\.iter\\(\\)\\.map\\(BoundGroup::bound_key\\)\\.collect::<Option<_>>\\(\\)\\?\\)\\s*\\}"
       }

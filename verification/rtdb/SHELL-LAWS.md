@@ -76,7 +76,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-server`, `cell` |
 | [`certificate-role`](shells/certificate-role.json) | 12 | 0 | - | `cell-records`, `host`, `identity`, `log` |
 | [`certified-read-index`](shells/certified-read-index.json) | 28 | 0 | - | `adapter-server`, `cell-membership`, `cell`, `database`, `host`, `log`, `writer` |
-| [`change-feed`](shells/change-feed.json) | 81 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-memory`, `writer` |
+| [`change-feed`](shells/change-feed.json) | 82 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-memory`, `writer` |
 | [`change-scan`](shells/change-scan.json) | 3 | 2 | - | `typed` |
 | [`checkpoint-made`](shells/checkpoint-made.json) | 27 | 11 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
@@ -202,7 +202,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`image-chain`](shells/image-chain.json) | 13 | 0 | - | `fold-persisted`, `log`, `tx`, `writer` |
 | [`image-frontier`](shells/image-frontier.json) | 6 | 0 | - | `catalog`, `fold-persisted`, `maintenance`, `writer` |
 | [`index-prefetch`](shells/index-prefetch.json) | 11 | 1 | - | `fold-persisted`, `tx` |
-| [`inherited-restore`](shells/inherited-restore.json) | 43 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `tx`, `writer` |
+| [`inherited-restore`](shells/inherited-restore.json) | 44 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `tx`, `writer` |
 | [`interval-cut`](shells/interval-cut.json) | 3 | 0 | - | `lang` |
 | [`invisible-name`](shells/invisible-name.json) | 9 | 1 | - | `adapter-server`, `database`, `flight-sql`, `native-api`, `pgwire`, `session` |
 | [`judged-totals`](shells/judged-totals.json) | 4 | 0 | - | `query-operators` |
@@ -413,7 +413,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`suspension`](shells/suspension.json) | 130 | 3 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `lineage`, `log`, `tx`, `typed`, `writer` |
 | [`system-xact`](shells/system-xact.json) | 5 | 1 | - | `adapter-api`, `rust/proto`, `tx`, `typed` |
 | [`telemetry-network`](shells/telemetry-network.json) | 5 | 1 | - | `host`, `outbound` |
-| [`tenure-fences`](shells/tenure-fences.json) | 90 | 4 | - | `adapter-server`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `identity`, `log`, `rust/proto`, `tx`, `typed`, `writer` |
+| [`tenure-fences`](shells/tenure-fences.json) | 93 | 4 | - | `adapter-server`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `identity`, `log`, `rust/proto`, `tx`, `typed`, `writer` |
 | [`terminal-cut-time`](shells/terminal-cut-time.json) | 4 | 0 | - | `cell`, `writer` |
 | [`terminal-disposal`](shells/terminal-disposal.json) | 37 | 1 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage`, `log`, `reclaim`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 15 | 0 | - | `adapter-server`, `cell-records`, `deploy`, `domain`, `fold-persisted`, `identity` |

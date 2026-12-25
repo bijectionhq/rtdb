@@ -87,21 +87,37 @@ pub fn projection_inputs(
             && !outside.contains(#[trigger] sum_name(sums@[i])))));
 }
 
-// Crossing payloads carry the judge's issue-specific evidence. Only
-// request positions influence the denial receipt.
-pub fn fit_replay<T: PartialEq + Clone, U>(groups: &[T], failed: &[(usize, U)])
+// Where the equality of the groups never tells a copy from its original, a list of copies is admitted.
+proof fn copies_agree<T: Clone, F: Fn(&T, &T) -> bool>(groups: Seq<T>, selected: Seq<T>, at: Seq<int>, same: F)
     requires
-        T::obeys_eq_spec(), crate::fit::obeys_clone_comparison::<T>(),
+        selected.len() > 0, crate::fit::occurrences(groups, selected, at, crate::fit::copied()),
+        forall|a: T, b: T| #[trigger] cloned(a, b) ==> crate::fit::must_agree(same)(a, b),
+    ensures crate::fit::admitted(groups, selected, crate::fit::must_agree(same)),
+{
+    assert forall|j: int| 0 <= j < at.len() implies 0 <= #[trigger] at[j] < groups.len()
+        && crate::fit::must_agree(same)(groups[at[j]], selected[j]) by {
+        assert(crate::fit::copied()(groups[at[j]], selected[j]));
+    }
+    assert(crate::fit::occurrences(groups, selected, at, crate::fit::must_agree(same)));
+}
+
+// Crossing payloads carry the judge's issue-specific evidence. Only
+// request positions influence the denial receipt. `same` is the equality of the groups, which must never tell a copy from
+// what it is a copy of.
+pub fn fit_replay<T: Clone, U, F: Fn(&T, &T) -> bool>(groups: &[T], failed: &[(usize, U)], same: F)
+    requires
+        forall|a: T, b: T| #[trigger] cloned(a, b) ==> crate::fit::must_agree(same)(a, b),
+        forall|a: &T, b: &T| #[trigger] call_requires(same, (a, b)),
 {
     let projected = crate::fit::project(groups, failed);
     if let Some(selected) = projected {
         proof {
-            let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(groups@, selected@, at)
+            let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(groups@, selected@, at, crate::fit::copied())
                 && forall|q: int| 0 <= q < groups.len() ==>
                     #[trigger] crate::fit::failed_at(failed@, failed@.len() as int, q) == at.contains(q);
-            assert(crate::fit::admitted(groups@, selected@));
+            copies_agree(groups@, selected@, at, same);
         }
-        let accepted = crate::fit::admits_denials(groups, &selected);
+        let accepted = crate::fit::admits_denials(groups, &selected, same);
         assert(accepted);
     } else {
         assert(failed.len() == 0 || exists|i: int| 0 <= i < failed.len()
@@ -469,9 +485,10 @@ pub fn a_guard_reanchored_at_the_reported_floor_is_retained(floor: u64, head_tim
 
 /// From admission to replay, starting with only the request's own keys.
 /// Each crossed key has its group in the receipt, and no other group enters it.
-pub fn fit_request<T: PartialEq + Clone, K: Ord>(items: &[T], keys: Vec<K>, crossed: &[&K])
+pub fn fit_request<T: Clone, K: Ord, F: Fn(&T, &T) -> bool>(items: &[T], keys: Vec<K>, crossed: &[&K], same: F)
     requires
-        T::obeys_eq_spec(), crate::fit::obeys_clone_comparison::<T>(),
+        forall|a: T, b: T| #[trigger] cloned(a, b) ==> crate::fit::must_agree(same)(a, b),
+        forall|a: &T, b: &T| #[trigger] call_requires(same, (a, b)),
         vstd::laws_cmp::obeys_cmp::<K>(), keys@.len() == items@.len(),
 {
     let ghost all = keys@;
@@ -486,24 +503,25 @@ pub fn fit_request<T: PartialEq + Clone, K: Ord>(items: &[T], keys: Vec<K>, cros
         return;
     };
     proof {
-        let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
+        let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at, crate::fit::copied())
             && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed@, q);
         assert forall|q: int| 0 <= q < items@.len() && #[trigger] crate::fit::crossed_at(all, crossed@, q) implies
-            exists|j: int| 0 <= j < selected@.len() && items@[q].eq_spec(&#[trigger] selected@[j]) by {
+            exists|j: int| 0 <= j < selected@.len() && cloned(items@[q], #[trigger] selected@[j]) by {
             assert(at.contains(q));
             let j = choose|j: int| 0 <= j < at.len() && at[j] == q;
-            assert(items@[at[j]].eq_spec(&selected@[j]));
+            assert(crate::fit::copied()(items@[at[j]], selected@[j]));
         }
         assert forall|j: int| #![trigger selected@[j]] 0 <= j < selected@.len() implies
             exists|q: int| 0 <= q < items@.len() && #[trigger] crate::fit::crossed_at(all, crossed@, q)
-                && items@[q].eq_spec(&selected@[j]) by {
+                && cloned(items@[q], selected@[j]) by {
             let q = at[j];
             assert(at.contains(q));
             assert(crate::fit::crossed_at(all, crossed@, q));
+            assert(crate::fit::copied()(items@[at[j]], selected@[j]));
         }
-        assert(crate::fit::admitted(items@, selected@));
+        copies_agree(items@, selected@, at, same);
     }
-    let accepted = crate::fit::admits_denials(items, &selected);
+    let accepted = crate::fit::admits_denials(items, &selected, same);
     assert(accepted);
 }
 
@@ -1103,11 +1121,11 @@ pub(crate) open spec fn overrun(ops: Seq<crate::debits::Op<usize>>, group: int, 
 
 /// The fit condition's receipt, from the submitted writes: a requested group is named exactly when some operation's writes overrun it.
 /// `groups` are the plan's keys and `exposures` their openings, which `first_crossing` derives from the stored rows.
-pub(crate) fn denied_writes<T: PartialEq + Clone, K: Ord>(
+pub(crate) fn denied_writes<T: Clone, K: Ord>(
     submitted: &Vec<Submitted>, groups: &Vec<K>, exposures: &Vec<i128>, items: &[T], keys: Vec<K>,
 )
     requires
-        T::obeys_eq_spec(), crate::fit::obeys_clone_comparison::<T>(), vstd::laws_cmp::obeys_cmp::<K>(),
+        vstd::laws_cmp::obeys_cmp::<K>(),
         keys@.len() == items@.len(), exposures@.len() == groups@.len(),
 {
     let ghost all = keys@;
@@ -1185,10 +1203,10 @@ pub(crate) fn denied_writes<T: PartialEq + Clone, K: Ord>(
     }
     let Some(selected) = crate::fit::denied(items, &index, crossed.as_slice()) else { return };
     // The receipt is the requested groups the writes overrun, in request order.
-    assert(exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
+    assert(exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at, crate::fit::copied())
         && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
             && rtdb_value::comparison::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int)) by {
-        let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
+        let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at, crate::fit::copied())
             && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed@, q);
         assert forall|q: int| 0 <= q < items@.len() implies #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
             && rtdb_value::comparison::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int) by {
