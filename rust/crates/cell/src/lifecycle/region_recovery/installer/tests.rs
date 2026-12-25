@@ -210,7 +210,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
         enrollment: records.reserve_import(&cell, &pool, db).await.unwrap(),
         source: SOURCE, version: 11, time: Timestamp(14), committed_birth_digest: first.binding.replacement_birth_digest,
         binding: [9; 32], access: None, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        audience_salt: rtdb_history::lineage::AudienceSalt::new([0x5c; 32]),
+        audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
     };
     let births = Register::new(records.store().clone(), ControlFamily::RegionImport.declaration());
     let key = BornReplacement::key(&births, "partner", REPLACEMENT).unwrap();

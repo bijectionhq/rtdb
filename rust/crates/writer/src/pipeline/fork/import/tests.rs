@@ -86,7 +86,7 @@ async fn image_objects(
         destroyed: Vec::new(),
         birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            audience_salt: rtdb_history::lineage::AudienceSalt::new([0x5c; 32]) },
+            audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
     }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
         locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,

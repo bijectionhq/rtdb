@@ -256,7 +256,7 @@ pub(in crate::lifecycle) mod tests {
             open_erases: open.map_or_else(|| exported.open_erases.clone(), Into::into),
             birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            audience_salt: rtdb_history::lineage::AudienceSalt::new([0x5c; 32]) },
+            audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
             founder: FounderBound::Declared(0),
             replaced: Default::default(),
             destroyed: Vec::new(),

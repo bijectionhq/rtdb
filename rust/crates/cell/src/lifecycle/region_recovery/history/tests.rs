@@ -81,7 +81,7 @@ async fn image_of(
         open_erases: b"open erases".to_vec().into(),
         units: Vec::new(),
         birth: ImageBirth { realm: realm("source"), class, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            audience_salt: rtdb_history::lineage::AudienceSalt::new([0x5c; 32]) },
+            audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
         founder: CERTIFIED_BOUND,
         replaced,
         destroyed,

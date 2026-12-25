@@ -188,8 +188,8 @@ pub struct PreparedFork {
     pub feed_key: Vec<u8>,
     /// What the child is born with. Attach later binds only an audience with this digest.
     pub admitted: rtdb_history::lineage::AdmittedTerms,
-    /// The salt under which the child's birth signs that digest.
-    pub salt: rtdb_history::lineage::AudienceSalt,
+    /// The seed of the salt under which the child's birth signs that digest.
+    pub seed: rtdb_history::lineage::AudienceSeed,
     /// The window the child was asked to keep. `None` keeps its parent's.
     pub window: Option<Duration>,
     pub expires_at: rtdb_store::register::Millis,
@@ -198,7 +198,7 @@ pub struct PreparedFork {
 
 impl PreparedFork {
     /// What the child's birth signs.
-    pub fn terms(&self) -> rtdb_history::lineage::BirthTerms { self.admitted.signed(self.salt) }
+    pub fn terms(&self) -> rtdb_history::lineage::BirthTerms { self.admitted.signed(self.seed.salt()) }
 }
 
 /// The recorded head that a restore is judged over.

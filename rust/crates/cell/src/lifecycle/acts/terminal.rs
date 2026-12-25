@@ -518,13 +518,13 @@ impl LifecycleActs {
             }
             Act::Birth { over, checked: LossChecked { after, source }, .. } => {
                 let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
-                let (terms, salt) = self.records.birth_terms(&self.cell, db).await?;
+                let (terms, seed) = self.records.birth_terms(&self.cell, db).await?;
                 let named = NamedRecord {
                     succeeds: Some(db),
                     succeeds_at: Some(over),
                     ordering,
                     birth_access: Some(self.inherited_tenant_access(db).await?),
-                    audience_salt: Some(salt),
+                    audience_seed: Some(seed),
                     ..NamedRecord::new(successor_name.as_str(), terms.statement)
                 };
                 let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again).await?;

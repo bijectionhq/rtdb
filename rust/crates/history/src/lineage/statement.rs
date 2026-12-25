@@ -7,7 +7,8 @@
 //!
 //! [`super::Audience::digest`] is the digest of the database's audience and its explicit ceilings. An audience is easy to
 //! guess, so the birth signs that digest under a salt ([`super::AudienceSalt`]): the signed birth alone lets nobody test a
-//! guess. The salt lies in the birth record, and a reply that opens the database tells it.
+//! guess. The salt follows from the seed ([`super::AudienceSeed`]) in the birth record, and a reply that opens the database
+//! tells it.
 
 #![allow(unexpected_cfgs)]
 
@@ -33,11 +34,17 @@ pub struct AudienceDigest([u8; 32]);
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct AdmittedDigest([u8; 32]);
 
-/// What hides the audience of a birth from a reader of the signed birth.
+/// What hides the audience of a birth from a reader of the signed birth. A reply that opens the database tells it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct AudienceSalt([u8; 32]);
+
+/// The secret of a birth record, from which the salt of its birth and the seeds of its forks follow. No reply tells it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct AudienceSeed([u8; 32]);
 
 /// What a birth is decided on: the creator's statement and whom the database admits. [`Self::signed`] is what it signs.
 #[derive(Clone, Copy)]
@@ -74,6 +81,10 @@ impl AdmittedDigest {
 }
 
 impl AudienceSalt {
+    pub closed spec fn view(&self) -> Seq<u8> { self.0@ }
+}
+
+impl AudienceSeed {
     pub closed spec fn view(&self) -> Seq<u8> { self.0@ }
 }
 
@@ -116,6 +127,15 @@ impl AudienceDigest {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AudienceSalt {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
+    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
+    pub fn bytes(self) -> [u8; 32] { self.0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AudienceSeed {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
     pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }
 

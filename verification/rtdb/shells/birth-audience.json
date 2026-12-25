@@ -17,8 +17,10 @@
         "the terms over an audience hold its digest": "AdmittedTerms\\s+\\{\\s+statement:\\s+self,\\s+audience:\\s+audience\\.digest\\(\\)\\s+\\}",
         "a birth signs the digest of its audience only under the salt": "pub\\s+fn\\s+signed\\(self,\\s+salt:\\s+AudienceSalt\\)\\s+->\\s+BirthTerms\\s+\\{\\s+BirthTerms\\s+\\{\\s+statement:\\s+self\\.statement,\\s+audience:\\s+self\\.audience\\.salted\\(salt\\)\\s+\\}\\s+\\}",
         "the salted digest hashes the salt and the digest": "AudienceDigest::new\\(layout::under_salt\\(SALTED,\\s+\\&salt\\.bytes\\(\\),\\s+\\&self\\.bytes\\(\\)\\)\\)",
-        "the salt of a fork follows from its parent's and the child": "Self::new\\(layout::under_salt\\(FORK_SALT,\\s+\\&self\\.bytes\\(\\),\\s+\\&child\\.0\\)\\)",
-        "no text tells a salt": "f\\.write_str\\(\"AudienceSalt\\(\\.\\.\\)\"\\)"
+        "the seed of a fork follows from its parent's and the child": "Self::new\\(layout::under_salt\\(FORK_SEED,\\s+\\&self\\.bytes\\(\\),\\s+\\&child\\.0\\)\\)",
+        "the told salt follows from the seed and is not the seed": "pub\\s+fn\\s+salt\\(self\\)\\s+->\\s+AudienceSalt\\s+\\{\\s+AudienceSalt::new\\(layout::under_salt\\(SALT,\\s+&self\\.bytes\\(\\),\\s+&\\[\\]\\)\\)\\s+\\}",
+        "no text tells a salt": "f\\.write_str\\(\"AudienceSalt\\(\\.\\.\\)\"\\)",
+        "no text tells a seed": "f\\.write_str\\(\"AudienceSeed\\(\\.\\.\\)\"\\)"
       }
     },
     {
@@ -26,7 +28,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a birth record signs the access it stores, or the digest a prepared fork was sent, under its salt": "Some\\(audience\\)\\s+=>\\s+AdmittedTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\};\\s+Ok\\(admitted\\.signed\\(self\\.salt\\(db\\)\\?\\)\\)"
+        "a birth record signs the access it stores, or the digest a prepared fork was sent, under its salt": "Some\\(audience\\)\\s+=>\\s+AdmittedTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\};\\s+Ok\\(admitted\\.signed\\(self\\.seed\\(db\\)\\?\\.salt\\(\\)\\)\\)"
       }
     },
     {
@@ -43,7 +45,7 @@
       ],
       "require": {
         "a birth signs the terms of the record that is written": "self\\.heads\\.birth\\(db,\\s+plan,\\s+named\\.terms\\(db\\)\\?,\\s+admission\\)\\.await\\?;",
-        "a create signs under a salt that stands before the birth": "audience_salt:\\s+Some\\(match\\s+reserved\\s+\\{\\s+Some\\(salt\\)\\s+=>\\s+salt,\\s+None\\s+=>\\s+founder\\.birth_salt\\(\\)\\?\\s+\\}\\),"
+        "a create signs under a seed that stands before the birth": "audience_seed:\\s+Some\\(match\\s+reserved\\s+\\{\\s+Some\\(seed\\)\\s+=>\\s+seed,\\s+None\\s+=>\\s+founder\\.birth_seed\\(\\)\\?\\s+\\}\\),"
       }
     },
     {
@@ -51,7 +53,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/history.rs"
       ],
       "require": {
-        "a regional replacement signs the access its record keeps, under the salt of its source": "self\\.statement\\.over\\(TenantAccess::stored\\(self\\.access\\.as_ref\\(\\)\\),\\s+self\\.audience_salt\\)"
+        "a regional replacement signs the access its record keeps, under the salt of its source": "self\\.statement\\.over\\(TenantAccess::stored\\(self\\.access\\.as_ref\\(\\)\\),\\s+self\\.audience_seed\\.salt\\(\\)\\)"
       }
     },
     {

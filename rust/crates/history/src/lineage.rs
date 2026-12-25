@@ -23,7 +23,7 @@ pub use birth::{Birth, DatabaseClass, FilterDigest, ForkOrigin, ForkPoint, Forke
 pub use fork_genesis::{ForkCatalog, ForkGenesis};
 pub use imported::Imported;
 pub use audience::Audience;
-pub use statement::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, BirthStatement, BirthTerms};
+pub use statement::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
 use crate::fork_filter::ForkFilter;
 use fork_pins::PinnedRoot;
 use fork_wire::{ForkCatalogRecord, ForkFilterOpeningRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};

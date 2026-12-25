@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use rtdb_blob::{Dated, ObjectKey, Observed};
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
-use rtdb_history::lineage::{AudienceSalt, BirthStatement, BirthTerms, ForkPoint};
+use rtdb_history::lineage::{AudienceSeed, BirthStatement, BirthTerms, ForkPoint};
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore,
     cell::{
@@ -121,8 +121,8 @@ pub struct PartnerBirth {
     pub access: Option<TenantAccess>,
     /// What the source's birth states, and so the replacement's.
     pub statement: BirthStatement,
-    /// The salt under which both sign their audience.
-    pub audience_salt: AudienceSalt,
+    /// The seed of the salt under which both sign their audience.
+    pub audience_seed: AudienceSeed,
     /// The inherited fork family's founder and the stale-work bound the checked image certified for it.
     pub founder: Uuid,
     pub founder_bound: PartnerFounder,
@@ -228,7 +228,7 @@ impl ReplacementPlane {
             database_certificate_digest: binding.certificate_digest,
             access,
             statement: image.birth().statement,
-            audience_salt: image.birth().audience_salt,
+            audience_seed: image.birth().audience_seed,
             founder: lineage.founder(),
             founder_bound: image.base().founder.into(),
             destroyed: image.base().destroyed.clone(),

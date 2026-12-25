@@ -86,6 +86,8 @@
     "proof::statement::AudienceDigest::bytes": "rust/crates/history/src/lineage/statement.rs",
     "proof::statement::AudienceSalt::new": "rust/crates/history/src/lineage/statement.rs",
     "proof::statement::AudienceSalt::bytes": "rust/crates/history/src/lineage/statement.rs",
+    "proof::statement::AudienceSeed::new": "rust/crates/history/src/lineage/statement.rs",
+    "proof::statement::AudienceSeed::bytes": "rust/crates/history/src/lineage/statement.rs",
     "proof::statement::AdmittedDigest::new": "rust/crates/history/src/lineage/statement.rs",
     "proof::statement::AdmittedDigest::bytes": "rust/crates/history/src/lineage/statement.rs",
     "proof::statement::AdmittedDigest::admits": "rust/crates/history/src/lineage/statement.rs",

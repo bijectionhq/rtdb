@@ -74,22 +74,22 @@ pub struct BornReplacement {
     pub access: Option<TenantAccess>,
     /// What the source's birth states. The replacement's birth record keeps it.
     pub statement: rtdb_history::lineage::BirthStatement,
-    /// The salt under which the source's birth signs its audience, and the replacement's too.
-    pub audience_salt: rtdb_history::lineage::AudienceSalt,
+    /// The seed of the salt under which the source's birth signs its audience, and the replacement's too.
+    pub audience_seed: rtdb_history::lineage::AudienceSeed,
 }
 
 impl BornReplacement {
     /// What the replacement's birth signs: the source's statement, and the digest of the source's audience as this Cell
     /// names it.
     pub(super) fn terms(&self) -> rtdb_history::lineage::BirthTerms {
-        self.statement.over(TenantAccess::stored(self.access.as_ref()), self.audience_salt)
+        self.statement.over(TenantAccess::stored(self.access.as_ref()), self.audience_seed.salt())
     }
 
     pub(super) fn named(&self, replacement: Uuid) -> NamedRecord {
         NamedRecord {
             feed_key: replacement.as_bytes().to_vec(),
             class: DatabaseClass::Data, birth_access: self.access.clone(), succeeds: Some(Db(self.source)),
-            audience_salt: Some(self.audience_salt),
+            audience_seed: Some(self.audience_seed),
             ..NamedRecord::at_birth(None, Some(self.statement))
         }
     }
@@ -196,7 +196,7 @@ impl ReplacementHistory for ImportedHistory {
             source: born.source, version: born.version, time: born.time,
             committed_birth_digest: born.committed_birth_digest, binding: born.binding, access: born.access,
             statement: born.statement,
-            audience_salt: born.audience_salt,
+            audience_seed: born.audience_seed,
         };
         let key = self.birth_key(intent.replacement)?;
         if let Some(held) = self.births.read(&key).await? {

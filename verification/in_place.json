@@ -2539,6 +2539,8 @@
         "rtdb_history::lineage::statement::AudienceDigest::new": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::AudienceSalt::bytes": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::AudienceSalt::new": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AudienceSeed::bytes": "rust/crates/history/src/lineage/statement.rs",
+        "rtdb_history::lineage::statement::AudienceSeed::new": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::BirthStatement::bytes": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::BirthStatement::new": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::unfit_import": "rust/crates/history/src/lineage.rs",

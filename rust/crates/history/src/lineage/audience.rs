@@ -6,8 +6,9 @@
 //! birth is signed before Attach binds the audience, and Attach refuses an audience with another digest.
 //!
 //! A member is often no more than an issuer and a subject, so a digest without a salt would confirm a guess. The signed birth
-//! lies in the head register and is handed on as evidence. The salt lies in the birth record. A fork gets one that is derived
-//! from its parent's, so a fork for another audience tells its members nothing that helps with the parent's.
+//! lies in the head register and is handed on as evidence. The salt follows from a secret seed in the birth
+//! record, and the seed of a fork from that of its parent. Whoever opens a database hears its salt and never a seed, and finds
+//! neither the seed nor the salt of a parent or a fork from it.
 //!
 //! [`layout`] states the bytes that are hashed. Identities are distinct and ordered by kind and then by their fields, each
 //! compared as bytes, and ceilings follow the order of their identities, so one audience has one digest.
@@ -19,11 +20,12 @@ use rtdb_domain::tenant::{ExplicitCeilings, TenantSelector, TenantSelectors};
 use rtdb_value::coord::DatabaseId;
 
 use layout::{Admits, Ceiling};
-use super::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, BirthStatement, BirthTerms};
+use super::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
 
 const DOMAIN: &[u8] = b"rtdb-birth-audience-v1\0";
 const SALTED: &[u8] = b"rtdb-birth-audience-salted-v1\0";
-const FORK_SALT: &[u8] = b"rtdb-birth-audience-fork-salt-v1\0";
+const SALT: &[u8] = b"rtdb-birth-audience-salt-v1\0";
+const FORK_SEED: &[u8] = b"rtdb-birth-audience-fork-seed-v1\0";
 
 /// Whom a database admits, as its birth or its first publication decided it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,16 +57,24 @@ impl AdmittedDigest {
     }
 }
 
-impl AudienceSalt {
-    /// The salt of the fork `child` of a database with this one. Nobody finds this one from it.
+impl AudienceSeed {
+    /// The salt of the birth whose record has this seed.
+    pub fn salt(self) -> AudienceSalt { AudienceSalt::new(layout::under_salt(SALT, &self.bytes(), &[])) }
+
+    /// The seed of the fork `child` of a database with this one.
     pub fn of_fork(self, child: DatabaseId) -> Self {
-        Self::new(layout::under_salt(FORK_SALT, &self.bytes(), &child.0))
+        Self::new(layout::under_salt(FORK_SEED, &self.bytes(), &child.0))
     }
 }
 
 /// No log and no error tells a salt.
 impl std::fmt::Debug for AudienceSalt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("AudienceSalt(..)") }
+}
+
+/// No log and no error tells a seed.
+impl std::fmt::Debug for AudienceSeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("AudienceSeed(..)") }
 }
 
 impl AdmittedTerms {
@@ -136,9 +146,21 @@ mod tests {
         assert_eq!(signed.audience.bytes(), expected);
         assert!(signed.admits(Audience::Open.digest(), salt));
         assert!(!signed.admits(Audience::Open.digest(), other) && !signed.admits(Audience::Closed.digest(), salt));
-        let child = salt.of_fork(DatabaseId([9; 16]));
-        assert!(child != salt && child == salt.of_fork(DatabaseId([9; 16])) && child != salt.of_fork(DatabaseId([10; 16])));
         assert_eq!(format!("{salt:?}"), "AudienceSalt(..)");
+    }
+
+    #[test]
+    fn the_salt_that_is_told_leads_to_no_other_database() {
+        let hash = |parts: &[&[u8]]| -> [u8; 32] { Sha256::digest(parts.concat()).into() };
+        let (seed, id) = (AudienceSeed::new([7; 32]), DatabaseId([9; 16]));
+        let child = seed.of_fork(id);
+        assert_eq!(seed.salt().bytes(), hash(&[b"rtdb-birth-audience-salt-v1\0", &[7; 32]]));
+        assert_eq!(child.bytes(), hash(&[b"rtdb-birth-audience-fork-seed-v1\0", &[7; 32], &[9; 16]]));
+        assert!(child == seed.of_fork(id) && child != seed.of_fork(DatabaseId([10; 16])) && child.salt() != seed.salt());
+        // What a member of the parent can compute from the salt that it heard.
+        let from_told = AudienceSeed::new(seed.salt().bytes()).of_fork(id);
+        assert!(from_told != child && from_told.salt() != child.salt());
+        assert_eq!(format!("{seed:?}"), "AudienceSeed(..)");
     }
 
     #[test]

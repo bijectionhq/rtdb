@@ -785,8 +785,8 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
         prepared.unwrap();
         let born = records.named(&cell, child).await.unwrap().unwrap().value;
         assert_eq!((born.statement, born.prepared_audience), (Some(statement.unwrap_or(stated(0x5a))), Some(signed)), "case {at}");
-        let of_parent = records.named(&cell, parent).await.unwrap().unwrap().value.audience_salt.unwrap();
-        assert_eq!(born.audience_salt, Some(of_parent.of_fork(child.0.into())), "the salt of a fork follows from its parent's");
+        let of_parent = records.named(&cell, parent).await.unwrap().unwrap().value.audience_seed.unwrap();
+        assert_eq!(born.audience_seed, Some(of_parent.of_fork(child.0.into())), "the seed of a fork follows from its parent's");
         let order = ReceiptKey { key: format!("attach-{at}"), ..reservation.clone() };
         let attached = desk.admit(&caller, &order, 1_010, LifecycleRequest::Attach {
             child, name: None, pool: pool.clone(), placement: pool.clone(), reservation_receipt: reservation,

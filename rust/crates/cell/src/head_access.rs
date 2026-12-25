@@ -772,7 +772,7 @@ impl HeadAccess {
         let binding = self.registers.control_records().binding(&self.cell, db).await?.ok_or_else(|| Anomaly::from_code(
             rtdb_cell_records::errors::CLASS_UNRECORDED, format!("{db} has no birth record"),
         ))?;
-        let terms = binding.terms(db)?.signed(binding.birth.salt(db)?);
+        let terms = binding.terms(db)?.signed(binding.birth.seed(db)?.salt());
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let birth = match &log.scoped_heads {
             Some(heads) => heads.birth(&log.db).await.map_err(keeper_refusal)?,

@@ -9,7 +9,7 @@
 use crate::standing::ReceiptKey;
 use logkeeper_contract::effects::Monotonic;
 use rtdb_database::attached::TenantAccess;
-use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSalt, BirthStatement, BirthTerms, DatabaseClass};
+use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, DatabaseClass};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
@@ -371,11 +371,11 @@ pub struct NamedRecord {
     /// What the database's signed birth states, fixed at birth. `None` only for an id discarded before any birth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statement: Option<BirthStatement>,
-    /// The salt under which the birth signs its audience, fixed with the statement. A fork has one that is derived from its
+    /// The seed of the salt under which the birth signs its audience ([`AudienceSeed::salt`]), fixed with the statement. A fork has one that is derived from its
     /// parent's. A successor of a loss and a regional replacement keep the one of their source. A create takes the one of its
     /// founder entry, or of this record where it reserved the id before that entry stood.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub audience_salt: Option<AudienceSalt>,
+    pub audience_seed: Option<AudienceSeed>,
     /// The digest of the audience that a reserved fork was prepared for. Attach binds only an audience with this digest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prepared_audience: Option<AdmittedDigest>,
@@ -410,7 +410,7 @@ impl NamedRecord {
             feed_key: Vec::new(),
             class: DatabaseClass::Data,
             statement,
-            audience_salt: None,
+            audience_seed: None,
             prepared_audience: None,
             provisioned: None,
             birth_access: None,
@@ -421,7 +421,7 @@ impl NamedRecord {
         }
     }
 
-    /// What the birth of `db` signs: the statement of this record, and the digest of the access it stores under its salt.
+    /// What the birth of `db` signs: the statement of this record, and the digest of the access it stores under the salt of its seed.
     /// A prepared fork stores no access yet, and signs the digest its caller sent.
     pub fn terms(&self, db: Db) -> Result<BirthTerms> {
         let statement = self.statement.ok_or_else(|| unrecorded_statement(db))?;
@@ -429,11 +429,11 @@ impl NamedRecord {
             Some(audience) => AdmittedTerms { statement, audience },
             None => statement.admitting(TenantAccess::stored(self.birth_access.as_ref())),
         };
-        Ok(admitted.signed(self.salt(db)?))
+        Ok(admitted.signed(self.seed(db)?.salt()))
     }
 
-    pub fn salt(&self, db: Db) -> Result<AudienceSalt> {
-        self.audience_salt.ok_or_else(|| unrecorded_statement(db))
+    pub fn seed(&self, db: Db) -> Result<AudienceSeed> {
+        self.audience_seed.ok_or_else(|| unrecorded_statement(db))
     }
 
     pub fn inherits_founder(&self) -> bool {
@@ -449,7 +449,7 @@ pub struct DatabaseBinding {
 
 impl DatabaseBinding {
     /// What the database's signed birth binds: its statement and the digest of the audience it is served to, which the birth
-    /// signs under [`NamedRecord::salt`].
+    /// signs under the salt of [`NamedRecord::seed`].
     /// A reserved fork is served to no one until Attach, so before then this is not what its birth signed.
     pub fn terms(&self, db: Db) -> Result<AdmittedTerms> {
         Ok(self.birth.statement.ok_or_else(|| unrecorded_statement(db))?.admitting(self.access.audience()))
@@ -753,10 +753,10 @@ fn held_by_import(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is held for an import from a lost region; create under another id"))
 }
 
-fn drawn_salt() -> AudienceSalt {
-    let mut salt = [0; 32];
-    rtdb_effects::entropy::fill_random_bytes(&mut salt);
-    AudienceSalt::new(salt)
+fn drawn_seed() -> AudienceSeed {
+    let mut seed = [0; 32];
+    rtdb_effects::entropy::fill_random_bytes(&mut seed);
+    AudienceSeed::new(seed)
 }
 
 fn unrecorded_statement(db: Db) -> Anomaly {
@@ -998,10 +998,10 @@ impl ControlRecords {
             .ok_or_else(|| unrecorded_class(db))
     }
 
-    /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]) and its salt. A birth derived from `db` may repeat the terms.
-    pub async fn birth_terms(&self, cell: &Cell, db: Db) -> Result<(AdmittedTerms, AudienceSalt)> {
+    /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]) and its seed. A birth derived from `db` may repeat the terms.
+    pub async fn birth_terms(&self, cell: &Cell, db: Db) -> Result<(AdmittedTerms, AudienceSeed)> {
         let binding = self.binding(cell, db).await?.ok_or_else(|| unrecorded_class(db))?;
-        Ok((binding.terms(db)?, binding.birth.salt(db)?))
+        Ok((binding.terms(db)?, binding.birth.seed(db)?))
     }
 
     /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
@@ -1109,8 +1109,8 @@ impl ControlRecords {
         if record.feed_key.is_empty() {
             record.feed_key = db.0.as_bytes().to_vec();
         }
-        // A record that reserves an id comes before every other thing of the birth, and draws the salt.
-        if record.statement.is_some() && record.audience_salt.is_none() { record.audience_salt = Some(drawn_salt()); }
+        // A record that reserves an id comes before every other thing of the birth, and draws the seed.
+        if record.statement.is_some() && record.audience_seed.is_none() { record.audience_seed = Some(drawn_seed()); }
         if record.feed_key.len() > rtdb_log::feed_key::MAX_FEED_KEY {
             return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
         }
@@ -1126,10 +1126,12 @@ impl ControlRecords {
     /// Forgets the birth record of `db` that was read at `read`, and then its declared loss. `false`: another record stands
     /// there by now, and nothing was forgotten. Without a `read` no record is touched, also not one that was written since.
     pub async fn forget_named_at(&self, cell: &Cell, db: Db, read: Option<&Tag>) -> Result<bool> {
-        if let Some(read) = read
-            && self.name_bindings().delete_tagged(&self.named_key(cell, db)?, read).await? == rtdb_blob::DeleteOutcome::Conflict
-        {
-            return Ok(false);
+        if let Some(read) = read {
+            // The seed goes before the record that a repeat finds it by. A birth that reserved the id since has its own.
+            self.forget_birth_seed(cell, db).await?;
+            if self.name_bindings().delete_tagged(&self.named_key(cell, db)?, read).await? == rtdb_blob::DeleteOutcome::Conflict {
+                return Ok(false);
+            }
         }
         self.declared_losses().delete(&self.declared_loss_key(cell, db)?).await?;
         Ok(true)

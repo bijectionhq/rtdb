@@ -585,7 +585,7 @@ impl BoundHeads {
         let (admitted, scope) = self.admitted_scope(database).await?;
         let (binding, birth) = self.heads.access.signed_binding(&scope.pool, admitted).await.map_err(|error| refusal(&error))?;
         let birth = birth.as_ref().map(crate::protocol::seal_evidence::birth_evidence).transpose().map_err(|error| refusal(&error))?;
-        let audience_salt = birth.as_ref().and(binding.birth.audience_salt).map(|salt| Bytes::copy_from_slice(&salt.bytes()));
+        let audience_salt = birth.as_ref().and(binding.birth.audience_seed).map(|seed| Bytes::copy_from_slice(&seed.salt().bytes()));
         Ok(OpenedScope { scope, class: class_wire(binding.birth.class), birth, audience_salt })
     }
 

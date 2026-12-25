@@ -509,12 +509,13 @@ impl LifecycleApi {
                                 return Err(Reason::Forbidden(Empty {}).into());
                             }
                             let terms = forked.map(|born| born.terms());
-                            // The birth record is written after the birth. Until then the salt follows from the parent's. Without
+                            // The birth record is written after the birth. Until then its seed follows from the parent's. Without
                             // either no audience can be compared, and the order itself says whether the birth is its own.
-                            let salt = match self.birth_salt(child).await.map_err(|e| refusal(&e))? {
-                                Some(salt) => Some(salt),
-                                None => self.birth_salt(parent_db).await.map_err(|e| refusal(&e))?.map(|salt| salt.of_fork(child.0.into())),
+                            let seed = match self.birth_seed(child).await.map_err(|e| refusal(&e))? {
+                                Some(seed) => Some(seed),
+                                None => self.birth_seed(parent_db).await.map_err(|e| refusal(&e))?.map(|seed| seed.of_fork(child.0.into())),
                             };
+                            let salt = seed.map(rtdb_history::lineage::AudienceSeed::salt);
                             if req.audience.is_some() && salt.is_none() { return Err(unavailable().into()); }
                             if req.statement.is_some_and(|sent| terms.is_none_or(|signed| signed.statement != sent))
                                 || req.audience.zip(salt).is_some_and(|(sent, salt)| terms.is_none_or(|signed| !signed.admits(sent, salt)))
@@ -733,16 +734,16 @@ impl LifecycleApi {
         }
     }
 
-    /// The salt that the birth record of `db` holds.
-    async fn birth_salt(&self, db: Db) -> Result<Option<rtdb_history::lineage::AudienceSalt>> {
-        Ok(self.desk.records().named(self.desk.cell(), db).await?.and_then(|named| named.value.audience_salt))
+    /// The seed that the birth record of `db` holds. It never leaves this node.
+    async fn birth_seed(&self, db: Db) -> Result<Option<rtdb_history::lineage::AudienceSeed>> {
+        Ok(self.desk.records().named(self.desk.cell(), db).await?.and_then(|named| named.value.audience_seed))
     }
 
     /// The salt for the receipt of an order that is decided. The receipt is told also where the salt cannot be read. It then
     /// has none, and `ServingScope` tells it.
     async fn receipt_salt(&self, db: Db) -> Option<Bytes> {
-        match self.birth_salt(db).await {
-            Ok(salt) => salt.map(salt_wire),
+        match self.birth_seed(db).await {
+            Ok(seed) => seed.map(|seed| salt_wire(seed.salt())),
             Err(error) => {
                 tracing::warn!(database = %db, code = %error.code.name, "the receipt of a birth is told without the salt of its audience");
                 None

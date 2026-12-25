@@ -220,6 +220,7 @@ message Created {
   // forked for Attach.
   BirthEvidence birth = 4;
   // As ServingScopeReply.audience_salt. Absent without a birth, and where RTDB could not read it for this answer.
+  // The audience of a birth without its salt is not checked: ask ServingScope before you rely on it.
   optional bytes audience_salt = 5;
 }
 
@@ -357,7 +358,7 @@ message ForkRequest {
   // A fork for the parent's audience is refused with another statement, and one for another audience without a statement.
   optional bytes statement = 17;
   // The 32-byte digest of the audience and explicit ceilings that Attach will bind. The child's birth signs it under a
-  // salt that RTDB derives from the parent's (Forked.audience_salt). The caller sends the digest without a salt.
+  // salt of its own (Forked.audience_salt). The caller sends the digest without a salt.
   // Attach refuses an audience with another digest. An inheriting Attach keeps the
   // parent's ceilings for the identities it names, and the digest covers those.
   // rust/crates/history/src/lineage/audience.rs defines the digest.
@@ -420,6 +421,7 @@ message Forked {
   // The signed birth header carries the salted filter digest for a filtered fork.
   ForkBirthEvidence birth = 7;
   // As ServingScopeReply.audience_salt. Absent where RTDB could not read it for this answer.
+  // The audience of a birth without its salt is not checked: ask ServingScope before you rely on it.
   optional bytes audience_salt = 8;
 }
 

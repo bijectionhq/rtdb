@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{settlement::entry_settles, standing::ReceiptKey};
-use rtdb_history::lineage::AudienceSalt;
+use rtdb_history::lineage::AudienceSeed;
 use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -152,10 +152,11 @@ struct FounderRegister {
     /// it answers only then ([`ControlRecords::settle_founder`]).
     settled: bool,
     receipt_pool: Pool,
-    /// The salt under which the birth signs its audience. This entry is created once and before the birth, so every attempt
-    /// at one birth signs the same bytes. Absent at an inherited entry: an imported database keeps the salt of its source.
+    /// The seed of the birth's salt. This entry is created once and before the birth, so every attempt
+    /// at one birth signs the same bytes. Absent at an inherited entry, whose database keeps the seed of its source, and after
+    /// the disposal ([`ControlRecords::forget_birth_seed`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    birth_salt: Option<AudienceSalt>,
+    birth_seed: Option<AudienceSeed>,
     decisions: Vec<FounderDecision>,
 }
 
@@ -211,13 +212,14 @@ impl FounderDecision {
 pub struct OpenedFounder {
     authority: FounderAuthority,
     pool: Pool,
-    birth_salt: Option<AudienceSalt>,
+    birth_seed: Option<AudienceSeed>,
 }
 
 impl OpenedFounder {
-    /// The salt that this entry drew for the birth.
-    pub fn birth_salt(&self) -> Result<AudienceSalt> {
-        self.birth_salt.ok_or_else(|| integrity("The founder entry drew no salt for a birth"))
+    /// The seed that this entry drew for the birth. It goes with the disposal, so without it nothing is born any more.
+    pub fn birth_seed(&self) -> Result<AudienceSeed> {
+        self.birth_seed.ok_or_else(|| Anomaly::from_code(
+            crate::errors::PLANNED_ENDED, "The founder entry has no seed for a birth: its database is disposed of"))
     }
 
     pub fn require_birth(&self, cell: &Cell, db: Db, pool: &Pool) -> Result<()> {
@@ -367,7 +369,7 @@ impl ControlRecords {
             authority: SignedFounder::sign(&value, trust.current()?, control)?,
             settled: false,
             receipt_pool: pool.clone(),
-            birth_salt: Some(super::drawn_salt()),
+            birth_seed: Some(super::drawn_seed()),
             decisions: Vec::new(),
         };
         if let CasOutcome::Conflict = register.create(&key, &fresh).await? {
@@ -433,7 +435,7 @@ impl ControlRecords {
                     authority: SignedFounder::sign(&value, trust.current()?, control)?,
                     settled: false,
                     receipt_pool: pool.clone(),
-                    birth_salt: None,
+                    birth_seed: None,
                     decisions: Vec::new(),
                 };
                 if let CasOutcome::Applied(_) = register.create(&key, &fresh).await? {
@@ -497,7 +499,22 @@ impl ControlRecords {
         if &record.receipt_pool != pool {
             return Err(integrity("The founder authority belongs to a different commissioning pool"));
         }
-        Ok(OpenedFounder { authority: opened, pool: pool.clone(), birth_salt: record.birth_salt })
+        Ok(OpenedFounder { authority: opened, pool: pool.clone(), birth_seed: record.birth_seed })
+    }
+
+    /// Takes the seed of the birth off the founder entry of the disposed `db`. The entry itself stays, because the forks and
+    /// successors of `db` read its bound. The head keeps the signed birth, and without the seed nobody can test a guess of the
+    /// audience with it. A `db` that founds no family has no entry.
+    pub(super) async fn forget_birth_seed(&self, cell: &Cell, db: Db) -> Result<()> {
+        let register = self.founders();
+        let key = register.key(cell.as_str(), &[&db.to_string()])?;
+        for _ in 0..DEFAULT_CAS_BUDGET {
+            let Some(record) = register.read(&key).await.map_err(register_error)? else { return Ok(()) };
+            if record.value.birth_seed.is_none() { return Ok(()); }
+            let next = FounderRegister { birth_seed: None, ..record.value };
+            if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? { return Ok(()); }
+        }
+        Err(unavailable("Unable to take the seed off the founder entry"))
     }
 
     /// Reads the current declaration of the founder named by a member's immutable birth record.
@@ -861,6 +878,30 @@ mod tests {
             records.create_founder_authority(&cell, founder, &pool, initial, &identity).await.unwrap();
             assert_eq!(read(successor).await.unwrap(), raised);
             assert_eq!(raised.stale_work_bound(), StaleWorkBound::Declared(10));
+        });
+    }
+
+    #[test]
+    fn a_disposal_takes_the_seed_of_the_birth_and_leaves_the_founder_bound() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let (opened, _) = MemoryBlobStore::new("founder-seed").open_with_retirement(&StorageRoot::root()).unwrap();
+        let records = ControlRecords::new(opened.registers);
+        effects.block_on(async {
+            let identity = control_identity(&effects).await;
+            let (cell, pool, db) = (Cell::new("c1"), Pool::new("commissioning"), Db(Uuid::from_u128(5)));
+            let bound = StaleWorkBound::Declared(5);
+            records.create_founder_authority(&cell, db, &pool, bound, &identity).await.unwrap();
+            let seed = records.open_founder_birth(&cell, db, &pool).await.unwrap().birth_seed().unwrap();
+            records.create_founder_authority(&cell, db, &pool, bound, &identity).await.unwrap();
+            assert_eq!(records.open_founder_birth(&cell, db, &pool).await.unwrap().birth_seed().unwrap(), seed, "a repeat draws no other");
+
+            let mut birth = crate::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+            birth.audience_seed = Some(seed);
+            records.create_named(&cell, db, &birth).await.unwrap();
+            let read = records.named(&cell, db).await.unwrap().unwrap().tag;
+            assert!(records.forget_named_at(&cell, db, Some(&read)).await.unwrap());
+            assert_eq!(records.open_founder_birth(&cell, db, &pool).await.unwrap().birth_seed().unwrap_err().code, crate::errors::PLANNED_ENDED);
+            assert_eq!(records.founder_authority(&cell, db).await.unwrap().stale_work_bound(), bound);
         });
     }
 

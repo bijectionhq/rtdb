@@ -38,7 +38,7 @@ pub(super) fn birth_conflict(db: Db) -> Anomaly {
 fn same_birth(bound: &NamedRecord, named: &NamedRecord) -> bool {
     bound.name == named.name && bound.class == named.class && bound.fork_source == named.fork_source
         && bound.birth_access == named.birth_access && bound.statement == named.statement
-        && bound.audience_salt == named.audience_salt
+        && bound.audience_seed == named.audience_seed
         && bound.succeeds == named.succeeds && bound.succeeds_at == named.succeeds_at
 }
 
@@ -350,10 +350,10 @@ impl LifecycleActs {
         let Created { window, class, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
         // A reserved id has its record before its founder entry, and every other one gets its record after the birth. Neither
-        // salt changes, so each attempt signs the same bytes.
-        let reserved = self.records.named(&self.cell, db).await?.and_then(|record| record.value.audience_salt);
+        // seed changes, so each attempt signs the same bytes.
+        let reserved = self.records.named(&self.cell, db).await?.and_then(|record| record.value.audience_seed);
         let named = NamedRecord {
-            class, birth_access: Some(access), audience_salt: Some(match reserved { Some(salt) => salt, None => founder.birth_salt()? }),
+            class, birth_access: Some(access), audience_seed: Some(match reserved { Some(seed) => seed, None => founder.birth_seed()? }),
             ..NamedRecord::new(name.as_str(), statement)
         };
         let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep }, named, claim).await?;
@@ -406,14 +406,14 @@ impl LifecycleActs {
         }
         let source = self.records.require_rebuildable(&self.cell, parent).await?;
         // The child takes its parent's whole audience, so it keeps its parent's statement.
-        let (terms, salt) = self.records.birth_terms(&self.cell, parent).await?;
+        let (terms, seed) = self.records.birth_terms(&self.cell, parent).await?;
         let named = NamedRecord {
             birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
                 parent,
                 cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
             }),
-            audience_salt: Some(salt.of_fork(child.0.into())),
+            audience_seed: Some(seed.of_fork(child.0.into())),
             ..NamedRecord::new(name.as_str(), terms.statement)
         };
         let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep, kept_by };
@@ -476,15 +476,15 @@ impl LifecycleActs {
         }
     }
 
-    /// What the fork `child` of `parent` is born with, and the salt under which its birth signs that.
+    /// What the fork `child` of `parent` is born with, and the seed of the salt under which its birth signs that.
     pub(super) async fn fork_terms(
         &self, parent: Db, child: Db, statement: Option<BirthStatement>, audience: Option<rtdb_history::lineage::AdmittedDigest>,
-    ) -> Result<(rtdb_history::lineage::AdmittedTerms, rtdb_history::lineage::AudienceSalt)> {
-        let (terms, salt) = self.records.birth_terms(&self.cell, parent).await?;
+    ) -> Result<(rtdb_history::lineage::AdmittedTerms, rtdb_history::lineage::AudienceSeed)> {
+        let (terms, seed) = self.records.birth_terms(&self.cell, parent).await?;
         let admitted = terms.fork(statement, audience)
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_STATEMENT,
                 "A fork for its source's audience keeps its birth statement, and one for another audience sends its own"))?;
-        Ok((admitted, salt.of_fork(child.0.into())))
+        Ok((admitted, seed.of_fork(child.0.into())))
     }
 
     /// The answer to a fork of `parent` as `child` that `refused` ended. It is
@@ -562,14 +562,14 @@ impl LifecycleActs {
         let parent = fork.parent;
         let cut = fork.cut;
         let expected_feed_key = rtdb_log::feed_key::at_birth(&fork.feed_key, child.0);
-        let (admitted, salt) = (fork.admitted, fork.salt);
+        let (admitted, seed) = (fork.admitted, fork.seed);
         let born = self.heads.prepare_fork(child, source, fork).await?;
         let named = NamedRecord {
             feed_key: expected_feed_key.clone(),
             fork_source: Some(ForkSource { parent, cut }),
             fork_reservation_pool: Some(self.pool.clone()),
             prepared_audience: Some(admitted.audience),
-            audience_salt: Some(salt),
+            audience_seed: Some(seed),
             ..NamedRecord::at_birth(None, Some(admitted.statement))
         };
         match self.records.create_named(&self.cell, child, &named).await? {
@@ -580,7 +580,7 @@ impl LifecycleActs {
                     bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
                         || bound.fork_reservation_pool != named.fork_reservation_pool
                         || bound.statement != named.statement || bound.prepared_audience != named.prepared_audience
-                        || bound.audience_salt != named.audience_salt
+                        || bound.audience_seed != named.audience_seed
                 }) {
                     return Err(birth_conflict(child));
                 }
