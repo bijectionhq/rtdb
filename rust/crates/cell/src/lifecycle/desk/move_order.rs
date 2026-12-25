@@ -335,6 +335,25 @@ impl<F> CarryRun<F> {
                 ==> leads::<CarryAct, CarryTold<R, F>, CarryEnd<R, F>, CarryRun<F>>(out, self.judge),
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             carry_kind(out) == carry_next(self.stage.at(), self.stage.heard(told), self.judge),
+            told matches CarryTold::Fenced(cut) ==> self.stage is Fencing
+                ==> out == Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(
+                CarryAct::Adopt, CarryRun { judge: self.judge, stage: CarryStage::Adopting(cut) }),
+            told matches CarryTold::Failed(why) ==> !(self.stage is Refusing) ==>
+                    out == if self.judge is Always {
+                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(
+                            CarryAct::Refuse,
+                            CarryRun { judge: self.judge, stage: CarryStage::Refusing(Unfinished::Failed(why)) })
+                    } else {
+                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Done(Err(Unfinished::Failed(why)))
+                    },
+            (self.stage, told) matches (CarryStage::Adopting(cut), CarryTold::Adopted(at)) ==> at != cut ==>
+                    out == if self.judge is Always {
+                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(
+                            CarryAct::Refuse,
+                            CarryRun { judge: self.judge, stage: CarryStage::Refusing(Unfinished::<F>::OtherCut) })
+                    } else {
+                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Done(Err(Unfinished::<F>::OtherCut))
+                    },
             self.stage matches CarryStage::Refusing(why) ==> !(told is Refused)
                 ==> out == Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Done(Err(why)),
     ))]
@@ -563,6 +582,9 @@ impl<F> RouteRun<F> {
                 ==> leads::<RouteAct<S>, RouteTold<S, F>, Result<(), RouteUnfinished<F>>, RouteRun<F>>(out, ()),
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             route_kind(out) == route_next(self.stage.at(), self.stage.heard(told)),
+            (self.stage, told) matches (RouteStage::Marking, RouteTold::Failed(why))
+                ==> out == Next::<RouteAct<S>, RouteRun<F>, Result<(), RouteUnfinished<F>>>::Ask(
+                    RouteAct::Ask, RouteRun { stage: RouteStage::Asking(why) }),
             (self.stage, told) matches (RouteStage::Asking(why), RouteTold::Held)
                 ==> out == Next::<RouteAct<S>, RouteRun<F>, Result<(), RouteUnfinished<F>>>::Done(
                     Err(RouteUnfinished::Failed(why))),

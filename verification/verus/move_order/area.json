@@ -245,6 +245,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_failure_without_a_contract": {
+      "defect": "The step no longer promises that a client's move without an answer ends with its failure, and is not put to the source.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "            told matches CarryTold::Failed(why) ==> !(self.stage is Refusing) ==>\n                    out == if self.judge is Always {\n                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(\n                            CarryAct::Refuse,\n                            CarryRun { judge: self.judge, stage: CarryStage::Refusing(Unfinished::Failed(why)) })\n                    } else {\n                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Done(Err(Unfinished::Failed(why)))\n                    },\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/move_order/laws.rs",
+          "function": "an_adoption_without_an_answer_is_not_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_cut_without_a_contract": {
+      "defect": "The step no longer promises what follows an adoption at another cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "            (self.stage, told) matches (CarryStage::Adopting(cut), CarryTold::Adopted(at)) ==> at != cut ==>\n                    out == if self.judge is Always {\n                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(\n                            CarryAct::Refuse,\n                            CarryRun { judge: self.judge, stage: CarryStage::Refusing(Unfinished::<F>::OtherCut) })\n                    } else {\n                        Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Done(Err(Unfinished::<F>::OtherCut))\n                    },\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/move_order/laws.rs",
+          "function": "an_adoption_at_another_cut_is_put_to_the_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_route_without_a_contract": {
+      "defect": "The step no longer promises that the caller of a held route hears why the mark failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "            (self.stage, told) matches (RouteStage::Asking(why), RouteTold::Held)\n                ==> out == Next::<RouteAct<S>, RouteRun<F>, Result<(), RouteUnfinished<F>>>::Done(\n                    Err(RouteUnfinished::Failed(why))),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/move_order/laws.rs",
+          "function": "a_mark_without_an_answer_is_read_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
