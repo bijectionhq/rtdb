@@ -6,6 +6,7 @@ use rtdb_typed::filter::ErasedAddresses;
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
 use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
+use rtdb_value::walks;
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
@@ -115,9 +116,10 @@ fn an_unreadable_family_member_is_not_an_empty_family() {
 
 fn visible_points(view: &View<'_>, defined: &Defined, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<typed::Row>> {
     let mut rows = Vec::new();
-    for (id, events) in standing(view, table, keys)? {
+    walks::each(&mut rows, standing(view, table, keys)?.into_iter(), |rows: &mut Vec<typed::Row>, (id, events)| -> Result<()> {
         rows.extend(cells::visible_rows(defined, &id, unmasked(view, table, events).iter().map(Cow::as_ref))?);
-    }
+        Ok(())
+    })?;
     Ok(rows)
 }
 

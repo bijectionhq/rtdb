@@ -31,6 +31,7 @@ use logkeeper_contract::Lsn;
 use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
 use rtdb_value::coord::WriterEpoch;
+use rtdb_value::walks;
 use crate::transact::{EntryBatch, PreparedAppend, Receipt, ResolvedTransact, TransactState, TransactionRecord};
 use rtdb_fold_persisted::live::{StagedWrite, coverage::{Cover, Covered}};
 use {
@@ -2036,13 +2037,12 @@ impl Committed {
     }
 
     fn fold_witnesses(&mut self, entry: &Entry<Record>) -> Result<()> {
-        for folded in &entry.witnessed {
-            // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
-            // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
-            let safe_lo = fold_fact(&mut self.witnessed, self.transactions.head().meta.witnessed_lo(), folded);
-            self.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))?;
-        }
-        Ok(())
+        // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
+        // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
+        walks::each(self, entry.witnessed.iter(), |held: &mut Self, folded| {
+            let safe_lo = fold_fact(&mut held.witnessed, held.transactions.head().meta.witnessed_lo(), folded);
+            held.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))
+        })
     }
 
     /// Check the entire group before consuming any sections. None leaves every frame available for ordinary replay.

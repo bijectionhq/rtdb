@@ -19,6 +19,7 @@ use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::walks;
 use sha2::{Digest, Sha256};
 
 use crate::ledger::TxKey;
@@ -146,7 +147,7 @@ impl RouterCalibrationCommit {
         digest.update(self.restored.map_or(0, |marker| marker.0).to_be_bytes());
         digest.update(router_key(&self.id)?.as_bytes());
         digest.update(self.calibration.encode());
-        for unit in &self.units { digest.update(unit); }
+        walks::visit(&mut digest, self.units.iter(), |digest: &mut Sha256, unit| digest.update(unit));
         Ok(TxKey { namespace: Some(router_namespace()), key: rtdb_value::retry_identity::RetryIdentity::perpetual_digest(digest.finalize().into())? })
     }
 

@@ -12231,3 +12231,16 @@ verification/verus/projection_step/laws.rs	-	verus	keep	r-w1-core	a projection g
 verification/verus/projection_step/laws.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
 verification/verus/projection_step/proof.rs	-	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
 verification/verus/projection_step/proof.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
+rust/crates/value/src/walks.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+rust/crates/tx/src/log_entry.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+rust/crates/tx/src/replay.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+rust/crates/tx/src/resolution.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+rust/crates/tx/src/transact/candidate.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+rust/crates/tx/src/typed/routers.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+verification/verus/item_walks/area.json	-	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+verification/verus/item_walks/area.json	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+verification/verus/item_walks/laws.rs	-	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+verification/verus/item_walks/laws.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+verification/verus/item_walks/proof.rs	-	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+verification/verus/item_walks/proof.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active

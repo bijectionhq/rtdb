@@ -1,0 +1,196 @@
+{
+  "summary": "One walk over what a caller holds. The step sees every item once and in order. A step that refuses ends the walk, and the caller gets the refusal. A judge leaves just the rows that it kept, or the first refusal. A search gives the first answer. A step that is due runs, and no other. A rule that each step keeps holds at the end.",
+  "caller_sources": [
+    "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/tx/src/resolution.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
+    "rust/crates/tx/src/transact/candidate.rs",
+    "rust/crates/tx/src/typed/routers.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::walks::visit": "rust/crates/value/src/walks.rs",
+    "proof::walks::each": "rust/crates/value/src/walks.rs",
+    "proof::walks::sift": "rust/crates/value/src/walks.rs",
+    "proof::walks::find": "rust/crates/value/src/walks.rs",
+    "proof::walks::run_where": "rust/crates/value/src/walks.rs",
+    "proof::walks::run_on": "rust/crates/value/src/walks.rs",
+    "proof::laws::a_rule_that_each_step_keeps_holds_throughout": "verification/verus/item_walks/laws.rs",
+    "proof::laws::a_list_holds_just_what_was_kept": "verification/verus/item_walks/laws.rs"
+  },
+  "controls": {
+    "an_item_is_left_out": {
+      "defect": "A walk goes on to the next item without a step for this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "        one(state, item);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "visit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusal_is_passed_over": {
+      "defect": "A step refuses an item and the walk goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "        if told.is_err() { return told; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "each",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusal_ends_as_a_success": {
+      "defect": "A step refuses an item and the walk answers that every item was taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "        if told.is_err() { return told; }\n",
+          "replace": "        if told.is_err() { return Ok(()); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_list_is_given_out": {
+      "defect": "The judge refuses an item and the caller gets the rows before it as the whole list.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "            Err(error) => return Err(error),\n",
+          "replace": "            Err(_) => return Ok(rows),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "sift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_row_is_left_out": {
+      "defect": "A row that the judge kept is not in the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "                if let Some(row) = answer { rows.push(row); }\n",
+          "replace": "                let _ = answer;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "sift",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_answer_is_passed_over": {
+      "defect": "The first answer is given and the search goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "        if told.is_some() { return told; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "find",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_due_step_does_not_run": {
+      "defect": "A step is due and does not run.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "if due { Some(step()) } else { None }",
+          "replace": "{ let _ = (due, step); None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "run_where",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_was_found_is_dropped": {
+      "defect": "Something was found and its step does not run.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "find": "        Some(it) => Some(step(it)),\n",
+          "replace": "        Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/walks.rs",
+          "function": "run_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_is_kept_by_no_earlier_step": {
+      "defect": "The law on a kept rule does not look at the steps before.",
+      "mutate": [
+        {
+          "file": "verification/verus/item_walks/laws.rs",
+          "find": "        a_rule_that_each_step_keeps_holds_throughout(one, states, items, start, out, rule, at - 1);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/item_walks/laws.rs",
+          "function": "a_rule_that_each_step_keeps_holds_throughout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_before_the_last_are_forgotten": {
+      "defect": "The law on a kept list does not look at the rows before the last.",
+      "mutate": [
+        {
+          "file": "verification/verus/item_walks/laws.rs",
+          "find": "        a_list_holds_just_what_was_kept(before, row);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/item_walks/laws.rs",
+          "function": "a_list_holds_just_what_was_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,7 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
+use rtdb_value::walks;
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
 use rtdb_value::id::{Addressed, Keyed, PlacedBy};
@@ -342,12 +343,8 @@ impl<'a> Candidate<'a> {
         let effects = arm.effects();
         self.author = arm.author();
         let cut = self.terms();
-        for effect in &effects.catalog {
-            self.execute_catalog(effect, false)?;
-        }
-        for effect in &effects.rows {
-            self.execute_row(effect, cut, visibility)?;
-        }
+        walks::each(self, effects.catalog.iter(), |held: &mut Self, effect| held.execute_catalog(effect, false))?;
+        walks::each(self, effects.rows.iter(), |held: &mut Self, effect| held.execute_row(effect, cut, visibility))?;
         self.fold_tallies()
     }
 

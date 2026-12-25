@@ -1572,11 +1572,11 @@ class TransactionShellTests(ShellCase):
         shell = "aligned-switch"
         for law, original, replacement in (
             ("a replay folds a frame's witness into its fold metadata",
-             "self.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))?;",
-             "let _ = safe_lo;"),
+             "held.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))",
+             "Ok(())"),
             ("a replay folds a frame's witness into its fold metadata",
-             "fold_fact(&mut self.witnessed, self.transactions.head().meta.witnessed_lo(), folded)",
-             "fold_fact(&mut self.witnessed, None, folded)"),
+             "fold_fact(&mut held.witnessed, held.transactions.head().meta.witnessed_lo(), folded)",
+             "fold_fact(&mut held.witnessed, None, folded)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -7,6 +7,7 @@ use rtdb_domain::claim::ClaimReads;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_value::{error::Anomaly, id::TableRef, labels::DecisionVisibility};
+use rtdb_value::walks;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -54,7 +55,7 @@ pub fn intent_fingerprint(operations: &[TxOp], options: &SubmitOptions, memory: 
     digest.put(&(default_tz, system_time, user))?;
     digest.put(&user_metadata.as_ref().map(UserMetadata::value))?;
     digest.put(&operations.len())?;
-    for operation in operations { digest.operation(operation, memory)?; }
+    walks::each(&mut digest, operations.iter(), |digest: &mut IntentDigest, operation| digest.operation(operation, memory))?;
     Ok(digest.0.finalize().into())
 }
 
@@ -118,7 +119,7 @@ impl IntentDigest {
         documents: &Documents,
     ) -> Result<()> {
         self.put(&(verb, table, valid_from, valid_to, documents.rows().len()))?;
-        documents.rows().iter().try_for_each(|document| self.put(document))
+        walks::each(self, documents.rows().iter(), |digest: &mut Self, document| digest.put(document))
     }
 
     fn arrow(

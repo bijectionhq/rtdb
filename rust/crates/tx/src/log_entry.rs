@@ -11,6 +11,7 @@ use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCa
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_fold_persisted::history::{StagingRootEdit, held_copies_step::HeldCopiesStep};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::walks;
 
 use rtdb_lineage::{lineage::hold_fence::FrameClass, lineage::hold_fence::GatedFrame, lineage::hold_fence::HoldWrites};
 
@@ -1542,13 +1543,13 @@ fn column_batch_from_record(
 ) -> Result<rtdb_columnar::ColumnBatch> {
     let schema = record.schema();
     let mut columns = Vec::with_capacity(record.num_columns());
-    for (field, array) in schema.fields().iter().zip(record.columns()) {
+    walks::visit(&mut columns, schema.fields().iter().zip(record.columns()), |columns: &mut Vec<_>, (field, array)| {
         columns.push(rtdb_columnar::Column::Arrow {
             array: std::sync::Arc::clone(array),
             field: std::sync::Arc::clone(field),
             logical: None,
         });
-    }
+    });
     rtdb_columnar::ColumnBatch::settled(columns, record.num_rows(), memory.reserve(256)?)
 }
 
