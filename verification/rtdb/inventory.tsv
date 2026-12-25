@@ -13649,3 +13649,4 @@ verification/verus/page_hits/area.json	-	verus	keep	r-w4-query	PAGE-HITS-1: a ra
 verification/verus/page_hits/area.json	page_hits	verus	keep	r-w4-query	PAGE-HITS-1: a ranked page and the hits behind its cursor are all that were offered, each at one place in strict order, and the page fits its bytes	design	active
 verification/verus/page_hits/proof.rs	-	verus	keep	r-w4-query	PAGE-HITS-1: a ranked page and the hits behind its cursor are all that were offered, each at one place in strict order, and the page fits its bytes	design	active
 verification/verus/page_hits/proof.rs	page_hits	verus	keep	r-w4-query	PAGE-HITS-1: a ranked page and the hits behind its cursor are all that were offered, each at one place in strict order, and the page fits its bytes	design	active
+rust/crates/maintenance/src/merge.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
