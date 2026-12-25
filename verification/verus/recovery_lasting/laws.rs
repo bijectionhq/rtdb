@@ -1,6 +1,6 @@
 //! A writer that can't finish its recovery is told of for as long as that lasts.
 
-use crate::{error::Kind, lasting::*};
+use crate::{error::{Kind, UnavailableKind}, lasting::*};
 use vstd::prelude::*;
 
 verus! {
@@ -68,6 +68,14 @@ fn damage_does_not_pass(kind: &Kind)
 {
     let waits = passes(kind, false);
     assert(*kind is Fault || *kind is Incorrect || *kind is Unsupported || *kind is Forbidden ==> !waits);
+}
+
+/// A log that another replication policy wrote is told to an operator from the first attempt on, whatever was held before.
+fn another_policy_is_told_at_once(held: Option<Failing>, epoch: u64, at: u64)
+{
+    let waits = passes(&Kind::Unavailable(UnavailableKind::ReplicationDiffers), false);
+    let ended = after(held, Attempt::Unfinished { epoch, passes: waits }, at);
+    assert(ended.failing matches Some(failing) && is_known(failing.told, at));
 }
 
 /// Once an operator was told that a writer cannot recover, no write is told that this node has no writer. A refusal of

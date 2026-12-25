@@ -14,7 +14,7 @@ pub mod errors;
 pub mod told_end;
 
 use logkeeper::{Objects, RegisterError, locator::head_key};
-use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, Refusal, Replication, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, Refusal, UnbornFenceReceipt, Versioned};
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
@@ -151,7 +151,7 @@ pub async fn look_at_birth(objects: &dyn Objects, asked: &AskedHead) -> BirthLoo
 }
 
 fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
-    let damaged = match rtdb_log::scoped_head::decode_head_birth(&asked.0, bytes, Replication::Standard) {
+    let damaged = match rtdb_log::scoped_head::decode_written_birth(&asked.0, bytes) {
         Ok(Some(birth)) if names_another(&birth, asked) => true,
         Ok(Some(birth)) => return BirthLook::Signed(Box::new(birth)),
         Ok(None) => false,
@@ -179,7 +179,9 @@ fn unread(error: &RegisterError) -> String {
         RegisterError::Denied { .. } =>
             "The store refused the read. Without the right to list it refuses a missing object in the same way".to_owned(),
         RegisterError::Busy | RegisterError::Ambiguous => "The store did not answer. Try again".to_owned(),
-        error => format!("The store failed: {error:?}"),
+        // The text of the store names its own requests and hosts, and is no answer to print.
+        RegisterError::Lost | RegisterError::Failed(_) | RegisterError::Refused { .. } | RegisterError::Unprovisioned { .. } =>
+            "The store answered with an error that says nothing about the object. Check the bucket, the region and the endpoint".to_owned(),
     }
 }
 
@@ -285,6 +287,7 @@ mod tests {
             assert!(matches!(looked.report, HeadReport::Unreadable { .. }), "{looked:?}");
             assert_eq!(looked.exit_code, 13);
         }
+        assert!(!unread(&RegisterError::Failed("host-7".into())).contains("host-7"));
         for error in [RegisterError::Busy, RegisterError::Failed("x".into())] {
             assert_eq!(report(Err(unread(&error)), NamedPlace::default()).exit_code, 13);
         }

@@ -161,13 +161,8 @@ impl RecoveryWatcher {
 
     /// The code of the refusal goes into the line, and not its text, which can quote a row.
     fn tell_space(&self, act: SpaceAct, refused: &Anomaly, lasted_ns: u64) {
-        let advice = if may_pass(refused) {
-            "Look at the keepers, the object store and the key home, and at the load of the node: the writer goes on by itself \
-                once they answer"
-        } else {
-            "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
-                disks of its keepers as they are, and contact the developers with this line"
-        };
+        let advice = advice(refused, "Look at the keepers, the object store and the key home, and at the load of the node: \
+            the writer goes on by itself once they answer");
         self.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED.name,
             format!("{}. The writer of this database cannot free space in its log ({act:?}), for {} seconds now. Writes go on or \

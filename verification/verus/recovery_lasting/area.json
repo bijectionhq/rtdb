@@ -31,7 +31,8 @@
     "proof::lasting::stands": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
     "proof::laws::a_refusal_ends_with_its_work": "verification/verus/recovery_lasting/laws.rs",
     "proof::laws::a_refusal_stays_with_its_work": "verification/verus/recovery_lasting/laws.rs",
-    "proof::laws::an_undropped_segment_keeps_its_cut_refused": "verification/verus/recovery_lasting/laws.rs"
+    "proof::laws::an_undropped_segment_keeps_its_cut_refused": "verification/verus/recovery_lasting/laws.rs",
+    "proof::laws::another_policy_is_told_at_once": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
     "damage_passes": {
@@ -476,6 +477,28 @@
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
           "function": "an_undropped_segment_keeps_its_cut_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_wait_for_another_policy": {
+      "defect": "Code and contract say that a log of another replication policy passes by itself, so an operator hears of it a minute late.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    ||| kind matches Kind::Unavailable(absent) && !(absent is ReplicationDiffers)\n",
+          "replace": "    ||| kind is Unavailable\n"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => false,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "another_policy_is_told_at_once",
           "category": "assertion failed"
         }
       ]

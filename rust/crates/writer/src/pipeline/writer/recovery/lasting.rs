@@ -8,7 +8,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::error::{BusyKind, ConflictKind, Kind, NotFoundKind, RouteRefusal};
+use rtdb_value::error::{BusyKind, ConflictKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -90,10 +90,11 @@ pub(super) struct After {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Something else moves, is busy or does not answer, and a later attempt may find it changed.
+/// Something else moves, is busy or does not answer, and a later attempt may find it changed. A log that another replication
+/// policy wrote stays as it is, though another node may read it.
 pub(super) open spec fn may_change(kind: Kind) -> bool {
     ||| kind is Busy
-    ||| kind is Unavailable
+    ||| kind matches Kind::Unavailable(absent) && !(absent is ReplicationDiffers)
     ||| kind is Interrupted
     ||| kind is Route
     ||| kind matches Kind::NotFound(absent) && absent is NoHead
@@ -139,6 +140,7 @@ pub(super) open spec fn is_known(told: Option<u64>, at: u64) -> bool { told matc
 pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
     if moved { return true; }
     match kind {
+        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => false,
         Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_) | Kind::NotFound(NotFoundKind::NoHead) => true,
         Kind::Conflict(
             ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::StandingState
@@ -252,7 +254,7 @@ pub(super) fn judged_next(failing: Failing) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::error::{FaultKind, UnavailableKind};
+    use rtdb_value::error::FaultKind;
 
     #[test]
     fn a_recovery_that_lasts_is_told_and_told_again() {
@@ -303,5 +305,6 @@ mod tests {
         assert!(!passes(&Kind::Fault(FaultKind::Internal), false));
         assert!(passes(&Kind::Fault(FaultKind::Internal), true));
         assert!(passes(&Kind::Unavailable(UnavailableKind::LogUnavailable), false));
+        assert!(!passes(&Kind::Unavailable(UnavailableKind::ReplicationDiffers), false), "no restart changes the policy of a node");
     }
 }

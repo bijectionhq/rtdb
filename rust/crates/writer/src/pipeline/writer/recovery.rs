@@ -157,6 +157,19 @@ fn moved(refused: &Anomaly) -> bool {
 
 fn may_pass(refused: &Anomaly) -> bool { lasting::passes(&refused.kind, moved(refused)) }
 
+/// What an operator does about a refusal of the writer. `waiting` stands for one that may pass by itself.
+fn advice(refused: &Anomaly, waiting: &'static str) -> &'static str {
+    if may_pass(refused) {
+        waiting
+    } else if refused.code == rtdb_log::errors::REPLICATION_DIFFERS {
+        "Another replication policy than the one of this node wrote the log of this database. Nothing is damaged. Open the database \
+            on a deployment with the policy that wrote it: a restart of this one changes nothing"
+    } else {
+        "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
+            disks of its keepers as they are, and contact the developers with this line"
+    }
+}
+
 /// Judges the recovery of a writer when it begins, when an attempt begins or ends, and by a timer beside all that the writer
 /// does ([`lasting`]).
 pub(super) struct RecoveryWatcher {
@@ -244,13 +257,8 @@ impl RecoveryWatcher {
 
     /// The code of the refusal goes into the line, and not its text, which can quote a row.
     fn tell(&self, stopped: &Anomaly, lasted_ns: u64) {
-        let advice = if may_pass(stopped) {
-            "Look at the keepers, the object store and the key home, and at the load of the node: the recovery goes on by itself \
-                once they answer"
-        } else {
-            "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
-                disks of its keepers as they are, and contact the developers with this line"
-        };
+        let advice = advice(stopped, "Look at the keepers, the object store and the key home, and at the load of the node: \
+            the recovery goes on by itself once they answer");
         self.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED.name,
             format!("{}. The writer of this database has not recovered for {} seconds, or fails again within a minute of each \

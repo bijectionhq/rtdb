@@ -1602,6 +1602,15 @@ pub fn decode_head_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> 
     decode_birth(db, birth.birth, replication)
 }
 
+/// As [`decode_head_birth`], for a reader that runs no replication policy: under the one that wrote the birth.
+pub fn decode_written_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
+    match decode_head_birth(db, bytes, Replication::Standard) {
+        Err(Refusal::JudgeRefused { code, .. }) if code == crate::errors::REPLICATION_DIFFERS.name =>
+            decode_head_birth(db, bytes, Replication::Standard.other()),
+        read => read,
+    }
+}
+
 impl BirthEvidence<'_> {
     fn after_seal(self, head: &Head, epoch: u64) -> Self {
         let opened = match head {
@@ -2783,6 +2792,44 @@ mod tests {
         let node = ScopedHeadRegisters::new(bucket);
         assert_eq!(node.read(&single, None).await.err(),
             Some(Refusal::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard }));
+    }
+
+    #[test]
+    fn a_reader_without_a_policy_takes_the_birth_of_a_single_keeper() {
+        use rtdb_history::{frame_header::{FrameHeader, FrameOpening}, lineage::{Audience, AudienceSalt, BirthStatement, DatabaseClass}};
+        let signer = logkeeper_contract::Signer::from_seed(&[7; 32]);
+        let mut genesis = crate::seal_pack::tests::test_genesis(&signer, Lsn(1));
+        genesis.members.truncate(1);
+        let genesis = logkeeper_testkit::bind_writer(genesis);
+        let db = genesis.db.clone();
+        let opening = FrameOpening {
+            header: FrameHeader::Genesis {
+                segment: genesis.id(), coordinates: Default::default(), digest: [3; 32],
+                birth: rtdb_history::lineage::Birth::Created {
+                    database: rtdb_value::coord::DatabaseId(crate::log_address::database(&db).into_bytes()), writer_epoch: WriterEpoch(1),
+                    class: DatabaseClass::Data,
+                    terms: BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])),
+                },
+            },
+            record_leaf: [5; 32],
+        };
+        let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(
+            &signer, genesis.id(), Lsn(1), Lsn(0), logkeeper_contract::chain_base(genesis.id()), [8; 32], root, Lsn(1),
+        );
+        let witness = crate::writer_seal::WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
+        let batch = crate::sealed_frame::SealedFrames::open(witness, vec![opening], Replication::LocalSingleKeeper).unwrap();
+        let birth = SealedBirth::from_batch(batch).unwrap();
+        let record = HeadRecord {
+            feed_key: genesis.feed_key.clone(), db: db.clone(), version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            head: Head::Hot { segment: genesis.id(), writer: genesis.writer, genesis },
+        }.bytes();
+        let signed = birth.encode().unwrap();
+        let evidence = BirthEvidence { birth: &signed, ..BirthEvidence::default() };
+        let bytes = encode_with_birth(1, RecordedCut::default(), &record, evidence, HeadVersion(1)).unwrap();
+        assert_eq!(decode_written_birth(&db, &bytes), Ok(Some(birth)));
+        assert!(matches!(decode_head_birth(&db, &bytes, Replication::Standard),
+            Err(Refusal::JudgeRefused { code, .. }) if code == crate::errors::REPLICATION_DIFFERS.name), "a node runs one policy");
     }
 
     /// Only a judged seal can change who the public head serves. A write that asked nothing about a mark is refused before
