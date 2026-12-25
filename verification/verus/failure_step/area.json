@@ -1,0 +1,136 @@
+{
+  "summary": "One operator of an expression fails for no row whose operands are what the plan says of them. So a test that a rule moves in front of another one, or below a join, fails for no row that the query leaves out.",
+  "caller_sources": [
+    "rust/crates/plan/src/can_fail.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::failure_step::accepted": "rust/crates/plan/src/failure_step.rs",
+    "proof::failure_step::comparable": "rust/crates/plan/src/failure_step.rs",
+    "proof::failure_step::never_fails": "rust/crates/plan/src/failure_step.rs",
+    "proof::laws::a_passed_connective_has_a_truth_value": "verification/verus/failure_step/laws.rs"
+  },
+  "controls": {
+    "a_parameter_holds_a_truth_value": {
+      "defect": "NOT $1 passes as a test that cannot fail, and the parameter is 7.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "operand.answers && operand.truth && !operand.open",
+          "replace": "operand.answers && operand.truth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "function": "accepted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_operand_that_fails_is_a_value": {
+      "defect": "COALESCE(1 / a, 0) moves in front of the test a <> 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Values | Asks::Comparison | Asks::Bounds => operand.answers,",
+          "replace": "Asks::Values | Asks::Comparison | Asks::Bounds => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "function": "accepted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cast_of_a_parameter_is_total": {
+      "defect": "CAST($1 AS TEXT) is planned for an integer and gets a list.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "total && operand.answers && !operand.open",
+          "replace": "total && operand.answers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "function": "accepted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_parameters_compare": {
+      "defect": "$1 < $2 passes, and both are intervals of different kinds.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "first.no_interval && other.no_interval && !(first.open && other.open)",
+          "replace": "first.no_interval && other.no_interval"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "function": "comparable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bounds_are_not_compared": {
+      "defect": "a BETWEEN SYMMETRIC $1 AND $2 compares its bounds, which are two intervals.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "    if bounds && operands.len() > 2 && !comparable(operands[1], operands[2]) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "function": "never_fails",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_operator_that_is_not_known_passes": {
+      "defect": "1 / a counts as a test that cannot fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Unknown => return false,",
+          "replace": "Asks::Unknown => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "function": "never_fails",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "and_takes_a_number": {
+      "defect": "AND passes over an operand that is no truth value.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "        Asks::Truths => !(got matches Got::Value { class, .. } && (class is Absent || class is Truth)),",
+          "replace": "        Asks::Truths => got is Failed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/failure_step/laws.rs",
+          "function": "a_passed_connective_has_a_truth_value",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

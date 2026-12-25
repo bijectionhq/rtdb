@@ -51,6 +51,7 @@ mod apply_shapes;
 mod column_need;
 mod constants;
 mod equal_columns;
+mod failure_step;
 mod group_filter;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod join_order;

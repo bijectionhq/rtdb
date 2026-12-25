@@ -1,37 +1,66 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
-use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, test_stages::{Written, held_before, in_order}};
+use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Written, held_before, in_order}};
 
 /// Whether `expression` has a value for every row. False where that is not known.
 ///
 /// Memory that runs out and a query that is cancelled are no failure of a row. A function and a cast say for themselves that
 /// they have a value for every argument ([`rtdb_lang::ComputeDispatch::is_total`], [`rtdb_lang::CastPlan::is_total_for`]).
+/// [`crate::failure_step::never_fails`] decides each operator.
 pub fn infallible(expression: &Expr) -> bool {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match expression {
-        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) => true,
-        Expr::List(items) | Expr::Coalesce(items) => items.iter().all(infallible),
-        Expr::Case { branches, otherwise } =>
-            branches.iter().all(|(condition, value)| infallible(condition) && infallible(value)) && infallible(otherwise),
-        Expr::SimpleCase { operand, branches, otherwise } => compared(operand, branches.iter().map(|(candidate, _)| candidate))
-            && branches.iter().all(|(_, value)| infallible(value)) && infallible(otherwise),
-        // A member that is absent is NULL, and so is a member of a value that is no record.
-        Expr::Field { expr, .. } => infallible(expr),
-        Expr::Cast { expr, plan } => !open(expr) && infallible(expr) && plan.is_total_for(&expr.data_type()),
-        Expr::Struct(fields) => fields.iter().all(|(_, value)| infallible(value)),
-        Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown, expr } => infallible(expr),
-        Expr::Unary { op: UnaryOp::Not, expr } => decides(expr),
-        Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } => decides(left) && decides(right),
-        Expr::Binary { op: BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => compared(left, [right.as_ref()]),
-        Expr::Binary { op, left, right } if op.relation().is_some() => compared(left, [right.as_ref()]),
-        Expr::In { expr, values, .. } => compared(expr, values),
-        // The symmetric form can compare its bounds with each other.
-        Expr::Between { operand, low, high, .. } => compared(operand, [low.as_ref(), high.as_ref()]) && !(open(low) && open(high)),
-        Expr::Like { expr, pattern, escape, .. } => text(expr) && matches!(pattern.as_ref(),
-            Expr::Literal(Value::Utf8(pattern)) if !escapes_its_end(pattern, *escape)),
-        Expr::Call { dispatch, args, .. } if dispatch.is_total() => args.iter().all(text),
-        _ => crate::backfill::shows_backfill(expression),
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+        crate::backfill::shows_backfill(expression) || asked(expression).into_iter().all(|(asks, operands)| {
+            let operands: Vec<_> = operands.into_iter().map(|operand| known(asks, operand)).collect();
+            never_fails(asks, &operands)
+        })
     })
+}
+
+/// What `expression` asks of its operands. A CASE with an operand compares it, and then has one of its values.
+fn asked(expression: &Expr) -> Vec<(Asks, Vec<&Expr>)> {
+    vec![match expression {
+        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) =>
+            (Asks::Nothing, Vec::new()),
+        Expr::List(items) | Expr::Coalesce(items) => (Asks::Values, items.iter().collect()),
+        // A condition that is no truth value is unknown.
+        Expr::Case { branches, otherwise } =>
+            (Asks::Values, branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()]).collect()),
+        Expr::SimpleCase { operand, branches, otherwise } => return vec![
+            (Asks::Comparison, [operand.as_ref()].into_iter().chain(branches.iter().map(|(candidate, _)| candidate)).collect()),
+            (Asks::Values, branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()]).collect()),
+        ],
+        // A member that is absent is NULL, and so is a member of a value that is no record.
+        Expr::Field { expr, .. } => (Asks::Values, vec![expr]),
+        Expr::Cast { expr, plan } => (Asks::Cast { total: plan.is_total_for(&expr.data_type()) }, vec![expr]),
+        Expr::Struct(fields) => (Asks::Values, fields.iter().map(|(_, value)| value).collect()),
+        Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown, expr } =>
+            (Asks::Values, vec![expr]),
+        Expr::Unary { op: UnaryOp::Not, expr } => (Asks::Truths, vec![expr]),
+        Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } => (Asks::Truths, vec![left, right]),
+        Expr::Binary { op: BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => (Asks::Comparison, vec![left, right]),
+        Expr::Binary { op, left, right } if op.relation().is_some() => (Asks::Comparison, vec![left, right]),
+        Expr::In { expr, values, .. } => (Asks::Comparison, [expr.as_ref()].into_iter().chain(values).collect()),
+        // The symmetric form can compare its bounds with each other.
+        Expr::Between { operand, low, high, .. } => (Asks::Bounds, vec![operand, low, high]),
+        Expr::Like { expr, pattern, escape, .. } if matches!(pattern.as_ref(),
+            Expr::Literal(Value::Utf8(pattern)) if !escapes_its_end(pattern, *escape)) => (Asks::Texts, vec![expr]),
+        Expr::Call { dispatch, args, .. } if dispatch.is_total() => (Asks::Texts, args.iter().collect()),
+        _ => (Asks::Unknown, Vec::new()),
+    }]
+}
+
+/// What the plan says of `operand`, as far as an operator that `asks` so looks at it.
+fn known(asks: Asks, operand: &Expr) -> Operand {
+    let answers = infallible(operand);
+    if !answers || matches!(asks, Asks::Nothing | Asks::Values | Asks::Unknown) {
+        return Operand { answers, open: true, truth: false, text: false, no_interval: false };
+    }
+    let data_type = operand.data_type();
+    Operand {
+        answers, open: open(operand), truth: holds_only(&data_type, &ScalarType::Bool), text: holds_only(&data_type, &ScalarType::Utf8),
+        no_interval: holds_no_interval(&data_type),
+    }
 }
 
 /// Whether `aggregate` has a value for every group. False where that is not known: a sum can leave the range of its type, and
@@ -53,12 +82,9 @@ pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
     }
 }
 
-/// Whether `operand` compares with each of `others` for every row. Only a comparison of two intervals can fail. A type that
-/// is no interval rules one out, except in an open expression, so two open ones do not compare for every row.
-fn compared<'a>(operand: &'a Expr, others: impl IntoIterator<Item = &'a Expr>) -> bool {
-    let no_interval = |operand: &Expr| infallible(operand) && holds_no_interval(&operand.data_type());
-    let open_operand = open(operand);
-    no_interval(operand) && others.into_iter().all(|other| no_interval(other) && !(open_operand && open(other)))
+/// Whether each value of the type is a `scalar` or NULL.
+fn holds_only(data_type: &LogicalType, scalar: &ScalarType) -> bool {
+    data_type.all_legs_match(|leg| matches!(leg, LogicalType::Null) || matches!(leg, LogicalType::Scalar(ty) if ty == scalar))
 }
 
 /// Whether a value of the type holds no interval, at any depth of a list or a struct. A set is refused as an operand of `=`,
@@ -90,19 +116,11 @@ fn open(expression: &Expr) -> bool {
 /// Whether `predicate` has a truth value for every row. AND, OR, NOT, a selection and the condition of a join refuse any
 /// other value, and a parameter can hold one. Two such predicates have a truth value together exactly where each has one, so
 /// a rule may join conditions and take them apart again.
-pub fn decides(predicate: &Expr) -> bool {
-    typed(predicate, &ScalarType::Bool)
-}
-
-fn text(operand: &Expr) -> bool { typed(operand, &ScalarType::Utf8) }
-
-fn typed(operand: &Expr, scalar: &ScalarType) -> bool {
-    infallible(operand) && of_type(operand, scalar)
-}
+pub fn decides(predicate: &Expr) -> bool { never_fails(Asks::Truths, &[known(Asks::Truths, predicate)]) }
 
 /// Whether each value that `operand` has is a `scalar` or NULL.
 fn of_type(operand: &Expr, scalar: &ScalarType) -> bool {
-    !open(operand) && operand.data_type().all_legs_match(|leg| matches!(leg, LogicalType::Null) || matches!(leg, LogicalType::Scalar(ty) if ty == scalar))
+    !open(operand) && holds_only(&operand.data_type(), scalar)
 }
 
 /// Whether a LIKE pattern ends with an escape that escapes nothing, which LIKE refuses.

@@ -12726,3 +12726,12 @@ verification/verus/decimal_row/laws.rs	-	verus	keep	r-w4-query	The four operator
 verification/verus/decimal_row/laws.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
 verification/verus/decimal_row/proof.rs	-	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
 verification/verus/decimal_row/proof.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/plan/src/failure_step.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+rust/crates/value/src/truth.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+rust/crates/plan/src/can_fail.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+verification/verus/failure_step/area.json	-	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+verification/verus/failure_step/area.json	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+verification/verus/failure_step/laws.rs	-	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+verification/verus/failure_step/laws.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+verification/verus/failure_step/proof.rs	-	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
+verification/verus/failure_step/proof.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
