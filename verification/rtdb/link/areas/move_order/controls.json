@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_failed_move_of_a_client_is_put_to_its_source",
+    "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "find": "                    Heard::Excluded => CarryNext::Refuse,\n                    _ => CarryNext::Stop,",
+    "replace": "                    Heard::Excluded => CarryNext::Refuse,\n                    _ => CarryNext::Refuse,",
+    "theorem": "link_carry_next"
+  },
+  {
+    "name": "an_open_move_is_aborted",
+    "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "find": "        Settled::Other => None,\n    }\n}\n\n// lean-link",
+    "replace": "        Settled::Other => Some(Route::Aborting),\n    }\n}\n\n// lean-link",
+    "theorem": "link_route_first"
+  },
+  {
+    "name": "a_marked_route_is_over_without_its_release",
+    "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "find": "            Heard::Done => RouteNext::Release,",
+    "replace": "            Heard::Done => RouteNext::Over,",
+    "theorem": "link_route_next"
+  }
+]

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
+use crate::lifecycle::desk::move_order::{Judge, Settled};
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
 use rtdb_cell_records::records::move_claim::{LeftMove, left_move};
@@ -364,7 +365,8 @@ impl ControlPlane {
             }
             BalanceWork::Publish(plan) => {
                 let budget = &DispatchBudget::standard(self.dialer.monotonic());
-                self.desk.finish_pool_move(&plan.from, plan.name, plan.db, plan.to, &Relocation::Balance(plan.order), budget).await?;
+                let order = Relocation::Balance(plan.order);
+                self.desk.settle_route(Settled::Moved, &plan.from, plan.name, plan.db, &plan.to, &order, budget).await?;
                 None
             }
             BalanceWork::Retire(pool) => {
@@ -501,7 +503,7 @@ impl ControlPlane {
             from: source.pool.clone(), to: found.to.clone(), generation: source.generation, order,
         };
         if step == LeftMove::CarryOn && !self.execute_balance_move(&plan).await? { return Ok(true); }
-        self.desk.finish_pool_move(&plan.from, plan.name, plan.db, plan.to, &found.order, budget).await?;
+        self.desk.settle_route(Settled::Moved, &plan.from, plan.name, plan.db, &plan.to, &found.order, budget).await?;
         Ok(true)
     }
 
@@ -524,14 +526,14 @@ impl ControlPlane {
             Err(error) => return Err(error),
         };
         let authority = MoveAuthority::Route(source);
-        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), authority.clone(), budget).await {
-            Ok(LifecycleOutcome::PoolMoved { .. }) => Ok(true),
-            Err(error) => {
-                if self.desk.refuse_move(&work.from, work.db, &work.to, &authority, budget).await.is_none() { return Err(error); }
-                records.abort_admitted_move(cell, work.db, &work.from, &owner).await?;
+        match self.desk.carry_move(&work.from, work.name.clone(), work.db, &work.to, &authority, Judge::Always, budget).await? {
+            LifecycleOutcome::PoolMoved { .. } => Ok(true),
+            LifecycleOutcome::Refused { .. } => {
+                let name = work.name.clone();
+                self.desk.settle_route(Settled::Refused, &work.from, name, work.db, &work.to, &owner, budget).await?;
                 Ok(false)
             }
-            Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
         }
     }
 }

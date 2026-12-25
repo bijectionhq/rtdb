@@ -924,22 +924,6 @@ impl LifecycleDesk {
         }
     }
 
-    /// The refusal of an admitted move once its source excludes it for good, or `None` while the move can still be made or
-    /// the source does not answer. Only this refusal lets a desk release the route.
-    pub(crate) async fn refuse_move(
-        &self, pool: &Pool, db: Db, to_pool: &Pool, authority: &MoveAuthority, budget: &DispatchBudget,
-    ) -> Option<LifecycleOutcome> {
-        let act = LifecycleAct::RefuseMove { db, to_pool: to_pool.clone(), authority: authority.clone() };
-        match self.dispatcher.dispatch(pool, act, budget).await {
-            Ok(refused @ LifecycleOutcome::Refused { .. }) => Some(refused),
-            Ok(_) => None,
-            Err(error) => {
-                tracing::debug!(%db, code = %error.code, "The source did not refuse the Move");
-                None
-            }
-        }
-    }
-
     pub fn new(
         effects: &rtdb_effects::Effects,
         cell: Cell,
@@ -1009,6 +993,7 @@ impl LifecycleDesk {
 
 mod admission;
 mod loss;
+pub(crate) mod move_order;
 mod operations;
 mod reads;
 mod refused;

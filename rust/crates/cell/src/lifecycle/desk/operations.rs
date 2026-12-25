@@ -1,14 +1,39 @@
 //! Dispatches admitted lifecycle orders and completes their durable transitions.
 
+use std::convert::Infallible;
+
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_value::error::{ConflictKind, Kind};
 
 use super::*;
 use super::admission::ReceiptClaim;
+use super::move_order::{
+    self, CarryAct, CarryTold, Carried, Judge, RouteAct, RouteTold, RouteUnfinished, Settled, Unfinished,
+};
 use rtdb_cell_records::records::fork_step::{AttachStart, AttachStep, Reservation};
-use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove, NamedRecord};
+use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove, NamedRecord, RouteMoveAdmission};
+use rtdb_effects::plan::drive;
 
+/// What a failed act of a move's first half says. After these failures the source may exclude the move, and it is asked.
+fn not_carried(error: Anomaly) -> CarryTold<LifecycleOutcome, Anomaly> {
+    if error.is_gone() || error.code.is_one_of(&[
+        STANDING_STATE, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_log::errors::HEAD_MOVED, rtdb_cell_records::errors::MOVE_CONFLICT,
+    ]) {
+        CarryTold::Excluded(error)
+    } else {
+        CarryTold::Failed(error)
+    }
+}
+
+/// What the route follows after a move that ended with `outcome`.
+fn settled(outcome: &LifecycleOutcome) -> Settled {
+    match outcome {
+        LifecycleOutcome::PoolMoved { .. } => Settled::Moved,
+        LifecycleOutcome::Refused { .. } => Settled::Refused,
+        _ => Settled::Other,
+    }
+}
 
 impl LifecycleDesk {
     /// Opens the local loss birth referenced by an already admitted restore receipt.
@@ -170,7 +195,7 @@ impl LifecycleDesk {
                 ).await? {
                     MoveReservation::Selected(selected) => {
                         let authority = MoveAuthority::Route(selected);
-                        match self.execute_selected_route_move(pool, name_ref.clone(), database, to.clone(), authority, budget).await {
+                        match self.carry_move(pool, name_ref.clone(), database, to, &authority, Judge::Excluded, budget).await {
                             Ok(outcome) => Ok(outcome),
                             Err(error) => {
                                 let key = self.records.receipt_key(pool, receipt)?;
@@ -204,11 +229,11 @@ impl LifecycleDesk {
             }
             Err(error) => return Err(error),
         };
-        if matches!(outcome, LifecycleOutcome::PoolMoved { .. }) {
-            self.finish_pool_move(pool, name, database, destination, order, budget).await.map_err(Anomaly::with_prior_use_unknown)?;
-        } else if matches!(outcome, LifecycleOutcome::Refused { .. }) {
-            self.records.abort_admitted_move(&self.cell, database, pool, order).await?;
-        }
+        let settled = settled(&outcome);
+        self.settle_route(settled, pool, name, database, to, order, budget).await.map_err(|error| match settled {
+            Settled::Moved => error.with_prior_use_unknown(),
+            Settled::Refused | Settled::Other => error,
+        })?;
         Ok(outcome)
     }
 
@@ -263,67 +288,132 @@ impl LifecycleDesk {
                     &self.cell, source, destination, database, generation, relocation, MoveAdmission::Resume,
                 ).await? else { return Ok(None) };
                 let authority = MoveAuthority::Route(selected);
-                let settled = self.execute_selected_route_move(source, name.clone(), database, destination.clone(), authority, budget).await?;
-                self.complete_receipt(source, receipt, now_millis, fingerprint, settled).await?
+                let end = self.carry_move(source, name.clone(), database, destination, &authority, Judge::Excluded, budget).await?;
+                self.complete_receipt(source, receipt, now_millis, fingerprint, end).await?
             }
         };
         Ok(Some(outcome))
     }
 
-    async fn execute_selected_route_move(
-        &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority, budget: &DispatchBudget,
+    /// Takes the head of a selected move from its source to its destination, in the order of [`move_order::carry`]. An error says
+    /// that the move is neither made nor refused, so it can still be made.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn carry_move(
+        &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: &Pool, authority: &MoveAuthority, judge: Judge,
+        budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
-        match self.execute_admitted_pool_move(source, name, database, destination.clone(), authority.clone(), budget).await {
-            Err(error) if error.is_gone() || error.code.is_one_of(&[
-                STANDING_STATE, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_log::errors::HEAD_MOVED,
-                rtdb_cell_records::errors::MOVE_CONFLICT,
-            ]) =>
-            {
-                self.refuse_move(source, database, &destination, &authority, budget).await.ok_or(error)
+        let name = &name;
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.carry_act(act, source, name.as_ref(), database, destination, authority, budget).await)
+        };
+        let Ok(end) = drive(move_order::carry(judge), port).await;
+        match end {
+            Ok(Carried::Moved(end_position)) => Ok(LifecycleOutcome::PoolMoved {
+                database, to_pool: destination.clone(), end_position,
+                route_generation: match authority {
+                    MoveAuthority::Route(admission) => admission.destination_generation(),
+                    MoveAuthority::PreparedFork(_) => RouteGeneration::FIRST,
+                },
+            }),
+            Ok(Carried::Refused(refusal)) => Ok(refusal),
+            Err(Unfinished::Failed(error)) => Err(error),
+            Err(Unfinished::NoCut) =>
+                Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool move did not return a prepared source")),
+            Err(Unfinished::OtherCut) =>
+                Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),
+        }
+    }
+
+    /// Carries out one act of the first half of a move and tells what the answer says. An answer that names another database or
+    /// pool confirms nothing.
+    #[allow(clippy::too_many_arguments)]
+    async fn carry_act(
+        &self, act: CarryAct, source: &Pool, name: Option<&DatabaseName>, db: Db, to: &Pool, authority: &MoveAuthority,
+        budget: &DispatchBudget,
+    ) -> CarryTold<LifecycleOutcome, Anomaly> {
+        let (authority, to_pool) = (authority.clone(), to.clone());
+        match act {
+            CarryAct::Fence => match self.dispatcher.dispatch(source, LifecycleAct::MovePool { db, to_pool, authority }, budget).await {
+                Ok(LifecycleOutcome::Moved { database, to_pool, end_position }) if database == db && to_pool == *to =>
+                    CarryTold::Fenced(end_position),
+                Ok(_) => CarryTold::Odd,
+                Err(error) => not_carried(error),
+            },
+            CarryAct::Adopt => {
+                let act = LifecycleAct::Adopt { name: name.cloned(), db, from_pool: source.clone(), authority };
+                match self.dispatcher.dispatch(to, act, budget).await {
+                    Ok(LifecycleOutcome::Moved { database, to_pool, end_position }) if database == db && to_pool == *to =>
+                        CarryTold::Adopted(end_position),
+                    Ok(_) => CarryTold::Odd,
+                    // The source is fenced by now, so the order had an effect whatever the destination says of its own part.
+                    Err(error) => not_carried(error.with_prior_use_unknown()),
+                }
             }
-            outcome => outcome,
+            // The refusal of an admitted move once its source excludes it for good. Only this answer lets a desk release the route.
+            CarryAct::Refuse => match self.dispatcher.dispatch(source, LifecycleAct::RefuseMove { db, to_pool, authority }, budget).await {
+                Ok(refused @ LifecycleOutcome::Refused { .. }) => CarryTold::Refused(refused),
+                Ok(_) => CarryTold::Odd,
+                Err(error) => {
+                    tracing::debug!(%db, code = %error.code, "The source did not refuse the Move");
+                    CarryTold::Failed(error)
+                }
+            },
         }
     }
 
-    pub(crate) async fn execute_admitted_pool_move(
-        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority, budget: &DispatchBudget,
-    ) -> Result<LifecycleOutcome> {
-        let route_generation = match &authority {
-            MoveAuthority::Route(admission) => admission.destination_generation(),
-            MoveAuthority::PreparedFork(_) => RouteGeneration::FIRST,
-        };
-        let moved = self.dispatcher.dispatch(
-            pool, LifecycleAct::MovePool { db, to_pool: to_pool.clone(), authority: authority.clone() }, budget,
-        ).await?;
-        let LifecycleOutcome::Moved { database: moved_db, to_pool: moved_to, end_position: source_end } = moved else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool move did not return a prepared source"));
-        };
-        if moved_db != db || moved_to != to_pool {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool move returned a different source"));
-        }
-        let adopted = self.dispatcher.dispatch(&to_pool, LifecycleAct::Adopt { name, db, from_pool: pool.clone(), authority }, budget)
-            .await.map_err(Anomaly::with_prior_use_unknown)?;
-        let end_position = match adopted {
-            LifecycleOutcome::Moved { database, to_pool: adopted_in, end_position }
-                if database == db && adopted_in == to_pool && end_position == source_end => end_position,
-            _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),
-        };
-        Ok(LifecycleOutcome::PoolMoved { database: db, to_pool, end_position, route_generation })
-    }
-
-    pub(crate) async fn finish_pool_move(
-        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, relocation: &Relocation, budget: &DispatchBudget,
+    /// Lets the route follow what the caller recorded of the move `order`, in the order of [`move_order::settle`]. A recorded
+    /// adoption is published, marked at the source and released. A move that its source refused gives the route back.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn settle_route(
+        &self, settled: Settled, source: &Pool, name: Option<DatabaseName>, database: Db, destination: &Pool, order: &Relocation,
+        budget: &DispatchBudget,
     ) -> Result<()> {
-        // An adopted move leaves its route slot only published and marked, so without it another control finished the move.
-        let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? else { return Ok(()) };
-        let authority = MoveAuthority::Route(source);
-        match self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool: to_pool.clone(), authority }, budget).await {
-            Ok(LifecycleOutcome::MoveMarked { database, to_pool: marked }) if database == db && marked == to_pool => {}
-            Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The source marker confirmed a different move")),
-            Err(_) if !self.records.holds_move_reservation(&self.cell, db, relocation).await? => return Ok(()),
-            Err(error) => return Err(error),
-        }
-        self.records.release_route_move(&self.cell, pool, db, relocation).await
+        let Some(first) = move_order::settle(settled) else { return Ok(()) };
+        let name = &name;
+        let port = |act| async move {
+            let told = self.route_act(act, source, name.as_ref(), database, destination, order, budget).await;
+            Ok::<_, Infallible>(told.unwrap_or_else(RouteTold::Failed))
+        };
+        let Ok(end) = drive(first, port).await;
+        end.map_err(|unfinished| match unfinished {
+            RouteUnfinished::Failed(error) => error,
+            RouteUnfinished::OtherMark =>
+                Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The source marker confirmed a different move"),
+        })
+    }
+
+    /// Carries out one act of the second half of a move. An error says nothing of whether the act landed.
+    #[allow(clippy::too_many_arguments)]
+    async fn route_act(
+        &self, act: RouteAct<RouteMoveAdmission>, source: &Pool, name: Option<&DatabaseName>, db: Db, to: &Pool, order: &Relocation,
+        budget: &DispatchBudget,
+    ) -> Result<RouteTold<RouteMoveAdmission, Anomaly>> {
+        Ok(match act {
+            // An adopted move leaves its route slot only published and marked, so without it another control finished the move.
+            RouteAct::Publish => match self.records.publish_route_move(&self.cell, source, db, order).await? {
+                Some(admission) => RouteTold::Published(admission),
+                None => RouteTold::Over,
+            },
+            RouteAct::Mark(admission) => {
+                let authority = MoveAuthority::Route(admission);
+                let act = LifecycleAct::MarkMoved { name: name.cloned(), db, to_pool: to.clone(), authority };
+                match self.dispatcher.dispatch(source, act, budget).await? {
+                    LifecycleOutcome::MoveMarked { database, to_pool } if database == db && to_pool == *to => RouteTold::Marked,
+                    _ => RouteTold::Odd,
+                }
+            }
+            RouteAct::Ask => {
+                if self.records.holds_move_reservation(&self.cell, db, order).await? { RouteTold::Held } else { RouteTold::Over }
+            }
+            RouteAct::Release => {
+                self.records.release_route_move(&self.cell, source, db, order).await?;
+                RouteTold::Released
+            }
+            RouteAct::Abort => {
+                self.records.abort_admitted_move(&self.cell, db, source, order).await?;
+                RouteTold::Aborted
+            }
+        })
     }
 
     /// Claims `ForkDisposition::Claimed { binding }` for `child` after verifying that the
@@ -486,9 +576,7 @@ impl LifecycleDesk {
         let destination = reserved?;
         let authority = MoveAuthority::PreparedFork(binding.owner.clone());
         if destination != *pool && self.records.read_route(&self.cell, child).await?.is_none() {
-            match self.execute_admitted_pool_move(
-                pool, None, child, destination.clone(), authority.clone(), budget,
-            ).await {
+            match self.carry_move(pool, None, child, &destination, &authority, Judge::Never, budget).await {
                 Ok(LifecycleOutcome::PoolMoved { .. }) => {}
                 Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted")),
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected)) => {

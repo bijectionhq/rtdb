@@ -1,0 +1,250 @@
+{
+  "summary": "The order of a pool move at the desk and at the balancer. The destination adopts only at the cut that the source prepared, a move is told as made only at that cut, and it is refused only on the word of its source. The route follows only a recorded adoption: it is published, marked at the source and released, in that order, and it goes back to the source only after a refusal. A mark without an answer is read for. Each decision is the one of the Lean model RTDB.System.Multi.DeskMove.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/desk/operations.rs",
+    "rust/crates/cell/src/control/balancer.rs"
+  ],
+  "required_functions": {
+    "proof::move_order::carry": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::move_order::CarryRun::on": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::move_order::CarryRun::refuse": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::move_order::CarryRun::judged": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::move_order::CarryRun::step": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::move_order::settle": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::move_order::RouteRun::on": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::move_order::RouteRun::step": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+    "proof::laws::an_adoption_without_an_answer_is_not_refused": "verification/verus/move_order/laws.rs",
+    "proof::laws::an_adoption_at_another_cut_is_put_to_the_source": "verification/verus/move_order/laws.rs",
+    "proof::laws::a_mark_without_an_answer_is_read_for": "verification/verus/move_order/laws.rs"
+  },
+  "controls": {
+    "a_move_begins_with_the_adoption": {
+      "defect": "The destination is asked to adopt a head that nobody fenced, while the source writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "    Next::Ask(CarryAct::Fence, CarryRun { judge, stage: CarryStage::Fencing })\n",
+          "replace": "    Next::Ask(CarryAct::Adopt, CarryRun { judge, stage: CarryStage::Fencing })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_adoption_at_another_cut_counts": {
+      "defect": "A destination that took the head at another position is told as moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "(CarryStage::Adopting(cut), CarryTold::Adopted(at)) if at == cut =>",
+          "replace": "(CarryStage::Adopting(cut), CarryTold::Adopted(_at)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fenced_move_counts_as_made": {
+      "defect": "The move is told as made while no pool has taken the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "                Next::Ask(CarryAct::Adopt, CarryRun { judge, stage: CarryStage::Adopting(cut) }),",
+          "replace": "                Next::Done(Ok(Carried::Moved(cut))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attach_asks_for_a_refusal": {
+      "defect": "The attach of a fork puts a failed move to the source, though it ends such a move in another way.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "Judge::Never => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "Judge::Never => Self::refuse(judge, Unfinished::Failed(why)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_that_was_not_given_forgets_the_failure": {
+      "defect": "The caller hears that the answer was missing, and not why the move failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "(CarryStage::Refusing(why), _) => Next::Done(Err(why)),",
+          "replace": "(CarryStage::Refusing(_), _) => Next::Done(Err(Unfinished::NoCut)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_move_is_fenced_again_without_end": {
+      "defect": "A failed move is fenced again and is never put to its source.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "        Next::Ask(CarryAct::Refuse, CarryRun { judge, stage: CarryStage::Refusing(why) })\n    }",
+          "replace": "        Next::Ask(CarryAct::Fence, CarryRun { judge, stage: CarryStage::Refusing(why) })\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "refuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_client_move_is_refused_after_a_timeout": {
+      "defect": "A desk puts a move that can still be made to its source after any failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "            Judge::Always => Self::refuse(judge, why),\n            Judge::Never | Judge::Excluded => Next::Done(Err(why)),",
+          "replace": "            Judge::Always | Judge::Excluded => Self::refuse(judge, why),\n            Judge::Never => Next::Done(Err(why)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_move_is_published": {
+      "defect": "The route names the destination of a move that its source refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "Settled::Refused => Some(Next::Ask(RouteAct::Abort, RouteRun { stage: RouteStage::Aborting })),",
+          "replace": "Settled::Refused => Some(Next::Ask(RouteAct::Publish, RouteRun { stage: RouteStage::Publishing })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_move_is_aborted": {
+      "defect": "The route of a move that can still be made goes back to the source, and the head can move without it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "        Settled::Other => None,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<F> RouteRun<F>",
+          "replace": "        Settled::Other => Some(Next::Ask(RouteAct::Abort, RouteRun { stage: RouteStage::Aborting })),\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<F> RouteRun<F>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_route_is_released_without_its_mark": {
+      "defect": "The route is released while the source still keeps its copies and its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "                Next::Ask(RouteAct::Mark(source), RouteRun { stage: RouteStage::Marking }),",
+          "replace": "                { let _ = source; Next::Ask(RouteAct::Release, RouteRun { stage: RouteStage::Releasing }) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_mark_counts_as_over": {
+      "defect": "A mark that failed ends the move while the order still holds the route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "                Next::Ask(RouteAct::Ask, RouteRun { stage: RouteStage::Asking(why) }),",
+          "replace": "                { let _ = why; Next::Done(Ok(())) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_ends_the_move": {
+      "defect": "The source is marked and the route stays held for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "(RouteStage::Marking, RouteTold::Marked) => Next::Ask(RouteAct::Release, RouteRun { stage: RouteStage::Releasing }),",
+          "replace": "(RouteStage::Marking, RouteTold::Marked) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_route_counts_as_over": {
+      "defect": "The order still holds the route, and the caller hears that the move is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "(RouteStage::Asking(why), RouteTold::Held) => Next::Done(Err(RouteUnfinished::Failed(why))),",
+          "replace": "(RouteStage::Asking(_), RouteTold::Held) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

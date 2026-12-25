@@ -29,7 +29,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "publication and cleanup follow successful adoption": "(?s)let adopted = self\\.dispatcher\\.dispatch\\(&to_pool, LifecycleAct::Adopt \\{ name, db, from_pool: pool\\.clone\\(\\), authority \\}, budget\\)\\s*\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*let end_position = match adopted \\{\\s*LifecycleOutcome::Moved \\{ database, to_pool: adopted_in, end_position \\}\\s*if database == db && adopted_in == to_pool && end_position == source_end => end_position,\\s*_ => return Err\\(.*?\\),\\s*\\};\\s*Ok\\(LifecycleOutcome::PoolMoved.*?async fn finish_pool_move.*?let Some\\(source\\) = self\\.records\\.publish_route_move.*?LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}.*?self\\.records\\.release_route_move"
+        "publication and cleanup follow successful adoption": "(?s)CarryAct::Adopt => \\{\\s*let act = LifecycleAct::Adopt \\{ name: name\\.cloned\\(\\), db, from_pool: source\\.clone\\(\\), authority \\};\\s*match self\\.dispatcher\\.dispatch\\(to, act, budget\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::Moved \\{ database, to_pool, end_position \\}\\) if database == db && to_pool == \\*to =>\\s*CarryTold::Adopted\\(end_position\\),\\s*Ok\\(_\\) => CarryTold::Odd,.*?Err\\(error\\) => not_carried\\(error\\.with_prior_use_unknown\\(\\)\\),"
       }
     },
     {
