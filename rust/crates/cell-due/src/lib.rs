@@ -9,6 +9,7 @@
 mod arm_step;
 pub mod asked_dues;
 pub mod asked_step;
+mod attempt_step;
 pub mod backoff;
 pub mod bucket_bits;
 pub mod database_dues;
@@ -24,3 +25,4 @@ pub mod pacing;
 mod page_step;
 pub mod scan_step;
 pub mod selected_move;
+mod wait_step;

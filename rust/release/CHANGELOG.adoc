@@ -52,6 +52,7 @@ A deployment outside Terraform applies the output of `rtdb iam-policy cell` and 
 A process of an earlier build refuses these records with an error, and it deletes nothing because of them:
 
 * the record of a drop that says when it was admitted. An earlier node refuses such a drop, and its due items wait.
+* a due item that says how long it is to wait and when it failed last. An earlier node refuses the item, and this release refuses one that an earlier node wrote.
 * what is kept of a disposed database (`EndedDatabase`) with the place, the time and the kind of its drop, and with who may hear of it. An earlier node answers a question about that database with an error.
 * the receipt of an ended census member that says how it had ended. An earlier Control process refuses the page of the census with it, and a repeat of the disposal.
 

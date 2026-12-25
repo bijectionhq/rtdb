@@ -1,5 +1,5 @@
-// The T34 backoff of a failing due item (`rtdb_cell_due::backoff`): what `DueRunner::retry_delay`,
-// `record_failure` and the failed-fire path of the due runner wait and escalate by.
+// The T34 backoff of a failing due item (`rtdb_cell_due::backoff`): what `DueRunner::retry_delay`
+// and the failed-fire path of the due runner wait and escalate by.
 use crate::backoff::{FailureStep, backoff_factor, doublings_of, escalated, failure_phase, failures_after};
 use vstd::prelude::*;
 

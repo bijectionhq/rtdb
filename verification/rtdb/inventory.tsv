@@ -14820,3 +14820,23 @@ verification/verus/due_walk/laws.rs	due_walk	verus	keep	r-w1-core	What one page 
 verification/verus/due_walk/proof.rs	-	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
 verification/verus/due_walk/proof.rs	due_walk	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	design	active
 rust/crates/cell-due/src/due_queue.rs	due_walk	verus	keep	r-w1-core	What one page of a shard adds to the walk over its due queue (due_walk) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/attempt_step.rs	due_tries	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+rust/crates/cell-due/src/backoff.rs	due_tries	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+verification/verus/due_tries/area.json	-	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+verification/verus/due_tries/area.json	due_tries	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+verification/verus/due_tries/laws.rs	-	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+verification/verus/due_tries/laws.rs	due_tries	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+verification/verus/due_tries/proof.rs	-	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+verification/verus/due_tries/proof.rs	due_tries	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_queue.rs	due_tries	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/due_runner/firing.rs	due_tries	verus	keep	r-w1-core	What an attempt leaves of the failures of a due item (due_tries) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/wait_step.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	design	active
+verification/verus/due_wait/area.json	-	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	design	active
+verification/verus/due_wait/area.json	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	design	active
+verification/verus/due_wait/laws.rs	-	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	design	active
+verification/verus/due_wait/laws.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	design	active
+verification/verus/due_wait/proof.rs	-	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	design	active
+verification/verus/due_wait/proof.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	design	active
+rust/crates/cell-due/src/due_queue.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/due_runner.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	inferred	active
+rust/crates/cell-due/src/due_runner/firing.rs	due_wait	verus	keep	r-w1-core	How long a due item waits, and what shows that a wrong clock set its time (due_wait) [spec/log.allium]	inferred	active

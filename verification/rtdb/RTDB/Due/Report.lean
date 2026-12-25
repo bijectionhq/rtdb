@@ -15,8 +15,8 @@ Production correspondence (`shells/due-report.json`):
   (`applyReport`), `derive` (`derive`). The link area `due_report` binds `step` to `due/report_step.rs`.
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
-- `rust/crates/cell-due/src/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), the report order of
-  `report_due` and `record_failure`.
+- `rust/crates/cell-due/src/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), and the report order of
+  `report_due`.
 
 A due set is a map from `DueKey` to the purpose stored under it; `DueSet::from_iter` keeps one entry per key, so the
 map is the normal form. "Covers" is the superset of keys. Instants are integers.

@@ -87,7 +87,7 @@ impl DueRunner {
         let mut desk = ShardDesk {
             runner: self, timers: self.registers.timers(), family, subscription, review_range, seen, standby,
             director: &lease._director, deadlines: BTreeMap::new(), batch: VecDeque::new(), cursor: None,
-            walk: rtdb_blob::ListingWalk::begin(), listed: BTreeSet::new(), strays: BTreeSet::new(), learned: false, fire_after, announcement_after,
+            walk: rtdb_blob::ListingWalk::begin(), listed: BTreeSet::new(), strays: BTreeSet::new(), ahead: false, read_at: 0, learned: false, fire_after, announcement_after,
         };
         let mut interrupts = Interrupts { stop, pressure: self.pressure(*extra_intervals).boxed() };
         let tenure = drive_exclusive(Tenure::new(split), &mut desk, &mut interrupts).await;
@@ -166,6 +166,10 @@ struct ShardDesk<'a> {
     listed: BTreeSet<String>,
     /// The keys that this tenure named to an operator, because this build cannot read them.
     strays: BTreeSet<String>,
+    /// Whether something in `deadlines` can stand further ahead than its whole wait.
+    ahead: bool,
+    /// The wall clock when it was last read. A clock that was put back can show more such dues.
+    read_at: Millis,
     /// Whether this tenure read for what time its first row dues were armed.
     learned: bool,
     fire_after: &'a mut String,
@@ -177,7 +181,7 @@ impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
         if let Some(child) = self.standby.as_ref() {
             self.deadlines.remove(&child.key);
         }
-        let next = self.deadlines.first_key_value().map(|(_, work)| work.marker.at);
+        let next = if self.ahead { Some(0) } else { self.deadlines.first_key_value().map(|(_, work)| work.marker.at) };
         let repair_at = tenure.repair_at().copied();
         let Self { runner, family, subscription, review_range, seen, standby, .. } = self;
         let (family, seen) = (&*family, &*seen);
@@ -220,6 +224,7 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                 if ranks {
                     self.batch = take_ready(&mut self.deadlines, self.fire_after, now).into();
                 }
+                if ranks { self.take_ahead(now); }
                 let more = self.deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now);
                 self.watch_first();
                 TenureNews::Woke { ranks, taken: !self.batch.is_empty(), more }
@@ -234,6 +239,7 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                 if self.cursor.is_some() {
                     self.listed.insert(key.clone());
                 }
+                if self.runner.stands_ahead(&work, self.now()) { self.ahead = true; }
                 self.deadlines.insert(key, work);
                 self.watch_first();
                 TenureNews::Armed
@@ -304,6 +310,16 @@ impl ShardDesk<'_> {
         rtdb_cell_records::timing::wall_millis(self.runner.wall.as_ref())
     }
 
+    /// Puts the dues whose time a wrong clock set into the batch, which brings them back ([`DueRunner::fire_work`]).
+    fn take_ahead(&mut self, now: Millis) {
+        let put_back = now < std::mem::replace(&mut self.read_at, now);
+        if !std::mem::take(&mut self.ahead) && !put_back { return; }
+        let keys: Vec<String> = self.deadlines.iter().filter(|(_, work)| self.runner.stands_ahead(work, now))
+            .take(FIRE_BATCH).map(|(key, _)| key.clone()).collect();
+        self.ahead = keys.len() == FIRE_BATCH;
+        self.batch.extend(keys.iter().filter_map(|key| self.deadlines.remove(key)));
+    }
+
     /// Tells the watch the first row due that the shard holds.
     fn watch_first(&self) {
         let row = |work: &&DueWork| late::is_row_due(&work.marker);
@@ -346,9 +362,11 @@ impl ShardDesk<'_> {
         let mut fire = Box::pin(async move {
             let _director = director;
             if let Err(error) = runner.fire_work(&work, split).await {
+                runner.refusals(&work.marker, Some(&error));
                 tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
                 return false;
             }
+            runner.refusals(&work.marker, None);
             true
         });
         tokio::select! {
@@ -394,6 +412,8 @@ impl ShardDesk<'_> {
                 "This build cannot read a due. It stays in the store, and only a node that knows it can fire it");
             self.strays.insert(key);
         }
+        let now = self.now();
+        if page.work.iter().any(|work| self.runner.stands_ahead(work, now)) { self.ahead = true; }
         self.cursor = page.through;
         for work in page.work {
             let key = work.key();

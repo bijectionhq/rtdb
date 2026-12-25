@@ -161,8 +161,8 @@ async fn a_deadline_whose_claim_was_renewed_before_its_payload_was_read_is_not_d
     row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
     let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter().find(|work| work.marker == marker).unwrap();
-    let claim = timers.retime(&work, 100, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap().work;
-    let renewed = timers.retime(&claim, 200, Attempt::Renew).await.unwrap().unwrap().work;
+    let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap().work;
+    let renewed = timers.retime(&claim, 0, 200, Attempt::Renew).await.unwrap().unwrap().work;
 
     assert_eq!(runner.fire_marker(&marker, &claim.marker).await.unwrap(), FireOutcome::NotYet);
     assert!(exec.row_fires.lock().is_empty());
@@ -584,17 +584,7 @@ fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
     let exec = Arc::new(MockExecutor::default());
     let (_registers, runner) = runner_with(exec, cfg, Arc::new(Owner(Mutex::new(true))));
 
-    let (s1, d1) = runner.record_failure(None, 1_000, "err1".into());
-    assert_eq!(d1, Duration::from_secs(1));
-    assert!(matches!(s1, DueItemState::Backing { attempts: 1, .. }));
-
-    let (s2, d2) = runner.record_failure(Some(&s1), 2_000, "err2".into());
-    assert_eq!(d2, Duration::from_secs(30));
-    assert_eq!(s2, DueItemState::Escalated { since_micros: 2_000, last_error: "err2".into(), attempts: 2 });
-
-    let (s3, d3) = runner.record_failure(Some(&s2), 50_000, "err3".into());
-    assert_eq!(d3, Duration::from_secs(30));
-    assert_eq!(s3, DueItemState::Escalated { since_micros: 2_000, last_error: "err3".into(), attempts: 3 });
+    assert_eq!([1, 2, 3].map(|attempts| runner.retry_delay(attempts)), [1, 30, 30].map(Duration::from_secs));
 }
 
 #[tokio::test(start_paused = true)]
@@ -733,7 +723,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     let marker = DueMarker::after_erase(pool.clone(), issuer, &archive);
     reporter.arm_after_erase(issuer.0, archive.clone(), issuer.0).await.unwrap();
     let old = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
-    let claim = timers.retime(&old, 10, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+    let claim = timers.retime(&old, 0, 10, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
     drop(first);
     drop(reporter);
     let exec = Arc::new(MockExecutor::default());
@@ -792,9 +782,9 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
         }
         assert_eq!(work.len(), 1);
         let at = 100 * turn as i64;
-        let claim = timers.retime(&work[0], at, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+        let claim = timers.retime(&work[0], 0, at, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
         reporter.arm_after_erase(issuer.0, archive.clone(), issuer.0).await.unwrap();
-        let held = timers.retime(&claim.work, at + 1, Attempt::Renew).await.unwrap().unwrap();
+        let held = timers.retime(&claim.work, 0, at + 1, Attempt::Renew).await.unwrap().unwrap();
         stale.push(claim.work);
         let successor = if turn % 2 == 0 {
             let next = timers.retime_fire(&held.work, at + 2, at + 3, Attempt::Retry { now: at + 2 }).await.unwrap().unwrap();
@@ -805,7 +795,7 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
         };
         for lost in &stale {
             timers.settle(lost, at + 4).await.unwrap();
-            assert!(timers.retime(lost, at + 5, Attempt::Succeeded).await.unwrap().is_none());
+            assert!(timers.retime(lost, 0, at + 5, Attempt::Succeeded).await.unwrap().is_none());
         }
         let name = timers.current_marker_name(&successor).await.unwrap().unwrap();
         let current = AfterErase::decode_invitation(&name).unwrap().unwrap();
@@ -839,9 +829,9 @@ async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_
         assert_eq!(timers.invitation(waiting).await.unwrap(), Invitation::Armed { claim: None });
         let queued = timers.due(&pool, &waiting.prefix(), Millis::MAX, 8).await.unwrap().into_iter()
             .find(|work| &work.marker == waiting).unwrap();
-        let claim = timers.retime(&queued, 100, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+        let claim = timers.retime(&queued, 0, 100, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
         reporter.arm_after_erase(issuer.0, after.clone(), issuer.0).await.unwrap();
-        let renewed = timers.retime(&claim.work, 110, Attempt::Renew).await.unwrap().unwrap();
+        let renewed = timers.retime(&claim.work, 0, 110, Attempt::Renew).await.unwrap().unwrap();
         let name = timers.current_marker_name(&renewed.work).await.unwrap().unwrap();
         let current = AfterErase::decode_invitation(&name).unwrap().unwrap();
         if after == archive {
@@ -849,7 +839,7 @@ async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_
         } else {
             assert_eq!(current, after);
         }
-        assert!(timers.retime(&queued, 120, Attempt::Wait).await.unwrap().is_none());
+        assert!(timers.retime(&queued, 0, 120, Attempt::Wait).await.unwrap().is_none());
     }
 }
 
@@ -945,7 +935,7 @@ async fn reconciling_row_deadlines_keeps_a_claimed_deadline_and_clears_only_one_
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
     let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
-    let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
+    let claim = timers.retime(&work, 0, 60_000, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
 
     let stored = timers.listed_row_deadlines(&pool, db).await.unwrap();
     row_deadlines::reconcile_timers(&registers, &Cell::new("cell"), &pool, db, &stored, std::slice::from_ref(&row), "n").await.unwrap();
@@ -1093,6 +1083,58 @@ impl WallClock for SetWall {
     fn now(&self) -> logkeeper_contract::effects::WallTime {
         logkeeper_contract::effects::WallTime::from_micros(self.0.load(Ordering::SeqCst) * 1_000)
     }
+}
+
+/// The time that a wrong clock set shows by the wait that it was set for, whichever clock is the wrong one.
+#[tokio::test]
+async fn a_due_that_a_clock_far_ahead_postponed_waits_no_longer_than_it_was_meant_to() {
+    let (now, year) = (1_000_000, 365 * 86_400_000);
+    let exec = Arc::new(MockExecutor::default());
+    let registers = DueStore::in_memory();
+    let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(now + year)));
+    let runner = DueRunner::new(DueRunnerParts {
+        cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
+        monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
+        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+        executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
+    });
+    let timers = registers.timers();
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Erasure, Db(Uuid::from_u128(98)));
+    timers.arm_in_pool(&marker, "n", None).await.unwrap();
+    *exec.outcome.lock() = FireOutcome::NotYet;
+    let postponed = fired_once(&registers, &runner, &marker).await;
+    assert_eq!(postponed.at, now + year + 60_000);
+
+    wall.0.store(now, Ordering::SeqCst);
+    let back = fired_once(&registers, &runner, &postponed).await;
+    assert_eq!(back.at, now + 60_000, "it waits its wait once more, and nothing fired");
+    assert_eq!(exec.purposes.lock().len(), 1);
+    let far = timers.due(&back.pool, &back.prefix(), i64::MAX, 1).await.unwrap().pop().unwrap();
+    assert!(!runner.stands_ahead(&far, now) && !runner.stands_ahead(&far, now - 1_000));
+
+    wall.0.store(back.at, Ordering::SeqCst);
+    *exec.outcome.lock() = FireOutcome::Done;
+    runner.fire_work(&far, false).await.unwrap();
+    assert!(timers.markers_of(&back.pool, back.subject()).await.unwrap().is_empty());
+    // One that stands at the time it was armed for is never judged by a clock.
+    let armed = DueMarker::of_db(Pool::new("p"), now + 10 * year, DueKind::PinExpiry, Db(Uuid::from_u128(98)));
+    timers.arm_in_pool(&armed, "n", None).await.unwrap();
+    let work = timers.due(&armed.pool, &armed.prefix(), i64::MAX, 1).await.unwrap().pop().unwrap();
+    assert!(!runner.stands_ahead(&work, 0));
+}
+
+#[tokio::test]
+async fn a_due_that_cannot_be_claimed_is_counted_and_forgotten_once_it_fires() {
+    let (_registers, runner) = runner(Arc::new(MockExecutor::default()));
+    let due = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, Db(Uuid::from_u128(97)));
+    let refused = Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "no payload");
+    let counted = || runner.failures().totals().filter(|(kind, _, _)| *kind == "collect").map(|(_, _, total)| total).sum::<u64>();
+    runner.refusals(&due, Some(&refused));
+    runner.refusals(&due, Some(&refused));
+    assert_eq!(counted(), 2);
+    assert_eq!(runner.refused.lock().values().map(|tries| tries.failures).collect::<Vec<_>>(), [2]);
+    runner.refusals(&due, None);
+    assert!(runner.refused.lock().is_empty() && counted() == 2);
 }
 
 /// Each step fires the due at a time (milliseconds) with an outcome, and names how many failures were overdue so far.

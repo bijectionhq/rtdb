@@ -1,0 +1,127 @@
+{
+  "summary": "How long a due item waits, and what shows that a wrong clock set its time. meant_wait keeps its whole wait, stands_ahead finds one that stands further ahead than that, brought_back gives it a new time, and nap bounds each sleep.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs",
+    "rust/crates/cell-due/src/due_runner.rs",
+    "rust/crates/cell-due/src/due_runner/firing.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::wait_step::meant_wait": "rust/crates/cell-due/src/wait_step.rs",
+    "proof::wait_step::stands_ahead": "rust/crates/cell-due/src/wait_step.rs",
+    "proof::wait_step::brought_back": "rust/crates/cell-due/src/wait_step.rs",
+    "proof::wait_step::nap": "rust/crates/cell-due/src/wait_step.rs",
+    "proof::laws::no_item_waits_longer_than_it_was_meant_to": "verification/verus/due_wait/laws.rs",
+    "proof::laws::two_right_clocks_never_bring_an_item_back": "verification/verus/due_wait/laws.rs",
+    "proof::laws::a_reader_with_a_slow_clock_waits_the_whole_wait": "verification/verus/due_wait/laws.rs",
+    "proof::laws::an_item_is_brought_back_once": "verification/verus/due_wait/laws.rs",
+    "proof::laws::an_armed_time_is_judged_by_no_clock": "verification/verus/due_wait/laws.rs",
+    "proof::laws::a_sleep_notices_a_jump_of_the_clock": "verification/verus/due_wait/laws.rs"
+  },
+  "controls": {
+    "the_wait_is_lost": {
+      "defect": "An item keeps no wait, so each one that waits looks as if a wrong clock had set it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "if gap <= 0 { 0 } else if gap > i64::MAX as i128 { i64::MAX } else { gap as i64 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "meant_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_far_item_is_believed": {
+      "defect": "An item that a wrong clock set far ahead is left where it stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "at as i128 > now as i128 + waits as i128 + apart as i128",
+          "replace": "at as i128 > now as i128 + waits as i128 + apart as i128 + apart as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "stands_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_armed_time_is_judged": {
+      "defect": "An item that was armed for a far time counts as set by a wrong clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "stands_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "it_stays_where_it_stood": {
+      "defect": "The item is given the time that it stood at.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "        deadline\n    } else if wait_ends >= at as i128 {\n        at\n",
+          "replace": "        deadline\n    } else if wait_ends <= at as i128 {\n        at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "brought_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "it_fires_before_it_was_armed_for": {
+      "defect": "An item that a wrong clock fired early fires again before the time that it was armed for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "deadline < at && deadline as i128 > wait_ends",
+          "replace": "deadline < at && deadline as i128 > wait_ends && false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "brought_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sleep_has_no_end": {
+      "defect": "The sleep takes the whole time that is left, and a clock that jumps is not noticed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "find": "if left > longest as i128 { longest }",
+          "replace": "if left > i64::MAX as i128 { longest }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/wait_step.rs",
+          "function": "nap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

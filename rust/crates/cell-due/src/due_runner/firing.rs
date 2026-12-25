@@ -1,6 +1,9 @@
 //! Orders each fired invitation under its renewing claim through settlement.
 
+use std::panic::AssertUnwindSafe;
+
 use super::{*, limits::within_limits};
+use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 
 impl DueRunner {
     /// Fires one due purpose, implementing:
@@ -47,35 +50,6 @@ impl DueRunner {
         }
     }
 
-    /// Pure T34 state transition for one item's attempt failure: exponential backoff up to
-    /// `max_attempts`, then `Escalated{since_micros, last_error, attempts}` refiring at the
-    /// required non-zero `escalation_ceiling`.
-    pub fn record_failure(
-        &self,
-        current: Option<&DueItemState>,
-        now_micros: i64,
-        error: String,
-    ) -> (DueItemState, Duration) {
-        let attempts = match current {
-            Some(DueItemState::Backing { attempts, .. }) => attempts.saturating_add(1),
-            Some(DueItemState::Escalated { attempts, .. }) => attempts.saturating_add(1),
-            _ => 1,
-        };
-        if crate::backoff::escalated(attempts, self.config.max_attempts) {
-            let since_micros = match current {
-                Some(DueItemState::Escalated { since_micros, .. }) => *since_micros,
-                _ => now_micros,
-            };
-            let state = DueItemState::Escalated { since_micros, last_error: error, attempts };
-            (state, self.config.escalation_ceiling)
-        } else {
-            let delay = self.retry_delay(attempts);
-            let next_at_micros = now_micros.saturating_add(delay.as_micros() as i64);
-            let state = DueItemState::Backing { attempts, next_at_micros, last_error: error };
-            (state, delay)
-        }
-    }
-
     /// The wait before attempt `attempts + 1` of a failing item ([`crate::backoff`]): exponential from the initial backoff, and the required
     /// non-zero escalation ceiling once the item has escalated (T34).
     fn retry_delay(&self, attempts: u32) -> Duration {
@@ -114,6 +88,11 @@ impl DueRunner {
             return None;
         }
         let subject = held.marker.key();
+        // A panic would end the worker of the shard with it, and nobody would count it or learn which due it was.
+        let act = AssertUnwindSafe(act).catch_unwind().map(|ended| ended.unwrap_or_else(|_| {
+            tracing::error!(target: "rtdb::incident", key = subject.as_str(), "The act of a due panicked; the due backs off and comes again");
+            Ok(FireOutcome::Failed { error: "panicked".to_owned() })
+        }));
         let act = within_limits(self.monotonic.as_ref(), held.marker.kind, &subject, act);
         tokio::pin!(act);
         loop {
@@ -136,7 +115,7 @@ impl DueRunner {
                     let send_tick = self.monotonic.now();
                     let send_boot = self.monotonic.through_suspend();
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                    match timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
+                    match timers.retime(&held, now, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
                         Ok(Some(renewed)) => {
                             last_confirmed_send = send_tick;
                             last_confirmed_boot = send_boot;
@@ -198,6 +177,8 @@ impl DueRunner {
         if split && timers.relocate(work).await? {
             return Ok(());
         }
+        let read_at = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        if self.stands_ahead(work, read_at) { return self.bring_back(work, read_at).await; }
         if !timers.current(work).await? {
             return Ok(());
         }
@@ -209,7 +190,7 @@ impl DueRunner {
         let claim_boot = self.monotonic.through_suspend();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if held {
-            if let Some(waiting) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await? {
+            if let Some(waiting) = timers.retime(work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await? {
                 self.late.stands(&work.marker, &waiting, Some(true), now, now.saturating_add(millis(ceiling)), "");
                 self.confirm_time(&work.marker).await;
             }
@@ -219,7 +200,7 @@ impl DueRunner {
             rtdb_effects::yield_now().await;
         }
         let Some(_counted) = self.claims.take() else { return Ok(()) };
-        let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
+        let Some(claim) = timers.retime(work, now, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
         self.late.stands(&work.marker, &claim, None, now, now.saturating_add(millis(ceiling)), "");
@@ -277,14 +258,13 @@ impl DueRunner {
                 let delay = self.retry_delay(attempts);
                 let escalated = crate::backoff::escalated(attempts, self.config.max_attempts);
                 let retried = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry { now }).await?;
-                let failing = retried.as_ref().and_then(|retried| retried.failing_since).map_or(0, |since| now.saturating_sub(since));
-                // The attempt before this one was settled one wait before the time this one was due at.
-                let before = failing - now.saturating_sub(work.marker.at.saturating_sub(millis(self.retry_delay(claim.failures.into()))));
-                let overdue = escalated && told.is_some_and(|told| told.tells(before, failing));
+                let Failing { before, failing } = retried.as_ref().map_or(Failing { before: 0, failing: 0 }, |retried| retried.failing);
+                // An act can run for an hour, so a due can be overdue after two failures.
+                let overdue = told.is_some_and(|told| told.tells(before, failing));
                 if let Some(retried) = retried {
                     self.failures.record(work.marker.kind, retried.failures, overdue);
                 }
-                if escalated {
+                if escalated || overdue {
                     tracing::warn!(key = %work.marker.key(), kind = work.marker.kind.as_str(), attempts, minutes = failing / 60_000, overdue, handover, code = error.as_str(), "A due item escalated");
                 } else {
                     tracing::debug!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item backs off");
@@ -299,6 +279,51 @@ impl DueRunner {
             }
         }
         self.confirm_time(&work.marker).await;
+        Ok(())
+    }
+
+    /// Counts a due that this node could not even claim, or could not settle, and forgets it once it fired. Such a due writes
+    /// nothing, so what it carries says nothing of these failures, and they are kept here on the clock that never jumps. None of
+    /// its alerts can tell either, so every kind tells as one that no pool takes. A next owner of the shard begins to count anew.
+    pub(super) fn refusals(&self, due: &DueMarker, refused: Option<&Anomaly>) {
+        let key = (due.kind, due.subject().to_owned());
+        let mut held = self.refused.lock();
+        let Some(error) = refused else {
+            held.remove(&key);
+            return;
+        };
+        let now = millis(self.monotonic.now().saturating_duration_since(self.began));
+        // The shard comes again within seconds, so one that was silent for longer went to another node.
+        held.retain(|_, tries| tries.last.is_some_and(|last| now.saturating_sub(last) < REFUSED_WITHIN));
+        let prior = held.get(&key).copied().unwrap_or(Tries { failures: 0, first: None, last: None });
+        let tries = tries_after(prior, Tried::Failed { now });
+        held.insert(key, tries);
+        drop(held);
+        let Failing { before, failing } = failing_for(prior, tries);
+        let overdue = crate::due_kind::Told::not_handed_over().tells(before, failing);
+        self.failures.record(due.kind, tries.failures, overdue);
+        if overdue {
+            tracing::warn!(key = %due.key(), kind = due.kind.as_str(), attempts = tries.failures, minutes = failing / 60_000, overdue, code = error.code.name, "A due item escalated");
+        }
+    }
+
+    /// Whether `work` stands further ahead than its whole wait, by more than two clocks of the cell may lie apart.
+    pub(super) fn stands_ahead(&self, work: &DueWork, now: Millis) -> bool {
+        let bounds = self.config.clock_bounds;
+        work.stands_ahead(now, millis(Duration::from_micros(bounds.max_ahead_us.saturating_add(bounds.max_behind_us))))
+    }
+
+    /// Lets a due whose time a wrong clock set wait from now on, and tells an operator. If the clock of this node is the wrong
+    /// one, the due fires early by the others. Every act judges its own time again, by the keepers or by what is stored.
+    async fn bring_back(&self, work: &DueWork, now: Millis) -> Result<()> {
+        let timers = self.registers.timers();
+        let Some(back) = timers.bring_back(work, now).await? else {
+            // Another generation stands, or none, and this invitation goes.
+            return timers.current(work).await.map(drop);
+        };
+        tracing::error!(target: "rtdb::incident", key = %work.marker.key(), kind = work.marker.kind.as_str(),
+            ahead_minutes = work.marker.at.saturating_sub(now) / 60_000, waits_millis = back.marker.at.saturating_sub(now),
+            "A due stood further ahead than it was to wait, so the clock of the node that set it or of this one is wrong; it waits from now on");
         Ok(())
     }
 

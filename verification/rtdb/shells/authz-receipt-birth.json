@@ -61,7 +61,7 @@
         "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
-        "a simultaneous rearm survives successful settlement": "(?s)pub async fn settle\\(&self, work: &DueWork.*?Cleared::Rearmed = self\\.clear_generation.*?self\\.retime\\(work, now, Attempt::Succeeded\\).*?async\\s*fn\\s*unindex_act\\([\\s\\S]*?if\\s*entry\\.generation\\s*!=\\s*generation\\s*\\{\\s*return\\s*Ok\\(Told::Gone\\);\\s*\\}\\s*if\\s*clearing\\s*==\\s*Clearing::Settle\\s*&&\\s*entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\|\\s*claim\\.rearmed\\)\\s*\\{\\s*return\\s*Ok\\(Told::Rearmed\\);\\s*\\}"
+        "a simultaneous rearm survives successful settlement": "(?s)pub async fn settle\\(&self, work: &DueWork.*?Cleared::Rearmed = self\\.clear_generation.*?self\\.retime\\(work, now, now, Attempt::Succeeded\\).*?async\\s*fn\\s*unindex_act\\([\\s\\S]*?if\\s*entry\\.generation\\s*!=\\s*generation\\s*\\{\\s*return\\s*Ok\\(Told::Gone\\);\\s*\\}\\s*if\\s*clearing\\s*==\\s*Clearing::Settle\\s*&&\\s*entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\|\\s*claim\\.rearmed\\)\\s*\\{\\s*return\\s*Ok\\(Told::Rearmed\\);\\s*\\}"
       }
     },
     {

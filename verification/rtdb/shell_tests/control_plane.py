@@ -78,7 +78,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_retired_scope_mail_cannot_enter_the_due_queue(self):
         malformed = "DueMarker::from_index(pool, id, &format!(\"{time}/{kind}\")).ok_or_else(|| invalid_key(key))?;"
         self.check_rejected_replacements(
-            "scope-mail-deleted", "D4 a malformed due stops the runner instead of being skipped",
+            "scope-mail-deleted", "D4 a malformed key makes no due",
             malformed, (malformed.replace(".ok_or_else(|| invalid_key(key))?", ".unwrap_or_default()"),),
         )
         select = "let selected = DueWork::select(pool, shard, key)?;"
@@ -3258,8 +3258,8 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
-            "let failures = crate::backoff::failures_after(entry.body.failures, attempt.step());\n            let failing_since = attempt.failing_since(entry.body.failing_since);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, failing_since, claim, ..entry.body.clone() };",
-            ("let failures = crate::backoff::failures_after(entry.body.failures, attempt.step());\n            let failing_since = attempt.failing_since(entry.body.failing_since);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, failing_since, ..entry.body.clone() };",),
+            "MarkerBody { failures, failing_since, failed_at, claim, waits: Some(meant_wait(now, at)), ..entry.body.clone() };",
+            ("MarkerBody { failures, failing_since, failed_at, waits: Some(meant_wait(now, at)), ..entry.body.clone() };",),
         )
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
@@ -3638,13 +3638,13 @@ class ControlPlaneShellTests(ShellCase):
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "() = self.monotonic.sleep(ceiling / 4) =>", "() = self.monotonic.sleep(ceiling * 2) =>"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
-             "timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Renew).await", "timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Wait).await"),
+             "timers.retime(&held, now, now.saturating_add(millis(ceiling)), Attempt::Renew).await", "timers.retime(&held, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "held = renewed.work;", "drop(renewed);"),
             ("a renewal keeps the item's failure count and its claim",
              "Self::Renew => held,", "Self::Renew => None,"),
             ("a renewal keeps the item's failure count and its claim",
-             "Self::Claim { .. } | Self::Wait | Self::Renew => crate::backoff::FailureStep::Kept,", "Self::Claim { .. } | Self::Wait => crate::backoff::FailureStep::Kept,\n            Self::Renew => crate::backoff::FailureStep::Succeeded,"),
+             "Self::Claim { .. } | Self::Wait | Self::Renew => Tried::Undecided,", "Self::Claim { .. } | Self::Wait => Tried::Undecided,\n            Self::Renew => Tried::Succeeded,"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "self.fire_marker(&work.marker, &claim.work.marker)", "self.fire_marker(&work.marker, &work.marker)"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
@@ -3671,7 +3671,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a tenure lists its shard first, lists it again once its range changed, and ends where it no longer ranks first",
              "let told = if own {", "let told = if false {"),
             ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
-             "index.value.get(&item).filter(|entry| entry.generation == work.generation) else {", "index.value.get(&item) else {"),
+             "index.value.get(&item).filter(|entry| entry.generation == work.generation) else {\n                return Ok(None);\n            };\n            let rearmed", "index.value.get(&item) else {\n                return Ok(None);\n            };\n            let rearmed"),
             ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
              "if !self.announce(&successor).await? { return Ok(None); }", "let _ = &successor;"),
             ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
@@ -3695,7 +3695,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
              "claim.rearmed = true;", "claim.rearmed = false;"),
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
-             "            self.retime(work, now, Attempt::Succeeded).await?;\n", "            let _ = now;\n"),
+             "            self.retime(work, now, now, Attempt::Succeeded).await?;\n", "            let _ = now;\n"),
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
              "if clearing == Clearing::Settle && entry.body.claim", "if false && entry.body.claim"),
             ("a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for",
@@ -3705,7 +3705,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the due runner rejects zero backoff or escalation durations",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if escalation_ceiling.is_zero()"),
             ("a failing item escalates at the required non-zero ceiling",
-             "(state, self.config.escalation_ceiling)", "(state, self.config.initial_backoff)"),
+             "None => self.config.escalation_ceiling,", "None => self.config.initial_backoff,"),
             ("rank changes revoke the indexed worker until join",
              "revoked.push(shard.clone());", "drop(shard);"),
             ("a revocation stops the worker of its shard",
@@ -3789,7 +3789,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a pass that a damaged relative stops arms the collection of that relative",
              "if damaged && let Err(error) = self.arm_damaged(asker, db).await {", "if false && let Err(error) = self.arm_damaged(asker, db).await {"),
             ("a waiting attempt keeps the item's failure count and records no claim",
-             "Self::Claim { .. } | Self::Wait | Self::Renew => crate::backoff::FailureStep::Kept,", "Self::Claim { .. } | Self::Renew => crate::backoff::FailureStep::Kept,\n            Self::Wait => crate::backoff::FailureStep::Failed,"),
+             "Self::Claim { .. } | Self::Wait | Self::Renew => Tried::Undecided,", "Self::Claim { .. } | Self::Renew => Tried::Undecided,\n            Self::Wait => Tried::Succeeded,"),
             ("a due that fails for an hour since its first failure counts as overdue where its kind tells an operator",
              "told.tells(before, failing)", "attempts >= 60"),
             ("a due that fails for an hour since its first failure counts as overdue where its kind tells an operator",
@@ -3800,10 +3800,6 @@ class ControlPlaneShellTests(ShellCase):
              "before < self.after || ", ""),
             ("a due that fails for an hour since its first failure counts as overdue where its kind tells an operator",
              "retried.failures, overdue);", "retried.failures, false);"),
-            ("only a success clears the time of a due's first failure",
-             "Self::Succeeded => None,\n            Self::Retry { now }", "Self::Succeeded => prior,\n            Self::Retry { now }"),
-            ("only a success clears the time of a due's first failure",
-             "prior.or(Some(now))", "Some(now)"),
             ("reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
              "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
         ):

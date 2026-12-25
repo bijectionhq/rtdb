@@ -1012,7 +1012,7 @@ pub(super) async fn claimed(registers: &DueStore, marker: &DueMarker, by: &NodeI
     let timers = registers.timers();
     let work = timers.due(&marker.pool, &marker.prefix(), marker.at, 16).await.unwrap().into_iter()
         .find(|work| work.marker == *marker).expect("the invitation is queued in its root shard");
-    timers.retime(&work, marker.at + 1_000, rtdb_cell_due::due_queue::Attempt::Claim { by }).await.unwrap().expect("the claim wins").work
+    timers.retime(&work, marker.at, marker.at + 1_000, rtdb_cell_due::due_queue::Attempt::Claim { by }).await.unwrap().expect("the claim wins").work
 }
 
 #[cfg(test)]

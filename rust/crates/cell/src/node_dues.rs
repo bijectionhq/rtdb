@@ -1553,7 +1553,7 @@ mod tests {
         let work = timers.due(&pool, &marker.prefix(), 0, 17).await.unwrap().into_iter()
             .find(|work| work.marker == marker).unwrap();
         let node = rtdb_store::register::NodeId::new("old");
-        let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
         let reopened = CollectionRecords::new(&store);
         for _ in 0..2 {
             restore_segment_collections(&reopened, &registers, &cell, &pool).await.unwrap();
@@ -1692,7 +1692,7 @@ mod tests {
         let marker = DueMarker::scope_job(pool.clone(), 0, &ScopeJobDue::HoldFenceClose(close));
         reporter.arm_hold_fence_close(close, close.0).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
-        let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 
         let refusal = writer.restore_to(Timestamp(10)).await.unwrap_err();
         assert_eq!(refusal.kind, Kind::Busy(BusyKind::ErasureFenced));

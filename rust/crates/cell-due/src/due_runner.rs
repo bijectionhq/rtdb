@@ -42,7 +42,7 @@ use crate::due::{
 };
 use crate::due_queue::{Attempt, DueKind, DueMarker, QueueScan, DueBucket, DueWork, RangeRevisions};
 use rtdb_cell_membership::membership::Membership;
-use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords, DueItemState};
+use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords};
 use crate::due_store::DueStore;
 pub use claims::DueClaims;
 use claim_step::{ClaimEnd, Fired, PlaceAfter, asks_place, claim_end};
@@ -402,6 +402,9 @@ impl PoolShardOwners for Membership {
 /// another node armed.
 pub const BUCKET_REVIEW_EVERY: Duration = Duration::from_secs(5);
 
+/// The longest sleep without a look at the wall clock.
+const NAP: Duration = Duration::from_secs(30);
+
 /// The most invitations one owned shard fires in one batch before it asks to split.
 const FIRE_BATCH: usize = 64;
 
@@ -526,8 +529,14 @@ pub struct DueRunner {
     promotions: Arc<Semaphore>,
     saturation: Arc<Notify>,
     failures: TimerFailureCounters,
+    /// The dues that could not be claimed or settled, by kind and subject, in milliseconds since `began`.
+    refused: Mutex<BTreeMap<(DueKind, String), crate::attempt_step::Tries>>,
+    began: logkeeper_contract::effects::Tick,
     late: late::RowDueWatch,
 }
+
+/// How long a due that was refused is remembered without a further attempt.
+const REFUSED_WITHIN: Millis = 3_600_000;
 
 // Shared by every pool and node in this process, including overlapping restarts.
 const PROCESS_LIMIT: usize = 64;
@@ -755,6 +764,7 @@ impl DueRunner {
         let DueRunnerParts { cell, pool, node, monotonic, wall, config, registers, executor, ownership, claims } = parts;
         let wake_permits = Arc::new(Semaphore::new(config.max_wake_concurrency));
         let late = late::RowDueWatch::new(Arc::clone(&monotonic));
+        let began = monotonic.now();
         Self {
             cell,
             pool,
@@ -772,6 +782,8 @@ impl DueRunner {
             promotions: Arc::clone(&PROMOTIONS),
             saturation: Arc::clone(&SATURATION),
             failures: TimerFailureCounters::default(),
+            refused: Mutex::default(),
+            began,
             late,
         }
     }
@@ -827,11 +839,20 @@ impl DueRunner {
         }).await;
     }
 
-    /// Sleeps until the wall-clock instant `at`, or forever when nothing is due.
+    /// Sleeps until the wall-clock instant `at`, or forever when nothing is due. The wall clock is read again after each
+    /// [`NAP`], because a sleep notices neither a jump of that clock nor a host that stood still. It also returns when the clock
+    /// was put back meanwhile: what else waits can then stand too far ahead.
     async fn until_wall(&self, at: Option<Millis>) {
         let Some(at) = at else { return std::future::pending().await };
-        let remaining = u64::try_from(at.saturating_sub(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))).unwrap_or(0);
-        if remaining > 0 { self.monotonic.sleep(Duration::from_millis(remaining)).await; }
+        let mut now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        loop {
+            let nap = crate::wait_step::nap(at, now, millis(NAP));
+            if nap == 0 { return; }
+            self.monotonic.sleep(Duration::from_millis(nap.unsigned_abs())).await;
+            let woke = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            if woke < now { return; }
+            now = woke;
+        }
     }
 }
 
