@@ -43,16 +43,6 @@ impl<I: Iterator> Walk<I::Item> for I {
     fn onward(&mut self) -> Option<I::Item> { self.next() }
 }
 
-/// The first and the last version above `after` and not above `through`, if there is one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> through <= after,
-    out matches Some((first, last)) ==>
-        first <= last && forall|version: u64| #![auto] first <= version <= last <==> after < version <= through,
-))]
-pub(super) fn window(after: u64, through: u64) -> Option<(u64, u64)> {
-    if through <= after { None } else { Some((after + 1, through)) }
-}
-
 /// Whether an item of the walk wakes the feed. It says no only after every item was asked.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|item: &T| #[trigger] wakes.requires((item,)),
@@ -113,14 +103,6 @@ pub(super) fn woken<T, W: Walk<T>, F: Fn(&T) -> bool>(look: Look, walk: W, wakes
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_window_ends_at_its_last_version_and_leaves_out_its_first_bound() {
-        assert_eq!(window(4, 7), Some((5, 7)));
-        assert_eq!(window(6, 7), Some((7, 7)));
-        assert_eq!(window(7, 7), None);
-        assert_eq!(window(u64::MAX, u64::MAX), None);
-    }
 
     #[test]
     fn the_last_touch_wakes_as_the_first_does() {

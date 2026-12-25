@@ -13114,6 +13114,7 @@ verification/verus/batch_key/proof.rs	batch_key	verus	keep	r-w2-fold	The last ro
 rust/crates/database/src/read_progress/watched.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 rust/crates/database/src/read_progress/watch_step.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 rust/crates/database/src/read_progress/wake_step.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
+rust/crates/value/src/stretch.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 rust/crates/database/src/serving.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 rust/crates/database/src/read_progress.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 verification/verus/feed_watch/area.json	-	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active

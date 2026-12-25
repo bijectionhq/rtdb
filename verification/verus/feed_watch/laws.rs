@@ -4,7 +4,7 @@ use crate::{
     watch_step::{
         Address, Counts, Edge, Names, Places, Wake, count, counted, filed, follow, idle, kept, mirrors, named, plain, translated, wakes,
     },
-    wake_step::window,
+    stretch::Stretch,
     watched::{Gaps, Look, WatchChange},
 };
 
@@ -65,10 +65,12 @@ pub open spec fn idle_wakes<K, H>(p: Places<K, H>, place: H, name: K) -> bool {
 /// Where the touches decide, their window holds the version that was applied last and none that the feed has seen.
 pub(crate) fn the_newest_version_is_looked_at(gaps: Gaps, after: u64, through: u64) {
     let look = gaps.look(after, through);
-    let window = window(after, through);
+    let window = Stretch::past(after, through);
+    let ends = window.ends();
     if let Look::Addresses = look {
-        assert(window is Some);
-        let ghost (first, last) = window->Some_0;
+        assert(window.holds(through as int) && !window.holds(after as int));
+        assert(ends is Some);
+        let ghost (first, last) = ends->Some_0;
         assert(first <= through <= last);
         assert(!(first <= after <= last));
     }

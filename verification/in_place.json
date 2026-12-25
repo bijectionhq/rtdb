@@ -967,6 +967,7 @@
         "rtdb_value::stretch::Stretch::join": "rust/crates/value/src/stretch.rs",
         "rtdb_value::stretch::Stretch::len": "rust/crates/value/src/stretch.rs",
         "rtdb_value::stretch::Stretch::new": "rust/crates/value/src/stretch.rs",
+        "rtdb_value::stretch::Stretch::past": "rust/crates/value/src/stretch.rs",
         "rtdb_value::stretch::Stretch::touches": "rust/crates/value/src/stretch.rs",
         "rtdb_value::submessage::append": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::appended": "rust/crates/value/src/submessage.rs",

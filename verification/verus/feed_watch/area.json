@@ -21,7 +21,6 @@
     "proof::laws::the_translation_follows": "verification/verus/feed_watch/laws.rs",
     "proof::laws::a_watched_name_wakes": "verification/verus/feed_watch/laws.rs",
     "proof::laws::no_watched_table_goes": "verification/verus/feed_watch/laws.rs",
-    "proof::wake_step::window": "rust/crates/database/src/read_progress/wake_step.rs",
     "proof::wake_step::any_wakes": "rust/crates/database/src/read_progress/wake_step.rs",
     "proof::wake_step::woken": "rust/crates/database/src/read_progress/wake_step.rs",
     "proof::laws::the_newest_version_is_looked_at": "verification/verus/feed_watch/laws.rs"
@@ -159,23 +158,6 @@
         {
           "file": "rust/crates/database/src/read_progress/watch_step.rs",
           "function": "named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_window_leaves_out_its_last_version": {
-      "defect": "The version that was applied last is in no window.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/read_progress/wake_step.rs",
-          "find": "Some((after + 1, through))",
-          "replace": "Some((after + 1, if after + 1 < through { through - 1 } else { through }))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/read_progress/wake_step.rs",
-          "function": "window",
           "category": "postcondition not satisfied"
         }
       ]

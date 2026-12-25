@@ -44,6 +44,16 @@ impl Stretch {
         Some(Self { before: base - 1, end })
     }
 
+    /// The positions after `before` through `end`, or none where `end` is not later: what a reader that saw `before` has
+    /// still to see.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.wf(), out.edges() == (before as int, if end < before { before as int } else { end as int }),
+        forall|at: int| #[trigger] out.holds(at) == (before < at <= end),
+    ))]
+    pub fn past(before: u64, end: u64) -> Self {
+        Self { before, end: if end < before { before } else { end } }
+    }
+
     /// How many positions it holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.wf(),
@@ -121,6 +131,17 @@ mod tests {
         let last = Stretch::new(u64::MAX, u64::MAX).unwrap();
         assert_eq!((last.len(), last.contains(u64::MAX), last.contains(u64::MAX - 1)), (1, true, false));
         assert_eq!(Stretch::new(1, u64::MAX).unwrap().len(), u64::MAX);
+    }
+
+    #[test]
+    fn what_is_past_a_position_ends_at_the_last_and_leaves_that_position_out() {
+        assert_eq!(Stretch::past(4, 7).ends(), Some((5, 7)));
+        assert_eq!(Stretch::past(6, 7).ends(), Some((7, 7)));
+        let past = Stretch::past(4, 7);
+        assert_eq!([4, 5, 7, 8].map(|at| past.contains(at)), [false, true, true, false]);
+        for none in [Stretch::past(7, 7), Stretch::past(8, 7), Stretch::past(u64::MAX, u64::MAX)] {
+            assert_eq!((none.ends(), none.len()), (None, 0));
+        }
     }
 
     #[test]

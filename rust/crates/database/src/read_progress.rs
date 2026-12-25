@@ -23,7 +23,7 @@ use tokio::time::Instant;
 use crate::replica::AppliedHead;
 pub use watched::WatchChange;
 use watch_step::{Address, Counts, Edge, Names, Places, Wake, count, follow, idle, named, translated, wakes};
-use wake_step::{any_wakes, window, woken};
+use wake_step::{any_wakes, woken};
 use watched::{Gaps, Look};
 
 pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
@@ -293,8 +293,8 @@ impl AppliedFeedWatch<'_> {
 
 /// The versions above `after` and through `through`.
 fn versions(after: u64, through: u64) -> Option<std::ops::RangeInclusive<rtdb_value::coord::Version>> {
-    use rtdb_value::coord::Version;
-    window(after, through).map(|(first, last)| Version(first)..=Version(last))
+    use rtdb_value::{coord::Version, stretch::Stretch};
+    Stretch::past(after, through).ends().map(|(first, last)| Version(first)..=Version(last))
 }
 
 /// Every table and place that the versions of the window touched: the definitions that changed, the signed addresses and

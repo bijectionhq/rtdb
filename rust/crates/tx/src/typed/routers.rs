@@ -19,7 +19,7 @@ use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, timestamp::Timestamp, value::Value};
-use rtdb_value::walks;
+use rtdb_value::{stretch::Stretch, walks};
 use sha2::{Digest, Sha256};
 
 use crate::ledger::TxKey;
@@ -204,11 +204,12 @@ pub async fn changed_router_places(
     }).collect();
     let reads = prefetch(head, storage, &keys, cut, &mut admission).await?;
     let mut places = BTreeSet::new();
+    let window = Stretch::past(after.0, through.0);
     if calibrated {
         for event in reads.range(&models, &[], &[])?.iter().flat_map(|(_, events)| events) {
             let StoredOperation::Put(cells) = &event.operation else { continue; };
             let at = event.header().version().transaction_version();
-            if (event.position.is_none() || after < at && at <= through) && let Some(scope) = calibrated_scope(cells)? {
+            if (event.position.is_none() || window.contains(at.0)) && let Some(scope) = calibrated_scope(cells)? {
                 places.insert((scope.table, scope.place));
             }
         }
@@ -218,7 +219,7 @@ pub async fn changed_router_places(
         for event in events {
             let StoredOperation::Put(cells) = &event.operation else { continue; };
             let generation = decode_generation(cells)?;
-            if generation_transition(&generation).is_some_and(|at| after < at && at <= through) {
+            if generation_transition(&generation).is_some_and(|at| window.contains(at.0)) {
                 let scope = &generation.id().scope;
                 places.insert((scope.table.clone(), scope.place.clone()));
             }

@@ -17,6 +17,7 @@
     "proof::timestamp::Timestamp::before_or_never": "rust/crates/value/src/timestamp.rs",
     "proof::timestamp::Timestamp::before_at_the_earliest": "rust/crates/value/src/timestamp.rs",
     "proof::stretch::Stretch::new": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::past": "rust/crates/value/src/stretch.rs",
     "proof::stretch::Stretch::len": "rust/crates/value/src/stretch.rs",
     "proof::stretch::Stretch::is_empty": "rust/crates/value/src/stretch.rs",
     "proof::stretch::Stretch::contains": "rust/crates/value/src/stretch.rs",
@@ -471,6 +472,23 @@
         {
           "file": "rust/crates/value/src/stretch.rs",
           "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_was_seen_is_past_it": {
+      "defect": "What was seen last counts as still to see.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "Self { before, end: if end < before { before } else { end } }",
+          "replace": "Self { before: before.saturating_sub(1), end: if end < before { before } else { end } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "past",
           "category": "postcondition not satisfied"
         }
       ]

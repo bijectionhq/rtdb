@@ -1106,7 +1106,7 @@ The table says what is registered. A run record says what passed.
 | [`feed_hold`](../verus/feed_hold/area.json) | 7 | 4 | `rust/crates/typed/src/changes/feed_hold_step.rs` |
 | [`feed_page`](../verus/feed_page/area.json) | 2 | 6 | `rust/crates/typed/src/changes/feed_page.rs` |
 | [`feed_wait`](../verus/feed_wait/area.json) | 10 | 10 | `rust/crates/database/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
-| [`feed_watch`](../verus/feed_watch/area.json) | 15 | 11 | `rust/crates/database/src/read_progress/wake_step.rs`, `rust/crates/database/src/read_progress/watch_step.rs` |
+| [`feed_watch`](../verus/feed_watch/area.json) | 14 | 10 | `rust/crates/database/src/read_progress/wake_step.rs`, `rust/crates/database/src/read_progress/watch_step.rs` |
 | [`fence_claims`](../verus/fence_claims/area.json) | 4 | 3 | `rust/crates/typed/src/judge/fence/claims.rs` |
 | [`fence_gate`](../verus/fence_gate/area.json) | 3 | 7 | `rust/crates/tx/src/transact/fence_gate.rs` |
 | [`fence_line`](../verus/fence_line/area.json) | 24 | 16 | `rust/crates/typed/src/fence/lineage.rs` |
@@ -1318,7 +1318,7 @@ The table says what is registered. A run record says what passed.
 | [`node_walk`](../verus/node_walk/area.json) | 1 | 3 | `rust/crates/plan/src/node_walk.rs` |
 | [`number_bound`](../verus/number_bound/area.json) | 2 | 4 | `rust/crates/plan/src/number_bound.rs` |
 | [`numbered_edit`](../verus/numbered_edit/area.json) | 3 | 4 | `rust/crates/store/src/register/numbered_edit.rs` |
-| [`numbers`](../verus/numbers/area.json) | 26 | 26 | `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/counter.rs`, `rust/crates/value/src/stretch.rs`, `rust/crates/value/src/timestamp.rs` |
+| [`numbers`](../verus/numbers/area.json) | 27 | 27 | `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/counter.rs`, `rust/crates/value/src/stretch.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`object_key_order`](../verus/object_key_order/area.json) | 5 | 4 | `rust/crates/blob/src/key/order.rs` |
 | [`older_keys`](../verus/older_keys/area.json) | 5 | 7 | `rust/crates/log/src/database_scope/older_keys.rs` |
 | [`older_run`](../verus/older_run/area.json) | 4 | 7 | `rust/crates/writer/src/recovery/older_run.rs` |

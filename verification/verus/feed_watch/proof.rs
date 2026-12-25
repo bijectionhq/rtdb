@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
 mod laws;
+#[path = "../../../rust/crates/value/src/stretch.rs"]
+pub mod stretch;
 #[path = "../../../rust/crates/database/src/read_progress/watched.rs"]
 mod watched;
 #[path = "../../../rust/crates/database/src/read_progress/watch_step.rs"]
