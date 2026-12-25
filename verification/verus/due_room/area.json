@@ -1,0 +1,208 @@
+{
+  "summary": "A record counts waiting rows only as far as its bytes go. The first one is counted however large it is, so none waits for ever, and none after it passes what is left. A row that does not fit changes nothing, and the record of an erase counts none.",
+  "caller_sources": [
+    "rust/crates/tx/src/index_derive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::due_room::DueRoom::unbounded": "rust/crates/tx/src/index_derive/due_room.rs",
+    "proof::due_room::DueRoom::none": "rust/crates/tx/src/index_derive/due_room.rs",
+    "proof::due_room::DueRoom::of": "rust/crates/tx/src/index_derive/due_room.rs",
+    "proof::due_room::DueRoom::counted": "rust/crates/tx/src/index_derive/due_room.rs",
+    "proof::due_room::DueRoom::is_open": "rust/crates/tx/src/index_derive/due_room.rs",
+    "proof::due_room::DueRoom::take": "rust/crates/tx/src/index_derive/due_room.rs",
+    "proof::laws::two_rows_pass_the_bytes_only_by_the_first": "verification/verus/due_room/laws.rs",
+    "proof::laws::an_erase_counts_no_waiting_row": "verification/verus/due_room/laws.rs"
+  },
+  "controls": {
+    "a_waiting_row_waits_for_ever": {
+      "defect": "A row that is larger than the room is never counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "if bytes > left && !self.any { return false; }",
+          "replace": "if bytes > left { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_large_row_is_taken": {
+      "defect": "Rows are taken past the bytes of the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "        self.any = false;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_room_does_not_shrink": {
+      "defect": "A row that is taken leaves the whole room to the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "self.left = Some(left.saturating_sub(bytes));",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_taken_row_is_not_told": {
+      "defect": "The record does not say that it counted a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "        self.counted = true;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_record_asks_for_more": {
+      "defect": "The walk reads on although no row fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "Some(left) => self.any || left > 0,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_takes_one_row": {
+      "defect": "The record of an erase takes one waiting row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "Self { left: Some(0), any: false, counted: false }",
+          "replace": "Self { left: Some(0), any: true, counted: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_has_a_bound": {
+      "defect": "A replay stops at a bound that its record did not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "Self { left: None, any: false, counted: false }",
+          "replace": "Self { left: Some(0), any: false, counted: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "unbounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_does_not_take_a_large_row": {
+      "defect": "The room of a record does not take the first large row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "Self { left: Some(bytes), any: true, counted: false }",
+          "replace": "Self { left: Some(bytes), any: false, counted: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_is_told_without_a_row": {
+      "defect": "The record says that it counted a row although it did not.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "find": "(&self) -> bool { self.counted }",
+          "replace": "(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_derive/due_room.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_counts_a_waiting_row": {
+      "defect": "A record of an erase takes a row that waits.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_room/laws.rs",
+          "find": "    DueRoom::none().take(bytes)\n",
+          "replace": "    DueRoom::of(0).take(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_room/laws.rs",
+          "function": "an_erase_counts_no_waiting_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_are_taken_without_a_bound": {
+      "defect": "The rows of a record are taken without a bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_room/laws.rs",
+          "find": "let mut room = DueRoom::of(limit);",
+          "replace": "let mut room = DueRoom::unbounded();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_room/laws.rs",
+          "function": "two_rows_pass_the_bytes_only_by_the_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

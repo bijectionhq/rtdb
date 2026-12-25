@@ -11615,3 +11615,11 @@ verification/verus/reader_reach/area.json	-	verus	keep	r-w4-query	READER-REACH-1
 verification/verus/reader_reach/area.json	reader_reach	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
 verification/verus/reader_reach/proof.rs	-	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
 verification/verus/reader_reach/proof.rs	reader_reach	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
+rust/crates/tx/src/index_derive/due_room.rs	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+verification/verus/due_room/area.json	-	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+verification/verus/due_room/area.json	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+verification/verus/due_room/laws.rs	-	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+verification/verus/due_room/laws.rs	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+verification/verus/due_room/proof.rs	-	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+verification/verus/due_room/proof.rs	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
+rust/crates/tx/src/index_derive.rs	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active

@@ -20,6 +20,9 @@ use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_fo
 use crate::record_effect::Effect;
 use crate::text_place_step::{Asked, Edit, Held, PlaceStep, Rows, Written, fits, needs_every_row, rows_to_read, step};
 
+mod due_room;
+pub(crate) use due_room::DueRoom;
+
 const HOME: &[u8] = b"";
 type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
 
@@ -38,38 +41,10 @@ const DUE_BYTES: usize = 1024 * 1024;
 /// How many waiting rows a decision reads first. Each further round reads twice as many.
 const DUE_ROWS: usize = 64;
 
-/// The bytes that one record still gives to waiting rows.
-pub(crate) struct DueRoom {
-    /// Without a bound every waiting row is counted: a replay follows its record, and a record without counts says nothing of it.
-    left: Option<usize>,
-    /// Whether the next row is counted however large it is, so that a large row does not wait for ever.
-    any: bool,
-    counted: bool,
-}
-
 impl DueRoom {
-    pub(crate) fn unbounded() -> Self { Self { left: None, any: false, counted: false } }
-
-    pub(crate) fn none() -> Self { Self { left: Some(0), any: false, counted: false } }
-
     /// An erase leaves every waiting row to later writes. Nothing but its own rows can make it too large.
     pub(crate) fn beside(effects: &[Effect]) -> Self {
-        if effects.iter().any(Effect::is_erase) { Self::none() } else { Self { left: Some(DUE_BYTES), any: true, counted: false } }
-    }
-
-    /// Whether a waiting row was counted.
-    pub(crate) fn counted(&self) -> bool { self.counted }
-
-    fn is_open(&self) -> bool { self.any || self.left.is_none_or(|left| left > 0) }
-
-    fn take(&mut self, bytes: usize) -> bool {
-        if let Some(left) = &mut self.left {
-            if bytes > *left && !self.any { return false; }
-            *left = left.saturating_sub(bytes);
-        }
-        self.any = false;
-        self.counted = true;
-        true
+        if effects.iter().any(Effect::is_erase) { Self::none() } else { Self::of(DUE_BYTES) }
     }
 }
 
