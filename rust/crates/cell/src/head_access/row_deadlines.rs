@@ -8,7 +8,7 @@ use {
     rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation},
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
-use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSelection, after_error}, listing_step::{AfterRefusal, EntryLeft, EntrySeen, entry_left, page_ends}};
+use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSelection, after_error}, listing_step::{AfterRefusal, EntryLeft, EntrySeen, SILENT_DATABASES, entry_left, page_ends}};
 use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
@@ -200,6 +200,8 @@ pub struct DatabaseFiredDues {
     pub dues: Vec<FiredRowDue>,
     /// The database may hold more than `dues`: its entries go on past the bound, or one of them cannot be judged now.
     pub clipped: bool,
+    /// The database gave no answer, and the rest of its entries was not judged.
+    pub silent: bool,
 }
 
 /// One page of fired, unclaimed row deadlines, and where the next page resumes when this one stopped early.
@@ -273,6 +275,7 @@ impl HeadAccess {
         let mut unjudged = BTreeSet::new();
         let mut unnamed = 0;
         let mut examined = 0;
+        let mut silent = SILENT_DATABASES;
         // `scan` walks the index; `after` is the position of the last entry the caller may see, the only one a token names.
         let mut scan = resume.map(|resume| resume.name().to_owned());
         let mut after = resume.cloned();
@@ -295,7 +298,7 @@ impl HeadAccess {
                 let judged = match entry.body {
                     FiredBody::Gone => JudgedFired::Nothing,
                     FiredBody::Read(due) if !selection.admits(&due) => JudgedFired::Nothing,
-                    FiredBody::Read(due) => self.judged_fired(&pool, due).await?,
+                    FiredBody::Read(due) => self.judged_fired(&pool, due, &mut silent).await?,
                     FiredBody::Unread(error) => unread_fired(entry.db, &error),
                 };
                 match judged {
@@ -303,7 +306,7 @@ impl HeadAccess {
                     JudgedFired::Listed(_) | JudgedFired::Nothing => {}
                     JudgedFired::Unjudged => { unjudged.insert(entry.db); }
                 }
-                if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN) {
+                if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN, silent) {
                     return Ok(FiredDuePage { dues, unjudged, unnamed, resume: after });
                 }
             }
@@ -320,33 +323,41 @@ impl HeadAccess {
         // The index is counted before its entries are verified: a spurious one takes a place, so fewer than `limit`
         // dues do not mean that the index ended.
         let mut listed = match self.registers.fired_dues().of_database(&pool, db, limit.saturating_add(1)).await {
-            Err(error) if matches!(after_error(&error, 0), AfterRefusal::Names) => {
+            Err(error) if matches!(after_error(&error, 0, 0), AfterRefusal::Names { .. }) => {
                 unread_fired(db, &error);
-                return Ok(DatabaseFiredDues { dues: Vec::new(), clipped: true });
+                return Ok(DatabaseFiredDues { dues: Vec::new(), clipped: true, silent: false });
             }
             listed => listed?,
         };
         let (kept, mut clipped) = due_page(listed.len(), limit);
         listed.truncate(kept);
         let mut dues = Vec::new();
+        let mut silent = SILENT_DATABASES;
         for due in listed {
-            match self.judged_fired(&pool, due).await? {
+            match self.judged_fired(&pool, due, &mut silent).await? {
                 JudgedFired::Listed(due) => dues.push(due),
                 JudgedFired::Nothing => {}
                 JudgedFired::Unjudged => clipped = true,
             }
+            if silent < SILENT_DATABASES { break; }
         }
-        Ok(DatabaseFiredDues { dues, clipped })
+        Ok(DatabaseFiredDues { dues, clipped, silent: silent < SILENT_DATABASES })
     }
 
-    /// [`Self::verified_fired`], where a database whose head or slots cannot be decoded is not judged and ends no page. An
-    /// unavailable store or keeper refuses the page.
-    pub(super) async fn judged_fired(&self, pool: &Pool, due: FiredDue) -> Result<JudgedFired> {
+    /// [`Self::verified_fired`], where a database that cannot be read is not judged and ends no page. `silent` counts how many
+    /// more in a row may give no answer.
+    pub(super) async fn judged_fired(&self, pool: &Pool, due: FiredDue, silent: &mut usize) -> Result<JudgedFired> {
         let db = due.db;
-        match self.verified_fired(pool, due).await {
-            Err(error) if matches!(after_error(&error, 0), AfterRefusal::Names) => Ok(unread_fired(db, &error)),
-            judged => judged,
-        }
+        let error = match self.verified_fired(pool, due).await {
+            Ok(judged) => {
+                *silent = SILENT_DATABASES;
+                return Ok(judged);
+            }
+            Err(error) => error,
+        };
+        let AfterRefusal::Names { silent: left } = after_error(&error, 0, *silent) else { return Err(error) };
+        *silent = left;
+        Ok(unread_fired(db, &error))
     }
 
     /// Lists `due` when its database's head holds it fired and pending, and forgets it when no deadline stands behind it. It

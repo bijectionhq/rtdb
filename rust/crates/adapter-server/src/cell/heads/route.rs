@@ -40,6 +40,8 @@ use super::collaborators::CellHeadsCollaborators;
 mod reach_step;
 mod page_step;
 mod told_step;
+mod lasting_step;
+mod unjudged;
 mod database_end;
 mod fork_attachable;
 mod footprint;
@@ -70,6 +72,7 @@ pub struct NodeHeads {
     pool_envelope: Option<rtdb_cell_membership::pool_envelope::PoolEnvelopeSource>,
     incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
     census_client_roots: BTreeSet<RootId>,
+    unjudged: unjudged::UnjudgedDatabases,
 
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
@@ -98,6 +101,7 @@ impl NodeHeads {
             pool_envelope: collaborators.pool_envelope,
             incidents: collaborators.incidents,
             census_client_roots: collaborators.census_client_roots,
+            unjudged: unjudged::UnjudgedDatabases::default(),
             frame_facts,
         })
     }

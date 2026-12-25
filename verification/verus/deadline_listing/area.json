@@ -19,7 +19,8 @@
     "proof::laws::the_last_reading_decides": "verification/verus/deadline_listing/laws.rs",
     "proof::laws::a_page_goes_on_only_with_room": "verification/verus/deadline_listing/laws.rs",
     "proof::listing_step::key_names": "rust/crates/cell-due/src/listing_step.rs",
-    "proof::laws::a_key_that_may_be_a_deadline_is_counted": "verification/verus/deadline_listing/laws.rs"
+    "proof::laws::a_key_that_may_be_a_deadline_is_counted": "verification/verus/deadline_listing/laws.rs",
+    "proof::laws::silence_ends_after_its_bound": "verification/verus/deadline_listing/laws.rs"
   },
   "controls": {
     "moving_entry_goes": {
@@ -74,12 +75,12 @@
       ]
     },
     "damage_ends_page": {
-      "defect": "A damaged database ends the page of every other one.",
+      "defect": "A database that cannot be judged ends the page of every other one.",
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/listing_step.rs",
-          "find": "if damaged || moved { AfterRefusal::Names }",
-          "replace": "if moved { AfterRefusal::Names }"
+          "find": "Refused::OfDatabase => AfterRefusal::Names { silent },",
+          "replace": "Refused::OfDatabase => AfterRefusal::EndsPage,"
         }
       ],
       "expect": [
@@ -112,8 +113,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/listing_step.rs",
-          "find": "listed >= limit || examined >= scan\n}",
-          "replace": "listed > limit || examined >= scan\n}"
+          "find": "listed >= limit || examined >= scan || silent == 0\n}",
+          "replace": "listed > limit || examined >= scan || silent == 0\n}"
         }
       ],
       "expect": [
@@ -137,6 +138,74 @@
         {
           "file": "rust/crates/cell-due/src/listing_step.rs",
           "function": "key_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence_without_end": {
+      "defect": "A page waits for every database while nothing answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "AfterRefusal::Names { silent: silent - 1 }",
+          "replace": "AfterRefusal::Names { silent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "after_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silent_database_ends_page": {
+      "defect": "One database that gives no answer ends the page of every other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "Refused::Silent => if silent > 0 { AfterRefusal::Names { silent: silent - 1 } } else { AfterRefusal::EndsPage },",
+          "replace": "Refused::Silent => AfterRefusal::EndsPage,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "after_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replaced_region_named": {
+      "defect": "A region that another one replaced is told as databases that could not be judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "Refused::OfPool => AfterRefusal::EndsPage,",
+          "replace": "Refused::OfPool => AfterRefusal::Names { silent },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "after_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_past_silence": {
+      "defect": "A page goes on although nothing answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "listed >= limit || examined >= scan || silent == 0\n}",
+          "replace": "listed >= limit || examined >= scan\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "page_ends",
           "category": "postcondition not satisfied"
         }
       ]

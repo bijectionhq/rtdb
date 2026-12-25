@@ -1518,7 +1518,7 @@ impl DueRegisters<'_> {
                     if !admits.admits(db).await? { continue; }
                     told.clone_from(&after);
                     let entry = match self.entry(&work.marker).await {
-                        Err(error) if matches!(crate::fired_dues::after_error(&error, 0), AfterRefusal::Names) => {
+                        Err(error) if matches!(crate::fired_dues::after_error(&error, 0, 0), AfterRefusal::Names { .. }) => {
                             tracing::warn!(database = %db, code = %error.code.name, "An armed deadline of a database cannot be read");
                             unjudged.insert(db);
                             continue;

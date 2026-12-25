@@ -292,6 +292,7 @@ impl BoundHeads {
         let standing = standing.within_bound().map_err(|error| refusal(&error))?;
         let mut unjudged = standing.unjudged;
         unjudged.extend(page.unjudged);
+        self.heads.unjudged.page(&unjudged, standing.deadlines.iter().map(|(armed, _, _)| armed.db), watch.monotonic.now());
         let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(armed, _, _)| armed.db)
             .chain(unjudged.iter().copied()).map(|db| db.0).collect();
         let deadlines = standing.deadlines.into_iter().map(|(armed, named, _)| proto::ArmedDeadline {
@@ -362,6 +363,7 @@ impl BoundHeads {
         remainder: proto::fired_deadlines_page::Remainder, unnamed: u64,
     ) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
         let unjudged = standing.unjudged;
+        self.heads.unjudged.page(&unjudged, standing.deadlines.iter().map(|(due, _, _)| due.db), watch.monotonic.now());
         let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(due, _, _)| due.db)
             .chain(unjudged.iter().copied()).map(|db| db.0).collect();
         let dues = standing.deadlines.into_iter()

@@ -51,7 +51,7 @@ use rtdb_typed::model::typed_table;
 use rtdb_value::{error::{Anomaly, Kind, Result}, id::TableRef};
 
 use rtdb_cell_records::records::ControlFamily;
-use crate::{listing_step::{AfterRefusal, after_refusal}, selected_move::SelectedMove, stray_keys::StrayKeys};
+use crate::{listing_step::{AfterRefusal, Refused, after_refusal}, selected_move::SelectedMove, stray_keys::StrayKeys};
 
 const FIRED_FORMAT: u32 = 2;
 
@@ -178,11 +178,21 @@ pub struct FiredNames<T> {
     pub through: Option<String>,
 }
 
-/// How a listing goes on after `error`, which a read of one database gave ([`after_refusal`]). An error of another kind, as
-/// of an unavailable store or keeper, says nothing of one database.
-pub fn after_error(error: &Anomaly, tries: u32) -> AfterRefusal {
-    let damaged = matches!(error.kind, Kind::Fault(_) | Kind::Unsupported(_));
-    after_refusal(damaged, error.code == rtdb_log::errors::HEAD_MOVED, tries)
+/// How a listing goes on after `error`, which a read of one database gave ([`after_refusal`]). A caller that read the pool's
+/// own registers allows no `silent` database: their silence is that of the whole listing.
+pub fn after_error(error: &Anomaly, tries: u32, silent: usize) -> AfterRefusal {
+    use rtdb_log::errors::{HEAD_MOVED, REGION_REPLACED, REGION_UNCOVERED, REGION_UNWITNESSED};
+    let of_pool = [REGION_REPLACED, REGION_UNCOVERED, REGION_UNWITNESSED, rtdb_blob::error::PERMISSION_DENIED].contains(&error.code);
+    let refused = if error.code == HEAD_MOVED {
+        Refused::Moved
+    } else if of_pool {
+        Refused::OfPool
+    } else if matches!(error.kind, Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_)) {
+        Refused::Silent
+    } else {
+        Refused::OfDatabase
+    };
+    after_refusal(refused, tries, silent)
 }
 
 /// An entry and the exact writes its keys held when it was listed, in the order they are deleted.

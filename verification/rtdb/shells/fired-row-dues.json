@@ -138,7 +138,7 @@
         "rust/crates/cell/src/head_access/fired_databases.rs"
       ],
       "require": {
-        "a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one": "if !admits\\.admits_database\\(db\\)\\.await\\? \\{ return Ok\\(FirstFired::Refused\\); \\}\\s*\\*examined \\+= 1;\\s*unread_fired\\(db, &error\\);\\s*return Ok\\(FirstFired::Unjudged\\);[\\s\\S]*?if !admits\\.admits\\(&due\\)\\.await\\? \\{ return Ok\\(FirstFired::Refused\\); \\}\\s*\\*examined \\+= 1;\\s*match self\\.judged_fired\\(pool, due\\)\\.await\\? \\{",
+        "a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one": "if !admits\\.admits_database\\(db\\)\\.await\\? \\{ return Ok\\(FirstFired::Refused\\); \\}\\s*\\*examined \\+= 1;\\s*unread_fired\\(db, &error\\);\\s*return Ok\\(FirstFired::Unjudged\\);[\\s\\S]*?if !admits\\.admits\\(&due\\)\\.await\\? \\{ return Ok\\(FirstFired::Refused\\); \\}\\s*\\*examined \\+= 1;\\s*match self\\.judged_fired\\(pool, due, silent\\)\\.await\\? \\{",
         "a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry": "JudgedFired::Listed\\(due\\) => return Ok\\(FirstFired::Pending\\(due\\)\\),\\s*JudgedFired::Unjudged => return Ok\\(FirstFired::Unjudged\\),\\s*JudgedFired::Nothing => \\{\\}[\\s\\S]*?if \\*examined >= FIRED_DEADLINE_SCAN \\{ return Ok\\(FirstFired::Stopped\\(timer\\)\\); \\}\\s*\\}\\s*scan = page\\.through;\\s*if scan\\.is_none\\(\\) \\{ return Ok\\(FirstFired::Nothing\\); \\}",
         "a name in the walk of the databases with a fire that is no database's is counted, and a stray timer names its database": "let Some\\(db\\) = db else \\{\\s*unnamed \\+= 1;\\s*continue;\\s*\\};\\s*let mut strayed = false;[\\s\\S]*?if strayed && !matches!\\(first, FirstFired::Refused\\) && admits\\.admits_database\\(db\\)\\.await\\? \\{ unjudged\\.insert\\(db\\); \\}[\\s\\S]*?let Some\\(timer\\) = timer else \\{\\s*\\*strayed = true;\\s*continue;\\s*\\};"
       }
@@ -165,7 +165,7 @@
         "rust/crates/cell/src/head_access/listed_deadlines.rs"
       ],
       "require": {
-        "a database whose head moved on is read again and one that cannot be read is named": "match after_error\\(&error, tries\\) \\{\\s*AfterRefusal::ReadAgain \\{ left \\} => tries = left,[\\s\\S]*?AfterRefusal::Names => \\{[\\s\\S]*?break Judgement::Unjudged;\\s*\\}\\s*AfterRefusal::EndsPage => return Err\\(error\\),"
+        "a database whose head moved on is read again and one that cannot be read is named": "match after_error\\(&error, tries, silent\\) \\{\\s*AfterRefusal::ReadAgain \\{ left \\} => tries = left,[\\s\\S]*?AfterRefusal::Names \\{ silent: left \\} => \\{[\\s\\S]*?silent = left;\\s*break Judgement::Unjudged;\\s*\\}\\s*AfterRefusal::EndsPage => return Err\\(error\\),"
       }
     },
     {
@@ -173,7 +173,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a fired deadline that cannot be judged names its database and ends no page": "JudgedFired::Unjudged => \\{ unjudged\\.insert\\(entry\\.db\\); \\}[\\s\\S]*?JudgedFired::Unjudged => clipped = true,[\\s\\S]*?Err\\(error\\) if matches!\\(after_error\\(&error, 0\\), AfterRefusal::Names\\) => Ok\\(unread_fired\\(db, &error\\)\\),"
+        "a fired deadline that cannot be judged names its database and ends no page": "JudgedFired::Unjudged => \\{ unjudged\\.insert\\(entry\\.db\\); \\}[\\s\\S]*?JudgedFired::Unjudged => clipped = true,[\\s\\S]*?let AfterRefusal::Names \\{ silent: left \\} = after_error\\(&error, 0, \\*silent\\) else \\{ return Err\\(error\\) \\};\\s*\\*silent = left;\\s*Ok\\(unread_fired\\(db, &error\\)\\)"
       }
     },
     {
@@ -190,6 +190,30 @@
       ],
       "require": {
         "a key of the fired index that names nothing is told to an operator and ends no listing": "fn named<T>\\(&self, key: &str, named: Option<T>\\) -> Option<T> \\{\\s*if named\\.is_none\\(\\) \\{ self\\.strays\\.tell\\(\"fired deadlines\", key\\); \\}\\s*named\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/fired_dues.rs"
+      ],
+      "require": {
+        "only a refusal that speaks of the whole pool, or of none, is not laid to the database that was read": "let refused = if error\\.code == HEAD_MOVED \\{\\s*Refused::Moved\\s*\\} else if of_pool \\{\\s*Refused::OfPool\\s*\\} else if matches!\\(error\\.kind, Kind::Busy\\(_\\) \\| Kind::Unavailable\\(_\\) \\| Kind::Interrupted\\(_\\)\\) \\{\\s*Refused::Silent\\s*\\} else \\{\\s*Refused::OfDatabase\\s*\\};\\s*after_refusal\\(refused, tries, silent\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+      ],
+      "require": {
+        "the pool watch names the databases that it does not read once nothing answers": "if silent == 0 \\{\\s*clipped\\.insert\\(db\\);\\s*continue;\\s*\\}[\\s\\S]*?silent = if read\\.silent \\{ silent - 1 \\} else"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "both pages follow the databases that they name, so that one that stays is told to an operator": "(?s)self\\.heads\\.unjudged\\.page\\(&unjudged, standing\\.deadlines\\.iter\\(\\)\\.map\\(\\|\\(armed, _, _\\)\\| armed\\.db\\), watch\\.monotonic\\.now\\(\\)\\);.*?self\\.heads\\.unjudged\\.page\\(&unjudged, standing\\.deadlines\\.iter\\(\\)\\.map\\(\\|\\(due, _, _\\)\\| due\\.db\\), watch\\.monotonic\\.now\\(\\)\\);"
       }
     }
   ]

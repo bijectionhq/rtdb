@@ -55,29 +55,52 @@ pub fn entry_left(seen: EntrySeen) -> EntryLeft {
     }
 }
 
+/// How many databases in a row may give no answer before a listing reads no other one. A store or a keeper that is down is
+/// silent for all of them, and each silence costs its whole time limit.
+pub const SILENT_DATABASES: usize = 4;
+
+/// What a refused read of one database says.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Refused {
+    /// Its head moved on during the read.
+    Moved,
+    /// The database cannot be judged: its bytes do not decode, it ended meanwhile, or the read is larger than it may be.
+    OfDatabase,
+    /// No answer, or no room for one now. It may be this database alone or every one.
+    Silent,
+    /// No database of the pool is answered here, as in a region that another one replaced.
+    OfPool,
+}
+
 /// What a listing does after a read of one database was refused.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum AfterRefusal {
     /// Reads the database again from its head, and may do so `left` times more.
     ReadAgain { left: u32 },
-    /// Names the database as not judged and goes on with the others.
-    Names,
+    /// Names the database as not judged and goes on with the others, of which `silent` more may give no answer.
+    Names { silent: usize },
     /// Ends the page with the refusal, which says nothing of one database.
     EndsPage,
 }
 
-/// What follows a refused read of one database. `damaged` says that this build cannot decode what is stored of it, and
-/// `moved` that its head moved on during the read, which may be repeated `tries` times.
+/// What follows a refused read of one database. The read of a head that moved may be repeated `tries` times, and `silent` more
+/// databases may give no answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is EndsPage <==> !damaged && !moved,
-        out is ReadAgain <==> moved && tries > 0,
+        out is EndsPage <==> refused is OfPool || (refused is Silent && silent == 0),
+        out is ReadAgain <==> refused is Moved && tries > 0,
         out is ReadAgain ==> out->left < tries,
+        out is Names ==> out->Names_silent == (if refused is Silent { silent - 1 } else { silent as int }),
 ))]
-pub fn after_refusal(damaged: bool, moved: bool, tries: u32) -> AfterRefusal {
-    if moved && tries > 0 { return AfterRefusal::ReadAgain { left: tries - 1 }; }
-    if damaged || moved { AfterRefusal::Names } else { AfterRefusal::EndsPage }
+pub fn after_refusal(refused: Refused, tries: u32, silent: usize) -> AfterRefusal {
+    match refused {
+        Refused::Moved => if tries > 0 { AfterRefusal::ReadAgain { left: tries - 1 } } else { AfterRefusal::Names { silent } },
+        Refused::OfDatabase => AfterRefusal::Names { silent },
+        Refused::Silent => if silent > 0 { AfterRefusal::Names { silent: silent - 1 } } else { AfterRefusal::EndsPage },
+        Refused::OfPool => AfterRefusal::EndsPage,
+    }
 }
 
 /// What a key of the due queue says of the due behind it.
@@ -103,14 +126,15 @@ pub fn key_names(reads: bool, other_kind: bool) -> KeyNames {
     if other_kind { KeyNames::OtherKind } else { KeyNames::Nothing }
 }
 
-/// Whether a page ends after it listed `listed` deadlines of at most `limit` and examined `examined` entries of at most `scan`.
+/// Whether a page ends after it listed `listed` deadlines of at most `limit` and examined `examined` entries of at most `scan`,
+/// where `silent` more databases may give no answer. It ends with a position, so the next page goes on behind the silent ones.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        !out ==> listed < limit && examined < scan,
-        out ==> listed >= limit || examined >= scan,
+        !out ==> listed < limit && examined < scan && silent > 0,
+        out ==> listed >= limit || examined >= scan || silent == 0,
 ))]
-pub fn page_ends(listed: usize, limit: usize, examined: usize, scan: usize) -> bool {
-    listed >= limit || examined >= scan
+pub fn page_ends(listed: usize, limit: usize, examined: usize, scan: usize, silent: usize) -> bool {
+    listed >= limit || examined >= scan || silent == 0
 }
 
 #[test]
@@ -125,11 +149,13 @@ fn an_entry_goes_only_where_no_deadline_can_stand() {
 }
 
 #[test]
-fn a_damaged_database_is_named_and_an_unavailable_store_ends_the_page() {
-    assert_eq!(after_refusal(true, false, 3), AfterRefusal::Names);
-    assert_eq!(after_refusal(false, true, 3), AfterRefusal::ReadAgain { left: 2 });
-    assert_eq!(after_refusal(false, true, 0), AfterRefusal::Names);
-    assert_eq!(after_refusal(false, false, 3), AfterRefusal::EndsPage);
+fn one_database_is_named_and_only_the_pool_ends_the_page() {
+    assert_eq!(after_refusal(Refused::OfDatabase, 3, 0), AfterRefusal::Names { silent: 0 });
+    assert_eq!(after_refusal(Refused::Moved, 3, 4), AfterRefusal::ReadAgain { left: 2 });
+    assert_eq!(after_refusal(Refused::Moved, 0, 4), AfterRefusal::Names { silent: 4 });
+    assert_eq!(after_refusal(Refused::Silent, 3, 2), AfterRefusal::Names { silent: 1 });
+    assert_eq!(after_refusal(Refused::Silent, 3, 0), AfterRefusal::EndsPage);
+    assert_eq!(after_refusal(Refused::OfPool, 3, 4), AfterRefusal::EndsPage);
 }
 
 #[test]
@@ -141,8 +167,9 @@ fn a_key_is_passed_in_silence_only_if_it_carries_another_kind() {
 }
 
 #[test]
-fn a_page_ends_at_its_limit_or_its_scan() {
-    assert!(!page_ends(1, 2, 3, 4));
-    assert!(page_ends(2, 2, 3, 4));
-    assert!(page_ends(0, 2, 4, 4));
+fn a_page_ends_at_its_limit_at_its_scan_or_at_too_many_silent_databases() {
+    assert!(!page_ends(1, 2, 3, 4, 1));
+    assert!(page_ends(2, 2, 3, 4, 1));
+    assert!(page_ends(0, 2, 4, 4, 1));
+    assert!(page_ends(0, 2, 0, 4, 0));
 }

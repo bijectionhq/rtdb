@@ -124,11 +124,14 @@ message ArmedDeadlinesPage {
   }
   // The databases of which this page passed a deadline of the selection, or one
   // that may be of it, without judging it: a database that is quarantined,
-  // moving or entering or leaving a suspension, or one whose deadlines or rows
-  // cannot be decoded. Ascending, each once, and only a database whose feed the
-  // capability reads. complete speaks of every other database. The reader asks
-  // for these again at a steady pace, and one that stays here is an incident.
-  // The count is required and equals the length of the list.
+  // moving or entering or leaving a suspension, one whose deadlines or rows
+  // cannot be read, or one that gave no answer. Once several in a row gave none,
+  // the page stops there, or names the rest of what it had listed. Ascending,
+  // each once, and only a database whose feed the capability reads. complete
+  // speaks of every other database. The reader asks for these again at a steady
+  // pace, and one that stays is an incident. RTDB tells its operator of one that
+  // its pages named for ten minutes. The count is required and equals the length
+  // of the list.
   repeated bytes unjudged_databases = 4;
   optional uint64 unjudged_databases_count = 5;
   // How many index keys this page passed that name no database this build can
@@ -188,7 +191,7 @@ message ArmedDeadlinesCursor {
 // sequence that ends with complete has named every readable database that held
 // one fired, unclaimed deadline for the whole sequence, or has named it in
 // unjudged_databases, unless a page counts unnamed_entries. An unavailable
-// store or keeper refuses the page.
+// index refuses the page.
 
 message FiredDeadlinesRequest {
   string pool = 1;
@@ -228,11 +231,14 @@ message FiredDeadlinesPage {
   }
   // The databases of which this page passed a deadline of the selection, or one
   // that may be of it, without judging it: a database that is quarantined,
-  // moving or entering or leaving a suspension, or one whose deadlines or rows
-  // cannot be decoded. Ascending, each once, and only a database whose feed the
-  // capability reads. complete speaks of every other database. The reader asks
-  // for these again at a steady pace, and one that stays here is an incident.
-  // The count is required and equals the length of the list.
+  // moving or entering or leaving a suspension, one whose deadlines or rows
+  // cannot be read, or one that gave no answer. Once several in a row gave none,
+  // the page stops there, or names the rest of what it had listed. Ascending,
+  // each once, and only a database whose feed the capability reads. complete
+  // speaks of every other database. The reader asks for these again at a steady
+  // pace, and one that stays is an incident. RTDB tells its operator of one that
+  // its pages named for ten minutes. The count is required and equals the length
+  // of the list.
   repeated bytes unjudged_databases = 4;
   optional uint64 unjudged_databases_count = 5;
   // How many index keys this page passed that name no database this build can
