@@ -1687,12 +1687,13 @@ message Window {
 }
 
 message CountRange {
+  reserved 3, 4, 5;
   optional TableRef table = 1;
   optional string index = 2;
-  optional bytes lower = 3;
-  optional bytes upper = 4;
-  optional sint64 valid_at = 5;
   optional uint64 n = 6;
+  rtdb.fold.KeyBound lower = 7;
+  rtdb.fold.KeyBound upper = 8;
+  rtdb.fold.ValidAt valid_at = 9;
 }
 
 enum When {
@@ -1703,9 +1704,10 @@ enum When {
 
 message Guard {
   message Version {
+    reserved 3;
     optional TableRef table = 1;
     optional EntityId id = 2;
-    optional sint64 valid_at = 3;
+    rtdb.fold.ValidAt valid_at = 7;
     oneof expect {
       Empty absent = 4;
       Empty present = 5;
@@ -1824,11 +1826,13 @@ message GroupEquals {
 
 // A grouped count constraint; its equalities in column order.
 message GroupedCount {
+  reserved 2, 4;
+  reserved "prefix_bytes";
   optional string column = 1;
-  optional uint32 prefix_bytes = 2;
   repeated GroupEquals equals = 3;
-  optional sint64 valid_at = 4;
   optional uint64 n = 5;
+  rtdb.fold.GroupWidth width = 6;
+  rtdb.fold.ValidAt valid_at = 7;
 }
 
 enum HistoryAccess {

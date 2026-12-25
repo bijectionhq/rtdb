@@ -51,5 +51,6 @@ pub use head::{AppliedFrontier, HeadState, IndexRows};
 pub use head_extension::{BaseHead, HeadExtension};
 pub use partition::{PartitionState, PartitionValue};
 
+pub mod said_limits;
 pub mod scoped_hold;
 

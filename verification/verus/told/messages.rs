@@ -1,4 +1,5 @@
-//! The declarations of the messages that `carried.rs`, `kept_fields.rs` and `folded_fields.rs` take apart.
+//! The declarations of the messages that `carried.rs`, `native_fields.rs`, `kept_fields.rs`, `folded_fields.rs` and
+//! `said_limits.rs` take apart.
 //!
 //! prost makes the shipped ones from the .proto files. Each reader names every field of its message and leaves none out
 //! with `..`, so it compiles against these declarations and against the generated ones only while both have the same field
@@ -184,6 +185,7 @@ pub mod submit {
 
 /// `rtdb.tx`.
 pub mod kept {
+    use super::folded::{KeyBound, ValidAt};
     #[derive(Clone, Copy)]
     pub struct Empty {}
     #[derive(Clone, Copy)]
@@ -251,10 +253,37 @@ pub mod kept {
         pub ordinal: u8, pub counted: u8, pub lines: u8, pub omitted: Option<u64>, pub copies: Option<u64>,
         pub outside: Option<u64>, pub unfound: u8, pub unfound_omitted: Option<u64>,
     }
+    /// Carried whole.
+    pub struct TableRef { pub schema: Option<String>, pub table: Option<String> }
+    pub struct CountRange {
+        pub table: Option<TableRef>, pub index: Option<String>, pub n: Option<u64>, pub lower: Option<KeyBound>,
+        pub upper: Option<KeyBound>, pub valid_at: Option<ValidAt>,
+    }
 }
 
 /// `rtdb.fold`.
 pub mod folded {
+    #[derive(Clone, Copy)]
+    pub struct EmptyType {}
+    pub struct KeyBound { pub bound: Option<key_bound::Bound> }
+    pub mod key_bound {
+        use super::EmptyType;
+        pub enum Bound { Key(Vec<u8>), Unbounded(EmptyType) }
+    }
+    pub struct ValidAt { pub at: Option<valid_at::At> }
+    pub mod valid_at {
+        use super::EmptyType;
+        pub enum At { Micros(i64), TransactionTime(EmptyType) }
+    }
+    pub struct GroupWidth { pub width: Option<group_width::Width> }
+    pub mod group_width {
+        use super::EmptyType;
+        pub enum Width { PrefixBytes(u32), WholeValue(EmptyType) }
+    }
+    pub struct CountRangeEntry {
+        pub key: Option<String>, pub table_schema: Option<String>, pub table_name: Option<String>, pub index: Option<String>,
+        pub n: Option<u64>, pub lower: Option<KeyBound>, pub upper: Option<KeyBound>, pub valid_at: Option<ValidAt>,
+    }
     /// These two are carried whole.
     pub struct BasisEntry { pub database_id: Option<Vec<u8>>, pub version: Option<u64> }
     pub struct PublicationAddressEntry { pub table: Option<u32>, pub iid: Option<Vec<u8>> }
@@ -304,4 +333,25 @@ pub mod folded {
             pub place: Option<Vec<u8>>, pub event: Option<Vec<u8>>, pub time: Option<i64>, pub admitted_version: Option<u64>,
         }
     }
+}
+
+/// `rtdb.v1`. The empty message of Google is `()` in the generated ones.
+pub mod v1 {
+    /// These two are carried whole.
+    pub struct Cell { pub value: u8 }
+    pub struct Basis { pub value: Vec<u8> }
+    pub struct ValidAt { pub at: Option<valid_at::At> }
+    pub mod valid_at { pub enum At { Micros(i64), TransactionTime(()) } }
+    pub struct CountBound { pub bound: Option<count_bound::Bound> }
+    pub mod count_bound { pub enum Bound { Cell(super::Cell), Unbounded(()) } }
+    pub struct GroupWidth { pub width: Option<group_width::Width> }
+    pub mod group_width { pub enum Width { PrefixBytes(u32), WholeValue(()) } }
+    pub struct CountAtMost {
+        pub table: String, pub index: String, pub n: u64, pub when: i32, pub lower: Option<CountBound>,
+        pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
+    }
+    pub struct CountRangeConstraint {
+        pub index: String, pub n: u64, pub lower: Option<CountBound>, pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
+    }
+    pub struct ChangesRestored { pub position: Option<Basis>, pub cap_micros: i64, pub at: Option<Basis> }
 }

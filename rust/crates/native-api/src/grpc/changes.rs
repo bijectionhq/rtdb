@@ -27,6 +27,7 @@ use tonic::{Response, Status};
 use rtdb_wire::v1 as proto;
 
 use crate::{
+    native_fields::{restored_message, RestoredForm},
     grpc::cursor_expired,
     grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, changes_ipc},
 };
@@ -192,12 +193,13 @@ impl NativeService {
 }
 
 fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> proto::ChangesFrame {
+    let RestoreMark { position, cap, at } = mark;
     proto::ChangesFrame {
-        frame: Some(proto::changes_frame::Frame::Restored(proto::ChangesRestored {
-            position: Some(Basis::new(database_id, mark.position).into()),
-            cap_micros: mark.cap.0,
-            at: Some(Basis::new(database_id, mark.at).into()),
-        })),
+        frame: Some(proto::changes_frame::Frame::Restored(restored_message(RestoredForm {
+            position: Basis::new(database_id, position).into(),
+            cap_micros: cap.0,
+            at: Basis::new(database_id, at).into(),
+        }))),
     }
 }
 

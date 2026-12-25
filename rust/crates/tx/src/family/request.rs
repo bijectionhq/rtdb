@@ -17,7 +17,7 @@ pub use kept_arm::SubmissionKind;
 pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
 use {
-    rtdb_fold_persisted::meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition},
+    rtdb_fold_persisted::{meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition}, said_limits::{self, Ends, EndsTold}},
     rtdb_value::labels::Visibility,
 };
 use prost::Message as _;
@@ -26,7 +26,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place, ordered::StructFields, tim
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, placement, placement_of, proto, required,
+    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, kept_fields::{self, CountFields}, placement, placement_of, proto, required,
     table_of, table_ref, typed, value, value_of,
 };
 use crate::errors::invalid_record;
@@ -122,25 +122,19 @@ fn window_of(window: proto::Window) -> Window {
 }
 
 fn count_range(range: &CountRange) -> proto::CountRange {
-    proto::CountRange {
-        table: Some(table_ref(&range.table)),
-        index: Some(range.index.clone()),
-        lower: range.lower.clone(),
-        upper: range.upper.clone(),
-        valid_at: range.valid_at.map(|time| time.0),
-        n: Some(range.n),
-    }
+    let ends = Ends { lower: range.lower.clone(), upper: range.upper.clone(), valid_at: range.valid_at.map(|time| time.0) };
+    kept_fields::count_message(table_ref(&range.table), range.index.clone(), ends, range.n)
 }
 
 fn count_range_of(range: Option<proto::CountRange>) -> Result<CountRange> {
-    let range = required(range, "a count range")?;
+    let CountFields { table, index, ends: EndsTold { lower, upper, valid_at }, n } = kept_fields::count(required(range, "a count range")?);
     Ok(CountRange {
-        table: table_of(range.table)?,
-        index: required(range.index, "a count range's index")?,
-        lower: range.lower,
-        upper: range.upper,
-        valid_at: range.valid_at.map(Timestamp),
-        n: required(range.n, "a count range's bound")?,
+        table: table_of(table)?,
+        index: required(index, "a count range's index")?,
+        lower: required(lower, "a count range's lower end")?,
+        upper: required(upper, "a count range's upper end")?,
+        valid_at: required(valid_at, "a count range's valid time")?.map(Timestamp),
+        n: required(n, "a count range's bound")?,
     })
 }
 
@@ -152,7 +146,7 @@ fn guard(guard: &Guard) -> proto::Guard {
             Guard::Version { table, id, valid_at, expect } => Kind::Version(ProtoVersion {
                 table: Some(table_ref(table)),
                 id: Some(entity_id(id)),
-                valid_at: valid_at.map(|time| time.0),
+                valid_at: Some(said_limits::valid_at_message(valid_at.map(|time| time.0))),
                 expect: Some(match expect {
                     Version::Absent => Expect::Absent(proto::Empty {}),
                     Version::Present => Expect::Present(proto::Empty {}),
@@ -177,7 +171,7 @@ fn guard_of(guard: proto::Guard) -> Result<Guard> {
         Kind::Version(version) => Guard::Version {
             table: table_of(version.table)?,
             id: entity_id_of(version.id)?,
-            valid_at: version.valid_at.map(Timestamp),
+            valid_at: required(said_limits::valid_at(version.valid_at), "a version guard's valid time")?.map(Timestamp),
             expect: match required(version.expect, "a version guard's expectation")? {
                 Expect::Absent(_) => Version::Absent,
                 Expect::Present(_) => Version::Present,
@@ -361,11 +355,11 @@ fn declaration(change: &Declaration) -> proto::Declaration {
             name: Some(name.clone()),
             rule: Some(proto::GroupedCount {
                 column: Some(rule.column.clone()),
-                prefix_bytes: rule.prefix_bytes,
+                width: Some(said_limits::group_width_message(rule.prefix_bytes)),
                 equals: rule.equals.iter().map(|(column, value)| proto::GroupEquals {
                     column: Some(column.clone()), value: Some(value.clone()),
                 }).collect(),
-                valid_at: rule.valid_at.map(|time| time.0),
+                valid_at: Some(said_limits::valid_at_message(rule.valid_at.map(|time| time.0))),
                 n: Some(rule.n),
             }),
         }),
@@ -411,9 +405,9 @@ fn declaration_of(change: Option<proto::Declaration>) -> Result<Declaration> {
                 name: required(constraint.name, "a grouped constraint's name")?,
                 rule: GroupedCount {
                     column: required(rule.column, "a grouped count's column")?,
-                    prefix_bytes: rule.prefix_bytes,
+                    prefix_bytes: required(said_limits::group_width(rule.width), "how much of a value names its group")?,
                     equals,
-                    valid_at: rule.valid_at.map(Timestamp),
+                    valid_at: required(said_limits::valid_at(rule.valid_at), "a grouped count's valid time")?.map(Timestamp),
                     n: required(rule.n, "a grouped count's bound")?,
                 },
             }

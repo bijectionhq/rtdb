@@ -16,7 +16,10 @@
     "rust/crates/adapter-api/src/typed/append.rs",
     "rust/crates/adapter-api/src/typed/retention.rs",
     "rust/crates/tx/src/family/typed.rs",
-    "rust/crates/tx/src/transact/outcome.rs"
+    "rust/crates/tx/src/transact/outcome.rs",
+    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/native-api/src/transact.rs",
+    "rust/crates/native-api/src/grpc/changes.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -38,6 +41,10 @@
     "issued",
     "--verify-module",
     "carried",
+    "--verify-module",
+    "native_fields",
+    "--verify-module",
+    "said_limits",
     "--verify-module",
     "kept_fields",
     "--verify-module",
@@ -111,6 +118,8 @@
     "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::binding_flags": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::losses": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::count": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::count_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::copies_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -122,6 +131,20 @@
     "proof::folded_fields::restore_mark": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::scoped_hold": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::pin": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::count": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::count_message": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::native_fields::bound": "rust/crates/native-api/src/native_fields.rs",
+    "proof::native_fields::valid_at": "rust/crates/native-api/src/native_fields.rs",
+    "proof::native_fields::group_width": "rust/crates/native-api/src/native_fields.rs",
+    "proof::native_fields::count_guard": "rust/crates/native-api/src/native_fields.rs",
+    "proof::native_fields::count_constraint": "rust/crates/native-api/src/native_fields.rs",
+    "proof::native_fields::restored_message": "rust/crates/native-api/src/native_fields.rs",
+    "proof::said_limits::key_bound": "rust/crates/fold-persisted/src/said_limits.rs",
+    "proof::said_limits::key_bound_message": "rust/crates/fold-persisted/src/said_limits.rs",
+    "proof::said_limits::valid_at": "rust/crates/fold-persisted/src/said_limits.rs",
+    "proof::said_limits::valid_at_message": "rust/crates/fold-persisted/src/said_limits.rs",
+    "proof::said_limits::group_width": "rust/crates/fold-persisted/src/said_limits.rs",
+    "proof::said_limits::group_width_message": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
@@ -148,7 +171,11 @@
     "proof::laws::a_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
-    "proof::laws::a_hold_without_a_place_is_refused": "verification/verus/told/laws.rs"
+    "proof::laws::a_hold_without_a_place_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_kept_count_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_kept_constraint_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_guard_without_its_time_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_count_without_an_end_is_refused": "verification/verus/told/laws.rs"
   },
   "controls": {
     "a_missing_field_has_a_wrong_length": {
@@ -2079,6 +2106,312 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_field_outside_the_table_is_never_passed_over",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_restore_is_told_backwards": {
+      "defect": "A feed is told that the restore went back to its own record.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "ChangesRestored { position: Some(position), cap_micros, at: Some(at) }",
+          "replace": "ChangesRestored { position: Some(at), cap_micros, at: Some(position) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "restored_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ends_of_a_guard_are_swapped": {
+      "defect": "A guard counts from its upper end to its lower one, which is nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "CountForm { index, n, lower: bound(lower), upper: bound(upper), valid_at: valid_at(time) } }",
+          "replace": "CountForm { index, n, lower: bound(upper), upper: bound(lower), valid_at: valid_at(time) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "count_guard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ends_of_a_constraint_are_swapped": {
+      "defect": "A constraint counts nothing and lets every row in.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "    CountForm { index, n, lower: bound(lower), upper: bound(upper),",
+          "replace": "    CountForm { index, n, lower: bound(upper), upper: bound(lower),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "count_constraint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_end_of_a_count_is_none": {
+      "defect": "A count whose end was lost takes in every key on that side.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "        Some(count_bound::Bound::Cell(cell)) => Some(Reach::To(cell)),\n        None => None,\n    }\n}\n\n/// The valid time",
+          "replace": "        Some(count_bound::Bound::Cell(cell)) => Some(Reach::To(cell)),\n        None => Some(Reach::Everything),\n    }\n}\n\n/// The valid time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_time_of_a_guard_is_now": {
+      "defect": "A guard on a past state looks at the present one.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "    let Some(ValidAt { at }) = wire else { return None };",
+          "replace": "    let Some(ValidAt { at }) = wire else { return Some(Reach::Everything) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "valid_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_width_is_the_whole_value": {
+      "defect": "A constraint on a prefix counts each value on its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "    let Some(GroupWidth { width }) = wire else { return None };",
+          "replace": "    let Some(GroupWidth { width }) = wire else { return Some(Reach::Everything) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "group_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_count_loses_its_upper_end": {
+      "defect": "The record of a count says that it has no upper end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "upper: Some(key_bound_message(upper)), valid_at: Some(valid_at_message(time)),",
+          "replace": "upper: None, valid_at: Some(valid_at_message(time)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "count_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ends_of_a_kept_count_are_swapped": {
+      "defect": "A replay counts from the upper end of a range to its lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "EndsTold { lower: key_bound(lower), upper: key_bound(upper),",
+          "replace": "EndsTold { lower: key_bound(upper), upper: key_bound(lower),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_schema_of_a_constraint_is_its_table": {
+      "defect": "The schema and the table of a constraint are read from each other.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "schema: table_schema, table: table_name,",
+          "replace": "schema: table_name, table: table_schema,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ends_of_a_kept_constraint_are_swapped": {
+      "defect": "The checkpoint keeps the ends of a constraint swapped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "lower: Some(key_bound_message(lower)), upper: Some(key_bound_message(upper)),",
+          "replace": "lower: Some(key_bound_message(upper)), upper: Some(key_bound_message(lower)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "count_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_bound_is_lost": {
+      "defect": "The record says of a bound that it is not there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "Some(key) => Bound::Key(key) }) }",
+          "replace": "Some(_) => Bound::Unbounded(EmptyType {}) }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "key_bound_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_kept_time_is_now": {
+      "defect": "A stored guard that lost its time looks at the time of the transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "    let Some(ValidAt { at }) = wire else { return None };",
+          "replace": "    let Some(ValidAt { at }) = wire else { return Some(None) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "valid_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_kept_width_is_the_whole_value": {
+      "defect": "A stored constraint that lost its width counts each value on its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "    let Some(GroupWidth { width }) = wire else { return None };",
+          "replace": "    let Some(GroupWidth { width }) = wire else { return Some(None) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "group_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_kept_count_promises_nothing": {
+      "defect": "The reader of a stored count does not say which end it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    out.ends.lower == key_says(wire.lower), out.ends.upper == key_says(wire.upper), out.ends.valid_at == time_says(wire.valid_at),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_kept_count_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_guard_promises_nothing": {
+      "defect": "The reader of a guard does not say when its time is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "    out.range.valid_at == time_says(wire.valid_at),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_guard_without_its_time_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_kept_time_is_lost": {
+      "defect": "The record says of a guard on a past state that it looks at the present one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "Some(at) => At::Micros(at) }) }",
+          "replace": "Some(_) => At::TransactionTime(EmptyType {}) }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "valid_at_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_width_is_lost": {
+      "defect": "The record says of a constraint on a prefix that it takes the whole value.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "Some(bytes) => Width::PrefixBytes(bytes) }) }",
+          "replace": "Some(_) => Width::WholeValue(EmptyType {}) }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "group_width_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_without_an_end_is_refused_in_its_record": {
+      "defect": "A stored count that says it has no end is refused, so its record is never replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "        Some(Bound::Unbounded(_)) => Some(None),\n        Some(Bound::Key(key)) => Some(Some(key)),",
+          "replace": "        Some(Bound::Unbounded(_)) => None,\n        Some(Bound::Key(key)) => Some(Some(key)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "key_bound",
+          "category": "postcondition not satisfied"
         }
       ]
     }

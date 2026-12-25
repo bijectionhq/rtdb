@@ -14,7 +14,9 @@ use {
 use rtdb_session::txn::ClientKey;
 use tonic::Status;
 
-use rtdb_wire::{told::field::{present, Refused}, v1 as proto};
+use rtdb_wire::{told::{field::{present, Refused}, reach::limit_of}, v1 as proto};
+
+use crate::native_fields::{self, CountForm, CountGuardForm};
 
 pub type IndexSpecValidator<'a> = &'a dyn Fn(
     &KindId,
@@ -83,7 +85,7 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
             WireGuard::Version(version) => Guard::Version {
                 table: table(&version.table)?,
                 id: entity(version.id, memory)?,
-                valid_at: version.valid_at_micros.map(Timestamp),
+                valid_at: said_time("guard.version.valid_at", version.valid_at)?,
                 expect: match version
                     .expect
                     .ok_or_else(|| status::incorrect("Version needs an expectation"))?
@@ -93,30 +95,38 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
                     Expect::Written(cut) => Version::Written(basis(cut)?),
                 },
             },
-            WireGuard::CountAtMost(count) => Guard::CountAtMost {
-                range: CountRange {
-                    table: table(&count.table)?,
-                    index: count.index,
-                    lower: count
-                        .lower
-                        .map(|bound| bound_bytes(bound, memory))
-                        .transpose()?,
-                    upper: count
-                        .upper
-                        .map(|bound| bound_bytes(bound, memory))
-                        .transpose()?,
-                    valid_at: count.valid_at_micros.map(Timestamp),
-                    n: count.n,
-                },
-                when: match proto::When::try_from(count.when)
-                    .map_err(|_| status::incorrect("Invalid count phase"))?
-                {
-                    proto::When::Before => When::Before,
-                    proto::When::After => When::After,
-                },
-            },
+            WireGuard::CountAtMost(count) => {
+                let CountGuardForm { table: name, range, when } = native_fields::count_guard(count);
+                Guard::CountAtMost {
+                    range: count_range(table(&name)?, range, memory)?,
+                    when: match proto::When::try_from(when) {
+                        Ok(proto::When::Before) => When::Before,
+                        Ok(proto::When::After) => When::After,
+                        Ok(proto::When::Unspecified) => return Err(status::incorrect("count.when is missing")),
+                        Err(_) => return Err(status::incorrect("Invalid count phase")),
+                    },
+                }
+            }
         },
     )
+}
+
+/// The range that a guard or a constraint counts. Each end and the time are said, or the request is refused.
+fn count_range(table: TableRef, range: CountForm, memory: &Arc<MemoryBudget>) -> Result<CountRange, Status> {
+    let CountForm { index, lower, upper, valid_at, n } = range;
+    Ok(CountRange {
+        table,
+        index,
+        lower: limit_of("count.lower", lower).map_err(lost)?.map(|bound| bound_bytes(bound, memory)).transpose()?,
+        upper: limit_of("count.upper", upper).map_err(lost)?.map(|bound| bound_bytes(bound, memory)).transpose()?,
+        valid_at: limit_of("count.valid_at", valid_at).map_err(lost)?.map(Timestamp),
+        n,
+    })
+}
+
+/// The valid time that a guard or a constraint looks at. `None` is the time of the transaction, which the sender says.
+fn said_time(field: &'static str, valid_at: Option<proto::ValidAt>) -> Result<Option<Timestamp>, Status> {
+    Ok(limit_of(field, native_fields::valid_at(valid_at)).map_err(lost)?.map(Timestamp))
 }
 
 /// A branch's operations in the client's order, each declaration refused when the branch wrote rows of its table first
@@ -250,22 +260,17 @@ fn declaration(
                     return Err(status::unsupported("declare.constraint.expression"));
                 }
                 let range = match constraint.change {
-                    Some(ConstraintChange::CountRange(count)) => Some(CountRange {
-                        table: table.clone(),
-                        index: count.index,
-                        lower: count.lower.map(|bound| bound_bytes(bound, memory)).transpose()?,
-                        upper: count.upper.map(|bound| bound_bytes(bound, memory)).transpose()?,
-                        valid_at: count.valid_at_micros.map(Timestamp),
-                        n: count.n,
-                    }),
+                    Some(ConstraintChange::CountRange(count)) => {
+                        Some(count_range(table.clone(), native_fields::count_constraint(count), memory)?)
+                    }
                     Some(ConstraintChange::Drop(())) => None,
                     Some(ConstraintChange::GroupedCount(count)) => return Ok(Declaration::GroupedConstraint {
                         name: constraint.name,
                         rule: GroupedCount {
                             column: count.column,
-                            prefix_bytes: count.prefix_bytes,
+                            prefix_bytes: limit_of("grouped_count.width", native_fields::group_width(count.width)).map_err(lost)?,
                             equals: count.equals.into_iter().collect(),
-                            valid_at: count.valid_at_micros.map(Timestamp),
+                            valid_at: said_time("grouped_count.valid_at", count.valid_at)?,
                             n: count.n,
                         },
                     }),

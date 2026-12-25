@@ -1,0 +1,129 @@
+//! Fields of `rtdb.v1` where a slip is silent, taken from their messages under their own names.
+//!
+//! Each function that has two fields of one type takes the whole generated struct apart, without `..`, and builds the form in
+//! the same expression, as `rtdb_adapter_api::carried` does. `verification/verus/told` proves each form against the
+//! declarations of these messages.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use rtdb_wire::{
+    told::reach::Reach,
+    v1::{count_bound, group_width, valid_at, Basis, Cell, ChangesRestored, CountAtMost, CountBound, CountRangeConstraint, GroupWidth, ValidAt},
+};
+
+/// The range that a guard or a constraint counts. A limit that was left out is `None`, and one that is not there says so.
+pub(crate) struct CountForm {
+    pub(crate) index: String,
+    pub(crate) lower: Option<Reach<Cell>>,
+    pub(crate) upper: Option<Reach<Cell>>,
+    /// `Everything` is the time of the transaction.
+    pub(crate) valid_at: Option<Reach<i64>>,
+    pub(crate) n: u64,
+}
+
+pub(crate) struct CountGuardForm {
+    pub(crate) table: String,
+    pub(crate) range: CountForm,
+    pub(crate) when: i32,
+}
+
+/// A restore of the database, as a feed tells it.
+pub(crate) struct RestoredForm {
+    /// The batch that the restore went back to.
+    pub(crate) position: Basis,
+    pub(crate) cap_micros: i64,
+    /// The record of the restore.
+    pub(crate) at: Basis,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn bound_says(wire: Option<CountBound>) -> Option<Reach<Cell>> {
+    match wire {
+        Some(CountBound { bound: Some(count_bound::Bound::Unbounded(_)) }) => Some(Reach::Everything),
+        Some(CountBound { bound: Some(count_bound::Bound::Cell(cell)) }) => Some(Reach::To(cell)),
+        _ => None,
+    }
+}
+
+pub open spec fn time_says(wire: Option<ValidAt>) -> Option<Reach<i64>> {
+    match wire {
+        Some(ValidAt { at: Some(valid_at::At::TransactionTime(_)) }) => Some(Reach::Everything),
+        Some(ValidAt { at: Some(valid_at::At::Micros(at)) }) => Some(Reach::To(at)),
+        _ => None,
+    }
+}
+
+pub open spec fn width_says(wire: Option<GroupWidth>) -> Option<Reach<u32>> {
+    match wire {
+        Some(GroupWidth { width: Some(group_width::Width::WholeValue(_)) }) => Some(Reach::Everything),
+        Some(GroupWidth { width: Some(group_width::Width::PrefixBytes(bytes)) }) => Some(Reach::To(bytes)),
+        _ => None,
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bound_says(wire)))]
+fn bound(wire: Option<CountBound>) -> Option<Reach<Cell>> {
+    let Some(CountBound { bound }) = wire else { return None };
+    match bound {
+        Some(count_bound::Bound::Unbounded(_)) => Some(Reach::Everything),
+        Some(count_bound::Bound::Cell(cell)) => Some(Reach::To(cell)),
+        None => None,
+    }
+}
+
+/// The valid time that a guard or a constraint looks at. `Everything` is the time of the transaction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == time_says(wire)))]
+pub(crate) fn valid_at(wire: Option<ValidAt>) -> Option<Reach<i64>> {
+    let Some(ValidAt { at }) = wire else { return None };
+    match at {
+        Some(valid_at::At::TransactionTime(_)) => Some(Reach::Everything),
+        Some(valid_at::At::Micros(at)) => Some(Reach::To(at)),
+        None => None,
+    }
+}
+
+/// How much of a value names its group. `Everything` is the whole value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == width_says(wire)))]
+pub(crate) fn group_width(wire: Option<GroupWidth>) -> Option<Reach<u32>> {
+    let Some(GroupWidth { width }) = wire else { return None };
+    match width {
+        Some(group_width::Width::WholeValue(_)) => Some(Reach::Everything),
+        Some(group_width::Width::PrefixBytes(bytes)) => Some(Reach::To(bytes)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == wire.table, out.when == wire.when, out.range.index == wire.index, out.range.n == wire.n,
+    out.range.lower == bound_says(wire.lower), out.range.upper == bound_says(wire.upper),
+    out.range.valid_at == time_says(wire.valid_at),
+))]
+pub(crate) fn count_guard(wire: CountAtMost) -> CountGuardForm {
+    let CountAtMost { table, index, n, when, lower, upper, valid_at: time } = wire;
+    CountGuardForm { table, when, range: CountForm { index, n, lower: bound(lower), upper: bound(upper), valid_at: valid_at(time) } }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.index == wire.index, out.n == wire.n, out.lower == bound_says(wire.lower), out.upper == bound_says(wire.upper),
+    out.valid_at == time_says(wire.valid_at),
+))]
+pub(crate) fn count_constraint(wire: CountRangeConstraint) -> CountForm {
+    let CountRangeConstraint { index, n, lower, upper, valid_at: time } = wire;
+    CountForm { index, n, lower: bound(lower), upper: bound(upper), valid_at: valid_at(time) }
+}
+
+/// The one place that makes the message of a restore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.position == Some(mark.position), out.cap_micros == mark.cap_micros, out.at == Some(mark.at),
+))]
+pub(crate) fn restored_message(mark: RestoredForm) -> ChangesRestored {
+    let RestoredForm { position, cap_micros, at } = mark;
+    ChangesRestored { position: Some(position), cap_micros, at: Some(at) }
+}

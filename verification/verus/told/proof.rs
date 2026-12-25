@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 extern crate self as rtdb_value;
 extern crate self as rtdb_wire;
@@ -23,7 +24,7 @@ mod unit;
 pub mod issued;
 
 pub mod messages;
-pub use messages::{admission, cell, data, operator, submit};
+pub use messages::{admission, cell, data, operator, submit, v1};
 /// The paths by which the readers below name the tables above.
 pub mod told { pub use crate::{holds, reach}; }
 pub mod fence { pub use crate::issued; }
@@ -33,6 +34,10 @@ pub use messages::folded as proto;
 
 #[path = "../../../rust/crates/adapter-api/src/carried.rs"]
 pub mod carried;
+#[path = "../../../rust/crates/native-api/src/native_fields.rs"]
+mod native_fields;
+#[path = "../../../rust/crates/fold-persisted/src/said_limits.rs"]
+pub mod said_limits;
 #[path = "../../../rust/crates/tx/src/family/kept_fields.rs"]
 mod kept_fields;
 #[path = "../../../rust/crates/fold-persisted/src/history/folded_fields.rs"]

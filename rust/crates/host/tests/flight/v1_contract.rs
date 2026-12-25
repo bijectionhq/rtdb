@@ -1957,6 +1957,14 @@ impl rtdb_unit_store::crypt::tokens::WrappedTokenKeys for FixtureTokenKeys {
     }
 }
 
+fn at_transaction() -> v1::ValidAt {
+    v1::ValidAt { at: Some(v1::valid_at::At::TransactionTime(())) }
+}
+
+fn unbounded() -> v1::CountBound {
+    v1::CountBound { bound: Some(v1::count_bound::Bound::Unbounded(())) }
+}
+
 fn integer_cell(value: i64) -> v1::Cell {
     scalar_cell(Arc::new(Int64Array::from(vec![value])))
 }
@@ -2229,7 +2237,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         retry_key: v1_retry_key(3),
         require: vec!["declare.constraint.count-range".into()],
         ops: vec![constraint(v1::constraint::Change::CountRange(v1::CountRangeConstraint {
-            index: "events_by_partition".into(), n: 2, ..Default::default()
+            index: "events_by_partition".into(), n: 2, lower: Some(unbounded()), upper: Some(unbounded()), valid_at: Some(at_transaction()),
         }))],
         ..Default::default()
     }).await.unwrap();
@@ -2282,7 +2290,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     })) };
     let version = |id, expect| v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
         table: "public.wire_owner".into(), id: Some(integer_cell(id)),
-        valid_at_micros: None, expect: Some(expect),
+        valid_at: Some(at_transaction()), expect: Some(expect),
     })) };
     let owner = transact_wire(&mut client, v1::TransactRequest {
         retry_key: v1_retry_key(1), ops: vec![put(1, 10)], ..Default::default()
@@ -2521,7 +2529,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let guard_only = v1::TransactRequest {
         retry_key: wire_key.clone(),
         guards: vec![v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
-            table: table.into(), id: Some(integer_cell(2)), valid_at_micros: None,
+            table: table.into(), id: Some(integer_cell(2)), valid_at: Some(at_transaction()),
             expect: Some(v1::version::Expect::Absent(())),
         })) }],
         ..Default::default()

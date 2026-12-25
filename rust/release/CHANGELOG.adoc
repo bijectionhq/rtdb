@@ -8,7 +8,7 @@ Take these steps in this order.
 Each one names the section or the reason below.
 
 . *Find out whether the step is a reset.*
-It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 13 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
+It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 15 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
@@ -1473,6 +1473,13 @@ A rotation names the generation that it replaces, so repeating it after a lost a
 Control keeps who ordered each rotation and when.
 It protects only segments created after it: older segment keys stay under their old key, and no old key is retired.
 It is therefore not by itself an answer to a leaked key.
+
+=== A guard or a constraint of `rtdb.v1` says its limits
+
+`Version.valid_at`, and `lower`, `upper` and `valid_at` of `CountAtMost` and `CountRangeConstraint`, are required now, and so are `width` and `valid_at` of `GroupedCountConstraint`.
+"No bound", "the time of the transaction" and "the whole value" are things that the sender says: `unbounded`, `transaction_time` and `whole_value`.
+A request that leaves one out is refused as `Incorrect` with the name of the field. Until this release a guard whose time was lost looked at the present row, and a count whose bound was lost counted another range.
+`CountAtMost.when` is required too. `WHEN_BEFORE` is 2 and `WHEN_AFTER` is 3, so a guard of an earlier client is refused and not read as another one.
 
 === A field that the build does not read is refused
 

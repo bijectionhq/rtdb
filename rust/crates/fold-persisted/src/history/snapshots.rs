@@ -35,7 +35,8 @@ use rtdb_value::labels::Visibility;
 
 use rtdb_history::history_pin::HistoryPinState;
 
-use super::folded_fields::{self, CapFields, EdgeFields, HoldFields, MarkFields, PinFields, RestoreFields, SettledFields};
+use crate::said_limits::{self, Ends, EndsTold};
+use super::folded_fields::{self, CapFields, CountFields, CountRow, EdgeFields, HoldFields, MarkFields, PinFields, RestoreFields, SettledFields};
 use super::erasure::open::{Entry as OpenEntry, Observation, OpenErases};
 use super::lineage::{Caps, EvictedRestore};
 use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
@@ -645,25 +646,23 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
             expires_at_micros: Some(stage.lease.expires_at_micros),
         }).collect(),
         ttl_micros: table.ttl_micros,
-        constraints: table.constraints.iter().map(|(key, range)| proto::CountRangeEntry {
-            key: Some(key.clone()),
-            table_schema: Some(range.table.schema.clone()),
-            table_name: Some(range.table.table.clone()),
-            index: Some(range.index.clone()),
-            lower: range.lower.clone(),
-            upper: range.upper.clone(),
-            valid_at: range.valid_at.map(|time| time.0),
-            n: Some(range.n),
-        }).collect(),
+        constraints: table.constraints.iter().map(|(key, range)| folded_fields::count_message(CountRow {
+            key: key.clone(),
+            schema: range.table.schema.clone(),
+            table: range.table.table.clone(),
+            index: range.index.clone(),
+            ends: Ends { lower: range.lower.clone(), upper: range.upper.clone(), valid_at: range.valid_at.map(|time| time.0) },
+            n: range.n,
+        })).collect(),
         grouped_constraints: table.grouped_constraints.iter().map(|(key, count)| proto::GroupedCountEntry {
             key: Some(key.clone()),
             column: Some(count.column.clone()),
-            prefix_bytes: count.prefix_bytes,
+            width: Some(said_limits::group_width_message(count.prefix_bytes)),
             equals: count.equals.iter().map(|(column, value)| proto::GroupEqualsEntry {
                 column: Some(column.clone()),
                 value: Some(value.clone()),
             }).collect(),
-            valid_at: count.valid_at.map(|time| time.0),
+            valid_at: Some(said_limits::valid_at_message(count.valid_at.map(|time| time.0))),
             n: Some(count.n),
         }).collect(),
         generation: Some(table.generation),
@@ -746,15 +745,16 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
     }
     let mut constraints = BTreeMap::new();
     for entry in table.constraints {
+        let CountFields { key, schema, table, index, ends: EndsTold { lower, upper, valid_at }, n } = folded_fields::count(entry);
         let range = CountRange {
-            table: TableRef::new(SNAPSHOT.required(entry.table_schema, "a count range's schema")?, SNAPSHOT.required(entry.table_name, "a count range's table")?),
-            index: SNAPSHOT.required(entry.index, "a count range's index")?,
-            lower: entry.lower,
-            upper: entry.upper,
-            valid_at: entry.valid_at.map(Timestamp),
-            n: SNAPSHOT.required(entry.n, "a count range's bound")?,
+            table: TableRef::new(SNAPSHOT.required(schema, "a count range's schema")?, SNAPSHOT.required(table, "a count range's table")?),
+            index: SNAPSHOT.required(index, "a count range's index")?,
+            lower: SNAPSHOT.required(lower, "a count range's lower end")?,
+            upper: SNAPSHOT.required(upper, "a count range's upper end")?,
+            valid_at: SNAPSHOT.required(valid_at, "a count range's valid time")?.map(Timestamp),
+            n: SNAPSHOT.required(n, "a count range's bound")?,
         };
-        SNAPSHOT.once(constraints.insert(SNAPSHOT.required(entry.key, "a count range's key")?, range).is_none(), "a count range")?;
+        SNAPSHOT.once(constraints.insert(SNAPSHOT.required(key, "a count range's key")?, range).is_none(), "a count range")?;
     }
     let mut grouped_constraints = BTreeMap::new();
     for entry in table.grouped_constraints {
@@ -764,9 +764,9 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         }
         let count = GroupedCount {
             column: SNAPSHOT.required(entry.column, "a grouped count's column")?,
-            prefix_bytes: entry.prefix_bytes,
+            prefix_bytes: SNAPSHOT.required(said_limits::group_width(entry.width), "how much of a value names its group")?,
             equals,
-            valid_at: entry.valid_at.map(Timestamp),
+            valid_at: SNAPSHOT.required(said_limits::valid_at(entry.valid_at), "a grouped count's valid time")?.map(Timestamp),
             n: SNAPSHOT.required(entry.n, "a grouped count's bound")?,
         };
         SNAPSHOT.once(grouped_constraints.insert(SNAPSHOT.required(entry.key, "a grouped count's key")?, count).is_none(), "a grouped count")?;

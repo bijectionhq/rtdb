@@ -9,12 +9,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_fold_persisted::said_limits::{key_bound, key_bound_message, valid_at, valid_at_message, Ends as CountEnds, EndsTold};
+#[cfg(verus_keep_ghost)]
+use rtdb_fold_persisted::said_limits::{bound_says as key_says, time_says};
 use rtdb_typed::submit::Instant;
 use rtdb_wire::told::reach::{reach, Reach};
 
 use crate::family::proto::{
-    self, erase_units::Spared, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, BoundedAdd, Empty, EraseUnits,
-    FieldDelta, HeldErasureLosses, LegalHold, PutRow, RetractBound, TypedValidTime,
+    self, erase_units::Spared, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, BoundedAdd, CountRange, Empty, EraseUnits,
+    FieldDelta, HeldErasureLosses, LegalHold, PutRow, RetractBound, TableRef, TypedValidTime,
 };
 
 /// The two ends of a stretch of time. An end that was left out is `None`, and one without a limit says so.
@@ -232,4 +235,33 @@ pub(crate) fn binding_flags(wire: &BindingRef) -> BindingFlags {
 pub(crate) fn losses(wire: &HeldErasureLosses) -> LossCounts {
     let HeldErasureLosses { ordinal: _, counted: _, lines: _, omitted, copies, outside, unfound: _, unfound_omitted } = wire;
     LossCounts { omitted: *omitted, copies: *copies, outside: *outside, unfound_omitted: *unfound_omitted }
+}
+
+/// The range that a guard or a constraint of a request counts, every field as it was stored.
+pub(crate) struct CountFields {
+    pub(crate) table: Option<TableRef>,
+    pub(crate) index: Option<String>,
+    pub(crate) ends: EndsTold,
+    pub(crate) n: Option<u64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == wire.table, out.index == wire.index, out.n == wire.n,
+    out.ends.lower == key_says(wire.lower), out.ends.upper == key_says(wire.upper), out.ends.valid_at == time_says(wire.valid_at),
+))]
+pub(crate) fn count(wire: CountRange) -> CountFields {
+    let CountRange { table, index, n, lower, upper, valid_at: time } = wire;
+    CountFields { table, index, n, ends: EndsTold { lower: key_bound(lower), upper: key_bound(upper), valid_at: valid_at(time) } }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.table == Some(table), out.index == Some(index), out.n == Some(n),
+    key_says(out.lower) == Some(ends.lower), key_says(out.upper) == Some(ends.upper), time_says(out.valid_at) == Some(ends.valid_at),
+))]
+pub(crate) fn count_message(table: TableRef, index: String, ends: CountEnds, n: u64) -> CountRange {
+    let CountEnds { lower, upper, valid_at: time } = ends;
+    CountRange {
+        table: Some(table), index: Some(index), n: Some(n),
+        lower: Some(key_bound_message(lower)), upper: Some(key_bound_message(upper)), valid_at: Some(valid_at_message(time)),
+    }
 }

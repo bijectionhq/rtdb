@@ -14,8 +14,11 @@ use crate::proto::{
     erasure_snapshot::{HeldCopies, SettledEvent},
     fence_floors::Issuer,
     instant_series_edit::{span, Span},
-    BasisEntry, ForkCapEntry, ForkEdgeEntry, HistoryPin, PublicationAddressEntry, RestoreEntry, RestoreMarkEntry, ScopedHoldEntry,
+    BasisEntry, CountRangeEntry, ForkCapEntry, ForkEdgeEntry, HistoryPin, PublicationAddressEntry, RestoreEntry, RestoreMarkEntry, ScopedHoldEntry,
 };
+use crate::said_limits::{key_bound, key_bound_message, valid_at, valid_at_message, Ends, EndsTold};
+#[cfg(verus_keep_ghost)]
+use crate::said_limits::{bound_says, time_says};
 
 #[derive(Clone, Copy)]
 pub(super) struct IssuerNumbers {
@@ -252,5 +255,50 @@ pub(crate) fn pin(wire: HistoryPin) -> PinFields {
     PinFields {
         name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
         settling_fence, account, account_quota,
+    }
+}
+
+/// The range that a constraint of a table counts, every field as it was stored.
+pub(super) struct CountFields {
+    pub(super) key: Option<String>,
+    pub(super) schema: Option<String>,
+    pub(super) table: Option<String>,
+    pub(super) index: Option<String>,
+    pub(super) ends: EndsTold,
+    pub(super) n: Option<u64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.key == wire.key, out.schema == wire.table_schema, out.table == wire.table_name, out.index == wire.index, out.n == wire.n,
+    out.ends.lower == bound_says(wire.lower), out.ends.upper == bound_says(wire.upper), out.ends.valid_at == time_says(wire.valid_at),
+))]
+pub(super) fn count(wire: CountRangeEntry) -> CountFields {
+    let CountRangeEntry { key, table_schema, table_name, index, n, lower, upper, valid_at: time } = wire;
+    CountFields {
+        key, schema: table_schema, table: table_name, index, n,
+        ends: EndsTold { lower: key_bound(lower), upper: key_bound(upper), valid_at: valid_at(time) },
+    }
+}
+
+pub(super) struct CountRow {
+    pub(super) key: String,
+    pub(super) schema: String,
+    pub(super) table: String,
+    pub(super) index: String,
+    pub(super) ends: Ends,
+    pub(super) n: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.key == Some(row.key), out.table_schema == Some(row.schema), out.table_name == Some(row.table), out.index == Some(row.index),
+    out.n == Some(row.n),
+    bound_says(out.lower) == Some(row.ends.lower), bound_says(out.upper) == Some(row.ends.upper), time_says(out.valid_at) == Some(row.ends.valid_at),
+))]
+pub(super) fn count_message(row: CountRow) -> CountRangeEntry {
+    let CountRow { key, schema, table, index, ends, n } = row;
+    let Ends { lower, upper, valid_at: time } = ends;
+    CountRangeEntry {
+        key: Some(key), table_schema: Some(schema), table_name: Some(table), index: Some(index), n: Some(n),
+        lower: Some(key_bound_message(lower)), upper: Some(key_bound_message(upper)), valid_at: Some(valid_at_message(time)),
     }
 }

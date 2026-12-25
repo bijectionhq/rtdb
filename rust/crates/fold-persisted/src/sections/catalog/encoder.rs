@@ -39,7 +39,9 @@ use vstd::prelude::*;
 /// and declared again was gone from the catalog, and a table that it dropped and declared again kept its oid.
 /// Logs of encoder 13 were also written before a new schema took an id from the oid allocator, before the statistics of a flushed
 /// table counted a segment that begins below its last file, and before the index of the held copies named the place of the source.
-pub const FOLD_ENCODER: u64 = 14;
+/// Encoder 14 left out of a stored version guard and of a stored count that they look at the time of the transaction, that a
+/// count has no bound, and that a group is named by its whole value.
+pub const FOLD_ENCODER: u64 = 15;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

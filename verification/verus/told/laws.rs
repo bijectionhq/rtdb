@@ -11,14 +11,17 @@ use crate::holds::{
 };
 use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
 use crate::data::v1::{index_def::Total, EraseUnits, Retract};
-use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase};
+use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
 use crate::folded_fields;
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::kept_fields;
+use crate::native_fields;
 use crate::reach::{limit_of, one_limit, reach, says};
 use crate::submit::Instant;
+use crate::said_limits;
 use crate::table::{field_at, Outside};
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
+use crate::v1::{CountAtMost, CountRangeConstraint};
 use vstd::prelude::*;
 
 verus! {
@@ -265,6 +268,42 @@ fn a_placement_crosses(placement: Placement<'_>) {
 /// A hold that does not say where its copies go is refused.
 fn a_hold_without_a_place_is_refused() {
     let read = placed(None);
+    assert(read is Err);
+}
+
+/// A range that a request counts comes back from the record with its own ends and its own time.
+fn a_kept_count_crosses(table: TableRef, index: String, ends: said_limits::Ends, n: u64) {
+    let ghost sent = ends;
+    let told = kept_fields::count(kept_fields::count_message(table, index, ends, n));
+    assert(told.ends.lower == Some(sent.lower) && told.ends.upper == Some(sent.upper));
+    assert(told.ends.valid_at == Some(sent.valid_at) && told.n == Some(n));
+}
+
+/// The same for a constraint of a table.
+fn a_kept_constraint_crosses(row: folded_fields::CountRow) {
+    let ghost sent = row;
+    let told = folded_fields::count(folded_fields::count_message(row));
+    assert(told.key == Some(sent.key) && told.schema == Some(sent.schema) && told.table == Some(sent.table));
+    assert(told.index == Some(sent.index) && told.n == Some(sent.n));
+    assert(told.ends.lower == Some(sent.ends.lower) && told.ends.upper == Some(sent.ends.upper));
+    assert(told.ends.valid_at == Some(sent.ends.valid_at));
+}
+
+/// A guard whose time was lost is refused, and never looks at the time of the transaction.
+fn a_guard_without_its_time_is_refused(wire: CountAtMost)
+    requires wire.valid_at is None,
+{
+    let told = native_fields::count_guard(wire);
+    let read = limit_of("count.valid_at", told.range.valid_at);
+    assert(read is Err);
+}
+
+/// Nor is a lost end read as one that is not there.
+fn a_count_without_an_end_is_refused(wire: CountRangeConstraint)
+    requires wire.upper is None,
+{
+    let told = native_fields::count_constraint(wire);
+    let read = limit_of("count.upper", told.upper);
     assert(read is Err);
 }
 
