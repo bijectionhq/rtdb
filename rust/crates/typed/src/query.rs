@@ -23,6 +23,8 @@ pub mod resumable;
 pub(crate) mod join_mode;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pair_page;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod region_end;
 mod ranked;
 mod section;
 mod fuse;

@@ -4129,6 +4129,7 @@
         "rtdb_typed::query::pair_page::PairPage::take": "rust/crates/typed/src/query/pair_page.rs",
         "rtdb_typed::query::pair_page::emissions": "rust/crates/typed/src/query/pair_page.rs",
         "rtdb_typed::query::pair_page::slots_without_pair": "rust/crates/typed/src/query/pair_page.rs",
+        "rtdb_typed::query::region_end::depends_through": "rust/crates/typed/src/query/region_end.rs",
         "rtdb_typed::query::tuple_expr::connective::Connective::and": "rust/crates/typed/src/query/tuple_expr/connective.rs",
         "rtdb_typed::query::tuple_expr::connective::Connective::finish": "rust/crates/typed/src/query/tuple_expr/connective.rs",
         "rtdb_typed::query::tuple_expr::connective::Connective::or": "rust/crates/typed/src/query/tuple_expr/connective.rs",

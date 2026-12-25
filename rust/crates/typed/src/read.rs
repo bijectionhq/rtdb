@@ -2795,14 +2795,14 @@ async fn spatial_answer<S: SectionSource>(
         }
     }
     let mut sought = Vec::new();
-    let mut cut = None;
+    let mut ended = None;
     if !spans.is_empty() {
         let ranges = KeyRanges::of(&spans);
         let sections = captured.sections(&key, &ranges, &[], budget).await?;
         let held = Sought::new(ranges, sections)?;
         let reads = held.reads();
         if probe.is_region() {
-            cut = region_entries(
+            ended = region_entries(
                 captured, defined, query, places, budget, (&reads, at.cut.system_time.0), &mut probe, &mut window,
                 &mut work, &mut sought,
             ).await?;
@@ -2850,7 +2850,7 @@ async fn spatial_answer<S: SectionSource>(
             }
         }
     }
-    if probe.settle(&window, cut.as_ref()) {
+    if probe.settle(&window, ended.as_ref().map(|(_, left)| *left)) {
         let held = |range: &KeyRange| (range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64;
         let mut settled = Vec::new();
         for range in places.iter().flat_map(|place| probe.settled_ranges(place)) {
@@ -2880,19 +2880,20 @@ async fn spatial_answer<S: SectionSource>(
         None
     };
     let footprint = range_footprint(&query.predicate, key, sought);
-    let page = window.finish_bounded(cut, Some(footprint), meta, sought_bytes)?;
+    let page = window.finish_bounded(ended.map(|(cut, _)| cut), Some(footprint), meta, sought_bytes)?;
     if let Some(work) = work { work.section(work.index_entries > 0); }
     Ok(Answer::Ranked(page))
 }
 
 /// Merge admitted versions in leaf, ID and place order. Charge before
-/// the residual so even a page of misses can advance its logical cut.
+/// the residual so even a page of misses can advance its logical cut. A read that spends its work gives that cut and the cell of
+/// the first entry behind it.
 #[allow(clippy::too_many_arguments)]
 async fn region_entries<'section, S: SectionSource>(
     captured: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     (reads, now): (&Reads<'section>, i64), probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
     work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
-) -> Result<Option<RankedPosition>> {
+) -> Result<Option<(RankedPosition, u64)>> {
     const BATCH: usize = 128;
     let mut held_rows = SpatialTimelines::new();
     let mut last: Option<LeafOrder> = None;
@@ -2942,7 +2943,7 @@ async fn region_entries<'section, S: SectionSource>(
                 let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
                 if pieces.first().and_then(|(row, _)| probe.sought_cell(row)) != Some(order.0) { continue; }
                 if last.as_ref() != Some(&order) && !probe.spend() {
-                    return Ok(last.map(|(cell, id, place)| probe.region_cut((cell, &id, &place))));
+                    return Ok(last.map(|(cell, id, place)| (probe.region_cut((cell, &id, &place)), order.0)));
                 }
                 last = Some(order);
                 for (row, origin) in pieces {

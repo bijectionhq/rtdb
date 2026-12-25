@@ -1,0 +1,49 @@
+{
+  "summary": "Up to which cell a page of a spatial region depends on the entries. A page that spent its work depends on the cell of the first entry that it left, because its continuation says that the entry is there.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/spatial.rs",
+    "rust/crates/typed/src/read.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::region_end::depends_through": "rust/crates/typed/src/query/region_end.rs"
+  },
+  "controls": {
+    "a_page_forgets_the_entry_it_left": {
+      "defect": "A page that spent its work notes no entry behind it, so a commit that takes the rest away goes unseen.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "find": "(Some(left), None) => Some(left),",
+          "replace": "(Some(_), None) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "function": "depends_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_nearer_of_two_cells_ends_the_page": {
+      "defect": "A page that left an entry and a hit depends on the nearer of them only.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "find": "if left < lookahead { lookahead } else { left }",
+          "replace": "if left < lookahead { left } else { lookahead }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/region_end.rs",
+          "function": "depends_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

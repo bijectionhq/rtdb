@@ -12621,3 +12621,10 @@ verification/verus/series_members/laws.rs	-	verus	keep	r-w4-query	GENERATE_SERIE
 verification/verus/series_members/laws.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
 verification/verus/series_members/proof.rs	-	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
 verification/verus/series_members/proof.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+rust/crates/typed/src/query/region_end.rs	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
+rust/crates/typed/src/query/spatial.rs	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
+rust/crates/typed/src/read.rs	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
+verification/verus/region_end/area.json	-	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
+verification/verus/region_end/area.json	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
+verification/verus/region_end/proof.rs	-	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
+verification/verus/region_end/proof.rs	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active

@@ -22,7 +22,7 @@ use crate::{
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
 };
 
-use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}};
+use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}, region_end::depends_through};
 
 pub const MAX_WKB_BYTES: usize = 1 << 20;
 /// The first ring a distance read seeks, in metres, unless its continuation already lies farther out.
@@ -259,14 +259,16 @@ impl<'a> SpatialProbe<'a> {
     /// Keeps of the leaves a finished read sought only those that can still change its page. False where that is all of
     /// them. A page with a lookahead depends on no row ranked past it: while the lookahead stands, such a row can neither
     /// enter the page nor decide whether it resumes, and a change of the lookahead itself lies within the kept leaves. A
-    /// region page that ended at `cut` depends on no leaf after it. Any other page is short, so every sought leaf can fill it.
+    /// region page that spent its work depends on the leaf of the entry that it `left` too ([`depends_through`]). Any other
+    /// page is short, so every sought leaf can fill it.
     /// A shape no farther than the lookahead posts in the kept leaves or in a cell that holds one of them: its cover holds the
     /// leaf of its nearest part.
-    pub(crate) fn settle<R: Clone>(&mut self, window: &RankedWindow<'_, R>, cut: Option<&RankedPosition>) -> bool {
-        let Some(bound) = cut.map(|cut| Rank { score: cut.score, cell: cut.cell }).or_else(|| window.lookahead()) else { return false };
+    pub(crate) fn settle<R: Clone>(&mut self, window: &RankedWindow<'_, R>, left: Option<u64>) -> bool {
         self.leaves = if self.area.is_region() {
-            clip(std::mem::take(&mut self.leaves), Some(LeafRange { first: 0, last: bound.cell }))
+            let Some(last) = depends_through(left, window.lookahead().map(|rank| rank.cell)) else { return false };
+            clip(std::mem::take(&mut self.leaves), Some(LeafRange { first: 0, last }))
         } else {
+            let Some(bound) = window.lookahead() else { return false };
             // The rings hold every row as near as the lookahead, so a cover of its distance is cut back to them.
             let near = self.area.leaves(Some(bound.score.0));
             intersect(&self.sought, &near)
