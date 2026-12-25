@@ -14,7 +14,10 @@
     "proof::floor_step::source": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
     "proof::floor_step::birth_floor": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
     "proof::laws::an_inherited_history_has_a_floor": "verification/verus/restore_floor/laws.rs",
-    "proof::floor_step::reads_recorded": "rust/crates/writer/src/pipeline/restore/floor_step.rs"
+    "proof::floor_step::reads_recorded": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+    "proof::floor_step::loss_floor": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+    "proof::floor_step::stands_on_birth": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+    "proof::laws::a_loss_floor_is_the_surviving_cut": "verification/verus/restore_floor/laws.rs"
   },
   "controls": {
     "a_fork_reaches_back_for_ever": {
@@ -115,6 +118,91 @@
         {
           "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
           "function": "reads_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_floor_lies_past_the_cut": {
+      "defect": "The floor is the version that the opened root was born at, although the birth signed an earlier cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "(Some(cut), LossRoot::Inherited(Some(at))) => if at == cut { Some(cut) } else { None },\n        _ => None,\n    }\n}",
+          "replace": "(Some(_), LossRoot::Inherited(Some(at))) => Some(at),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "loss_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_that_nobody_signed_gives_the_floor": {
+      "defect": "An image that the birth did not sign gives the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "(Some(cut), LossRoot::Imported { signed, placed, owned }) => if signed && placed && owned {",
+          "replace": "(Some(cut), LossRoot::Imported { signed, placed, owned }) => if (signed || !signed) && placed && owned {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "loss_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_databases_loss_gives_the_floor": {
+      "defect": "The birth names another lost database than the opened root follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "    if !birth.own || !birth.succeeds { return None; }\n",
+          "replace": "    if !birth.own { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "loss_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_birth_root_gives_the_floor": {
+      "defect": "A fork takes the floor of a birth root that it does not stand on.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "find": "{ same_image && !after_loss }",
+          "replace": "{ let _ = same_image; !after_loss }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/floor_step.rs",
+          "function": "stands_on_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_total_loss_has_a_surviving_cut": {
+      "defect": "The law is asked of a birth that says nothing survived.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "find": "        birth.cut is Some,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_floor/laws.rs",
+          "function": "a_loss_floor_is_the_surviving_cut",
           "category": "postcondition not satisfied"
         }
       ]

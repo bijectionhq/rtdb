@@ -82,7 +82,7 @@ mod path_step;
 mod rewind_run;
 mod show_run;
 mod stamp_run;
-use floor_step::FloorSource;
+use floor_step::{FloorSource, LossBirth, LossRoot};
 use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
 use path_step::{Entry, Fit, Hidden, KeyWord, LeftOrder, Over, Resume};
@@ -2389,18 +2389,15 @@ impl ForkHistory<'_> {
         let image = ColdImage::of_cold_head(&observed.head.value).ok_or_else(invalid_restore)?;
         let birth = RegisteredForkBirth::current(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(birth_evidence_missing)?;
-        if birth.image() != &image || matches!(birth.fork().cut, ForkCut::DeclaredLoss { .. }) {
+        if !floor_step::stands_on_birth(birth.image() == &image, matches!(birth.fork().cut, ForkCut::DeclaredLoss { .. })) {
             return Err(invalid_restore());
         }
         let (opened, selected) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, &self.database.catalogs).await?;
         let installed = &self.database.require_prefix()?.transactions.head().meta;
-        if selected.basis.version() != version || opened.meta.birth_edge() != installed.birth_edge()
-            || opened.meta.lineage_id() != installed.lineage_id()
-        {
-            return Err(invalid_restore());
-        }
+        let own = opened.meta.birth_edge() == installed.birth_edge() && opened.meta.lineage_id() == installed.lineage_id();
+        let position = floor_step::birth_floor(own, Some(version.0), selected.basis.version().0).ok_or_else(invalid_restore)?;
         let time_micros = (selected.system_time != Timestamp::MIN).then_some(selected.system_time.0);
-        Ok((RestorableFloor { position: version.0, time_micros }, None))
+        Ok((RestorableFloor { position, time_micros }, None))
     }
 
     async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16], root_lsn: Lsn) -> Result<RestorableFloor> {
@@ -2409,34 +2406,39 @@ impl ForkHistory<'_> {
         let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, start } = fork.origin() else {
             return Err(invalid_restore());
         };
-        if fork.child().0 != log.database().into_bytes() || lost.0 != predecessor {
-            return Err(invalid_restore());
-        }
-        Ok(match start {
-            rtdb_history::lineage::LossStart::Empty => RestorableFloor::default(),
-            rtdb_history::lineage::LossStart::At(point) => {
-                if let Some(cut) = fork.import_cut() {
-                    let cold = rtdb_fold_persisted::durable_roots::birth_object(
-                        self.database.store.as_ref(), self.database.options.database,
-                    ).await?.ok_or_else(birth_evidence_missing)?;
-                    let ColdRoot::Imported(imported) = cold.decode()? else { return Err(invalid_restore()) };
-                    let genesis = &birth.witness.genesis;
-                    if !cut.agrees(
+        let point = match start {
+            rtdb_history::lineage::LossStart::Empty => None,
+            rtdb_history::lineage::LossStart::At(point) => Some(point),
+        };
+        let signed = LossBirth {
+            own: fork.child().0 == log.database().into_bytes(), succeeds: lost.0 == predecessor,
+            cut: point.map(|point| point.cut.basis.version.0),
+        };
+        let root = match (point, fork.import_cut()) {
+            (None, _) => LossRoot::Unread,
+            (Some(_), Some(cut)) => {
+                let cold = rtdb_fold_persisted::durable_roots::birth_object(
+                    self.database.store.as_ref(), self.database.options.database,
+                ).await?.ok_or_else(birth_evidence_missing)?;
+                let ColdRoot::Imported(imported) = cold.decode()? else { return Err(invalid_restore()) };
+                let genesis = &birth.witness.genesis;
+                LossRoot::Imported {
+                    signed: cut.agrees(
                         logkeeper_contract::root_digest(&cold.root), log.database().into_bytes(),
                         imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,
-                    ) || fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_none()
-                        || (imported.lost.is_none() && (imported.owner != log.database()
-                            || !matches!(cold.basis, logkeeper_contract::RootBasis::Empty)
-                            || !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)))
-                    {
-                        return Err(invalid_restore());
-                    }
-                } else if self.database.require_prefix()?.transactions.head().meta.inherited_birth_version() != Some(point.cut.basis.version()) {
-                    return Err(invalid_restore());
+                    ),
+                    placed: fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_some(),
+                    owned: imported.lost.is_some() || (imported.owner == log.database()
+                        && matches!(cold.basis, logkeeper_contract::RootBasis::Empty)
+                        && matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)),
                 }
-                RestorableFloor { position: point.cut.basis.version.0, time_micros: point.time_micros() }
             }
-        })
+            (Some(_), None) => LossRoot::Inherited(
+                self.database.require_prefix()?.transactions.head().meta.inherited_birth_version().map(|version| version.0),
+            ),
+        };
+        let position = floor_step::loss_floor(signed, root).ok_or_else(invalid_restore)?;
+        Ok(RestorableFloor { position, time_micros: point.and_then(|point| point.time_micros()) })
     }
 
     /// The version this database's own history begins at: the cut its fork parent's history was selected at, or a

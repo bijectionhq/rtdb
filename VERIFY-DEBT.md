@@ -9764,3 +9764,5 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   Owes the area `segment_collection` with its three new controls. That the register's gate `visible` takes the same two steps is held by the shell `restorable-floor`.
 - **The premise of a feed page without a mask check (database, 2026-12-25, by reading).** `own_log_tells_every_erase` names it, and `adapter_clear_feed` refuses a page without a family basis where it does not hold.
   Owes the shell `change-feed` with its planted errors, and the build and tests of `rtdb-database` (`serving`) and `rtdb-host` (`sealed_changes`).
+- **The floors of a successor and of a fork that never woke (writer, 2026-12-25, by reading).** `floor_step::loss_floor` and `floor_step::stands_on_birth` with `birth_floor` decide `ForkHistory::loss_floor` and `unwoken_fork_floor`.
+  Owes the area `restore_floor` with its controls, the shell `inherited-restore` with its planted errors, and the build and tests of `rtdb-writer` (`pipeline::restore`).
