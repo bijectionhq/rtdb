@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, change, hex_bytes, parse_namespace, read_error,
-    registers_unavailable, step, write_error,
+    mark_step::{Mark, OtherRebuild, marking, usable}, registers_unavailable, step, write_error,
 };
 
 const REBUILD_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
@@ -21,6 +21,15 @@ const REBUILD_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 pub(super) enum RebuildStatus {
     Draining { rebuild: Uuid },
     Published { rebuild: Uuid, lineage: HeldFenceLineage },
+}
+
+impl RebuildStatus {
+    pub(super) fn mark(&self) -> Mark {
+        match self {
+            Self::Draining { rebuild } => Mark::Draining(rebuild.as_u128()),
+            Self::Published { rebuild, .. } => Mark::Published(rebuild.as_u128()),
+        }
+    }
 }
 
 /// The durable state of the exact rebuild the caller requested.
@@ -125,19 +134,17 @@ impl FenceLineages {
     pub(super) async fn require_available(&self, namespace: FenceNamespace) -> Result<Option<rtdb_blob::Tag>> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         match self.rebuilds.read(&key).await.map_err(read_error)? {
-            Some(Tagged { value: RebuildStatus::Draining { .. }, .. }) => Err(registers_unavailable()),
-            Some(Tagged { tag, .. }) => Ok(Some(tag)),
-            None => Ok(None),
+            Some(held) if !usable(Some(held.value.mark())) => Err(registers_unavailable()),
+            held => Ok(held.map(|held| held.tag)),
         }
     }
 
     async fn start_rebuild(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<Tagged<RebuildStatus>> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        change(&self.rebuilds, &key, Attempts::Unbounded, |held| match held {
-            Some(RebuildStatus::Draining { rebuild: active }) if *active != rebuild => Ruling::Refuse(registers_unavailable()),
-            Some(RebuildStatus::Draining { .. }) => Ruling::Keep,
-            Some(RebuildStatus::Published { rebuild: prior, .. }) if *prior == rebuild => Ruling::Keep,
-            Some(RebuildStatus::Published { .. }) | None => Ruling::Write(RebuildStatus::Draining { rebuild }),
+        change(&self.rebuilds, &key, Attempts::Unbounded, |held| match marking(held.map(RebuildStatus::mark), rebuild.as_u128()) {
+            Ruling::Refuse(OtherRebuild) => Ruling::Refuse(registers_unavailable()),
+            Ruling::Keep => Ruling::Keep,
+            Ruling::Write(drains) => Ruling::Write(RebuildStatus::Draining { rebuild: Uuid::from_u128(drains) }),
         }).await?.ok_or_else(registers_unavailable)
     }
 

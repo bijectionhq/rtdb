@@ -20,7 +20,9 @@ use crate::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::standing::ReceiptKey;
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord, move_claim::{Claim, claim}};
 
+mod create_step;
 mod name_bind_run;
+use create_step::{Create, Generation, Held, create_over};
 
 /// How many losses in a row are followed from a lost database to the pool of its history.
 const MAX_FOLLOWED_LOSSES: usize = 64;
@@ -293,56 +295,52 @@ impl ControlRecords {
     async fn next_create_name(
         &self, cell: &Cell, pool: &Pool, name: &str, database: Db, current: Option<&RouteNameBinding>,
     ) -> Result<Option<RouteNameBinding>> {
-        Ok(Some(match current {
-            None => RouteNameBinding::Claiming { database, pool: pool.clone(), generation: first_name_generation() },
-            Some(RouteNameBinding::Vacant { generation }) => RouteNameBinding::Claiming {
-                database, pool: pool.clone(), generation: next_name_generation(*generation)?,
-            },
-            Some(RouteNameBinding::Claiming { database: chosen, pool: chosen_pool, .. })
-                if *chosen == database && chosen_pool == pool => return Ok(None),
-            Some(RouteNameBinding::Replacing { successor, pool: chosen_pool, .. })
-                if *successor == database && chosen_pool == pool => return Ok(None),
+        use RouteNameBinding::*;
+        let (held, own, here) = match current {
+            None => (Held::Unknown, false, false),
+            Some(Vacant { .. }) => (Held::Vacant, false, false),
+            Some(Claiming { database: chosen, pool: reserved, .. }) => (Held::Claimed, *chosen == database, reserved == pool),
+            Some(Replacing { successor: chosen, pool: reserved, predecessor, .. }) =>
+                (Held::Replacing { lost: *predecessor == Predecessor::Lost }, *chosen == database, reserved == pool),
+            Some(Bound { database: chosen, .. }) => (Held::Bound, *chosen == database, false),
+        };
+        let settled = match current {
+            None | Some(Vacant { .. } | Replacing { predecessor: Predecessor::Lost, .. }) if !own => false,
             // The pool that this birth named first closed before it was reserved, and the route holds another one now.
-            Some(RouteNameBinding::Claiming { database: chosen, generation, .. })
-                if *chosen == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
-            {
-                RouteNameBinding::Claiming { database, pool: pool.clone(), generation: *generation }
-            }
-            Some(RouteNameBinding::Replacing { previous, successor, predecessor, previous_generation, generation, .. })
-                if *successor == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
-            {
-                RouteNameBinding::Replacing {
-                    previous: *previous, successor: database, pool: pool.clone(), predecessor: *predecessor,
-                    previous_generation: *previous_generation, generation: *generation,
-                }
-            }
-            Some(RouteNameBinding::Claiming { database: ended, pool: claimed, generation })
-                if *ended != database && self.ended_unbound(claimed, name, *ended).await? =>
-            {
-                RouteNameBinding::Claiming { database, pool: pool.clone(), generation: next_name_generation(*generation)? }
-            }
-            Some(RouteNameBinding::Replacing {
-                previous, successor: ended, pool: claimed, predecessor: Predecessor::Retained, previous_generation, generation,
-            }) if *ended != database && self.ended_unbound(claimed, name, *ended).await? => RouteNameBinding::Replacing {
-                previous: *previous, successor: database, pool: pool.clone(), predecessor: Predecessor::Retained,
-                previous_generation: *previous_generation, generation: next_name_generation(*generation)?,
+            Some(Claiming { .. } | Replacing { .. }) if own =>
+                !here && self.birth_pool(cell, database).await?.as_ref() == Some(pool),
+            Some(Claiming { database: ended, pool: claimed, .. } | Replacing { successor: ended, pool: claimed, .. }) =>
+                self.ended_unbound(claimed, name, *ended).await?,
+            Some(Bound { database: previous, .. }) if !own => match self.read_route(cell, *previous).await? {
+                Some(route) => self.name(&route.value.pool, name).await?.is_some_and(|held| {
+                    matches!(held.value, NameRecord::Dropped { db } if db == *previous)
+                }) || self.ended_unbound(&route.value.pool, name, *previous).await?,
+                None => true,
             },
-            Some(RouteNameBinding::Bound { database: chosen, .. }) if *chosen == database => return Ok(None),
-            Some(RouteNameBinding::Bound { database: previous, generation }) => {
-                if let Some(route) = self.read_route(cell, *previous).await?
-                    && !self.name(&route.value.pool, name).await?.is_some_and(|held| {
-                        matches!(held.value, NameRecord::Dropped { db } if db == *previous)
-                    })
-                    && !self.ended_unbound(&route.value.pool, name, *previous).await?
-                {
-                    return Err(name_taken(name));
-                }
-                RouteNameBinding::Replacing {
-                    previous: *previous, successor: database, pool: pool.clone(), predecessor: Predecessor::Retained,
-                    previous_generation: *generation, generation: next_name_generation(*generation)?,
-                }
-            }
-            Some(_) => return Err(name_taken(name)),
+            None | Some(Vacant { .. } | Bound { .. }) => false,
+        };
+        let count = match create_over(held, own, here, settled) {
+            Create::Keep => return Ok(None),
+            Create::Taken => return Err(name_taken(name)),
+            Create::Write(count) => count,
+        };
+        let after = |held: NonZeroU64| match count {
+            Generation::First => Ok(first_name_generation()),
+            Generation::Same => Ok(held),
+            Generation::Next => next_name_generation(held),
+        };
+        Ok(Some(match current {
+            None => Claiming { database, pool: pool.clone(), generation: first_name_generation() },
+            Some(Vacant { generation } | Claiming { generation, .. }) =>
+                Claiming { database, pool: pool.clone(), generation: after(*generation)? },
+            Some(Replacing { previous, predecessor, previous_generation, generation, .. }) => Replacing {
+                previous: *previous, successor: database, pool: pool.clone(), predecessor: *predecessor,
+                previous_generation: *previous_generation, generation: after(*generation)?,
+            },
+            Some(Bound { database: previous, generation }) => Replacing {
+                previous: *previous, successor: database, pool: pool.clone(), predecessor: Predecessor::Retained,
+                previous_generation: *generation, generation: after(*generation)?,
+            },
         }))
     }
 
@@ -665,8 +663,9 @@ impl ControlRecords {
             return Ok(());
         }
         match self.loss_record(cell, lost).await? {
-            Some(recorded) if recorded == cut => Ok(()),
-            Some(recorded) if cut.surviving.is_none() && recorded.successor == cut.successor => Ok(()),
+            Some(recorded) if super::life_step::loss_confirms(
+                recorded == cut, recorded.successor == cut.successor, cut.surviving.is_some(),
+            ) => Ok(()),
             Some(_) => Err(Anomaly::from_code(
                 crate::errors::LOSS_DURABLE, "The lost database already names a different surviving cut",
             )),

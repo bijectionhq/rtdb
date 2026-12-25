@@ -41,7 +41,7 @@ pub struct SurvivingCut {
 impl SurvivingCut {
     /// The cut at `position`. An empty prefix has no batch, so it has no time.
     pub fn at(position: u64, time_micros: Option<i64>) -> Self {
-        Self { position, time_micros: time_micros.filter(|_| position != 0) }
+        Self { position, time_micros: super::life_step::surviving_time(position, time_micros) }
     }
 }
 

@@ -31,7 +31,7 @@ use rtdb_writer::{ScopeRef, WriterAdmission};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::records::restore_step::{SuspensionOrder, relies};
+use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspension_began}, restore_step::{SuspensionOrder, relies}};
 use lawful_step::{Act, Place, Stand, annex_keeps, may_follow};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
 use rtdb_log::head_annex::STANDING_TAG;
@@ -104,8 +104,7 @@ impl SuspensionId {
                 self.retry_key.split_first_chunk::<8>().map(|(issued, _)| i64::from_be_bytes(*issued)),
             SuspensionParty::Control { .. } => None,
         };
-        fence.time_micros.map(|micros| micros.div_euclid(1_000)).into_iter()
-            .chain(keyed.filter(|issued| (1..=now).contains(issued))).max()
+        suspension_began(fence.time_micros.map(|micros| micros.div_euclid(1_000)), keyed, now)
     }
 
     /// Admits the Resume of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
@@ -296,12 +295,12 @@ pub struct ResumeSelection {
 
 impl ResumeSelection {
     fn ordered(&self, identity: &SuspensionId, retired: u64) -> bool {
-        self.fence.head_version <= self.cut.head_version
-            && self.fence.head_position <= self.cut.head_position
-            && self.cut.head_position <= self.verified_through
-            && self.cut.head_version.checked_add(2) == Some(self.successor_epoch)
-            && self.successor_epoch < u64::MAX
-            && identity.writer_epoch <= retired && retired < self.successor_epoch
+        let resume = ResumeNumbers {
+            fence_version: self.fence.head_version, fence_position: self.fence.head_position,
+            cut_version: self.cut.head_version, cut_position: self.cut.head_position,
+            verified_through: self.verified_through, successor_epoch: self.successor_epoch,
+        };
+        resume_holds_together(resume, identity.writer_epoch, retired)
     }
 
     /// The suspension that this Resume selected, given back over the same parked cut before a writer was seated. What the

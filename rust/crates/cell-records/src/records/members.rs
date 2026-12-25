@@ -1,6 +1,6 @@
 //! Register values for pool membership, lease standing, and placement capacity.
 
-use super::*;
+use super::{*, life_step::takes_work};
 
 /// Sealed member role derived from the process's certificate (Pass C §2, §3.3, T24a, I13-02).
 /// Writer keys exist ONLY on `Node` — workers carry no empty `key_digest` string.
@@ -225,14 +225,14 @@ impl MemberRecord {
     ) -> bool {
         matches!(
             &self.role,
-            MemberRole::Node { schemas, draining: false, .. }
-                if self.expires_at_millis > now_millis
-                    && required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted))
+            MemberRole::Node { schemas, draining, .. }
+                if takes_work(*draining, self.expires_at_millis, now_millis,
+                    required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted)))
         )
     }
 
     pub fn is_worker(&self, now_millis: i64) -> bool {
-        matches!(&self.role, MemberRole::Worker { draining: false, .. } if self.expires_at_millis > now_millis)
+        matches!(&self.role, MemberRole::Worker { draining, .. } if takes_work(*draining, self.expires_at_millis, now_millis, true))
     }
 
     /// Whether this member is a live, undrained follower that reads `required_schemas`: a read may be relayed to it.
@@ -243,9 +243,9 @@ impl MemberRecord {
     ) -> bool {
         matches!(
             &self.role,
-            MemberRole::Follower { schemas, draining: false, .. }
-                if self.expires_at_millis > now_millis
-                    && required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted))
+            MemberRole::Follower { schemas, draining, .. }
+                if takes_work(*draining, self.expires_at_millis, now_millis,
+                    required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted)))
         )
     }
 

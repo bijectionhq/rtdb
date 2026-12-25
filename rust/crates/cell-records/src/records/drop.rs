@@ -185,9 +185,8 @@ impl DropRecord {
     /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
     /// of the setting never moves this drop's deadline (K11).
     pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, holds: DropHolds) -> Self {
-        let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
         Self {
-            unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), admitted_at_micros: Some(fork_time_lo_micros),
+            unreadable_by_micros: super::life_step::drop_deadline(fork_time_lo_micros, legal_erasure_bound.as_micros()), admitted_at_micros: Some(fork_time_lo_micros),
             origin, holds, counters: DropCounters::default(),
         }
     }
@@ -195,10 +194,8 @@ impl DropRecord {
     /// Refuses an order that names no writer epoch. Without one nothing ties its hold decision to a writer that stopped,
     /// so a hold could follow the decision, and an original with a range that nobody can certify would wait for ever.
     pub fn require_writer(&self) -> Result<()> {
-        match (&self.holds, self.origin.scope_epoch) {
-            (DropHolds::Ordered(_), None | Some(0)) => Err(DropOrigin::without_writer()),
-            (DropHolds::Ordered(_), Some(_)) | (DropHolds::Unbound, _) => Ok(()),
-        }
+        let ordered = matches!(self.holds, DropHolds::Ordered(_));
+        if super::life_step::names_its_writer(ordered, self.origin.scope_epoch) { Ok(()) } else { Err(DropOrigin::without_writer()) }
     }
 }
 

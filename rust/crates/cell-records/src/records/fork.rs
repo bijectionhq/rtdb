@@ -90,16 +90,13 @@ impl ForkDisposition {
 
     /// Whether `next` repeats this claim.
     fn keeps(&self, next: &Self) -> bool {
-        match (self, next) {
-            (Self::Claimed { binding }, Self::Attaching { binding: named }) => binding == named,
-            (Self::Attaching { binding }, Self::Attached { binding: published, .. }) => binding == published,
-            (Self::Claimed { binding } | Self::Attaching { binding } | Self::Attached { binding, .. },
-                Self::Ended { binding: ended, .. }) => binding == ended,
-            (Self::Ended { binding, seen_at_millis: None }, Self::Ended { binding: seen, seen_at_millis: Some(_) }) => binding == seen,
+        let same = match (self, next) {
             (Self::Discarding { order, target }, Self::Discarded { order: ended, target: named, .. }) =>
                 order == ended && target == named,
-            _ => false,
-        }
+            _ => self.binding().is_some() && self.binding() == next.binding(),
+        };
+        let first_look = matches!((self, next), (Self::Ended { seen_at_millis: None, .. }, Self::Ended { seen_at_millis: Some(_), .. }));
+        super::life_step::goes_on(self.phase(), next.phase(), same, first_look)
     }
 }
 
@@ -245,7 +242,7 @@ impl ControlRecords {
             self.put_fork_disposition(pool, db, Some(&record), &seen).await?;
             return Ok(());
         };
-        if now_millis.saturating_sub(*seen) < ENDED_ATTACH_KEPT_MILLIS { return Ok(()); }
+        if !super::life_step::kept_long_enough(*seen, now_millis, ENDED_ATTACH_KEPT_MILLIS) { return Ok(()); }
         self.release_fork_placement(cell, db, binding.name.as_deref()).await?;
         self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &record.tag).await?;
         Ok(())

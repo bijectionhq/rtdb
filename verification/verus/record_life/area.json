@@ -1,0 +1,273 @@
+{
+  "summary": "What the records of a fork, a drop, a loss, a suspension and a member say, and how long they stand.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/fork.rs",
+    "rust/crates/cell-records/src/records/drop.rs",
+    "rust/crates/cell-records/src/records/loss.rs",
+    "rust/crates/cell-records/src/records/names.rs",
+    "rust/crates/cell-records/src/records/members.rs",
+    "rust/crates/cell-records/src/standing/mod.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "life_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::life_step::goes_on": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::kept_long_enough": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::drop_deadline": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::names_its_writer": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::resume_holds_together": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::suspension_began": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::takes_work": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::loss_confirms": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::life_step::surviving_time": "rust/crates/cell-records/src/records/life_step.rs",
+    "proof::laws::the_end_of_an_attach_is_seen_once": "verification/verus/record_life/laws.rs",
+    "proof::laws::a_fork_is_attached_or_discarded": "verification/verus/record_life/laws.rs",
+    "proof::laws::a_deadline_grows_with_its_bound": "verification/verus/record_life/laws.rs",
+    "proof::laws::an_expired_lease_stays_expired": "verification/verus/record_life/laws.rs"
+  },
+  "controls": {
+    "another_binding_is_published": {
+      "defect": "An attach publishes another binding than it claimed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "    same && match (held, next) {",
+          "replace": "    match (held, next) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attach_skips_its_name": {
+      "defect": "An attach is published without holding its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "(Phase::Attaching, Phase::Attached) => true,",
+          "replace": "(Phase::Attaching | Phase::Claimed, Phase::Attached) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_attach_is_seen_again": {
+      "defect": "Each look at an ended attach starts its time again, and it is never forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "(Phase::Ended, Phase::Ended) => first_look,",
+          "replace": "(Phase::Ended, Phase::Ended) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_attach_goes_early": {
+      "defect": "The record of an ended attach goes before its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": ">= kept as i128",
+          "replace": ">= kept as i128 - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "kept_long_enough",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_deadline_wraps": {
+      "defect": "A deadline that cannot be stored becomes the time of the admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "} else { i64::MAX }",
+          "replace": "} else { admitted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "drop_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_names_no_writer": {
+      "defect": "An ordered drop is taken without the writer that stopped.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "        None => !ordered,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "names_its_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_names_epoch_zero": {
+      "defect": "An ordered drop names the epoch zero, which no writer has.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "Some(epoch) => !ordered || epoch > 0,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "names_its_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_skips_a_check": {
+      "defect": "A Resume is taken whose end was not verified.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "        && resume.cut_position <= resume.verified_through\n        && resume.successor_epoch >= 2",
+          "replace": "        && resume.successor_epoch >= 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "resume_holds_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_seats_a_retired_epoch": {
+      "defect": "A Resume seats a writer at an epoch that was retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "frozen_epoch <= retired_through && retired_through < resume.successor_epoch\n}",
+          "replace": "frozen_epoch <= retired_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "resume_holds_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_ahead_begins_a_suspension": {
+      "defect": "A caller dates a suspension into the future.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "if 1 <= at && at <= now { Some(at) }",
+          "replace": "if 1 <= at { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "suspension_began",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_works_past_its_lease": {
+      "defect": "A member is given work at the moment its lease ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "!draining && expires > now && reads_schemas\n}",
+          "replace": "!draining && expires >= now && reads_schemas\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "takes_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_draining_member_works": {
+      "defect": "A member that drains is given new work.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "    !draining && expires > now && reads_schemas\n}",
+          "replace": "    expires > now && reads_schemas\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "takes_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_cut_confirms_a_loss": {
+      "defect": "A call that names another surviving cut is told that its loss is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "    same || (same_successor && !tells_cut)\n}",
+          "replace": "    same || same_successor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "loss_confirms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_prefix_has_a_time": {
+      "defect": "A loss that kept nothing is told with the time of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "find": "    if position == 0 { None } else { time }\n}",
+          "replace": "    time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/life_step.rs",
+          "function": "surviving_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

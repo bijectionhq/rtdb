@@ -49,6 +49,7 @@ mod cut_step;
 mod damaged;
 pub use damaged::{Undecoded, undecoded};
 mod kek_order_step;
+pub(crate) mod life_step;
 mod member_end_step;
 mod receipt_write_step;
 mod replace_step;

@@ -1,0 +1,126 @@
+{
+  "summary": "Which lineage of a fence may follow the one that stands, and which rebuild may mark it.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/fences.rs",
+    "rust/crates/cell-records/src/fences/rebuild.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "mark_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::mark_step::swapping": "rust/crates/cell-records/src/fences/mark_step.rs",
+    "proof::mark_step::marking": "rust/crates/cell-records/src/fences/mark_step.rs",
+    "proof::mark_step::usable": "rust/crates/cell-records/src/fences/mark_step.rs",
+    "proof::laws::a_sealed_ledger_never_returns": "verification/verus/fence_marks/laws.rs",
+    "proof::laws::one_rebuild_drains": "verification/verus/fence_marks/laws.rs",
+    "proof::laws::a_published_rebuild_is_over": "verification/verus/fence_marks/laws.rs"
+  },
+  "controls": {
+    "a_sealed_ledger_returns": {
+      "defect": "An operator switches back to a ledger that was sealed, and its old marks count again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "Proposed::SealedLedger => Swap::Refused,",
+          "replace": "Proposed::SealedLedger => if operator { Swap::Switch } else { Swap::Refused },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "swapping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_marker_follows": {
+      "defect": "A lineage goes back on its own ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "=> if later { Swap::Switch } else { Swap::Refused }",
+          "replace": "=> Swap::Switch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "swapping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_installation_needs_no_descent": {
+      "defect": "An installation switches to any ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "=> if operator { Swap::Switch } else { Swap::IfDescendant }",
+          "replace": "=> Swap::Switch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "swapping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_rebuild_drains": {
+      "defect": "A second rebuild takes over the mark of one that drains.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "if active == rebuild { Ruling::Keep } else { Ruling::Refuse(OtherRebuild) }",
+          "replace": "if active == rebuild { Ruling::Keep } else { Ruling::Write(rebuild) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "marking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_rebuild_drains_again": {
+      "defect": "A repeat of a published rebuild closes the lineage again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "if prior == rebuild { Ruling::Keep } else { Ruling::Write(rebuild) }",
+          "replace": "Ruling::Write(rebuild)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "marking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_draining_lineage_is_used": {
+      "defect": "A lineage is joined while a rebuild counts its members.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "    !matches!(held, Some(Mark::Draining(_)))\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

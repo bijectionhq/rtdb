@@ -3,6 +3,7 @@
 pub mod census;
 pub mod rebuild;
 pub mod set_aside;
+mod mark_step;
 mod step;
 
 use std::{collections::BTreeSet, num::NonZeroU64};
@@ -22,7 +23,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
-use self::step::{Asked, Failure, Told};
+use self::{mark_step::{Proposed, Swap, swapping, usable}, step::{Asked, Failure, Told}};
 use crate::{records::ControlFamily, settlement::{InstallStep, Installation, install_step}};
 
 pub struct HostedFenceRegisters(RegisterStore);
@@ -143,10 +144,8 @@ impl FenceEnrollments {
 
     async fn require_unfrozen(&self, namespace: FenceNamespace) -> Result<()> {
         let admission = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        match self.rebuilds.read(&admission).await.map_err(read_error)? {
-            Some(Tagged { value: rebuild::RebuildStatus::Draining { .. }, .. }) => Err(registers_unavailable()),
-            Some(Tagged { value: rebuild::RebuildStatus::Published { .. }, .. }) | None => Ok(()),
-        }
+        let held = self.rebuilds.read(&admission).await.map_err(read_error)?;
+        if usable(held.map(|held| held.value.mark())) { Ok(()) } else { Err(registers_unavailable()) }
     }
 
     /// Every enrollment attempt of `namespace` the database-keyed disposal index still holds, in database order.
@@ -521,19 +520,21 @@ impl FenceLineages {
         loop {
             let current = self.current(namespace).await?;
             let issuer = current.issuer();
-            if proposal.next == issuer.lineage {
-                return Ok(FenceLineageSwap::Swapped(current));
-            }
-            if current.sealed_ids().contains(&proposal.next.ledger) {
-                return Ok(FenceLineageSwap::Current(issuer));
-            }
-            let dominant = if proposal.next.ledger == issuer.lineage.ledger {
-                proposal.next > issuer.lineage
+            let proposed = if proposal.next == issuer.lineage {
+                Proposed::Same
+            } else if current.sealed_ids().contains(&proposal.next.ledger) {
+                Proposed::SealedLedger
+            } else if proposal.next.ledger == issuer.lineage.ledger {
+                Proposed::SameLedger { later: proposal.next > issuer.lineage }
             } else {
-                match authority {
-                    FenceSwapAuthority::Installation(units) => descends_from(units, proposal.next.ledger, issuer.lineage.ledger).await?,
-                    FenceSwapAuthority::Operator => true,
-                }
+                Proposed::OtherLedger
+            };
+            let dominant = match (swapping(proposed, matches!(authority, FenceSwapAuthority::Operator)), &authority) {
+                (Swap::Done, _) => return Ok(FenceLineageSwap::Swapped(current)),
+                (Swap::Switch, _) => true,
+                (Swap::IfDescendant, FenceSwapAuthority::Installation(units)) =>
+                    descends_from(units, proposal.next.ledger, issuer.lineage.ledger).await?,
+                (Swap::Refused, _) | (Swap::IfDescendant, FenceSwapAuthority::Operator) => false,
             };
             if !dominant {
                 return Ok(FenceLineageSwap::Current(issuer));

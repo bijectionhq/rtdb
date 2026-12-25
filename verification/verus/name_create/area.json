@@ -1,0 +1,107 @@
+{
+  "summary": "Which birth may reserve a name of the cell, and what happens to the generation of the name.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/names.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "create_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::create_step::create_over": "rust/crates/cell-records/src/records/names/create_step.rs",
+    "proof::laws::a_name_is_not_taken_from_a_living_database": "verification/verus/name_create/laws.rs",
+    "proof::laws::another_database_has_another_generation": "verification/verus/name_create/laws.rs",
+    "proof::laws::a_repeated_birth_keeps_its_reservation": "verification/verus/name_create/laws.rs",
+    "proof::laws::a_successor_keeps_the_name_of_the_lost": "verification/verus/name_create/laws.rs"
+  },
+  "controls": {
+    "a_bound_name_is_taken": {
+      "defect": "A birth takes the name of a database that still serves it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "find": "            Create::Keep\n        } else if settled {\n            Create::Write(Generation::Next)\n",
+          "replace": "            Create::Keep\n        } else if true {\n            Create::Write(Generation::Next)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "function": "create_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_loses_the_name": {
+      "defect": "A new birth takes the name that the successor of a lost database reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "find": "} else if settled && !matches!(held, Held::Replacing { lost: true }) {",
+          "replace": "} else if settled {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "function": "create_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reserved_name_is_taken": {
+      "defect": "A birth takes the name that another birth reserved and that has not ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "find": "} else if settled && !matches!(held, Held::Replacing { lost: true }) {",
+          "replace": "} else if !matches!(held, Held::Replacing { lost: true }) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "function": "create_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_vacant_name_starts_again": {
+      "defect": "A name that a disposal left begins its generations again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "find": "Held::Vacant => Create::Write(Generation::Next),",
+          "replace": "Held::Vacant => Create::Write(Generation::First),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "function": "create_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_counts_on": {
+      "defect": "A birth that names another pool for itself counts the generation on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "find": "                Create::Write(Generation::Same)\n",
+          "replace": "                Create::Write(Generation::Next)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/create_step.rs",
+          "function": "create_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -88,7 +88,7 @@
       ],
       "require": {
         "a fork's binding is written only by the checked step": "let\\s+keeps\\s+=\\s+prior\\.is_some_and\\(\\|prior\\|\\s+prior\\.value\\.keeps\\(disposition\\)\\);\\s+if\\s+!may_follow\\(prior\\.map\\(\\|prior\\|\\s+prior\\.value\\.phase\\(\\)\\),\\s+disposition\\.phase\\(\\),\\s+keeps\\)\\s+\\{",
-        "a published binding is the claimed one": "\\(Self::Attaching\\s+\\{\\s+binding\\s+\\},\\s+Self::Attached\\s+\\{\\s+binding:\\s+published,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+binding\\s+==\\s+published,"
+        "a published binding is the claimed one": "_ => self\\.binding\\(\\)\\.is_some\\(\\) && self\\.binding\\(\\) == next\\.binding\\(\\),[\\s\\S]*?life_step::goes_on\\(self\\.phase\\(\\), next\\.phase\\(\\), same, first_look\\)"
       }
     }
   ]

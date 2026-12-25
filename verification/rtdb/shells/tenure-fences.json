@@ -166,7 +166,7 @@
         "a fence write without an answer is told as unknown": "let failure = if error\\.effect\\(\\) == OutcomeEffect::MayHaveApplied \\{\\s*Failure::Unanswered[\\s\\S]*?match step::told\\(asked, failure, wrote\\) \\{\\s*Told::AsItIs => error,[\\s\\S]*?Exchanged::Unsettled => Err\\(unanswered\\(key\\)\\),",
         "a rebuild writes its lineage over the one that it judged and deletes none": "async fn publish_rebuilt\\([\\s\\S]*?change\\(&self\\.store, &key, Attempts::Unbounded, \\|held\\| \\{[\\s\\S]*?step::rebuilt\\(standing\\.as_ref\\(\\)\\.map\\(epoch\\), recovered\\.map\\(epoch\\)\\)[\\s\\S]*?\\(Ruling::Keep, _\\) => Ruling::Keep,",
         "a database enrollment uses a create-only directory entry (R84 F5)": "ensure\\(&self\\.store, &key, &value\\)\\.await\\.map_err\\(after_write\\)\\?;[\\s\\S]*?async fn ensure<[\\s\\S]*?Some\\(_\\) => Ruling::<T, \\(\\)>::Keep,\\s*None => Ruling::Write\\(value\\.clone\\(\\)\\),",
-        "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "if current\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}",
+        "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "else if current\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*Proposed::SealedLedger\\s*\\} else if proposal\\.next\\.ledger == issuer\\.lineage\\.ledger \\{[\\s\\S]*?match \\(swapping\\(proposed, ",
         "a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)": "if !dominant \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}\\s*let next = successor\\(&current, proposal\\)\\?;[\\s\\S]*?Some\\(Ok\\(standing\\)\\) if standing == current => Ruling::Write\\(HeldFenceLineage::from\\(&next\\)\\),\\s*Some\\(_\\) \\| None => Ruling::Refuse\\(\\(\\)\\),[\\s\\S]*?generation\\.get\\(\\)\\.checked_add\\(1\\)"
       }
     },
@@ -381,7 +381,7 @@
       ],
       "require": {
         "an ordinary enrollment rechecks the rebuild admission after writing its directory entries": "self\\.index\\(namespace, enrollment\\)\\.await\\?;\\s*let key = self\\.enrollment_key\\(namespace, enrollment\\)\\?;\\s*let value = HeldEnrollment::Entry \\{ write_id: Uuid::from_bytes\\(rtdb_effects::entropy::random_uuid_bytes\\(\\)\\), rebuild \\};\\s*ensure\\(&self\\.store, &key, &value\\)\\.await\\.map_err\\(after_write\\)\\?;\\s*if rebuild\\.is_none\\(\\) \\{\\s*self\\.require_unfrozen\\(namespace\\)\\.await\\.map_err\\(after_write\\)\\?;\\s*\\}",
-        "a draining lineage refuses ordinary enrollment": "Some\\(Tagged \\{ value: rebuild::RebuildStatus::Draining \\{ \\.\\. \\}, \\.\\. \\}\\) => Err\\(registers_unavailable\\(\\)\\),",
+        "a draining lineage refuses ordinary enrollment": "if usable\\(held\\.map\\(\\|held\\| held\\.value\\.mark\\(\\)\\)\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(registers_unavailable\\(\\)\\) \\}",
         "the indexed census keeps every enrollment attempt of the lineage": "pub async fn indexed_enrollments\\([\\s\\S]*?self\\.complete_disposal_index\\(\\)\\.await\\?;[\\s\\S]*?if entry_namespace != wanted \\{ continue; \\}"
       }
     },

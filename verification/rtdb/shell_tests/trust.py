@@ -853,7 +853,7 @@ class TrustShellTests(ShellCase):
              "None => ImageAccess::Closed,", "None => ImageAccess::Open,"),
             ("a fork's binding is written only by the checked step",
              "if !may_follow(prior.map(|prior| prior.value.phase()), disposition.phase(), keeps) {", "if false {"),
-            ("a published binding is the claimed one", "=> binding == published,", "=> true,"),
+            ("a published binding is the claimed one", "_ => self.binding().is_some() && self.binding() == next.binding(),", "_ => true,"),
         ):
             self.check_rejected_replacements("birth-audience", law, original, (mutant,))
 
