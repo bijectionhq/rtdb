@@ -21,6 +21,7 @@ use zeroize::Zeroize;
 use {rtdb_budget::memory::MemoryBudget, rtdb_budget::memory::MemoryReservation, rtdb_keys::keyrings::RangeLease, rtdb_keys::names::LineageId};
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 
+use rtdb_read_tiers::cache_step::{Brought, Found, keeps, serves};
 use rtdb_store::sha256;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
@@ -209,9 +210,15 @@ struct Evidence {
 }
 
 impl Evidence {
-    fn admits(&self, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>) -> bool {
-        lineage.is_none_or(|lineage| self.tag.lineage == lineage)
-            && !matches!(expected, Some(ExpectedDigest::Sealed(digest)) if self.sealed_digest != **digest)
+    /// Whether a reader confined to `lineage` that expects `expected` may have the entry. The caller compares a plaintext
+    /// digest with the bytes: [`matches_plaintext`].
+    fn admits(&self, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>, unrevoked: bool) -> bool {
+        serves(Found {
+            live: self.lease.live(),
+            here: lineage.is_none_or(|lineage| self.tag.lineage == lineage),
+            asked: !matches!(expected, Some(ExpectedDigest::Sealed(digest)) if self.sealed_digest != **digest),
+            unrevoked,
+        })
     }
 }
 
@@ -377,10 +384,10 @@ impl PlaintextCache {
                     state.remove_resident(key);
                     return None;
                 }
-                if !entry.evidence.admits(expected.as_ref(), lineage) { return None; }
+                if !entry.evidence.admits(expected.as_ref(), lineage, true) { return None; }
                 let plaintext = entry.plaintext.clone();
                 drop(state);
-                return matches_plaintext(&plaintext, expected).then_some(plaintext);
+                return matches_plaintext(&plaintext, expected.as_ref()).then_some(plaintext);
             }
             let spilled = Arc::clone(state.spilled.touch(key)?);
             if !spilled.evidence.lease.live() {
@@ -388,7 +395,7 @@ impl PlaintextCache {
                 drop(state);
                 return None;
             }
-            if !spilled.evidence.admits(expected.as_ref(), lineage) { return None; }
+            if !spilled.evidence.admits(expected.as_ref(), lineage, true) { return None; }
             (spilled, Arc::clone(&state.revocation))
         };
         let length = usize::try_from(spilled.file.len()).ok()?;
@@ -404,12 +411,11 @@ impl PlaintextCache {
             return None;
         }
         let plaintext = Bytes::from_owner(plaintext);
-        if !matches_plaintext(&plaintext, expected) { return None; }
+        if !matches_plaintext(&plaintext, expected.as_ref()) { return None; }
         let state = self.state.lock();
-        (spilled.evidence.lease.live()
-            && Arc::ptr_eq(&state.revocation, &revocation)
-            && state.spilled.get(key).is_some_and(|entry| Arc::ptr_eq(entry, &spilled)))
-            .then_some(plaintext)
+        let unrevoked = Arc::ptr_eq(&state.revocation, &revocation)
+            && state.spilled.get(key).is_some_and(|entry| Arc::ptr_eq(entry, &spilled));
+        spilled.evidence.admits(expected.as_ref(), lineage, unrevoked).then_some(plaintext)
     }
 
     pub(super) fn insertion(&self) -> CacheInsertion {
@@ -461,9 +467,10 @@ impl PlaintextCache {
         let evidence = Evidence { tag, sealed_digest, lease, evict };
         let retired = {
             let mut state = self.state.lock();
-            if !evidence.lease.live() || !Arc::ptr_eq(&state.revocation, &insertion.0) || state.resident > room || state.entries.get(key).is_some() {
-                return;
-            }
+            let brought = Brought {
+                live: evidence.lease.live(), unrevoked: Arc::ptr_eq(&state.revocation, &insertion.0), vacant: state.entries.get(key).is_none(),
+            };
+            if !keeps(brought) || state.resident > room { return; }
             let retired = state.spilled.remove(key);
             state.resident += plaintext.len();
             state.entries.insert(key.clone(), Entry { evidence, plaintext });
@@ -512,15 +519,17 @@ impl PlaintextCache {
         let spilled = Arc::new(Spilled { evidence: entry.evidence, file });
         let mut state = self.state.lock();
         // The lease may have ended while the entry was in neither tier, where its eviction found nothing.
-        if spilled.evidence.lease.live() && Arc::ptr_eq(&state.revocation, &insertion.0) && state.entries.get(&key).is_none() && state.spilled.get(&key).is_none() {
-            state.spilled.insert(key, spilled);
-        }
+        let brought = Brought {
+            live: spilled.evidence.lease.live(), unrevoked: Arc::ptr_eq(&state.revocation, &insertion.0),
+            vacant: state.entries.get(&key).is_none() && state.spilled.get(&key).is_none(),
+        };
+        if keeps(brought) { state.spilled.insert(key, spilled); }
     }
 }
 
-fn matches_plaintext(plaintext: &Bytes, expected: Option<ExpectedDigest<'_>>) -> bool {
+fn matches_plaintext(plaintext: &Bytes, expected: Option<&ExpectedDigest<'_>>) -> bool {
     match expected {
-        Some(ExpectedDigest::Plaintext(expected)) => sha256(plaintext) == *expected,
+        Some(ExpectedDigest::Plaintext(expected)) => sha256(plaintext) == **expected,
         Some(ExpectedDigest::Sealed(_)) | None => true,
     }
 

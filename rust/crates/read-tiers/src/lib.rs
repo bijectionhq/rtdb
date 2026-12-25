@@ -8,6 +8,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod cache;
+pub mod cache_step;
 pub mod decoded_cache;
 pub mod disk_cache;
 pub mod peer_cache;

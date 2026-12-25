@@ -1,0 +1,166 @@
+{
+  "summary": "When a cache of this node may keep and serve bytes. What is served was read since the latest erase of the object on this node, under a lease that still runs, for the same scope and with the digest that was asked, in every order of erases, reads, evictions and spills. A disk copy that was forgotten is never the object's again.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/plaintext_cache.rs",
+    "rust/crates/unit-store/src/cache.rs",
+    "rust/crates/read-tiers/src/cache.rs",
+    "rust/crates/read-tiers/src/disk_cache.rs"
+  ],
+  "required_functions": {
+    "proof::cache_step::serves": "rust/crates/read-tiers/src/cache_step.rs",
+    "proof::cache_step::keeps": "rust/crates/read-tiers/src/cache_step.rs",
+    "proof::cache_step::outlives": "rust/crates/read-tiers/src/cache_step.rs",
+    "proof::cache_step::Erases::none": "rust/crates/read-tiers/src/cache_step.rs",
+    "proof::cache_step::Erases::count": "rust/crates/read-tiers/src/cache_step.rs",
+    "proof::cache_step::Erases::another": "rust/crates/read-tiers/src/cache_step.rs",
+    "proof::laws::every_event_keeps_the_cache_sound": "verification/verus/cache_step/laws.rs",
+    "proof::laws::every_run_is_sound": "verification/verus/cache_step/laws.rs",
+    "proof::laws::what_is_served_was_read_after_the_erase": "verification/verus/cache_step/laws.rs",
+    "proof::laws::a_forgotten_copy_stays_forgotten": "verification/verus/cache_step/laws.rs"
+  },
+  "controls": {
+    "an_ended_lease_is_served": {
+      "defect": "A page is served after the lease of its key ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
+          "replace": "-> bool { found.here && found.asked && found.unrevoked }\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_lineage_is_served": {
+      "defect": "A reader gets a page of another lineage or pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
+          "replace": "-> bool { found.live && found.asked && found.unrevoked }\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_bytes_are_served": {
+      "defect": "A reader gets bytes with another digest than it asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
+          "replace": "-> bool { found.live && found.here && found.unrevoked }\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_revoked_page_is_served": {
+      "defect": "A spilled page is served although it was erased while it was read back.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
+          "replace": "-> bool { found.live && found.here && found.asked }\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_from_before_the_erase_is_kept": {
+      "defect": "A read that began before an erase fills the cache after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { brought.live && brought.unrevoked && brought.vacant }\n\n/// Whether the disk",
+          "replace": "-> bool { brought.live && brought.vacant }\n\n/// Whether the disk"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dead_lease_fills_the_cache": {
+      "defect": "Bytes are kept whose lease has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "-> bool { brought.live && brought.unrevoked && brought.vacant }\n\n/// Whether the disk",
+          "replace": "-> bool { brought.unrevoked && brought.vacant }\n\n/// Whether the disk"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_forgotten_copy_comes_back": {
+      "defect": "The disk copy that was written last before its object was forgotten is served again.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "Some(forgotten) => forgotten < at, None => true }\n}\n\n/// How often",
+          "replace": "Some(forgotten) => forgotten <= at, None => true }\n}\n\n/// How often"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "outlives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_does_not_count": {
+      "defect": "A page that was read before an erase still finds the count it began with.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "find": "self.0 = if self.0 == u64::MAX { 0 } else { self.0 + 1 };",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/cache_step.rs",
+          "function": "another",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

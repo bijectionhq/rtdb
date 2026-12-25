@@ -29,6 +29,7 @@ use tokio::{
     sync::{mpsc, oneshot},
 };
 
+use crate::cache_step::outlives;
 use crate::peer_cache::{PeerBytes, PeerFetch};
 
 const REGIONS: &str = "regions";
@@ -169,7 +170,7 @@ impl IndexState {
     }
 
     fn is_live(&self, key: &ObjectKey, seq: u64) -> bool {
-        self.tombstones.get(key).is_none_or(|tomb| seq > *tomb)
+        outlives(seq, self.tombstones.get(key).copied())
     }
 
     fn evict_to_fit(&mut self, max_bytes: u64, active_id: Option<u64>) -> Vec<PathBuf> {

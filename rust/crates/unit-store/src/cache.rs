@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_blob::ScopedKey;
-use rtdb_read_tiers::{PoolId, cache::CacheBudget};
+use rtdb_read_tiers::{PoolId, cache::CacheBudget, cache_step::{Found, serves}};
 
 #[derive(Clone)]
 pub struct CacheLease {
@@ -34,15 +34,17 @@ pub struct DecodedLease {
 
 impl DecodedLease {
     pub fn admits(&self, pool: &BufferPool, key: &ObjectKey) -> bool {
-        self.pool == pool.id && self.unit == *key
-            && self.budget.ptr_eq(&Arc::downgrade(&pool.budget)) && self.lease.live()
+        serves(Found {
+            live: self.lease.live(),
+            here: self.pool == pool.id && self.unit == *key && self.budget.ptr_eq(&Arc::downgrade(&pool.budget)),
+            // A caller asks for no digest here, and `publish` compares the count of erases.
+            asked: true, unrevoked: true,
+        })
     }
 
     pub fn publish(&self, pool: &BufferPool, key: &ObjectKey, insert: impl FnOnce()) {
         if self.admits(pool, key) && self.lease.on_expiry(&self.evict) {
-            pool.budget.publish_if_current(self.generation, || {
-                if self.lease.live() { insert(); }
-            });
+            pool.budget.publish_if_current(self.generation, || self.lease.live(), insert);
         }
     }
 }
