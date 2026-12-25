@@ -7,10 +7,12 @@
 pub mod access;
 mod allocation;
 mod backfill;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backfill_span;
 mod can_fail;
 mod catalog;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lookup_replay;
 mod expr;
 mod relation;
@@ -46,34 +48,55 @@ pub use parameters::{BoundParameters, Fixed, ParameterIndex, ParameterSlot};
 pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, attach_claims, select_claim};
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod apply_push;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod apply_shapes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_need;
 mod constants;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod equal_columns;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failure_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_filter;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod implied_constants;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_push;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_sides;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_walk;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod one_page;
 mod optimize;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod output_sources;
 pub mod pushdown;
 mod rewrite;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_estimate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_need;
 mod rules;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod test_places;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_shape;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rule_shapes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod test_stages;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tests_beneath;
 pub mod errors;
 

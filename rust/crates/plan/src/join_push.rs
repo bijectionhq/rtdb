@@ -31,8 +31,9 @@ use vstd::prelude::*;
 
 /// The sides a join keeps whole, whether or not a row of the other side matches.
 /// Semi, anti and single-row joins emit at most one row per left row and never extend the left side.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Preserved {
     Neither,
     Left,
@@ -41,8 +42,9 @@ pub enum Preserved {
 }
 
 /// Which rows a join emits.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum JoinKind {
     Inner,
     Left,

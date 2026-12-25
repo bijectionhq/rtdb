@@ -27,8 +27,9 @@ use vstd::prelude::*;
 pub fn presence_serves(counted: bool, valued: bool) -> bool { counted && !valued }
 
 /// What the reader of a subplan needs of its rows.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Needed {
     /// Whether there is a row.
     Existence,

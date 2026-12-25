@@ -140,6 +140,13 @@ fn then(first: Expr, next: Expr) -> Expr {
     Expr::binary(BinaryOp::And, first, next)
 }
 
+/// Verus does not read an expression. So this stands for a conjunction of two, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl crate::test_stages::Conditions for Expr {
+    fn both(_: Self, _: Self) -> Self { unimplemented!() }
+    fn then(_: Self, _: Self) -> Self { unimplemented!() }
+}
+
 impl Written for Expr {
     fn beside(self, next: Self) -> Self { Self::binary(BinaryOp::And, self, next) }
 

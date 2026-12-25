@@ -218,6 +218,7 @@ impl<'a, P: Parts> Shown<'a, P> {
 } // verus!
 
 /// A shape as the code reads it.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Shown<'a, P: Parts> {
     Select { test: &'a P::Test, input: &'a P },
     Join { kind: JoinKind, on: &'a Option<P::Test>, left: &'a P, right: &'a P },

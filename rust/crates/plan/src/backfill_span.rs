@@ -16,7 +16,8 @@ pub const WRITTEN_VERSION: i64 = 17;
 
 /// The versions that show the backfill of a column which the definition at `added` added.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct BackfillSpan {
     /// The newest drop of a table of the name, where the scan can reach a row of an earlier table.
     pub dropped: Option<u64>,
@@ -25,7 +26,8 @@ pub struct BackfillSpan {
 
 /// The tests of the version bytes that a scanned row passes where it shows the backfill.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SpanBytes {
     /// The version is not below these bytes. A row without a version fails the test.
     pub from: Option<[u8; 8]>,

@@ -135,6 +135,36 @@ impl Parts for Arc<Relation> {
     type Failure = Anomaly;
 }
 
+/// Verus does not read a relation. So this stands for what the rules say of it, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl crate::plan_shape::Shaped for Arc<Relation> {
+    fn shape(&self) -> crate::plan_shape::Shape<Self> { unimplemented!() }
+    fn rest(&self) -> vstd::prelude::int { unimplemented!() }
+    fn columns(&self) -> vstd::prelude::Seq<vstd::prelude::int> { unimplemented!() }
+    fn fixed(&self) -> bool { unimplemented!() }
+    fn reads(_: Expr) -> vstd::prelude::Set<vstd::prelude::int> { unimplemented!() }
+    fn total(_: Expr) -> bool { unimplemented!() }
+    fn steady(_: Expr) -> bool { unimplemented!() }
+    fn conjuncts(_: Expr) -> vstd::prelude::Seq<Expr> { unimplemented!() }
+    fn implied(_: Expr, _: Option<Expr>, _: Self, _: Self) -> bool { unimplemented!() }
+    fn both_reads(_: Expr, _: Expr) { unimplemented!() }
+    fn then_reads(_: Expr, _: Expr) { unimplemented!() }
+    fn a_selection_keeps_the_columns(&self) { unimplemented!() }
+    fn a_selection_binds(&self) { unimplemented!() }
+    fn no_order() -> Vec<SortExpr> { unimplemented!() }
+    fn always(_: Expr, _: bool) -> bool { unimplemented!() }
+    fn splits(_: Expr, _: vstd::prelude::Seq<Expr>, _: Option<Expr>) -> bool { unimplemented!() }
+    fn follows(_: Expr, _: vstd::prelude::Seq<Expr>) -> bool { unimplemented!() }
+    fn copies(&self) -> bool { unimplemented!() }
+    fn read_through(&self, _: Expr, _: Expr) -> bool { unimplemented!() }
+    fn read_weaker(&self, _: Expr, _: Expr) -> bool { unimplemented!() }
+    fn composes(_: Self, _: Self, _: Self) -> bool { unimplemented!() }
+    fn keeps_draws(&self, _: Self) -> bool { unimplemented!() }
+    fn says_member(&self, _: Expr, _: Expr) -> bool { unimplemented!() }
+    fn shows_true_mark(&self, _: Self) -> bool { unimplemented!() }
+    fn restated(_: Option<Expr>, _: Option<Expr>) -> bool { unimplemented!() }
+}
+
 impl Selects for Arc<Relation> {
     fn select(self, test: Expr) -> Result<Self> { Ok(Arc::new(self.filter(test)?)) }
 }
@@ -312,6 +342,14 @@ impl Plans for Arc<Relation> {
         let mark = NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(true)) };
         Ok(Arc::new(selected.extend(vec![mark])?))
     }
+}
+
+/// Verus does not read a relation. So this stands for the run of joins that it is, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl crate::join_order::Jointed<Expr> for Arc<Relation> {
+    fn shown(&self) -> crate::join_order::Shown<Expr, Self> { unimplemented!() }
+    fn height(&self) -> vstd::prelude::nat { unimplemented!() }
+    fn falls(&self) { unimplemented!() }
 }
 
 impl Joins<Expr> for Arc<Relation> {

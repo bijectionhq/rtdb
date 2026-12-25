@@ -389,6 +389,14 @@ pub struct Relation { schema: Schema, node: RelationNode }
 #[derive(Serialize, Deserialize)]
 struct RelationParts { schema: Schema, node: RelationNode }
 
+/// Verus does not read a relation. So this stands for the tree of its inputs, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl crate::node_walk::Rooted for Relation {
+    fn inputs(&self) -> vstd::prelude::Seq<Self> { unimplemented!() }
+    fn height(&self) -> vstd::prelude::nat { unimplemented!() }
+    fn falls(&self) { unimplemented!() }
+}
+
 impl crate::node_walk::Inputs for Relation {
     fn push_inputs<'a>(&'a self, pending: &mut Vec<&'a Self>) {
         let from = pending.len();

@@ -11,12 +11,26 @@ use crate::{apply_shapes::{self, Columned, Compares, Marks, Operator, Way}, can_
     rule_shapes};
 use super::{Rewrite, all_of, conjuncts, selection};
 
+/// Verus does not read an expression. So this stands for the negation that a mark asks, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl apply_shapes::Candidates for Expr {
+    fn not_false(_: Self) -> Self { unimplemented!() }
+}
+
 impl Compares for Expr {
     fn unless_false(self) -> Self { Self::unary(UnaryOp::Not, Self::unary(UnaryOp::IsFalse, self)) }
 }
 
 impl Columned for Arc<Relation> {
     type Column = Field;
+}
+
+/// Verus does not read a relation. So this stands for the mark that it is, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl apply_shapes::Marked for Arc<Relation> {
+    fn comparison(&self) -> Expr { unimplemented!() }
+    fn column(&self) -> Field { unimplemented!() }
+    fn yes() -> Expr { unimplemented!() }
 }
 
 impl Marks for Arc<Relation> {
