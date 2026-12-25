@@ -78,8 +78,8 @@ impl ApplySelection {
         }))
     }
 
-    pub(super) fn slice(&self, rows: Range<usize>) -> Self {
-        Self { rows: self.rows.start + rows.start..self.rows.start + rows.end, ..self.clone() }
+    pub(super) fn slice(&self, rows: &Range<usize>) -> Option<Self> {
+        Some(Self { rows: crate::row_window::rows_below(&self.rows, rows)?, ..self.clone() })
     }
 
     #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "A span names a page of its own output and ends with it, and a missing row must not read as null.")]
@@ -435,7 +435,7 @@ mod tests {
         };
         assert!(Arc::ptr_eq(&first_rows.spans, &second_rows.spans));
         assert_eq!(first_rows.spans.spans.count(), 3);
-        second.cells = second.cells.slice(1..4);
+        second.cells = second.cells.slice(1..4).unwrap();
         drop(pages);
         let second = Column::Selected(second);
         let values = (0..3).map(|row| second.value(row).unwrap()).collect::<Vec<_>>();

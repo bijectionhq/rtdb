@@ -7,6 +7,9 @@
 //! - [`all_held`]: whether every pick names a row that is there.
 //! - [`laid_out`]: the rows of one span of each page, one page after another.
 //! - [`by_first_use`]: the same rows over the pages that they name, and over no other one.
+//! - [`by_page`]: the rows of each page by themselves, and where each picked row stands among them.
+//! - [`NullFilled`]: rows of which some are absent, over the pages and one page more that holds a null.
+//! - [`Named`]: the pages in the order in which they are first named, where a name is not a number.
 //!
 //! `verification/verus/picked_rows` mounts this file. Its laws say it of the rows that are read.
 
@@ -293,6 +296,179 @@ pub fn by_first_use(rows: &[Pick]) -> (Vec<usize>, Vec<Pick>) {
     (pages, out)
 }
 
+/// The rows that `rows` name in each of `pages` pages, in their order, and for each of `rows` its place among those of its
+/// page. `None` where one names no page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(split) ==> {
+            &&& split.0@.len() == pages && split.1@.len() == rows@.len()
+            &&& forall|i: int| 0 <= i < rows@.len() ==> placed(#[trigger] rows@[i], split.0@, split.1@[i])
+        },
+        out is None ==> exists|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).0 >= pages,
+))]
+pub fn by_page(rows: &[Pick], pages: usize) -> Option<(Vec<Vec<usize>>, Vec<usize>)> {
+    let mut parts: Vec<Vec<usize>> = Vec::with_capacity(pages);
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant parts@.len() <= pages, decreases pages - parts@.len()))]
+    while parts.len() < pages { parts.push(Vec::new()); }
+    let mut places: Vec<usize> = Vec::with_capacity(rows.len());
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= rows@.len(), parts@.len() == pages, places@.len() == at,
+            forall|i: int| 0 <= i < at ==> placed(#[trigger] rows@[i], parts@, places@[i]),
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        let (page, row) = (rows[at].0, rows[at].1);
+        if page >= pages {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(rows@[at as int].0 >= pages); }
+            return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before = parts@;
+            let ghost told = places@;
+        }
+        places.push(parts[page].len());
+        parts[page].push(row);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < at + 1 implies placed(#[trigger] rows@[i], parts@, places@[i]) by {
+                if i < at {
+                    assert(placed(rows@[i], before, told[i]) && places@[i] == told[i]);
+                    let own = rows@[i].0 as int;
+                    if own != page as int { assert(parts@[own] == before[own]); }
+                }
+            }
+        }
+        at += 1;
+    }
+    Some((parts, places))
+}
+
+/// Picks over some pages and one page more, the first row of which is a null.
+pub struct NullFilled { pages: usize, picks: Vec<Pick>, absent: bool }
+
+/// The names of pages, each at the place that picks have for it.
+pub struct Named<K> { names: Vec<K> }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The row that `pick` names is the one at the place `at` among those of its page.
+pub open spec fn placed(pick: Pick, parts: Seq<Vec<usize>>, at: usize) -> bool {
+    pick.0 < parts.len() && at < parts[pick.0 as int]@.len() && parts[pick.0 as int]@[at as int] == pick.1
+}
+
+/// `pick` names the row itself, or the null where there is none.
+pub open spec fn stands_for(pick: Pick, row: Option<Pick>, pages: int) -> bool {
+    match row {
+        Some(own) => own.0 < pages && pick == own,
+        None => pick.0 == pages && pick.1 == 0,
+    }
+}
+
+pub open spec fn filled_in(picks: Seq<Pick>, rows: Seq<Option<Pick>>, pages: int) -> bool {
+    picks.len() == rows.len() && forall|i: int| 0 <= i < rows.len() ==> stands_for(#[trigger] picks[i], rows[i], pages)
+}
+
+pub open spec fn has_none(rows: Seq<Option<Pick>>) -> bool { exists|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]) is None }
+
+impl NullFilled {
+    pub closed spec fn over(self) -> int { self.pages as int }
+
+    pub closed spec fn tells(self, rows: Seq<Option<Pick>>) -> bool {
+        filled_in(self.picks@, rows, self.pages as int) && self.absent == has_none(rows)
+    }
+}
+
+impl<K> Named<K> {
+    pub closed spec fn names(self) -> Seq<K> { self.names@ }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl NullFilled {
+    /// No row yet, over `pages` pages. `rows` is how many rows to hold place for.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.over() == pages, out.tells(Seq::empty())))]
+    pub fn new(pages: usize, rows: usize) -> Self { Self { pages, picks: Vec::with_capacity(rows), absent: false } }
+
+    /// One more row, or none. `false`, and no change, where it names no page: it would else be read as absent.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            final(self).over() == old(self).over(),
+            out == (row matches Some(own) ==> own.0 < old(self).over()),
+            out ==> forall|rows: Seq<Option<Pick>>| #[trigger] old(self).tells(rows) ==> final(self).tells(rows.push(row)),
+            !out ==> *final(self) == *old(self),
+    ))]
+    pub fn push(&mut self, row: Option<Pick>) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = *self; }
+        match row {
+            Some(own) => {
+                if own.0 >= self.pages { return false; }
+                self.picks.push(own);
+            }
+            None => {
+                self.picks.push((self.pages, 0));
+                self.absent = true;
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|rows: Seq<Option<Pick>>| #[trigger] old(self).tells(rows) implies self.tells(rows.push(row)) by {
+                let all = rows.push(row);
+                assert(all[rows.len() as int] == row);
+                assert forall|i: int| 0 <= i < all.len() implies stands_for(#[trigger] self.picks@[i], all[i], self.pages as int) by {
+                    if i < rows.len() { assert(self.picks@[i] == before.picks@[i] && all[i] == rows[i]); }
+                }
+                if has_none(rows) {
+                    let i = choose|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]) is None;
+                    assert(all[i] is None);
+                }
+                if has_none(all) && row is Some {
+                    let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]) is None;
+                    assert(rows[i] is None);
+                }
+            }
+        }
+        true
+    }
+
+    /// The picks, and whether one of them names the null.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|rows: Seq<Option<Pick>>| #[trigger] self.tells(rows) ==> filled_in(out.0@, rows, self.over()) && out.1 == has_none(rows),
+    ))]
+    pub fn finish(self) -> (Vec<Pick>, bool) { (self.picks, self.absent) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<K> Named<K> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.names() == Seq::<K>::empty()))]
+    pub fn new() -> Self { Self { names: Vec::new() } }
+
+    /// The place of the page `name`, and whether it is a new one behind the others. `hint` is where the caller believes it to
+    /// be; a wrong one costs a second place and never another page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            forall|a: &K, b: &K| #[trigger] call_requires(same, (a, b)),
+            forall|a: &K, b: &K, said: bool| #[trigger] call_ensures(same, (a, b), said) ==> said == (*a == *b),
+        ensures
+            out.0 < final(self).names().len() && final(self).names()[out.0 as int] == name,
+            final(self).names() == if out.1 { old(self).names().push(name) } else { old(self).names() },
+    ))]
+    pub fn place<F: Fn(&K, &K) -> bool>(&mut self, name: K, hint: Option<usize>, same: F) -> (usize, bool) {
+        if let Some(at) = hint {
+            if at < self.names.len() && same(&self.names[at], &name) { return (at, false); }
+        }
+        let at = self.names.len();
+        self.names.push(name);
+        (at, true)
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -325,5 +501,28 @@ mod tests {
         let (pages, rows) = by_first_use(&[(7, 1), (3, 0), (7, 2), (9, 4), (3, 5)]);
         assert_eq!(pages, [7, 3, 9]);
         assert_eq!(rows, [(0, 1), (1, 0), (0, 2), (2, 4), (1, 5)]);
+    }
+
+    #[test]
+    fn the_rows_of_each_page_are_split_and_found_again() {
+        let (parts, places) = by_page(&[(1, 7), (0, 3), (1, 5)], 3).unwrap();
+        assert_eq!((parts, places), (vec![vec![3], vec![7, 5], vec![]], vec![0, 0, 1]));
+        assert_eq!(by_page(&[(0, 0), (3, 0)], 3), None);
+    }
+
+    #[test]
+    fn an_absent_row_names_the_page_behind_the_others() {
+        let mut filled = NullFilled::new(2, 3);
+        assert!(filled.push(Some((1, 4))) && filled.push(None) && !filled.push(Some((2, 0))));
+        assert_eq!(filled.finish(), (vec![(1, 4), (2, 0)], true));
+        assert_eq!(NullFilled::new(2, 0).finish(), (vec![], false));
+    }
+
+    #[test]
+    fn a_wrong_hint_costs_a_place_and_no_row() {
+        let mut named = Named::new();
+        let mut place = |name, hint| named.place(name, hint, |a, b| a == b);
+        assert_eq!([place('a', None), place('b', None), place('a', Some(0)), place('b', Some(0)), place('a', Some(9))],
+            [(0, true), (1, true), (0, false), (2, true), (3, true)]);
     }
 }

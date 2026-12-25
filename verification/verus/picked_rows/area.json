@@ -1,5 +1,5 @@
 {
-  "summary": "Rows picked from pages. Rows that count as one slice read as that slice of their page. A pick outside its page is refused, and no other one. The rows of one span of each page are these parts of the pages, one after another. Rows that are named over the pages they use, each listed once, read as before.",
+  "summary": "Rows picked from pages. Rows that count as one slice read as that slice of their page. A pick outside its page is refused, and no other one. The rows of one span of each page are these parts of the pages, one after another. Rows that are named over the pages they use, each listed once, read as before. Rows split by their pages are found again, an absent row reads as null, and a page that is named keeps its place.",
   "caller_sources": [
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/funded.rs",
@@ -27,7 +27,14 @@
     "proof::laws::a_run_reads_as_a_slice": "verification/verus/picked_rows/laws.rs",
     "proof::laws::spans_read_as_their_parts": "verification/verus/picked_rows/laws.rs",
     "proof::laws::laid_out_spans_read_as_their_parts": "verification/verus/picked_rows/laws.rs",
-    "proof::laws::renamed_pages_read_the_same_rows": "verification/verus/picked_rows/laws.rs"
+    "proof::laws::renamed_pages_read_the_same_rows": "verification/verus/picked_rows/laws.rs",
+    "proof::picks::by_page": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::NullFilled::new": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::NullFilled::push": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::NullFilled::finish": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::Named::new": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::Named::place": "rust/crates/columnar/src/picks.rs",
+    "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
     "a_run_goes_over_to_another_page": {
@@ -247,6 +254,142 @@
         {
           "file": "verification/verus/picked_rows/laws.rs",
           "function": "renamed_pages_read_the_same_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_is_the_first_of_its_page": {
+      "defect": "Every row is found as the first of those of its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "places.push(parts[page].len());",
+          "replace": "places.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "by_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_absent_row_is_a_row": {
+      "defect": "An absent row reads the first row of the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "self.picks.push((self.pages, 0));",
+          "replace": "self.picks.push((0, 0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "NullFilled::push",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_absent_row_goes_untold": {
+      "defect": "Nobody is told that a row is absent, so no null page is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "self.absent = true;",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "NullFilled::push",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_past_the_pages_is_dropped": {
+      "defect": "A row that names no page is left out in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "if own.0 >= self.pages { return false; }",
+          "replace": "if own.0 >= self.pages { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "NullFilled::push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_absent_from_the_start": {
+      "defect": "A row is said to be absent before any is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "absent: false }",
+          "replace": "absent: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "NullFilled::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_absent_rows_are_forgotten": {
+      "defect": "At the end no row is said to be absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "(self.picks, self.absent)",
+          "replace": "(self.picks, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "NullFilled::finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wrong_hint_is_believed": {
+      "defect": "The page at the hinted place is taken without a look at its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "at < self.names.len() && same(&self.names[at], &name)",
+          "replace": "at < self.names.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "Named::place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_page_goes_untold": {
+      "defect": "A page that is named for the first time is said to be known.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "(at, true)",
+          "replace": "(at, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "Named::place",
           "category": "postcondition not satisfied"
         }
       ]

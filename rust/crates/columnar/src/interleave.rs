@@ -388,12 +388,11 @@ fn copy_flat_cells(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayR
         return Ok(copied);
     }
 
-    let mut needs_null = false;
-    let mut picks = Vec::with_capacity(cells.len());
-    picks.extend(visible_cells(arrays, cells).map(|cell| cell.unwrap_or_else(|| {
-        needs_null = true;
-        (arrays.len(), 0)
-    })));
+    let mut picks = crate::picks::NullFilled::new(arrays.len(), cells.len());
+    for cell in visible_cells(arrays, cells) {
+        if !picks.push(cell) { return Err(invalid("A copied cell names no source")); }
+    }
+    let (picks, needs_null) = picks.finish();
     if needs_null {
         let null = new_null_array(arrays[0].data_type(), 1);
         let mut inputs = arrays.to_vec();

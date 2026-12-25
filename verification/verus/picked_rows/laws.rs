@@ -105,4 +105,40 @@ fn renamed_pages_read_the_same_rows<T>(rows: &[Pick], Ghost(pages): Ghost<Seq<Se
     out
 }
 
+/// What a row reads where some rows are absent.
+pub open spec fn read_or_none<T>(pages: Seq<Seq<Option<T>>>, row: Option<Pick>) -> Option<T> {
+    match row { Some(own) => pages[own.0 as int][own.1 as int], None => None }
+}
+
+/// PICKED-ROWS-4. Over the pages and one page more that holds a null, the filled picks read each row that is there, and null
+/// for each that is absent.
+fn absent_rows_read_as_null<T>(rows: &[Option<Pick>], pages: usize, Ghost(held): Ghost<Seq<Seq<Option<T>>>>) -> (out: Option<Vec<Pick>>)
+    requires held.len() == pages,
+    ensures out matches Some(picks) ==> picks@.len() == rows@.len()
+        && forall|i: int| 0 <= i < rows@.len() ==>
+            #[trigger] read(held.push(seq![None]), picks@)[i] == read_or_none(held, rows@[i]),
+{
+    let mut filled = NullFilled::new(pages, rows.len());
+    let mut at = 0usize;
+    proof { assert(rows@.take(0) =~= Seq::empty()); }
+    while at < rows.len()
+        invariant at <= rows@.len(), filled.over() == pages, filled.tells(rows@.take(at as int)),
+        decreases rows@.len() - at,
+    {
+        if !filled.push(rows[at]) { return None; }
+        proof { assert(rows@.take(at as int).push(rows@[at as int]) =~= rows@.take(at + 1)); }
+        at += 1;
+    }
+    proof { assert(rows@.take(at as int) =~= rows@); }
+    let (picks, _) = filled.finish();
+    proof {
+        let all = held.push(seq![None]);
+        assert forall|i: int| 0 <= i < rows@.len() implies #[trigger] read(all, picks@)[i] == read_or_none(held, rows@[i]) by {
+            assert(stands_for(picks@[i], rows@[i], pages as int));
+            if rows@[i] is Some { assert(all[picks@[i].0 as int] == held[picks@[i].0 as int]); }
+        }
+    }
+    Some(picks)
+}
+
 }
