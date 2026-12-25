@@ -100,10 +100,11 @@ impl OwnAnswers {
                 Next::Refuse => return Ok(false),
             }
         };
-        let mut reads = stream::iter(lacked).map(|(at, runs)| async move {
+        let futs: Vec<_> = lacked.into_iter().map(|(at, runs)| async move {
             let read = runs.read(at.1).await;
             (at, read.map(|closed| Own { closed, through: runs.through() }))
-        }).buffer_unordered(READS_AT_ONCE);
+        }).collect();
+        let mut reads = stream::iter(futs).buffer_unordered(READS_AT_ONCE);
         let mut learnt = 0;
         while let Some((at, read)) = reads.next().await {
             if let Some(answer) = read {

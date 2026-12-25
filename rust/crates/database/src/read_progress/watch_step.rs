@@ -62,7 +62,7 @@ pub trait Placed<K, H> {
 }
 
 /// Two keys compare equal under their order.
-pub(crate) open spec fn same<K: Ord>(a: K, b: K) -> bool { a.cmp_spec(&b) is Equal }
+pub open spec fn same<K: Ord>(a: K, b: K) -> bool { a.cmp_spec(&b) is Equal }
 
 pub(crate) proof fn comparison<K: Ord>()
     requires obeys_cmp::<K>(),
@@ -84,31 +84,31 @@ pub(crate) proof fn comparison<K: Ord>()
 }
 
 /// Keys that tie are one key.
-pub(crate) open spec fn plain<H: Ord>() -> bool { obeys_cmp::<H>() && obeys_cmp_concrete_eq::<H>() }
+pub open spec fn plain<H: Ord>() -> bool { obeys_cmp::<H>() && obeys_cmp_concrete_eq::<H>() }
 
 /// Keys have a lawful order.
-pub(crate) open spec fn ordered<K: Ord>() -> bool { obeys_cmp::<K>() }
+pub open spec fn ordered<K: Ord>() -> bool { obeys_cmp::<K>() }
 
 /// Clones compare equal to what they were cloned from.
-pub(crate) open spec fn copies<K: Ord + Clone>() -> bool {
+pub open spec fn copies<K: Ord + Clone>() -> bool {
     forall|a: K, b: K| #[trigger] cloned(a, b) ==> same(a, b)
 }
 
 /// Names that compare equal share one address.
-pub(crate) open spec fn consistent<K: Ord, H, A: Placed<K, H>>(by: A) -> bool {
+pub open spec fn consistent<K: Ord, H, A: Placed<K, H>>(by: A) -> bool {
     forall|a: K, b: K| #[trigger] same(a, b) ==> by.address_of(a) == by.address_of(b)
 }
 
-pub(crate) open spec fn counted<K: Ord>(counts: Counts<K>) -> bool {
+pub open spec fn counted<K: Ord>(counts: Counts<K>) -> bool {
     btree_map_inv(&counts) && forall|key: K| #[trigger] counts@.contains_key(key) ==> counts@[key] > 0
 }
 
-pub(crate) open spec fn has_count<K: Ord>(counts: Counts<K>, key: K) -> bool {
+pub open spec fn has_count<K: Ord>(counts: Counts<K>, key: K) -> bool {
     exists|held: K| #[trigger] counts@.contains_key(held) && same(key, held)
 }
 
 /// The registrations of a posting.
-pub(crate) open spec fn count_of<K: Ord>(counts: Counts<K>, key: K) -> int {
+pub open spec fn count_of<K: Ord>(counts: Counts<K>, key: K) -> int {
     if has_count(counts, key) {
         counts@[choose|held: K| #[trigger] counts@.contains_key(held) && same(key, held)] as int
     } else {
@@ -116,20 +116,20 @@ pub(crate) open spec fn count_of<K: Ord>(counts: Counts<K>, key: K) -> int {
     }
 }
 
-pub(crate) open spec fn kept<H: Ord, K: Ord>(names: Names<H, K>) -> bool {
+pub open spec fn kept<H: Ord, K: Ord>(names: Names<H, K>) -> bool {
     btree_map_inv(&names) && forall|at: H| #[trigger] names@.contains_key(at) ==> btree_set_inv(&names@[at])
 }
 
-pub(crate) open spec fn filed<H, K: Ord>(names: Names<H, K>, at: H, name: K) -> bool {
+pub open spec fn filed<H, K: Ord>(names: Names<H, K>, at: H, name: K) -> bool {
     names@.contains_key(at) && exists|held: K| #[trigger] names@[at]@.contains(held) && same(name, held)
 }
 
-pub(crate) open spec fn among<K: Ord>(watched: Seq<K>, name: K) -> bool {
+pub open spec fn among<K: Ord>(watched: Seq<K>, name: K) -> bool {
     exists|i: int| 0 <= i < watched.len() && same(name, #[trigger] watched[i])
 }
 
 /// Exactly the watched names are filed, each under its address.
-pub(crate) open spec fn mirrors<K: Ord, H, A: Placed<K, H>>(names: Names<H, K>, counts: Counts<K>, by: A) -> bool {
+pub open spec fn mirrors<K: Ord, H, A: Placed<K, H>>(names: Names<H, K>, counts: Counts<K>, by: A) -> bool {
     forall|at: H, name: K| #[trigger] filed(names, at, name) == (has_count(counts, name) && at == by.address_of(name))
 }
 

@@ -191,7 +191,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
           "function": "reserve",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -235,7 +235,7 @@
         {
           "file": "verification/verus/retirement_names/laws.rs",
           "find": "    join(one, other, name)",
-          "replace": "    join(one, one, name)"
+          "replace": "    join(Side { retired: one.retired, added: one.added, reserved: one.reserved, seals: one.seals }, one, name)"
         }
       ],
       "expect": [
@@ -259,6 +259,11 @@
         {
           "file": "verification/verus/retirement_names/laws.rs",
           "function": "a_join_is_the_same_in_either_order",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retirement_names/laws.rs",
+          "function": "a_join_is_the_same_in_either_order",
           "category": "postcondition not satisfied"
         }
       ]
@@ -269,7 +274,7 @@
         {
           "file": "verification/verus/retirement_names/laws.rs",
           "find": "join(stands, later, name)",
-          "replace": "join(later, later, name)"
+          "replace": "join(Side { retired: later.retired, added: later.added, reserved: later.reserved, seals: later.seals }, later, name)"
         }
       ],
       "expect": [
@@ -310,7 +315,7 @@
         {
           "file": "verification/verus/retirement_names/laws.rs",
           "function": "a_name_has_one_seal",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

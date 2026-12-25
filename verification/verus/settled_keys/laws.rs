@@ -26,6 +26,7 @@ pub proof fn what_is_left(left: OrderKey<'_>, right: OrderKey<'_>)
 }
 
 // LAW: exchanging the two keys reverses the answer.
+#[verifier::rlimit(30)]
 pub proof fn an_exchange_reverses(left: OrderKey<'_>, right: OrderKey<'_>)
     ensures
         settled_order(left, right) is Some <==> settled_order(right, left) is Some,

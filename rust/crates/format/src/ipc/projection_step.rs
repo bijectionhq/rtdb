@@ -12,7 +12,6 @@ use vstd::prelude::*;
 
 /// How a projection reads one column.
 #[derive(Clone, Copy)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Step {

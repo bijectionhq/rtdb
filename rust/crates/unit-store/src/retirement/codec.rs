@@ -15,13 +15,13 @@ const SETTLED: u8 = 0;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) enum Record {
+    pub enum Record {
         Open(u64, u64, Seq<u8>),
         Closed(Seq<u8>),
         Settled,
     }
 
-    pub(super) open spec fn parse(input: Seq<u8>) -> Option<(Record, Seq<u8>)> {
+    pub open spec fn parse(input: Seq<u8>) -> Option<(Record, Seq<u8>)> {
         if input.len() == 0 { None }
         else if input[0] == 0 { Some((Record::Settled, input.skip(1))) }
         else if let Some((bucket, rest)) = submessage::parse(input, 10) {
@@ -36,7 +36,7 @@ verus! {
     }
 
     impl Record {
-        pub(super) open spec fn valid(&self) -> bool {
+        pub open spec fn valid(&self) -> bool {
             match *self {
                 Self::Open(r, n, b) =>
                     utf8::valid_utf8(b) && fits_bucket(b) && counter_budget(r, n, b.len() > 0),
@@ -45,7 +45,7 @@ verus! {
             }
         }
 
-        pub(super) open spec fn wire(&self) -> Seq<u8> {
+        pub open spec fn wire(&self) -> Seq<u8> {
             match *self {
                 Self::Open(r, n, b) => submessage::bytes(10, b) + (varint::bytes(r) + varint::bytes(n)),
                 Self::Closed(b) => submessage::bytes(18, b),
@@ -53,7 +53,7 @@ verus! {
             }
         }
 
-        pub(super) proof fn appended(&self, tail: Seq<u8>)
+        pub proof fn appended(&self, tail: Seq<u8>)
             requires self.valid(),
             ensures parse(self.wire() + tail) == Some((*self, tail)),
         {
@@ -79,7 +79,7 @@ verus! {
             }
         }
 
-        pub(super) proof fn extent(&self)
+        pub proof fn extent(&self)
             requires self.valid(),
             ensures
                 1 <= self.wire().len() <= isize::MAX,
@@ -100,19 +100,19 @@ verus! {
         }
     }
 
-    pub(super) open spec fn complete(input: Seq<u8>) -> bool {
+    pub open spec fn complete(input: Seq<u8>) -> bool {
         parse(input) matches Some((record, tail)) && record.valid() && tail.len() == 0
     }
 
     impl RecoveryTarget {
-        pub(super) open spec fn raw(&self) -> Seq<u8> {
+        pub open spec fn raw(&self) -> Seq<u8> {
             match *self {
                 Self::Local => Seq::empty(),
                 Self::Bucket(name) => utf8::encode_utf8(name@),
             }
         }
 
-        pub(super) proof fn exact(&self)
+        pub proof fn exact(&self)
             requires self.installed(),
             ensures
                 utf8::valid_utf8(self.raw()), fits_bucket(self.raw()),
@@ -135,7 +135,7 @@ verus! {
     }
 
     impl Admission {
-        pub(super) open spec fn record(&self) -> Record {
+        pub open spec fn record(&self) -> Record {
             match *self {
                 Self::Open { revision, sends, target } => Record::Open(revision, sends, target.raw()),
                 Self::Closed { target } => Record::Closed(target.raw()),
@@ -143,7 +143,7 @@ verus! {
             }
         }
 
-        pub(super) proof fn valid_record(&self)
+        pub proof fn valid_record(&self)
             requires self.valid(),
             ensures self.record().valid(),
         {
@@ -197,7 +197,7 @@ impl Admission {
         out.is_some() == self.valid(),
         out matches Some(raw) ==> raw@ == self.record().wire() && raw@.len() <= isize::MAX,
     ))]
-    pub(super) fn payload(&self) -> Option<Vec<u8>> {
+    pub fn payload(&self) -> Option<Vec<u8>> {
         if !self.well_formed() { return None; }
         #[cfg(verus_keep_ghost)]
         proof! { self.valid_record(); self.record().extent(); }
@@ -231,7 +231,7 @@ impl Admission {
         ensures forall|state: Self| #[trigger] state.valid() && state.record().wire().len() == length ==>
             out == (state is Settled),
     ))]
-    pub(super) fn settled_length(length: u64) -> bool {
+    pub fn settled_length(length: u64) -> bool {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|state: Self| #[trigger] state.valid() implies
@@ -253,7 +253,7 @@ impl Admission {
             out matches Some(state) ==> state.valid() && state.record().valid() &&
                 input@ == state.record().wire() && parse(input@) == Some((state.record(), Seq::empty())),
     ))]
-    pub(super) fn restore<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F) -> Option<Self> {
+    pub fn restore<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F) -> Option<Self> {
         if input.is_empty() { return None; }
         let tag = input[0];
         if tag == SETTLED {

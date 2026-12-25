@@ -334,7 +334,7 @@
         {
           "file": "verification/verus/receipt_visibility/round.rs",
           "find": "    query::require(fetched, misses)",
-          "replace": "    fetched"
+          "replace": "    fetched.ok()"
         }
       ],
       "expect": [

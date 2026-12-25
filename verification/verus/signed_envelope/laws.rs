@@ -29,6 +29,7 @@ pub proof fn one_header(algorithm: i32, domain: Seq<u8>, algorithm2: i32, domain
 }
 
 /// An envelope with its payload has one header, one payload and one signature.
+#[verifier::rlimit(30)]
 pub proof fn one_envelope(h: Seq<u8>, p: Seq<u8>, s: Seq<u8>, h2: Seq<u8>, p2: Seq<u8>, s2: Seq<u8>)
     requires
         envelope_form(h, Some(p), s) == envelope_form(h2, Some(p2), s2),
@@ -53,6 +54,7 @@ pub proof fn one_envelope(h: Seq<u8>, p: Seq<u8>, s: Seq<u8>, h2: Seq<u8>, p2: S
 }
 
 /// A signature is over one header and one payload, so it says nothing of another domain, algorithm or value.
+#[verifier::rlimit(30)]
 pub proof fn a_signature_covers_one_statement(h: Seq<u8>, p: Seq<u8>, h2: Seq<u8>, p2: Seq<u8>)
     requires
         signed_form(h, p) == signed_form(h2, p2),

@@ -39,7 +39,7 @@ pub(super) async fn leave_settled_rows(
     root: &rtdb_fold_persisted::durable_roots::ColdRoot,
 ) {
     use rtdb_erase_ledger::settled::Root;
-    use rtdb_fold_persisted::durable_roots::{ColdRoot, RegisteredRetainedRoot};
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, retained::RegisteredRetainedRoot};
 
     let ColdRoot::Root(root) = root else { return reader.leave_settled(chain, None, std::future::ready(Ok(false))).await };
     let published = RegisteredRetainedRoot::is_published_now(store, reader.database(), root.through, root.root_publish.root);
@@ -1059,7 +1059,7 @@ impl ErasureView<'_> {
         let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
         let now = time.witness_scope().await?;
         let inflight = entry.inflight()?;
-        Ok(inflight.require_acknowledged(entry.t_e, now.upper()).map_err(|refused| {
+        Ok(inflight.require_acknowledged(entry.t_e, now.witnessed_upper()).map_err(|refused| {
             // An adapter submit answers this as an outcome and not as an error, so the incident is raised here.
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL, refused.code.name,

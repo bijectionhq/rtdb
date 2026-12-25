@@ -3,9 +3,9 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::collections::BTreeMap;
 #[cfg(test)]
-use rtdb_plan::{Relation, RelationNode};
+use rtdb_plan::RelationNode;
 use rtdb_value::numeric::integer;
-use rtdb_plan::{ApplyKind, Expr, NamedExpr, PhysicalOperator as Op, Schema, SetOperator, TableSource};
+use rtdb_plan::{ApplyKind, Expr, NamedExpr, PhysicalOperator as Op, Relation, Schema, SetOperator, TableSource};
 #[cfg(test)]
 use rtdb_value::logical::LogicalType;
 use rtdb_value::{error::Result, value::Value};

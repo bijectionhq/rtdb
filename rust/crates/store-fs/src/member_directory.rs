@@ -624,4 +624,4 @@ mod platform {
     }
 }
 
-pub(crate) use platform::{Directory, PinnedDirectory, open_regular};
+pub(crate) use platform::{Directory, Entry, PinnedDirectory, open_regular};

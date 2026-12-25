@@ -9,12 +9,15 @@
 use vstd::prelude::*;
 
 /// Wire discriminant of `rtdb.admission.v1.Proof::Proved`.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const PROOF_PROVED: i32 = 1;
 /// Wire discriminant of `rtdb.admission.v1.Proof::Named`.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const PROOF_NAMED: i32 = 2;
 
 /// Which authority arm a recorded admission carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AuthorityArm {
     ConfiguredGrant,
@@ -23,7 +26,8 @@ pub enum AuthorityArm {
 }
 
 /// Which wire proof level an actor carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ActorProof {
     Proved,
@@ -33,8 +37,8 @@ pub enum ActorProof {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn proof_wire_spec(proof: ActorProof) -> i32 {
-    match proof {
+pub open spec fn proof_wire_spec(actor_proof: ActorProof) -> i32 {
+    match actor_proof {
         ActorProof::Proved => PROOF_PROVED,
         ActorProof::Named => PROOF_NAMED,
     }
@@ -49,10 +53,10 @@ pub open spec fn authority_admits_spec(arm: AuthorityArm, wire_proof: i32, is_lo
 
 }
 
-/// Wire discriminant for `proof`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == proof_wire_spec(proof)))]
-pub fn proof_wire_number(proof: ActorProof) -> i32 {
-    match proof {
+/// Wire discriminant for `actor_proof`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == proof_wire_spec(actor_proof)))]
+pub fn proof_wire_number(actor_proof: ActorProof) -> i32 {
+    match actor_proof {
         ActorProof::Proved => PROOF_PROVED,
         ActorProof::Named => PROOF_NAMED,
     }

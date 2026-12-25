@@ -217,7 +217,7 @@
         {
           "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
           "find": "        if next < wanted.total {",
-          "replace": "        if next + 1 < wanted.total {"
+          "replace": "        if next < wanted.total.saturating_sub(1) {"
         }
       ],
       "expect": [

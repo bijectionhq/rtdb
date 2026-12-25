@@ -127,7 +127,7 @@ impl Reclamation<'_> {
         // A root leaves the register before its object goes, so one that still stands there has lost its object. A damaged copy
         // is told where it is read.
         if inventory.unopened(db, Some(root)).is_none() && published().await?.is_some() {
-            super::erasure::ErasureIncident::LostObjectNeeded { database: db, object: key.clone(), recovery_point: false }.raise(self.storage.incidents());
+            crate::passes::erasure::ErasureIncident::LostObjectNeeded { database: db, object: key.clone(), recovery_point: false }.raise(self.storage.incidents());
         }
         Ok(RootCustody::Held)
     }

@@ -416,7 +416,7 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
         // What the erase ends for a reader stands at the cut. A timeline counts each of its slices.
         // A cell that no reader decodes keeps no row from its erase, so the row is read without it.
-        let events = unmasked(view, &table_ref, view.reads.standing(&table_ref, iid, Timestamp::MIN)?);
+        let events = unmasked(view, &table_ref, crate::typed::derive::RowHistories::standing(view.reads, &table_ref, iid, Timestamp::MIN)?);
         let read = |event: &StoredEvent, valid, stored: &_| cells::erased_row(defined, &key, valid, stored, &untold(view, defined, &table_ref, event));
         let lacks: BTreeSet<String> = events.iter().filter(|event| versions.contains(&VersionAt {
             system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),

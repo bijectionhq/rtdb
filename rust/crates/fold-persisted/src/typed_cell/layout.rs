@@ -10,7 +10,7 @@ use vstd::prelude::*;
 pub(super) const DECIMAL_PRECISION: i32 = 38;
 /// Every stored typed decimal is stored in 128 bits.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const DECIMAL_BIT_WIDTH: i32 = 128;
+pub(super) const DECIMAL_BIT_WIDTH: u16 = 128;
 
 /// The `(precision, scale, bit_width)` shared by every stored decimal cell and its declared stored type.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -18,7 +18,7 @@ pub(super) const DECIMAL_BIT_WIDTH: i32 = 128;
     out.1 == scale as i32,
     out.2 == 128,
 ))]
-pub(super) fn decimal_shape(scale: u8) -> (i32, i32, i32) {
+pub(super) fn decimal_shape(scale: u8) -> (i32, i32, u16) {
     (DECIMAL_PRECISION, scale as i32, DECIMAL_BIT_WIDTH)
 }
 

@@ -31,7 +31,7 @@ fn submit_site_of(site: i32) -> Result<SubmitSite> {
 
 pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
-    use typed::table;
+    use crate::family::words::table;
     let guard_version = |guard: usize, version: LogVersion| GuardVersion { guard: Some(guard as u64), version: Some(version.0) };
     let (site, cause) = refusal.site_and_cause();
     let kind = match *cause {

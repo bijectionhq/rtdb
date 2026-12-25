@@ -542,7 +542,7 @@ impl Collector {
         let mut own_versions = BTreeMap::new();
         // Each kept root reflects the erase, so any of them tells the order of the erases before it. One of the member's own
         // history also knows the erases of its own ledger.
-        let mut judged: Option<(bool, DbHead)> = None;
+        let mut model_head: Option<(bool, DbHead)> = None;
         let cache = crate::storage::page_cache(self.storage.options());
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
@@ -552,7 +552,7 @@ impl Collector {
             kept.push(Root { own: owner == member, through: at, clean_from });
             if owner == member { own_versions.insert(at, image.head().basis.version()); }
             if clean_from.is_none() { break; }
-            if judged.as_ref().is_none_or(|(own, _)| !own) { judged = Some((owner == member, image)); }
+            if model_head.as_ref().is_none_or(|(own, _)| !own) { model_head = Some((owner == member, image)); }
         }
         let Some(kept) = Retained::of(&kept) else { return Ok(Err(ImagesHeld::Root)) };
         let reflected_at = kept.reflected_at();
@@ -651,7 +651,7 @@ impl Collector {
                 return Ok(Err(ImagesHeld::KeyLease));
             }
         }
-        if let Some((_, image)) = &judged && let Some((database, position)) = Box::pin(self.stored_model(member, issuer, position, image)).await? {
+        if let Some((_, image)) = &model_head && let Some((database, position)) = Box::pin(self.stored_model(member, issuer, position, image)).await? {
             return Ok(Err(ImagesHeld::Model { database, position }));
         }
         Ok(Ok(KeptImages {

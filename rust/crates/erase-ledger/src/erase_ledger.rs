@@ -2423,7 +2423,7 @@ pub async fn mark(store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>,
                 let marked = committed_prefix(listed, *db, read, retired)?;
                 own.unwrap_or(marked)
             }
-            _ => unmarked(*db, retired, positions)?,
+            _ => unmarked(*db, retired, positions)?.0,
         };
         mark.push((*db.as_bytes(), positions.last().copied().max(retirement::through(retired))));
     }

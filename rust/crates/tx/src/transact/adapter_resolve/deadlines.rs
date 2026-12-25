@@ -24,7 +24,7 @@ pub(super) fn deadline_ranges(
 fn row_key(view: &View<'_>, row: &FoldedRow) -> Result<Option<Vec<u8>>> {
     let named = |events: &[StoredEvent]| rtdb_fold_persisted::persisted::stored_row_key(
         unmasked_generation(view, &row.table, 0, events).iter().map(|event| &**event));
-    let standing = view.reads.standing(&row.table, row.iid, Timestamp::MIN)?;
+    let standing = RowHistories::standing(view.reads, &row.table, row.iid, Timestamp::MIN)?;
     if standing.is_empty() { return Ok(None); }
     // A delete that settles the row hides the put that names its key.
     match named(standing) {
@@ -99,7 +99,7 @@ pub(super) fn asked_row(view: &View<'_>, table: &TableRef, key: &[u8], now: Time
     use rtdb_history::row_deadline::ended_slot::has_ended;
     let (folded, armed_at) = folded_slots(view, table, Some(key))?;
     let Some((row, slots)) = folded.into_iter().find(|(row, _)| row.table == *table) else { return Ok(AskedRow::default()) };
-    let (every, standing) = (view.reads.retained(table, row.iid), view.reads.standing(table, row.iid, Timestamp::MIN));
+    let (every, standing) = (view.reads.retained(table, row.iid), RowHistories::standing(view.reads, table, row.iid, Timestamp::MIN));
     let slices = view.head.row_slices(table, every?, view.cut);
     let standing = unmasked(view, table, standing?).iter().filter(|event| matches!(event.operation, StoredOperation::Put(_)))
         .map(|event| EraseMark {

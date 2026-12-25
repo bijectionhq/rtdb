@@ -18,7 +18,7 @@ pub fn tell(incidents: &dyn IncidentSink, damaged: &[DamagedReceipt]) {
     for receipt in damaged {
         let detail = format!(
             "The lifecycle receipt {} cannot be read, and its order gets no answer: {}. {}", receipt.key, receipt.error,
-            remedy(receipt.error.code),
+            remedy(receipt.error.code.clone()),
         );
         incidents.record(Incident::new(RECEIPT_DAMAGED_TOTAL, receipt.error.code.name, detail));
     }

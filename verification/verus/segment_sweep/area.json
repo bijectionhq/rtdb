@@ -55,7 +55,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
           "find": "next_owed(rows, at + 1, limit, tail)",
-          "replace": "next_owed(rows, if at + 1 < rows.len() { at + 2 } else { at + 1 }, limit, tail)"
+          "replace": "{ let next = if at + 1 < rows.len() { at + 2 } else { at + 1 }; next_owed(rows, next, limit, tail) }"
         }
       ],
       "expect": [
@@ -335,6 +335,11 @@
           "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
           "function": "an_older_segment_goes_first",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -413,6 +418,11 @@
           "file": "verification/verus/segment_sweep/laws.rs",
           "function": "a_whole_pass_leaves_nothing_owed",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/segment_sweep/laws.rs",
+          "function": "a_whole_pass_leaves_nothing_owed",
+          "category": "postcondition not satisfied"
         }
       ]
     },

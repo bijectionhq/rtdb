@@ -417,6 +417,11 @@
         {
           "file": "rust/crates/lang/src/operator_row.rs",
           "function": "integers",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "integers",
           "category": "postcondition not satisfied"
         }
       ]

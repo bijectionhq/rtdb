@@ -113,7 +113,7 @@ impl<T, E> SendRun<T, E> {
 impl<T, E> Law<Ask, Told<T, E>, End<T, E>> for SendRun<T, E> {
     type Goal = ();
 
-    open spec fn goal(&self) {}
+    open spec fn goal(&self) -> () { () }
 
     open spec fn awaits(&self, request: Ask) -> bool { self.asks(request) }
 

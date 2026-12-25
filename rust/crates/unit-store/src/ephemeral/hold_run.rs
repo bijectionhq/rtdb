@@ -67,7 +67,7 @@ pub open spec fn answered<T, E>(ask: Ask<T>, told: Told<E>) -> bool {
 impl<T, E> Law<Ask<T>, Told<E>, End<E>> for HoldRun {
     type Goal = ();
 
-    open spec fn goal(&self) {}
+    open spec fn goal(&self) -> () { () }
 
     open spec fn awaits(&self, request: Ask<T>) -> bool { (self is Filling) == (request is Fill) }
 

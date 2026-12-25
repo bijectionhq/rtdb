@@ -89,7 +89,7 @@ impl OverlaidCapture {
 
     /// Single-partition overlaid capture, as index-time transaction resolution reads at one shard.
     pub fn single(database: impl Into<String>, read: Read, storage: Arc<BufferPool>) -> Result<Self> {
-        Ok(Self::new(database, DatabaseCapture::from_read(read, storage)?))
+        Ok(Self::new(database.into(), DatabaseCapture::from_read(read, storage)?))
     }
 
     pub fn database(&self) -> &str {

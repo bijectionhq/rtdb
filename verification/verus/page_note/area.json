@@ -23,7 +23,7 @@
         {
           "file": "rust/crates/typed/src/page_note.rs",
           "find": "let part = (Vec::new(), successor(prefix));",
-          "replace": "let part = (Vec::new(), prefix.to_vec());"
+          "replace": "let part = (Vec::new(), { let mut end = Vec::new(); end.push(0u8); end });"
         }
       ],
       "expect": [

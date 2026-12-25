@@ -19,7 +19,8 @@ pub const TEXT_BYTES: usize = 64;
 pub const RECURSION_LIMIT: usize = 100;
 
 /// Protobuf field category for allocation estimation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WireFieldKind {
     Map,
@@ -35,7 +36,8 @@ pub enum WireFieldKind {
 }
 
 /// What Prost may allocate for one occurrence of a field, beside what the messages in it take themselves.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FieldMemory {
     pub each: usize,

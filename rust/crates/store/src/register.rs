@@ -1566,7 +1566,7 @@ impl<T: Serialize> Register<T> {
         self.check_prepared_discipline(&prepared.precondition)?;
         let doubt = prepared.sends.in_doubt();
         let pending = prepared.sends.begin();
-        let reply = self.dispatch_prepared(prepared).await;
+        let reply = self.dispatch_prepared(&prepared.key, &prepared.precondition, &prepared.bytes).await;
         let answer = written(reply);
         drop(pending.finish(sent(&answer)));
         told_send_outcome(told(answer, doubt))
@@ -1579,10 +1579,10 @@ impl<T: Serialize> Register<T> {
         Ok(())
     }
 
-    async fn dispatch_prepared(&self, prepared: &PreparedWrite<T>) -> Result<CasOutcome> {
-        let reply = match &prepared.precondition {
-            WritePrecondition::Absent => self.store.create(prepared.key.as_str(), prepared.bytes.clone()).await,
-            WritePrecondition::Matches { tag, .. } => self.store.replace(tag, prepared.bytes.clone()).await,
+    async fn dispatch_prepared(&self, key: &RegisterKey, precondition: &WritePrecondition, bytes: &Bytes) -> Result<CasOutcome> {
+        let reply = match precondition {
+            WritePrecondition::Absent => self.store.create(key.as_str(), bytes.clone()).await,
+            WritePrecondition::Matches { tag, .. } => self.store.replace(tag, bytes.clone()).await,
         };
         if rtdb_effects::buggify!("store::delay_cas_ack") {
             rtdb_effects::yield_now().await;

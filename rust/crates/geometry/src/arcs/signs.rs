@@ -113,6 +113,8 @@ pub open spec fn crosses_plainly<P, S: Names<P>>(a: int, b: int, c: int, d: int)
     &&& S::flat(a, b, d) == -left && S::flat(c, d, a) == -left && S::flat(c, d, b) == left
 }
 
+}
+
 /// A point where two arcs `a`-`b` and `c`-`d` meet: one of their four vertices, or an interior crossing.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum MeetPoint<P> {

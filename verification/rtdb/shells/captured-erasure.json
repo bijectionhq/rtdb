@@ -388,7 +388,7 @@
       ],
       "require": {
         "a check behind an applied erase fails only with an unknown outcome": "async fn require_acknowledgeable\\(&self, position: u64\\) -> AfterApply<\\(\\)> \\{[\\s\\S]*?async fn require_told\\(&self, position: u64\\) -> AfterApply<\\(\\)> \\{",
-        "the acknowledgement check judges the recorded entry on a fresh keeper round": "let now = time\\.witness_scope\\(\\)\\.await\\?;\\s*let inflight = entry\\.inflight\\(\\)\\?;\\s*Ok\\(inflight\\.require_acknowledged\\(entry\\.t_e, now\\.upper\\(\\)\\)"
+        "the acknowledgement check judges the recorded entry on a fresh keeper round": "let now = time\\.witness_scope\\(\\)\\.await\\?;\\s*let inflight = entry\\.inflight\\(\\)\\?;\\s*Ok\\(inflight\\.require_acknowledged\\(entry\\.t_e, now\\.witnessed_upper\\(\\)\\)"
       }
     },
     {

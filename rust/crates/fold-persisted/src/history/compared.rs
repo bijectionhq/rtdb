@@ -46,7 +46,7 @@ impl Retention {
 
 /// The names whose entries differ, with what each side holds.
 fn unlike<K: Ord + Clone + Debug, V: Clone + PartialEq + Debug>(part: &str, own: &Map<K, V>, other: &Map<K, V>) -> Option<String> {
-    let names: BTreeSet<&K> = own.keys().chain(other.keys()).filter(|name| own.get(name) != other.get(name)).collect();
+    let names: BTreeSet<&K> = own.keys().chain(other.keys()).filter(|name| own.get(*name) != other.get(*name)).collect();
     if names.is_empty() { return None; }
     let told: Vec<_> = names.into_iter().map(|name| (name, own.get(name), other.get(name))).collect();
     Some(format!("{part}: {told:?}"))

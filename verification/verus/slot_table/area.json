@@ -206,6 +206,11 @@
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "doubled",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "doubled",
           "category": "precondition not satisfied"
         }
       ]

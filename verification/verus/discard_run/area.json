@@ -237,8 +237,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
-          "find": "told matches Told::Failed(why)\n",
-          "replace": "(told matches Told::Failed(why) && !(self.stage is Claiming))\n"
+          "find": "            told matches Told::Failed(why)\n                ==> out == Next::<Act<P, H, F>, DiscardRun<P, F>, Result<F, Undone<E>>>::Done(Err(Undone::Failed(why))),\n",
+          "replace": "            !(self.stage is Claiming) ==> (told matches Told::Failed(why)\n                ==> out == Next::<Act<P, H, F>, DiscardRun<P, F>, Result<F, Undone<E>>>::Done(Err(Undone::Failed(why)))),\n"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",

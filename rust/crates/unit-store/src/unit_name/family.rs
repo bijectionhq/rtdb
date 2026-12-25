@@ -8,14 +8,14 @@ use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn head(raw: Seq<u8>) -> Seq<u8> {
+    pub open spec fn head(raw: Seq<u8>) -> Seq<u8> {
         match raw.index_of_first(47u8) {
             Some(i) => raw.take(i),
             None => raw,
         }
     }
 
-    pub(super) open spec fn tail(raw: Seq<u8>) -> Seq<u8> {
+    pub open spec fn tail(raw: Seq<u8>) -> Seq<u8> {
         match raw.index_of_first(47u8) {
             Some(i) => raw.skip(i + 1),
             None => Seq::empty(),
@@ -111,7 +111,7 @@ pub enum Custody {
 verus! {
     impl KeyFamily {
         /// Every recognized family has a nonempty relative name.
-        pub(crate) open spec fn family(raw: Seq<u8>) -> Option<Self> {
+        pub open spec fn family(raw: Seq<u8>) -> Option<Self> {
             let root = head(raw);
             let name = tail(raw);
             let third = tail(name);

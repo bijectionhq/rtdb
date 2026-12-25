@@ -157,6 +157,11 @@ fn filled(word: u64, count: usize) -> Vec<u64> {
     ))]
     while words.len() < count { words.push(word); }
     words
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
 /// `test` answers according to `means`.
 pub open spec fn tests_rows<T: Fn(usize) -> bool>(test: T, means: RowModel) -> bool {
     forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row)

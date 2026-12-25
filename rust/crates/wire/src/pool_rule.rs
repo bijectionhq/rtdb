@@ -7,7 +7,8 @@
 use vstd::prelude::*;
 
 /// Why a request's pool target metadata did not carry exactly one value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SoleHeaderFault {
     Missing,

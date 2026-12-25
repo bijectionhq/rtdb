@@ -36,7 +36,7 @@ use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::{TerminalCut, Version};
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}, writer::record_sections::RecordSections};
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry as SegmentEntry, next}};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreDebt, restore_debt};
 use rtdb_reclaim_ledger::collection::ParkAdmission;
 use super::cut_evidence::{HomeFrameLookup, archive_range};
@@ -1467,7 +1467,7 @@ impl Forks<'_> {
 
     /// Folds the restore record before it is sent, so a record this head refuses never commits.
     pub(super) async fn fold_restore_record(
-        &mut self, at: Lsn, (entry, charge): (Entry<Record>, u64), (stored, digest): ([u8; 32], [u8; 32]),
+        &mut self, at: Lsn, (entry, charge): (SegmentEntry<Record>, u64), (stored, digest): ([u8; 32], [u8; 32]),
     ) -> Result<()> {
         let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
@@ -1773,7 +1773,7 @@ impl Forks<'_> {
     }
 
     async fn seal_restore_entry(
-        &self, log: &rtdb_log::segment_log::SegmentLog, at: Lsn, entry: &mut Entry<Record>,
+        &self, log: &rtdb_log::segment_log::SegmentLog, at: Lsn, entry: &mut SegmentEntry<Record>,
     ) -> Result<rtdb_log::segment_log::PreparedFrame> {
         log.encode(at, self.database.require_prefix()?.stream, entry).await
     }

@@ -694,7 +694,7 @@ impl HeadAccess {
         let pool = self.logs.of(&reader.pool).await?;
         let opening = reader.opener.record_keys().open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
-        match filter_step::filter_head(matches!(current.head.value, Head::End { .. }), current.head.pool == reader.pool) {
+        match filter_step::filter_head(matches!(current.head.value, Head::End { .. }), current.head.pool == pool.scope.pool) {
             filter_step::FilterHead::Opens => {}
             filter_step::FilterHead::Ended => return Err(Anomaly::ended()),
             filter_step::FilterHead::Elsewhere => return Err(keeper_refusal(Refusal::NotInScope)),

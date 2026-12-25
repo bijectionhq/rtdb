@@ -1,13 +1,13 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
-use rtdb_fold_core::erasure::{LedgerTarget, RowBoundaries};
+use rtdb_fold_core::erasure::{ErasedIids, LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
 use rtdb_typed::filter::ErasedAddresses;
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
 use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
 use crate::typed::derive::RowHistories;
-use rtdb_value::walks;
+use rtdb_value::{id::Iid, walks};
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
@@ -58,7 +58,7 @@ pub(super) fn untold(view: &View<'_>, defined: &Defined, table: &TableRef, event
 pub(super) fn erased_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<(Vec<typed::Row>, BTreeSet<String>)> {
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    let events = unmasked(view, &table, view.reads.standing(&table, iid, view.cut.system_time)?);
+    let events = unmasked(view, &table, RowHistories::standing(view.reads, &table, iid, view.cut.system_time)?);
     let mut lacks = BTreeSet::new();
     let rows = cells::visible_versions_as(defined, events.iter().map(Cow::as_ref), |_| true, |event, valid, stored| {
         let untold = untold(view, defined, &table, event);

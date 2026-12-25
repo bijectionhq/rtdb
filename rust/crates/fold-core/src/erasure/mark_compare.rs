@@ -76,6 +76,7 @@ impl orders::OrdSpecImpl for EraseMark {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialEq for EraseMark {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
@@ -86,12 +87,14 @@ impl PartialEq for EraseMark {
 
 impl Eq for EraseMark {}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialOrd for EraseMark {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(mark_order(*self, *other))))]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Ord for EraseMark {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mark_order(*self, *other)))]

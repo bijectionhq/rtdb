@@ -747,7 +747,7 @@ impl Snapshot {
             let VisibleState {
                 durable, table_catalog, basis, caps, layered,
                 trie_catalog: _, staged_times: _, transaction_time: _, read_floor: _, lineage_keys: _, erased: _, admitted: _,
-                label_columns: _, drops: _, remask: _, memos: _,
+                label_columns: _, drops: _, remask: _, memos: _, looked_up: _,
             } = visible;
             if !layered.is_empty() {
                 return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write applies under no staged overlay"));

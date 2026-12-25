@@ -119,7 +119,7 @@
         {
           "file": "rust/crates/reclaim/src/ring_end.rs",
           "find": "        while at < names.len() {\n",
-          "replace": "        while at + 1 < names.len() {\n"
+          "replace": "        while at < names.len().saturating_sub(1) {\n"
         }
       ],
       "expect": [

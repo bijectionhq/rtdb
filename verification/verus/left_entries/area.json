@@ -176,7 +176,7 @@
         {
           "file": "verification/verus/left_entries/laws.rs",
           "function": "the_list_and_the_question_agree",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },

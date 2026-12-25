@@ -280,7 +280,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             hold_family: request.hold_family.clone(), family_lookup: Default::default(),
-            coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(),
+            coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(), row_ends: Default::default(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors, lacking: Default::default(), awaited: Default::default(),
         };
         if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {

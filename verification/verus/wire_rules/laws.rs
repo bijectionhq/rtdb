@@ -17,14 +17,20 @@ pub proof fn unspecified_proof_is_always_refused(arm: AuthorityArm, is_local: bo
 /// Configured and capability origins always require `PROOF_PROVED`, and development rules require `PROOF_NAMED` + local identity.
 fn admission_proof_separation(is_local: bool)
 {
-    assert(authority_admits(AuthorityArm::ConfiguredGrant, proof_wire_number(ActorProof::Proved), is_local));
-    assert(!authority_admits(AuthorityArm::ConfiguredGrant, proof_wire_number(ActorProof::Named), is_local));
-    assert(authority_admits(AuthorityArm::ChainMember, proof_wire_number(ActorProof::Proved), is_local));
-    assert(!authority_admits(AuthorityArm::ChainMember, proof_wire_number(ActorProof::Named), is_local));
-    assert(authority_admits(AuthorityArm::DevelopmentRule, proof_wire_number(ActorProof::Named), true));
-    assert(!authority_admits(AuthorityArm::DevelopmentRule, proof_wire_number(ActorProof::Named), false));
-    assert(!authority_admits(AuthorityArm::DevelopmentRule, proof_wire_number(ActorProof::Proved), true));
-    assert(is_proved_wire(PROOF_PROVED) && !is_proved_wire(PROOF_NAMED) && !is_proved_wire(0));
+    let proved = proof_wire_number(ActorProof::Proved);
+    let named = proof_wire_number(ActorProof::Named);
+    let cfg_proved = authority_admits(AuthorityArm::ConfiguredGrant, proved, is_local);
+    let cfg_named = authority_admits(AuthorityArm::ConfiguredGrant, named, is_local);
+    let chain_proved = authority_admits(AuthorityArm::ChainMember, proved, is_local);
+    let chain_named = authority_admits(AuthorityArm::ChainMember, named, is_local);
+    let dev_local = authority_admits(AuthorityArm::DevelopmentRule, named, true);
+    let dev_remote = authority_admits(AuthorityArm::DevelopmentRule, named, false);
+    let dev_proved = authority_admits(AuthorityArm::DevelopmentRule, proved, true);
+    let p1 = is_proved_wire(PROOF_PROVED);
+    let p2 = is_proved_wire(PROOF_NAMED);
+    let p0 = is_proved_wire(0);
+    assert(cfg_proved && !cfg_named && chain_proved && !chain_named && dev_local && !dev_remote && !dev_proved);
+    assert(p1 && !p2 && !p0);
 }
 
 /// Depth 0 refuses further descent, and a positive depth strictly decreases.

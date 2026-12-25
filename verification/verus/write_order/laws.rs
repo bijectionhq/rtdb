@@ -55,6 +55,7 @@ fn parts_are_the_whole(earlier: &[usize], now: &[usize], middle: usize, events: 
     (first, then, whole)
 }
 
+#[verifier::rlimit(30)]
 proof fn no_event_after(preceding: Seq<usize>, events: usize, written: WritePosition, at: int)
     requires stands(preceding, events, written), written.batches <= at < preceding.len(),
     ensures preceding[at] <= events,

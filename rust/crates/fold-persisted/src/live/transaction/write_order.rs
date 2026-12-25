@@ -122,6 +122,7 @@ pub(crate) fn ends_in_batch(preceding: usize, events: usize) -> bool { preceding
 
 /// The pieces written after `written`, in order. `preceding` has for each batch how many events stood before it, and `events` is
 /// how many stand now. `None` where `written` is no earlier position of the two lists.
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(30))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> stands(preceding@, events, written),

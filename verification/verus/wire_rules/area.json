@@ -301,7 +301,7 @@
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "    while i < N {",
-          "replace": "    while i + 1 < N {"
+          "replace": "    while i < N.saturating_sub(1) {"
         }
       ],
       "expect": [

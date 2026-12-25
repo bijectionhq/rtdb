@@ -27,7 +27,8 @@ fn an_unsettled_prefix_never_dispatches_settled_maintenance(cut_active: bool, no
     let job = writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::JobRoot, false);
     let imm = writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::Immediate, false);
     assert(req is RefuseUnsettled && job is ReplyNone && imm is Dispatch);
-    assert(!writer_plan::allows_idle_cut(cut_active, nonzero_max_age, false));
+    let idle = writer_plan::allows_idle_cut(cut_active, nonzero_max_age, false);
+    assert(!idle);
 }
 
 /// A forced-stamped or round-needing write never uses an append witness, and skipping deadline
@@ -35,8 +36,10 @@ fn an_unsettled_prefix_never_dispatches_settled_maintenance(cut_active: bool, no
 fn a_forced_stamp_never_uses_append_witness(
     batchable: bool, open_time: bool, needs_round: bool, facts: writer_plan::PlainPutFacts,
 ) {
-    assert(!writer_plan::allows_append_witness(true, batchable, open_time, needs_round));
-    assert(!writer_plan::allows_append_witness(false, batchable, open_time, true));
+    let forced_w = writer_plan::allows_append_witness(true, batchable, open_time, needs_round);
+    let round_w = writer_plan::allows_append_witness(false, batchable, open_time, true);
+    assert(!forced_w);
+    assert(!round_w);
     let skips = writer_plan::skips_deadline_decode(facts);
     assert(skips ==> (facts.has_decision && facts.no_expiries && facts.no_head_removals
         && facts.no_reaction_edits && facts.no_retirement_section));
@@ -49,8 +52,10 @@ fn a_flush_without_live_work_is_never_due(
 ) {
     let live = flush_plan::has_live_work(true, true);
     assert(!live);
-    assert(!flush_plan::flush_due_now(live, is_park, policy_due, bytes_due, forced));
-    assert(!flush_plan::commit_cut_unmoved(false, basis_matches, erasure_current));
+    let due = flush_plan::flush_due_now(live, is_park, policy_due, bytes_due, forced);
+    let unmoved = flush_plan::commit_cut_unmoved(false, basis_matches, erasure_current);
+    assert(!due);
+    assert(!unmoved);
 }
 
 /// An unsettled head projects version zero, a fenced writer stops collection reporting,
@@ -58,9 +63,12 @@ fn a_flush_without_live_work_is_never_due(
 fn an_unsettled_head_projects_zero_and_fenced_collection_stops(
     head_version: u64, same_epoch: bool, head_matches: bool, same_segment: bool, matches_observed: bool,
 ) {
-    assert(flush_plan::projected_head_version(false, head_version) == 0);
-    assert(!flush_plan::collection_report_still_current(same_epoch, head_matches, true));
-    assert(!flush_plan::sweep_seat_valid(false, same_segment, matches_observed));
+    let projected = flush_plan::projected_head_version(false, head_version);
+    let current = flush_plan::collection_report_still_current(same_epoch, head_matches, true);
+    let seat = flush_plan::sweep_seat_valid(false, same_segment, matches_observed);
+    assert(projected == 0);
+    assert(!current);
+    assert(!seat);
 }
 
 /// A rewind record must be masked while a stamp record must be unmasked, a committed page
@@ -71,9 +79,12 @@ fn a_restore_record_and_floor_keep_their_bounds(
     same_segment: bool, same_lsn: bool,
     restored: u64, raised: u64,
 ) {
-    assert(!restore_plan::rewind_record_valid(false, same_through, same_root, same_previous));
-    assert(!restore_plan::stamp_record_valid(true, is_beacon, marker_matches));
-    assert(!restore_plan::committed_page_valid(same_segment, same_lsn, 0));
+    let rewind = restore_plan::rewind_record_valid(false, same_through, same_root, same_previous);
+    let stamp = restore_plan::stamp_record_valid(true, is_beacon, marker_matches);
+    let page = restore_plan::committed_page_valid(same_segment, same_lsn, 0);
+    assert(!rewind);
+    assert(!stamp);
+    assert(!page);
     let floor = restore_plan::unreadable_answer_floor(restored, raised);
     assert(floor >= restored && floor >= raised);
 }

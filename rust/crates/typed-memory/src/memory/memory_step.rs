@@ -306,7 +306,7 @@ pub(super) fn decide_change_visible(
 /// Origin classification for a put event inside commit `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        !has_erased_in_commit ==> out == PutOriginDecision::Written { masked: masks_image || any_before_erased },
+        !has_erased_in_commit ==> out == (PutOriginDecision::Written { masked: masks_image || any_before_erased }),
         has_erased_in_commit && (newest_version matches Some(v) && v < at) ==> out is Again,
         has_erased_in_commit && !(newest_version matches Some(v) && v < at) ==> out is Unstated,
 ))]

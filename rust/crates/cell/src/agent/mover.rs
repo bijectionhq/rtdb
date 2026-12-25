@@ -563,7 +563,7 @@ impl Mover {
             self.residency.park(db_id).await
         } else {
             // A database that this node does not hold is what a drain wants.
-            self.hand_over_to(db_id, &successors, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await.map(|HandedOver::Taken | HandedOver::NotHeld| ())
+            self.hand_over_to(db_id, &successors, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await.map(|handed| match handed { HandedOver::Taken | HandedOver::NotHeld => () })
         };
         let Err(error) = moved else { return false };
         if self.residency.key_seat(db_id).is_none() {

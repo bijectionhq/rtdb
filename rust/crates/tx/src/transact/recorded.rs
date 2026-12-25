@@ -393,9 +393,8 @@ pub(super) fn encode_record<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>, G: FnOnce(Vec
             charge(length as u64, remaining as u64) <= isize::MAX
             && #[trigger] writes_record(*fp, length, write_receipt, write_tail, receipt, tail)
         implies
-            receipt matches Some(r) && r.len() == length
-            && tail matches Some(t)
-            && bytes@ == record(*fp, r, t)
+            (receipt matches Some(r) && r.len() == length
+                && (tail matches Some(t) && bytes@ == record(*fp, r, t)))
         by {
             assert(call_ensures(write_receipt, (lead_bytes,), Some(after_receipt)));
             let r = receipt.unwrap();

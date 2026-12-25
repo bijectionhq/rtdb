@@ -122,7 +122,7 @@ pub(crate) fn is_nonzero(bytes: &[u8]) -> bool {
     ensures out == (tx > 0 && nonzero(enrollment@) && nonzero(firing@) && nonzero(effect@)),
 ))]
 pub(crate) fn valid_reaction_target(
-    tx: u64, enrollment: &[u8; 16], firing: &[u8; 16], effect: &[u8; 32],
+    tx: i64, enrollment: &[u8; 16], firing: &[u8; 16], effect: &[u8; 32],
 ) -> bool {
     tx > 0 && is_nonzero(enrollment) && is_nonzero(firing) && is_nonzero(effect)
 }

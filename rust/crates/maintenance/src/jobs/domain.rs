@@ -608,7 +608,7 @@ impl DomainJobs {
             let Some(entry) = head.snapshot().table_entry(table) else { continue };
             let indexed = !self.maintained(&head, &storage, table).await?.keys.is_empty();
             // The latest that any merge of the table takes.
-            let dropped_below = head.snapshot().meta().dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
+            let dropped_below = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
             for trie in head.snapshot().trie_entries(table)? {
                 let name = trie.data.name;
                 if !files.iter().any(|(_, _, _, file)| *file == name) { continue; }
@@ -617,7 +617,7 @@ impl DomainJobs {
                 ).await {
                     Ok(found) => found,
                     Err(error) => {
-                        tracing::warn!(database = %database, file = %name, code = %error.code.name, "A file that owes a removal could not be read");
+                        tracing::warn!(database = %database, file = ?name, code = %error.code.name, "A file that owes a removal could not be read");
                         continue;
                     }
                 };

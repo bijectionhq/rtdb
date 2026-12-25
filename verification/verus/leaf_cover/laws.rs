@@ -20,12 +20,12 @@ pub fn a_wider_ring_misses_no_leaf(cover: &[LeafRange], sought: &[LeafRange]) ->
     ring
 }
 
-// LAW READ-RING-2. What a read records as sought holds no leaf that no ring sought.
+// LAW READ-RING-2. What a read records as sought holds every leaf of its rings and no other.
 pub fn a_sought_leaf_was_in_a_ring(rings: &[LeafRange]) -> (sought: Vec<LeafRange>)
     requires crate::leaf_range::ascending(rings@),
     ensures
         disjoint(sought@),
-        forall|leaf: u64| leaf % 2 == 1 && #[trigger] within(sought@, leaf) ==> within(rings@, leaf),
+        forall|leaf: u64| leaf % 2 == 1 ==> #[trigger] within(sought@, leaf) == within(rings@, leaf),
 {
     joined(rings)
 }

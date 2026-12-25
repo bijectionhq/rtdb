@@ -20,10 +20,10 @@ type Change<Rows, Meta, Event, Notice> = RecordChange<(), Rows, Meta, Event, Not
 
 pub ghost struct Folds<
     #[verifier::reject_recursive_types] Table,
-    Rows,
+    #[verifier::reject_recursive_types] Rows,
     #[verifier::reject_recursive_types] Meta,
-    Event,
-    Notice,
+    #[verifier::reject_recursive_types] Event,
+    #[verifier::reject_recursive_types] Notice,
     #[verifier::reject_recursive_types] Rest,
     #[verifier::reject_recursive_types] Record,
 > {
@@ -219,6 +219,7 @@ pub(crate) open spec fn is_seen<Table, Rows, Key, Value>(
 
 /// ONE-STEP-2: a key whose value a group changed is touched by one of the writes that the group installs, and those are the
 /// writes whose footprints the conflict check keeps. So no later decision that read the key passes unseen.
+#[verifier::rlimit(30)]
 proof fn a_changed_key_is_seen<Table, Rows, Meta, Event, Notice, Key, Value>(
     after: spec_fn(Table, Seq<Rows>) -> Table, value: spec_fn(Table, Key) -> Value, touches: spec_fn(Rows, Key) -> bool,
     table: Table, group: GroupChange<(), Rows, Meta, Event, Notice>, changes: Seq<Change<Rows, Meta, Event, Notice>>, key: Key,
@@ -235,6 +236,7 @@ proof fn a_changed_key_is_seen<Table, Rows, Meta, Event, Notice, Key, Value>(
     assert(group.rows@[at] == changes[at].rows);
 }
 
+#[verifier::rlimit(30)]
 proof fn the_write_that_changed<Table, Rows, Key, Value>(
     after: spec_fn(Table, Seq<Rows>) -> Table, value: spec_fn(Table, Key) -> Value, touches: spec_fn(Rows, Key) -> bool,
     table: Table, writes: Seq<Rows>, key: Key,

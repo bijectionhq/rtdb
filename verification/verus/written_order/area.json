@@ -123,6 +123,11 @@
           "category": "postcondition not satisfied"
         },
         {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "a_key_is_kept_as_min_keeps_it",
+          "category": "assertion failed"
+        },
+        {
           "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
           "function": "compare_written",
           "category": "postcondition not satisfied"
@@ -147,7 +152,17 @@
         {
           "file": "verification/verus/written_order/laws.rs",
           "function": "a_written_tie_is_one_form",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "a_written_tie_is_one_form",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "a_key_is_kept_as_min_keeps_it",
+          "category": "assertion failed"
         },
         {
           "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
@@ -208,7 +223,12 @@
         {
           "file": "verification/verus/written_order/laws.rs",
           "function": "what_is_shown_depends_on_the_rows_alone",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "what_is_shown_depends_on_the_rows_alone",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -225,7 +245,7 @@
         {
           "file": "verification/verus/written_order/laws.rs",
           "function": "a_live_view_shows_what_a_query_does",
-          "category": "postcondition not satisfied"
+          "category": "precondition not satisfied"
         }
       ]
     },

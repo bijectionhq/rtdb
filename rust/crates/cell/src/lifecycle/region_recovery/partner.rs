@@ -350,14 +350,14 @@ impl PartnerRecovery {
             }),
             PartnerRequest::Bear(request) => {
                 // Before the source's image is opened: from then on the witness names the replacement.
-                if node.acts().is_spent(request.replacement.into()).await? {
+                if node.acts().is_spent(rtdb_store::register::Db(request.replacement)).await? {
                     return Err(spent_replacement(request.replacement));
                 }
                 self.bear(&request).await.map(PartnerAnswer::Born)
             }
-            PartnerRequest::IsSpent { replacement } => node.acts().is_spent(replacement.into()).await.map(PartnerAnswer::Spent),
+            PartnerRequest::IsSpent { replacement } => node.acts().is_spent(rtdb_store::register::Db(replacement)).await.map(PartnerAnswer::Spent),
             PartnerRequest::GiveUp(order) => {
-                let replacement = order.replacement.into();
+                let replacement = rtdb_store::register::Db(order.replacement);
                 if !node.acts().is_spent(replacement).await? {
                     return Err(out_of_scope("Only a replacement whose id is spent is given up"));
                 }

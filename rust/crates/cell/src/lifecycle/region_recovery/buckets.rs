@@ -183,7 +183,8 @@ impl BucketLedger {
     /// Ends every bucket of `live` that has expired. A bucket that fails keeps no other one from its end.
     async fn end_expired(&self, live: &[LiveBucket], now: OnlineBounds) -> Result<()> {
         self.tell_overdue(live, now);
-        stream::iter(live.iter().map(|bucket| self.end(bucket, now))).buffer_unordered(ENDS_AT_ONCE)
+        let futs: Vec<_> = live.iter().map(|bucket| self.end(bucket, now)).collect();
+        stream::iter(futs).buffer_unordered(ENDS_AT_ONCE)
             .collect::<Vec<Result<End>>>().await.into_iter().map(|ended| ended.map(drop)).collect()
     }
 

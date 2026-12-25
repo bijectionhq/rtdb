@@ -18,7 +18,9 @@ pub proof fn a_page_holds_what_is_read(steps: Seq<Step>, count: int)
         a_page_holds_what_is_read(steps, count - 1);
         let (before, last) = (kept_of(steps, count - 1), (count - 1) as usize);
         assert forall|at: int| 0 <= at < before.len() implies #[trigger] before[at] < last by {
-            assert(before.contains(before[at]));
+            let c = before[at];
+            assert(before.contains(c));
+            assert(steps[c as int] == steps[c as int]);
         }
         if !(steps[count - 1] is Skip) {
             let now = before.push(last);

@@ -1287,7 +1287,7 @@ fn require_every_row(metadata: &MetadataFile, trie: Option<&CatalogTrie>) -> Res
         leaves.push(columns.statistics()?.rows().map(count).transpose()?);
     }
     let recorded = trie.and_then(|trie| trie.metadata.as_ref()).and_then(|metadata| metadata.row_count).map(count).transpose()?;
-    if page_routes::leads_to_every_row(&leaves, recorded) { return Ok(()); }
+    if super::page_routes::leads_to_every_row(&leaves, recorded) { return Ok(()); }
     Err(rtdb_format::errors::CORRUPT_TRIE_METADATA.because("The page index of a trie does not lead to every row of its data file"))
 }
 
