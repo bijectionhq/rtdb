@@ -86,8 +86,12 @@ fn clear_copy(column: &dyn Array) -> Result<ArrayRef> {
 /// The rows in front of a slice are not looked at. Each writer cuts them off.
 pub fn holds_only_rows(column: &ArrayData) -> Result<bool> { holds_only(column, None) }
 
-/// [`holds_only_rows`] for each column of a page that was just decoded from a file. Such a page is no slice, and every
-/// writer cuts off what lies outside the rows, so nothing may lie there either.
+/// [`holds_only_rows`] for each column of a page straight from the decoder of an Arrow file. Nothing may lie outside the rows
+/// either, since every writer cuts it off, and the decoder hands out no slice: each buffer of a column is exactly the part of
+/// the file that its descriptor states, or what that part unpacks to, and each child has the rows that its node states.
+///
+/// A page that was sliced, joined or read by row since then would be refused although its file is clean, so a caller asks
+/// before anything else sees the page. Parquet stores no value of a null, and its pages and those of Flight are not asked here.
 pub fn page_holds_only_rows(page: &RecordBatch) -> Result<bool> {
     for column in page.columns() {
         let column = column.to_data();

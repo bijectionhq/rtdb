@@ -2,12 +2,15 @@
 
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray, StructArray, cast::AsArray, types::Float64Type};
+use arrow_array::{
+    Array, ArrayRef, BinaryArray, Float64Array, Int64Array, LargeStringArray, ListArray, RecordBatch, StringArray, StructArray,
+    cast::AsArray, types::Float64Type,
+};
 use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
-use arrow_ipc::writer::IpcWriteOptions;
+use arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
 use arrow_schema::{DataType, Field};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::{Column, ColumnBatch, FundedBatch};
+use rtdb_columnar::{Column, ColumnBatch, FundedBatch, page_holds_only_rows};
 use rtdb_format::{batch::funded_put_batch, batch_ipc::{FragmentBytes, encode_batch}, ipc::{self, RecordSpans}};
 use rtdb_value::{id::Iid, time::{EventHeader, EventOp, Interval}, timestamp::Timestamp};
 
@@ -93,4 +96,49 @@ fn pages_with_equal_rows_have_equal_bytes() {
     ]).unwrap();
     let write = |page: &RecordBatch| ipc::write_file(&hidden.schema(), std::slice::from_ref(page)).unwrap();
     assert_eq!(write(&hidden), write(&rows));
+}
+
+/// Five rows of each column whose buffers can reach past the rows of a slice, at the top, in a struct and in a list.
+fn long_page() -> RecordBatch {
+    let texts = || StringArray::from(vec![Some("in front"), Some("b"), None, Some("dd"), Some("behind")]);
+    let item = Arc::new(Field::new_list_field(DataType::Utf8, true));
+    let lists = |values: ArrayRef| ListArray::new(Arc::clone(&item), OffsetBuffer::new(vec![0, 1, 1, 3, 4, 5].into()), values, None);
+    let nested = StructArray::from(vec![
+        (Arc::new(Field::new("text", DataType::Utf8, true)), Arc::new(texts()) as ArrayRef),
+        (Arc::new(Field::new("list", DataType::List(Arc::clone(&item)), true)), Arc::new(lists(Arc::new(texts())))),
+    ]);
+    RecordBatch::try_from_iter_with_nullable([
+        ("text", Arc::new(texts()) as ArrayRef, true),
+        ("large", Arc::new(LargeStringArray::from(vec!["in front", "b", "", "dd", "behind"])), true),
+        ("bytes", Arc::new(BinaryArray::from_vec(vec![b"in front", b"b", b"", b"dd", b"behind"])), true),
+        ("list", Arc::new(lists(Arc::new(texts()))), true),
+        ("nested", Arc::new(nested), true),
+    ]).unwrap()
+}
+
+/// The judgement on reading takes a decoded page for no slice. Whatever part of a column is written, by this crate or by
+/// Arrow's own writer, packed or not, read whole or by column, the page that comes back is judged clear.
+#[test]
+fn a_page_decoded_from_a_slice_is_no_slice() {
+    let long = long_page();
+    for (start, rows) in [(0, 5), (1, 3), (2, 1), (4, 1), (0, 0), (3, 0), (5, 0)] {
+        let page = long.slice(start, rows);
+        if rows == 3 { assert!(!page_holds_only_rows(&page).unwrap(), "a slice keeps the texts beside its rows"); }
+        let mut files = vec![ipc::write_file(&page.schema(), std::slice::from_ref(&page)).unwrap()];
+        for packed in [None, Some(CompressionType::LZ4_FRAME), Some(CompressionType::ZSTD)] {
+            let options = IpcWriteOptions::default().try_with_compression(packed).unwrap();
+            let mut writer = FileWriter::try_new_with_options(Vec::new(), &page.schema(), options).unwrap();
+            writer.write(&page).unwrap();
+            writer.finish().unwrap();
+            files.push(writer.into_inner().unwrap());
+        }
+        for (writer, file) in files.into_iter().enumerate() {
+            for columns in [None, Some(vec![0]), Some(vec![3]), Some(vec![4])] {
+                let mut reader = ipc::ArrowFile::open(file.clone().into(), columns.clone()).unwrap();
+                let read = reader.read_page(0).unwrap();
+                assert_eq!(read, columns.as_ref().map_or_else(|| page.clone(), |columns| page.project(columns).unwrap()));
+                assert!(page_holds_only_rows(&read).unwrap(), "writer {writer}, rows {start} to {}, columns {columns:?}", start + rows);
+            }
+        }
+    }
 }
