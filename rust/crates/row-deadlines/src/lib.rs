@@ -212,10 +212,7 @@ pub fn folded_row_ranges(row: &FoldedRow) -> [(Vec<u8>, Vec<u8>); 2] {
 
 /// The folded-table key range holding every entry of `table`: its marker, and every row's marker and slots.
 pub fn folded_table_range(table: &TableRef) -> (Vec<u8>, Vec<u8>) {
-    let start = table_prefix(table);
-    let mut end = start.clone();
-    if let Some(terminator) = end.last_mut() { *terminator = 1; }
-    (start, end)
+    rtdb_value::index_key::prefix_range(table_prefix(table))
 }
 
 pub fn armed_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {

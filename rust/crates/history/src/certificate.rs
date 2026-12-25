@@ -268,15 +268,12 @@ impl SealedFrame {
 
     /// `birth` is this segment's database's, alone in the first batch of the segment. A created database continues nothing.
     fn require_birth_place(&self, birth: crate::lineage::Birth) -> Result<(), Invalid> {
-        if self.seal.last != self.genesis.base || self.seal.previous_last != self.genesis.predecessor_end() {
+        let created = matches!(birth, crate::lineage::Birth::Created { .. });
+        let first = matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty);
+        if !opens_its_log(self.seal.last.0, self.seal.previous_last.0, self.genesis.base.0, self.genesis.predecessor_end().0, created, first) {
             return Err(Invalid::Seal);
         }
         if birth.database().0 != self.genesis.db.db.0.to_be_bytes() { return Err(Invalid::Identity); }
-        if matches!(birth, crate::lineage::Birth::Created { .. })
-            && !matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-        {
-            return Err(Invalid::Seal);
-        }
         Ok(())
     }
 
@@ -467,6 +464,25 @@ pub fn verify_single_log_owner_cut(
     Ok(Verified { version: v, window: *window, owner_page })
 }
 
+/// Whether the frame of `version` at `at` can tell the time of a page through the version `through`, whose own frame is at
+/// `judge` and has no time. The incarnation of the log begins at `incarnation`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    // Only an older frame, and for a page of this incarnation only one of it: an earlier one can have been undone.
+    out == (version < through && (incarnation <= judge ==> incarnation <= at)),
+))]
+fn times_a_page(version: u64, at: u64, through: u64, judge: u64, incarnation: u64) -> bool {
+    version < through && (judge < incarnation || at >= incarnation)
+}
+
+/// Whether the batch that ends at `last` and follows `previous` is the first one of a log that begins at `base` after `end`.
+/// `created` says that the birth has no parent, and `first` that the log follows no other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (last == base && previous == end && (created ==> first)),
+))]
+fn opens_its_log(last: u64, previous: u64, base: u64, end: u64, created: bool, first: bool) -> bool {
+    last == base && previous == end && (!created || first)
+}
+
 
 fn verify_single_log_time_witness(
     frame: &SealedFrame, judge: &OpenedFrame, incarnation: HomeLsn, database: [u8; 16], through: u64,
@@ -483,7 +499,7 @@ fn verify_single_log_time_witness(
         (None, None) => Ok(None),
         (None, Some(SingleLogTimeWitness::OwnerFrame(owner))) => {
             let opened = owner.open()?;
-            if opened.version >= through || (judge.at >= incarnation.0 && opened.at < incarnation.0) {
+            if !times_a_page(opened.version, opened.at, through, judge.at, incarnation.0) {
                 return Err(Invalid::Feed);
             }
             let timed = open_single_log(owner, database, opened.version)?;

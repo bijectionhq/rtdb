@@ -203,3 +203,9 @@ pub(super) fn restored(slot: Option<Shown>, at: i64, fired: bool, cap: i64, now:
     }
     if at <= now || fired { Restored::Again } else { Restored::AsArmed }
 }
+
+/// Whether an arming stands above `floor`, by the version that wrote it. One whose version nobody states stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (written matches Some(at) ==> at > floor)))]
+pub(super) fn written_above(written: Option<u64>, floor: u64) -> bool {
+    match written { Some(at) => at > floor, None => true }
+}

@@ -11,6 +11,8 @@ mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 pub use role::valid_role;
@@ -19,7 +21,7 @@ use slot_step::{Asked, AtCut, Origin, Restored, Shown};
 
 use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};
 
-use rtdb_value::{codec::image, id::TableRef, index_key::ordered_instant, timestamp::Timestamp};
+use rtdb_value::{codec::image, id::TableRef, index_key::{ordered_bytes, ordered_instant}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use serde::{Deserialize, Serialize};
@@ -497,8 +499,8 @@ impl KeyNamespace {
 /// which event it fired, in an encoding whose byte order is that order. One table's key range is one contiguous
 /// range of fired keys ([`RowRange`]), so a reader of some rows' pending dues reads only their part of the index.
 ///
-/// Each component but the last is escaped (`0x00` becomes `0x00 0xFF`) and ends with `0x00 0x00`, so no component's
-/// encoding is a prefix of a greater one's.
+/// Each component but the last is in the ordered form of `rtdb_value::index_key`, so no component's encoding is a prefix of
+/// another one's.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FiredKey(Vec<u8>);
 
@@ -518,28 +520,15 @@ impl FiredKey {
     pub fn into_bytes(self) -> Vec<u8> { self.0 }
 }
 
-fn escape_into(key: &mut Vec<u8>, bytes: &[u8]) {
-    for &byte in bytes {
-        key.push(byte);
-        if byte == 0 { key.push(0xFF); }
-    }
-}
-
 pub fn table_prefix(table: &TableRef) -> Vec<u8> {
-    let mut key = KeyNamespace::Row.key();
-    for part in [table.schema.as_bytes(), table.table.as_bytes()] {
-        escape_into(&mut key, part);
-        key.extend_from_slice(&[0, 0]);
-    }
-    key
+    place_key::table_key(KeyNamespace::Row.byte(), table.schema.as_bytes(), table.table.as_bytes())
 }
 
-/// A row's place in every deadline index: its table's prefix, then its escaped row key and a terminator. One table's
+/// A row's place in every deadline index: its table's prefix, then its row key in ordered form. One table's
 /// rows are one contiguous range of these keys, and no row's prefix is a prefix of another row's.
 pub fn row_prefix(row: &RowAddress) -> Vec<u8> {
     let mut key = table_prefix(&row.table);
-    escape_into(&mut key, &row.row_key);
-    key.extend_from_slice(&[0, 0]);
+    ordered_bytes(&row.row_key, &mut key);
     key
 }
 
@@ -563,23 +552,7 @@ impl RowRange<'_> {
     /// every fired key, as its rows span every table.
     pub fn fired_keys(&self) -> Range<Vec<u8>> {
         let Some(table) = self.table else { return KeyNamespace::Row.key()..KeyNamespace::Row.end() };
-        let prefix = table_prefix(table);
-        let mut start = prefix.clone();
-        escape_into(&mut start, self.start);
-        let end = match self.end {
-            Some(end) => {
-                let mut bound = prefix;
-                escape_into(&mut bound, end);
-                bound
-            }
-            // Past every key of the table: its prefix ends `0x00 0x00`, and no key of it reaches `.. 0x00 0x01`.
-            None => {
-                let mut bound = prefix;
-                bound.pop();
-                bound.push(1);
-                bound
-            }
-        };
+        let (start, end) = place_key::keys_between(&table_prefix(table), self.start, self.end);
         start..end
     }
 }
@@ -640,7 +613,7 @@ mod tests {
             row_key: b"a\0b".to_vec(),
         };
         let event_id = Uuid::from_bytes([0x42; 16]);
-        let mut expected = b"\x01s\0\0t\0\0a\0\xffb\0\0\x80\0\0\0\0\0\0\x07".to_vec();
+        let mut expected = b"\x01s\0\x01t\0\x01a\0\xffb\0\x01\x80\0\0\0\0\0\0\x07".to_vec();
         expected.extend_from_slice(&[0x42; 16]);
         assert_eq!(FiredKey::new(&row, 7, event_id).as_bytes(), expected.as_slice());
     }

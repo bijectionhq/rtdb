@@ -3591,7 +3591,12 @@
         "rtdb_history::row_deadline::slot_step::restored": "rust/crates/history/src/row_deadline/slot_step.rs",
         "rtdb_history::merkle::opening::opens": "rust/crates/history/src/merkle/opening.rs",
         "rtdb_history::merkle::opening::rebuild": "rust/crates/history/src/merkle/opening.rs",
-        "rtdb_history::audit::placed::contains_at": "rust/crates/history/src/audit/placed.rs"
+        "rtdb_history::audit::placed::contains_at": "rust/crates/history/src/audit/placed.rs",
+        "rtdb_history::certificate::times_a_page": "rust/crates/history/src/certificate.rs",
+        "rtdb_history::certificate::opens_its_log": "rust/crates/history/src/certificate.rs",
+        "rtdb_history::row_deadline::place_key::table_key": "rust/crates/history/src/row_deadline/place_key.rs",
+        "rtdb_history::row_deadline::place_key::keys_between": "rust/crates/history/src/row_deadline/place_key.rs",
+        "rtdb_history::row_deadline::slot_step::written_above": "rust/crates/history/src/row_deadline/slot_step.rs"
       },
       "areas_only": [
         "rust/crates/history/src/frame_header/opening.rs",
@@ -4409,6 +4414,48 @@
           "file": "rust/crates/history/src/audit/placed.rs",
           "find": "    while at < needle.len() {",
           "replace": "    while at < needle.len() / 2 {"
+        },
+        "a_page_takes_its_time_from_an_undone_incarnation": {
+          "function": "rtdb_history::certificate::times_a_page",
+          "file": "rust/crates/history/src/certificate.rs",
+          "find": "version < through && (judge < incarnation || at >= incarnation)\n",
+          "replace": "{ let _ = (at, judge, incarnation); version < through }\n"
+        },
+        "a_page_takes_its_time_from_a_newer_frame": {
+          "function": "rtdb_history::certificate::times_a_page",
+          "file": "rust/crates/history/src/certificate.rs",
+          "find": "    version < through && (judge",
+          "replace": "    (judge"
+        },
+        "a_created_database_continues_another_log": {
+          "function": "rtdb_history::certificate::opens_its_log",
+          "file": "rust/crates/history/src/certificate.rs",
+          "find": "previous == end && (!created || first)\n",
+          "replace": "previous == end && (created || first)\n"
+        },
+        "two_tables_share_a_run_of_keys": {
+          "function": "rtdb_history::row_deadline::place_key::table_key",
+          "file": "rust/crates/history/src/row_deadline/place_key.rs",
+          "find": "    ordered_bytes(schema, &mut key);\n",
+          "replace": "    key.extend_from_slice(schema);\n"
+        },
+        "a_run_of_rows_begins_at_its_end": {
+          "function": "rtdb_history::row_deadline::place_key::keys_between",
+          "file": "rust/crates/history/src/row_deadline/place_key.rs",
+          "find": "ordered_bytes(start, &mut low);",
+          "replace": "ordered_bytes(match end { Some(end) => end, None => start }, &mut low);"
+        },
+        "a_run_without_an_end_ends_at_once": {
+          "function": "rtdb_history::row_deadline::place_key::keys_between",
+          "file": "rust/crates/history/src/row_deadline/place_key.rs",
+          "find": "        None => successor(table),",
+          "replace": "        None => { let mut held = Vec::with_capacity(0); held.extend_from_slice(table); held }"
+        },
+        "an_arming_at_the_floor_is_brought_back": {
+          "function": "rtdb_history::row_deadline::slot_step::written_above",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "Some(at) => at > floor,",
+          "replace": "Some(at) => at >= floor,"
         }
       }
     },
