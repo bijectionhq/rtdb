@@ -15393,3 +15393,26 @@ verification/verus/query_names/area.json	-	verus	keep	r-w4-query	QUERY-NAMES-1: 
 verification/verus/query_names/area.json	query_names	verus	keep	r-w4-query	QUERY-NAMES-1: a request reads only columns that the definition holds and only as their values can be used, and the values of a total name one of its groups	design	active
 verification/verus/query_names/proof.rs	-	verus	keep	r-w4-query	QUERY-NAMES-1: a request reads only columns that the definition holds and only as their values can be used, and the values of a total name one of its groups	design	active
 verification/verus/query_names/proof.rs	query_names	verus	keep	r-w4-query	QUERY-NAMES-1: a request reads only columns that the definition holds and only as their values can be used, and the values of a total name one of its groups	design	active
+verification/verus/key_needs/area.json	-	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+verification/verus/key_needs/area.json	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+verification/verus/key_needs/laws.rs	-	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+verification/verus/key_needs/laws.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+verification/verus/key_needs/proof.rs	-	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+verification/verus/key_needs/proof.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/reclaim/src/kernel_step.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/reclaim/src/unneeded.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/reclaim/src/condemned.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/reclaim/src/ring_end.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/reclaim/src/family_end.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/log/src/database_scope/key_step.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/log/src/database_scope/older_keys.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/blob/src/key/path.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/blob/src/key/space.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/blob/src/object/gathering.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/value/src/timestamp.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/value/src/coord/line.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/value/src/coord/cut.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/reclaim/src/removal.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/reclaim/src/disposal.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/erasure/src/passes/collection.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/log/src/database_scope.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active

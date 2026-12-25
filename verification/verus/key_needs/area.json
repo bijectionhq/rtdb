@@ -1,0 +1,196 @@
+{
+  "summary": "A key is destroyed only if no root, fork, hold, reader's lease or pending erase needs what it opens. One law runs the shipped decision for an entry of a keyring, a whole keyring, a database's series, a family's key and a log segment's key, and each of the five answers is found, absent, not known, or not asked for a named reason (KEY-NEEDS-1). A question stays unasked only for a lease on an ended database, the family of a spent founder and an object that was given up before (KEY-NEEDS-2). Read, not proved: that the facts each driver passes are true, that a hold, a pin and a lease each keep a root in the walked set, that a disposed founder has no other member, and the key deletion that Logkeeper admits for an ended log. No request is about a pool key, because nothing in RTDB destroys one.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim/src/removal.rs",
+    "rust/crates/reclaim/src/disposal.rs",
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "required_functions": {
+    "proof::laws::judge_all": "verification/verus/key_needs/laws.rs",
+    "proof::laws::among": "verification/verus/key_needs/laws.rs",
+    "proof::laws::a_key_goes_only_when_nobody_needs_it": "verification/verus/key_needs/laws.rs",
+    "proof::laws::an_unasked_question_has_its_reason": "verification/verus/key_needs/laws.rs"
+  },
+  "controls": {
+    "a_claimed_object_loses_its_entry": {
+      "defect": "The entry of an object goes while an erase or an upload has a claim on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "None => if live_claim || unrooted_tail { Removal::KeepLiveClaim }",
+          "replace": "None => if unrooted_tail { Removal::KeepLiveClaim }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "a_key_goes_only_when_nobody_needs_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_coverage_counts_as_no_reader": {
+      "defect": "The entry of an object goes where nobody knows whether the roots cover it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !coverage_known {\n        Removal::KeepUnknownCoverage\n    } else if unsettled {",
+          "replace": "    if false {\n        Removal::KeepUnknownCoverage\n    } else if unsettled {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "a_key_goes_only_when_nobody_needs_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_does_not_keep_the_series": {
+      "defect": "The keys of a database go while a fork still reads its history.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    &&& !facts.lineage_holds\n    &&& facts.inventory_empty\n",
+          "replace": "    &&& facts.inventory_empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "a_key_goes_only_when_nobody_needs_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_instance_does_not_keep_the_series": {
+      "defect": "The keys of a database go while a hold that it issued stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "} else if facts.issued_instance {\n            Disposal::AwaitHoldInstance",
+          "replace": "} else if false {\n            Disposal::AwaitHoldInstance"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "a_key_goes_only_when_nobody_needs_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_member_does_not_keep_the_family": {
+      "defect": "The key of a family goes while another member lives.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "                else if others { Some(FamilyKept::Members) }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "a_key_goes_only_when_nobody_needs_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_needed_name_ends_the_keyring": {
+      "defect": "A keyring goes while somebody needs an object that the store lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "{ name is Missing || name is GivenUp }",
+          "replace": "{ name is Missing || name is GivenUp || name is Needed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "judge_all",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unaccounted_segment_loses_its_key": {
+      "defect": "The key of a segment goes while a fork, a reader or an erase may still have to read its records.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "        && barrier.end <= limit && covered && accounted),\n",
+          "replace": "        && barrier.end <= limit && covered),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "a_key_goes_only_when_nobody_needs_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_segment_loses_its_key": {
+      "defect": "The key of a segment goes though a hold names it.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "find": "            if among(&kept, id) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "a_key_goes_only_when_nobody_needs_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_in_the_list_is_not_found": {
+      "defect": "A search passes over an id that it met.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "find": "            return true;\n        }\n        at += 1;",
+          "replace": "            return false;\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "among",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_question_stays_unasked_in_silence": {
+      "defect": "The removal of an object counts the leases as not asked.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "find": "    Needs { root: answer, fork: answer, hold: answer, lease: answer, erase: Answer::Of(erase) }",
+          "replace": "    Needs { root: answer, fork: answer, hold: answer, lease: Answer::NotAsked(Why::DatabaseEnded), erase: Answer::Of(erase) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_needs/laws.rs",
+          "function": "an_unasked_question_has_its_reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
