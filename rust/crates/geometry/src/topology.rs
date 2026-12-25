@@ -623,10 +623,11 @@ pub(crate) fn polygon_defect(
         .enumerate()
         .map(|(index, ring)| region_left(ring, geographic, index > 0))
         .collect();
-    let boxes: Vec<[f64; 4]> = rings
+    // A ring at one side of the antimeridian can touch one at the other side.
+    let boxes: Vec<Vec<[f64; 4]>> = rings
         .iter()
         .zip(&sides)
-        .map(|(ring, left)| ring.bounds(*left))
+        .map(|(ring, left)| arcs::turns(geographic, ring.bounds(*left)))
         .collect();
     let first = |ring: &Ring| ring.vertices()[0];
     for i in 1..rings.len() {
@@ -639,7 +640,7 @@ pub(crate) fn polygon_defect(
         }
         for j in 1..i {
             work.charge(1)?;
-            if crate::boxes_meet(&boxes[i], &boxes[j])
+            if boxes[i].iter().any(|image| crate::boxes_meet(image, &boxes[j][0]))
                 && ({
                     work.charge(rings[i].vertices().len() + rings[j].vertices().len())?;
                     meeting.contains(&(j, i))
