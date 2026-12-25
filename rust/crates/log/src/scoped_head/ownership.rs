@@ -21,6 +21,32 @@ pub(super) fn held_back(marked: bool, ending: bool, recovers: bool) -> bool {
     marked && !ending && !recovers
 }
 
+/// What a seal still has to pass before it may replace a head.
+pub(super) enum Leave {
+    /// It consumes the Move or the Resume that this head selects. The head has one control slot, so it carries no mark.
+    Consumes,
+    /// It resolves a mark, so none holds it back.
+    Resolves,
+    /// It is an ordinary seal and asks for the mark.
+    Asks,
+    /// It says that it consumes a control, and the head selects none.
+    Refused,
+}
+
+/// `controlled` says that the seal consumes a control, and `selects` that the head selects a Move or a Resume.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Consumes <==> controlled && selects,
+        out is Refused <==> controlled && !selects,
+        out is Resolves <==> !controlled && (ending || recovers),
+))]
+pub(super) fn leave(controlled: bool, selects: bool, ending: bool, recovers: bool) -> Leave {
+    if controlled {
+        return if selects { Leave::Consumes } else { Leave::Refused };
+    }
+    if ending || recovers { Leave::Resolves } else { Leave::Asks }
+}
+
 /// The writer epoch that a seal records, or no epoch where the register refuses it. `rolls` is `None` for a seal that opens
 /// a tenure, and otherwise says whether the head it replaces is the Hot head of the same writer on the segment that the roll
 /// names. A roll keeps the epoch `held` by that head. Any other seal records `opened`: the version that it writes, or the

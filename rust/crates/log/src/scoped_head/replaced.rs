@@ -11,6 +11,7 @@ use logkeeper_contract::{Head, SealEnvelope};
 use logkeeper_proto::put_if_exact;
 
 use super::installed_keepers::KeepersOnRecord;
+use super::ownership::Leave;
 use super::{
     HeadRecord, HeadView, RestoreTurn, ScopedHeadRegisters, annex_step, decode, malformed, open_segments, ownership,
     quarantine_register_refusal, restore, revision, revision_exhausted, visible,
@@ -132,18 +133,19 @@ impl ScopedHeadRegisters {
             Some(pending) => pending.base(&current.db).ok_or_else(malformed)?.0,
             None => current,
         };
-        if controlled {
-            let selected = HeadAnnex::decode(&judged.annex).ok_or_else(malformed)?.control_digest;
-            if !selected.is_some_and(|control| matches!(control.kind, ControlKind::Move | ControlKind::Resume)) {
-                return Err(malformed());
-            }
-            return Ok(Replaced(Over::Judged(object)));
-        }
-        let annex = self.require_unfenced_write(&judged).await?;
-        // A resolution passes whatever the mark says, so it spends no read on it.
+        let selected = HeadAnnex::decode(&judged.annex).ok_or_else(malformed)?.control_digest;
+        let selects = selected.is_some_and(|control| matches!(control.kind, ControlKind::Move | ControlKind::Resume));
         let ending = matches!(&next.head, Head::End { .. });
         let recovers = envelope.recovery().is_some();
-        let marked = !ending && !recovers && self.marked(&judged.db, annex).await?;
+        // A resolution passes whatever the mark says, so it spends no read on it.
+        let asks = match ownership::leave(controlled, selects, ending, recovers) {
+            Leave::Refused => return Err(malformed()),
+            Leave::Consumes => return Ok(Replaced(Over::Judged(object))),
+            Leave::Resolves => false,
+            Leave::Asks => true,
+        };
+        let annex = self.require_unfenced_write(&judged).await?;
+        let marked = asks && self.marked(&judged.db, annex).await?;
         if ownership::held_back(marked, ending, recovers) {
             return Err(quarantine_register_refusal());
         }

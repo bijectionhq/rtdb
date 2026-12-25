@@ -11353,3 +11353,11 @@ verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets th
 verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/log/src/node_heads/reach.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+rust/crates/log/src/node_heads.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+verification/verus/node_reach/area.json	-	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+verification/verus/node_reach/area.json	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+verification/verus/node_reach/laws.rs	-	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+verification/verus/node_reach/laws.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+verification/verus/node_reach/proof.rs	-	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+verification/verus/node_reach/proof.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active

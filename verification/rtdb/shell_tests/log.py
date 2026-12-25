@@ -12,11 +12,11 @@ from shell_tests.base import ShellCase
 class LogShellTests(ShellCase):
     def test_a_nodes_handle_reaches_only_its_own_logs(self):
         for law, original, replacement in (
-            ("a node's handle reaches only the two logs of that node", "self.require_own(db)?;", ""),
-            ("a node's handle reaches only the two logs of that node", "self.require_own(envelope.db())?;", ""),
+            ("a node's handle reaches only the two logs of that node", "self.require(db, Act::Birth)?;", ""),
+            ("a node's handle reaches only the two logs of that node", "self.require(envelope.db(), act)?;", ""),
             ("a node's handle reaches only the two logs of that node",
-             "if *db == self.served || *db == self.probe { Ok(()) }", "if db.cell == self.served.cell { Ok(()) }"),
-            ("a running node's log is only rolled", "if !matches!(envelope.next(), Next::Hot { .. }) {", "if false {"),
+             "*db == self.served || *db == self.probe,", "db.cell == self.served.cell,"),
+            ("a running node's log is only rolled", "{ Act::Roll } else { Act::Close }", "{ Act::Roll } else { Act::Roll }"),
             ("no log is born before the row of its node",
              "return Err(WriteError::Definite(Refusal::Unreachable));\n            }", "}"),
         ):

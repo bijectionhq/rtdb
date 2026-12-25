@@ -15,6 +15,10 @@ use rtdb_value::error::Result;
 
 use crate::{probe::node_probe_log, served::node_served_log};
 
+mod reach;
+
+use reach::{Act, Reach};
+
 /// Writes the row of this node. A repeat finds it and changes nothing.
 pub trait OwnLogsRow: Send + Sync {
     fn write(&self) -> BoxFuture<'_, Result<()>>;
@@ -53,19 +57,19 @@ impl NodeHeads {
 
     pub(crate) fn probe(&self) -> &DbRef { &self.probe }
 
-    fn require_own(&self, db: &DbRef) -> std::result::Result<(), Refusal> {
-        if *db == self.served || *db == self.probe { Ok(()) } else { Err(Refusal::NotInScope) }
-    }
-
-    fn require_ended(&self) -> std::result::Result<(), Refusal> {
-        if matches!(self.life, Life::Ended) { Ok(()) } else { Err(Refusal::InvalidBasis) }
+    fn require(&self, db: &DbRef, act: Act) -> std::result::Result<(), Refusal> {
+        match reach::reach(*db == self.served || *db == self.probe, matches!(self.life, Life::Ended), act) {
+            Reach::Allowed => Ok(()),
+            Reach::OtherLog => Err(Refusal::NotInScope),
+            Reach::WrongLife => Err(Refusal::InvalidBasis),
+        }
     }
 }
 
 impl Heads for NodeHeads {
     fn birth<'a>(&'a self, db: &'a DbRef, birth: Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
         Box::pin(async move {
-            self.require_own(db)?;
+            self.require(db, Act::Birth)?;
             let Life::Runs(row) = &self.life else { return Err(Refusal::InvalidBasis.into()) };
             if let Err(error) = row.write().await {
                 tracing::warn!(code = %error.code.name, "The row of this node's own logs could not be written, so none is born");
@@ -78,16 +82,15 @@ impl Heads for NodeHeads {
 
     fn retire_unborn(&self, order: RetireUnborn) -> BoxFuture<'_, WriteResult<RetireUnbornOutcome>> {
         Box::pin(async move {
-            self.require_own(&order.child)?;
-            self.require_ended()?;
+            self.require(&order.child, Act::RetireUnborn)?;
             self.heads.retire_unborn(order).await
         })
     }
 
     fn seal(&self, envelope: SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
         Box::pin(async move {
-            self.require_own(envelope.db())?;
-            if !matches!(envelope.next(), Next::Hot { .. }) { self.require_ended()?; }
+            let act = if matches!(envelope.next(), Next::Hot { .. }) { Act::Roll } else { Act::Close };
+            self.require(envelope.db(), act)?;
             self.heads.seal(envelope).await
         })
     }

@@ -93,7 +93,8 @@
     "proof::laws::evidence_of_another_epoch_serves_nobody": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_quarantined_head_admits_only_its_resolution": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_later_epoch_names_no_earlier_tenure": "verification/verus/seat_ownership/laws.rs",
-    "proof::laws::a_segment_the_seat_never_opened_names_it_nowhere": "verification/verus/seat_ownership/laws.rs"
+    "proof::laws::a_segment_the_seat_never_opened_names_it_nowhere": "verification/verus/seat_ownership/laws.rs",
+    "proof::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs"
   },
   "controls": {
     "a_tenure_forgets_its_epoch": {
@@ -964,6 +965,40 @@
         {
           "file": "rust/crates/log/src/scoped_head/ownership.rs",
           "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_consumes_what_no_head_selects": {
+      "defect": "A seal that says it consumes a control passes the mark of a head that selects none.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "if selects { Leave::Consumes } else { Leave::Refused }",
+          "replace": "Leave::Consumes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordinary_seal_skips_the_mark": {
+      "defect": "An ordinary seal does not ask for the mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "{ Leave::Resolves } else { Leave::Asks }",
+          "replace": "{ Leave::Resolves } else { Leave::Resolves }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "leave",
           "category": "postcondition not satisfied"
         }
       ]

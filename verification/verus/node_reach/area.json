@@ -1,0 +1,105 @@
+{
+  "summary": "What the handle of a node's own logs may do. It reaches the two logs of that node only. A running node bears and rolls them, and nothing else closes them. Once the node has ended they may be closed and no birth passes (reach). So one handle never both bears and closes a log (no_handle_bears_and_closes).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/node_heads.rs"
+  ],
+  "required_functions": {
+    "proof::reach::reach": "rust/crates/log/src/node_heads/reach.rs",
+    "proof::laws::passes": "verification/verus/node_reach/laws.rs",
+    "proof::laws::no_handle_bears_and_closes": "verification/verus/node_reach/laws.rs"
+  },
+  "controls": {
+    "a_running_log_is_closed": {
+      "defect": "A running node closes its own log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "find": "        Act::RetireUnborn | Act::Close => ended,\n    };",
+          "replace": "        Act::RetireUnborn => ended,\n        Act::Close => true,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_log_is_reached": {
+      "defect": "The handle reaches the log of another node.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "find": "if !own { return Reach::OtherLog; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_node_bears_a_log": {
+      "defect": "A log is born after its node ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "find": "        Act::Birth => !ended,\n        Act::Roll => true,\n        Act::RetireUnborn | Act::Close => ended,\n    };",
+          "replace": "        Act::Birth | Act::Roll => true,\n        Act::RetireUnborn | Act::Close => ended,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_log_passes": {
+      "defect": "A log of another node counts as reached.",
+      "mutate": [
+        {
+          "file": "verification/verus/node_reach/laws.rs",
+          "find": "matches!(reach(own, ended, act), Reach::Allowed)",
+          "replace": "matches!(reach(own, ended, act), Reach::Allowed | Reach::OtherLog)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/node_reach/laws.rs",
+          "function": "passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_roll_counts_as_a_close": {
+      "defect": "The act that closes is judged as a roll.",
+      "mutate": [
+        {
+          "file": "verification/verus/node_reach/laws.rs",
+          "find": "passes(own.0, ended, Act::Close)",
+          "replace": "passes(own.0, ended, Act::Roll)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/node_reach/laws.rs",
+          "function": "no_handle_bears_and_closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
