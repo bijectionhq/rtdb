@@ -12714,3 +12714,15 @@ verification/verus/balance_rest/laws.rs	-	verus	keep	r-w1-core	A balance move th
 verification/verus/balance_rest/laws.rs	balance_rest	verus	keep	r-w1-core	A balance move that its source took back is not ordered again at once, and its wait grows to an hour while it goes on failing (balance_rest)	design	active
 verification/verus/balance_rest/proof.rs	-	verus	keep	r-w1-core	A balance move that its source took back is not ordered again at once, and its wait grows to an hour while it goes on failing (balance_rest)	design	active
 verification/verus/balance_rest/proof.rs	balance_rest	verus	keep	r-w1-core	A balance move that its source took back is not ordered again at once, and its wait grows to an hour while it goes on failing (balance_rest)	design	active
+rust/crates/value/src/limbs.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/value/src/tens.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/lang/src/decimal_shape.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/lang/src/wide.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/lang/src/decimal_row.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/lang/src/value_ops.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+verification/verus/decimal_row/area.json	-	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+verification/verus/decimal_row/area.json	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+verification/verus/decimal_row/laws.rs	-	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+verification/verus/decimal_row/laws.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+verification/verus/decimal_row/proof.rs	-	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active
+verification/verus/decimal_row/proof.rs	decimal_row	verus	keep	r-w4-query	The four operators over decimals are exact, rounded once and never cut (decimal_row)	design	active

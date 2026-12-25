@@ -977,6 +977,7 @@ The table says what is registered. A run record says what passed.
 | [`decimal_coefficient`](../verus/decimal_coefficient/area.json) | 9 | 9 | `rust/crates/value/src/order/coefficient.rs` |
 | [`decimal_join`](../verus/decimal_join/area.json) | 2 | 3 | `rust/crates/value/src/logical/decimal_join.rs` |
 | [`decimal_order`](../verus/decimal_order/area.json) | 27 | 9 | `rust/crates/value/src/decimal_order.rs` |
+| [`decimal_row`](../verus/decimal_row/area.json) | 24 | 26 | `rust/crates/lang/src/decimal_row.rs`, `rust/crates/lang/src/wide.rs` |
 | [`decimal_shape`](../verus/decimal_shape/area.json) | 2 | 8 | `rust/crates/lang/src/decimal_shape.rs` |
 | [`decimal_sum`](../verus/decimal_sum/area.json) | 26 | 13 | `rust/crates/typed/src/maintained/decimal_sum.rs` |
 | [`decimal_total`](../verus/decimal_total/area.json) | 12 | 8 | `rust/crates/value/src/exact_sum/coefficients.rs`, `rust/crates/value/src/exact_sum/state.rs` |

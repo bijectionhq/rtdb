@@ -9601,3 +9601,6 @@ Owed: `verus` for the areas `scalar_table` with 26 controls and `column_page` wi
   `rtdb-format` did not build since the merge bf6c51aada: `timeseries/column_values.rs` named `crate::field`, which is `rtdb_value::field`. That is repaired.
   Owes the areas `primary_walk` (3 functions and 5 controls more) and `column_values`, the whole-crate run of `rtdb-fold-persisted`, the builds and tests of `rtdb-format` and `rtdb-fold-persisted` (`read_set`), and the shell gate `primary-row-page` with its planted errors.
   Open: that `nominee_of_row` names each other row of its page, and that `hidden_on_page` leaves out only rows that show nothing, are read and not proved.
+- **`+ - * / %` over decimals have a contract down to the limbs (lang, 2026-12-25, by reading).** `decimal_row` and `wide` hold the kind of the fault, the exact sum, product and rest, the rounding of a quotient, and the refusal by precision and width. The library divides, and its answer is tested before it is used.
+  Owes the new area `decimal_row` (24 functions, 26 controls), the tests of `rtdb-lang`, `rtdb-sql` (`decimal_casts`) and `rtdb-query-operators`, and the regeneration of `tools/crate-graph/persisted-names.json` for the code `rtdb.lang/decimal-division`.
+  Open: the bytes of a decimal as limbs and back (`limbs`, `decimal_of`), and the casts to DECIMAL, which go through `bigdecimal`.

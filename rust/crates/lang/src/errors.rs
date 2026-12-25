@@ -73,6 +73,8 @@ pub const DECIMAL_PRECISION_UNSUPPORTED: Code = Code::new(
     "rtdb.lang/decimal-precision-unsupported",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+/// The library that divides gave a quotient and a rest that are not those of the division.
+pub const DECIMAL_DIVISION: Code = Code::new("rtdb.lang/decimal-division", Kind::Fault(FaultKind::Internal));
 pub const DIVISION_BY_ZERO: Code = Code::new(
     "rtdb.lang/division-by-zero",
     Kind::Incorrect(IncorrectKind::Invalid),

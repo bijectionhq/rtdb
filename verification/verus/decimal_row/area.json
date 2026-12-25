@@ -1,0 +1,479 @@
+{
+  "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). Not read: the bytes of a decimal as limbs and back (limbs, decimal_of in value_ops.rs).",
+  "caller_sources": [
+    "rust/crates/lang/src/value_ops.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::wide::of": "rust/crates/lang/src/wide.rs",
+    "proof::wide::times_plus": "rust/crates/lang/src/wide.rs",
+    "proof::wide::sum": "rust/crates/lang/src/wide.rs",
+    "proof::wide::difference": "rust/crates/lang/src/wide.rs",
+    "proof::wide::at_least": "rust/crates/lang/src/wide.rs",
+    "proof::wide::product": "rust/crates/lang/src/wide.rs",
+    "proof::wide::ten_to": "rust/crates/lang/src/wide.rs",
+    "proof::wide::raised": "rust/crates/lang/src/wide.rs",
+    "proof::wide::divides": "rust/crates/lang/src/wide.rs",
+    "proof::decimal_row::read": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::turn": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::half_of": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::settled": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::added": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::total_of": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::product_of": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::parts": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::quotient_parts": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::remainder_parts": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::quotient_of": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::remainder_of": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::sign_changed": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::at_more_places": "rust/crates/lang/src/decimal_row.rs",
+    "proof::laws::the_scale_of_the_table_fits": "verification/verus/decimal_row/laws.rs"
+  },
+  "controls": {
+    "a_lost_carry": {
+      "defect": "A product past 640 bits is cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "            assert(carry * place(10) >= place(10)) by (nonlinear_arith) requires carry >= 1, place(10) > 0;\n        }\n    }\n    if carry == 0 { Some(out) } else { None }",
+          "replace": "            assert(carry * place(10) >= place(10)) by (nonlinear_arith) requires carry >= 1, place(10) > 0;\n        }\n    }\n    Some(out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "times_plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_carry_of_a_sum": {
+      "defect": "A sum past 640 bits is cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "        assert(carry == 1 ==> carry * place(10) == place(10)) by (nonlinear_arith);\n    }\n    if carry == 0 { Some(out) } else { None }",
+          "replace": "        assert(carry == 1 ==> carry * place(10) == place(10)) by (nonlinear_arith);\n    }\n    Some(out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_borrow_is_kept": {
+      "defect": "A limb borrows where it need not.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "borrow = 1 - kept;",
+          "replace": "borrow = kept;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "difference",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_smaller_number_is_at_least_the_larger": {
+      "defect": "The order of two numbers is turned round.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "return left[i] > right[i];",
+          "replace": "return left[i] < right[i];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "at_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_product_moves_half_a_limb": {
+      "defect": "A limb of a product is moved by 32 places of 64.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "match times_plus(&half, 0x1_0000_0000, 0)",
+          "replace": "match times_plus(&half, 1, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "product",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_power_of_ten_is_one_place_short": {
+      "defect": "Eighteen places move by seventeen.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "    while i < n {",
+          "replace": "    while i + 1 < n {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "ten_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raised_number_stays": {
+      "defect": "One more place leaves the number as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "if by <= 0 || zero { return Some(out); }",
+          "replace": "if by <= 1 || zero { return Some(out); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_long_rest_is_taken": {
+      "defect": "A rest as long as the divisor passes for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "    if at_least(rest, divisor) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "divides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_coefficient_is_read_without_its_sign": {
+      "defect": "The coefficient -1 is read as a very large number.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "if limbs[3] < 0x8000_0000_0000_0000 { return",
+          "replace": "if limbs[3] <= u64::MAX { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_to_the_192nd": {
+      "defect": "The turn of two's complement is a limb too low.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "[0, 0, 0, 0, 1, 0,",
+          "replace": "[0, 0, 0, 1, 0, 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "turn",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_width_of_128_is_read_as_64": {
+      "defect": "A type of 128 bits holds what 64 bits hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "[0, top, 0, 0, 0,",
+          "replace": "[top, 0, 0, 0, 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "half_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_digit_too_many": {
+      "defect": "A result with more digits than the precision is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "Some(limit) => if at_least(size, &limit) { return None; },",
+          "replace": "Some(_) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_longer_number_loses_its_sign": {
+      "defect": "3 + -5 is 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "Signed { negative: right.negative, size: difference(&right.size, &left.size) }",
+          "replace": "Signed { negative: left.negative, size: difference(&right.size, &left.size) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_difference_is_a_sum": {
+      "defect": "a - b is computed as a + b.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "negative: other.negative != subtract,",
+          "replace": "negative: other.negative,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "total_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_product_of_two_negatives_is_negative": {
+      "defect": "-2 * -3 is -6.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "    let (one, other) = (read(left.limbs), read(right.limbs));\n    let negative = one.negative != other.negative;",
+          "replace": "    let (one, other) = (read(left.limbs), read(right.limbs));\n    let negative = one.negative || other.negative;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "product_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_divisor_is_not_moved": {
+      "defect": "The divisor keeps its own scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "match (raised(left, left_by), raised(right, right_by)) {",
+          "replace": "match (raised(left, left_by), raised(right, 0)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quotient_moves_the_wrong_way": {
+      "defect": "The scale of the divisor is taken off and not added.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "parts(&one.size, by, &other.size, -by)",
+          "replace": "parts(&one.size, -by, &other.size, by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "quotient_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rest_at_two_scales": {
+      "defect": "The dividend of % is not brought to the common scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "parts(&one.size, scale - left.scale as i64, &other.size",
+          "replace": "parts(&one.size, 0, &other.size"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "remainder_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quotient_is_cut": {
+      "defect": "2 / 3 is 0.666666 and not 0.666667.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "if !rounds_up {",
+          "replace": "if !rounds_up || at_least(rest, &of(1)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "quotient_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_half_goes_to_zero": {
+      "defect": "A quotient halfway between two numbers takes the one next to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "Some(twice) => at_least(&twice, &divisor), None => true",
+          "replace": "Some(twice) => !at_least(&divisor, &twice), None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "quotient_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_wrong_quotient_is_taken": {
+      "defect": "The quotient is used without a test.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "            if !divides(&dividend, &divisor, quotient, rest) { return Err(DecimalFault::NoDivision); }\n            let rounds_up",
+          "replace": "            let rounds_up"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "quotient_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_rest_has_the_sign_of_the_divisor": {
+      "defect": "-7 % 3 is 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "let left_over = Signed { negative: one.negative, size: left_over };",
+          "replace": "let left_over = Signed { negative: other.negative, size: left_over };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "remainder_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_size_keeps_the_sign": {
+      "defect": "ABS(-1.5) is -1.5.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "negative: !absolute && !number.negative,",
+          "replace": "negative: !number.negative,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "sign_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_term_past_256_bits_is_cut": {
+      "defect": "A term of a sum that needs more than 256 bits is taken at 128 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "precision: 78, scale: 0, bit_width: 256 }",
+          "replace": "precision: 78, scale: 0, bit_width: 128 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "at_more_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_coarser_scale_is_the_finer": {
+      "defect": "The scale of a sum is taken from the coarser operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "if left.scale >= right.scale { left.scale as int } else { right.scale as int }",
+          "replace": "if left.scale >= right.scale { right.scale as int } else { left.scale as int }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal_row/laws.rs",
+          "function": "the_scale_of_the_table_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_number_is_zero": {
+      "defect": "A small number is held as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "find": "let out = [number, 0, 0,",
+          "replace": "let out = [0, 0, 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/wide.rs",
+          "function": "of",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -26,6 +26,7 @@ mod interval_cast;
 pub mod catalog;
 mod common_type;
 pub mod context;
+mod decimal_row;
 pub mod decimal_shape;
 mod declared_integers;
 pub mod env;
@@ -46,6 +47,7 @@ pub mod text_kernel;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;
+mod wide;
 pub mod errors;
 
 pub use aggregate::AggregateDef;
