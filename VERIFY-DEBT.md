@@ -9350,7 +9350,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes `verification/in_place.py` for `rust/crates/fold-persisted` with `--names`, then `--verify` and `--controls`; before it value and history, each with one more line; all areas that mount a file of fold-persisted, first section_fields with its controls, restore_spans, value_line and stepped_line; the build of `rtdb-fold-persisted`.
 - **No table of errors says more for good than the answer proves (log, 2026-12-25, by reading).** `refusal::log_error`, `refusal::log_anomaly` and `segment_log::log_error` ask `word::may_tell` on their way out. Rows that change: a record whose key home is busy, denied or damaged is unavailable and no longer a corrupted log. A bare `Refusal::Lapsed` is not known and no longer `rtdb/history-lost`, which only `HistoryLoss::into_refusal` says. `FormatUnsupported` and a register's code that this build doesn't know are `rtdb/log-format` and no longer a damaged log, which `start_is_lost` settles for good. An invalid key request is malformed and not a damaged log. `log_anomaly` tells an unavailable segment key with the code of `log_error`, so `keepers_gave_nothing` doesn't take it for silent keepers. PREMISE: `proves` reads Logkeeper's descriptions of its refusals as they are meant.
   Owes the area `told_word` with seven controls, and the build and tests of `rtdb-log` (new: `an_answer_that_is_not_known_is_never_told_as_damage`; changed: `a_dropped_segment_is_a_history_window_and_a_lapsed_one_alone_is_no_loss`), `rtdb-cell` and `rtdb-erasure`.
-- **One enum of column types (columnar, format, 2026-12-25, by reading).** `ColumnKind` in `columnar/src/column_type.rs` is what the rules over Arrow's types decide over. Owes the new area `event_columns` with eight controls, new runs of `column_shape` and `event_page_rules` with their new functions and controls, and the build and tests of `rtdb-columnar` and `rtdb-format`.
+- **One enum of column types (columnar, format, 2026-12-25, by reading).** `ColumnKind` in `value/src/column_type.rs` is what the rules over Arrow's types decide over. Owes the new area `event_columns` with eight controls, new runs of `column_shape` and `event_page_rules` with their new functions and controls, and the build and tests of `rtdb-columnar` and `rtdb-format`.
   Read, not proved: the translation `ColumnKind::of`, and the names in `column_named` and `LegName::of`.
 - **A guard hears of an erased row at a place that its caller reads, and an older entry hides no erase (typed, tx, 2026-12-25, by reading).** `SubmitJudge`'s `reads_by_place`, `rows::row_erases` and `erased_since` in `place_changes_after`.
   Owes the build and tests of `rtdb-typed` and `rtdb-tx` (`a_restricted_guard_hears_an_erase_only_at_places_that_its_caller_reads`, `adapter_resolve::tests`), the shells `decisions-refuse`, `erased-units`, `expiry-sweep`, `adapter-judge-step` and `version-time` with their planted errors, and the areas that mount `rows.rs` or `judge.rs`.
@@ -9549,11 +9549,13 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
   that `holds_only_rows` finds clear, and copies any other. `gather.rs` lends a
   slice of the rows that it would copy. Arrow's slices and copies are trusted.
   `cells.rs` reads the bounds of a period through `Cells`.
-  **Two ways are still held to one answer by tests alone.** A list that
-  `lendable_list_child` lends is read by `ScalarList` and `NumericSpan` in
-  rtdb-value, which name the types of columns and open arrays themselves:
-  rtdb-value cannot use this crate. `scalar_table`, `raw_cell`, `page` and `parts`
-  have to move there first.
+  **A lent list is typed by the same table (2026-12-25, by reading).** `column_type`
+  and `scalar_table` stand in rtdb-value now, and `ScalarList` and `NumericSpan`
+  take their type from `scalar_of` through `column_scalar`, as `from_field` does. Their
+  own two tables are gone. They still open an array themselves (`temporal_raw`,
+  `scalar_value`, `read_number`), each through a checked Arrow type. `raw_cell`, `page` and
+  `parts` stay in this crate: they would take `bit_run`, `run_ends` and five more areas
+  along to replace three matches, whose wrong pair panics and gives no wrong value.
 - **The stored type of a column of puts (resolve, columnar, 2026-12-25, by
   reading).** It depended on the column beside it. A page whose plain columns all
   began with a value was typed by its cells, and any other page of plain columns
@@ -9571,7 +9573,8 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
   `rows_only.rs` ask how many bytes a cell or a buffer has. Where the size is an
   estimate, `memory::cover_built` compares it with what was built.
 Owed: `verus` for the areas `scalar_table` with 26 controls, `column_page` with
-27, `flat_key` with 7 and `column_presence` with 6, the whole-crate run of rtdb-columnar,
+27, `flat_key` with 7 and `column_presence` with 6, the nine other areas that mount
+`value/src/column_type.rs` (paths changed only), the whole-crate runs of rtdb-value and rtdb-columnar,
 the Lean build of `RTDB.Query.Relational` (a comment), and the tests of rtdb-columnar,
 rtdb-format, rtdb-value, rtdb-query-operators and rtdb-resolve (`mutation_encoding`). `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
 `Raw::as_double` and `parts::held` take Arrow's own types and have no contract.

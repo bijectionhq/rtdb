@@ -1,15 +1,15 @@
 //! Which columns hold keys that are read as they lie, and what their cells stand for.
 //!
 //! [`of_type`] gives the kind of a key from its declared type and [`of_column`] from its column. By the table of columns and
-//! types (`rtdb_columnar::scalar_table`) both give one answer for a column and the type of its values, so a grouping that was
+//! types (`rtdb_value::scalar_table`) both give one answer for a column and the type of its values, so a grouping that was
 //! planned by type and read by column compares the cells it was planned for. Law KEY-KIND-1 in Verus area `key_kind`: two
 //! types of one kind differ at most in the name of a time zone, so equal cells are equal keys.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_columnar::column_type::{self, ColumnKind};
+use rtdb_value::column_type::{self, ColumnKind};
 #[cfg(verus_keep_ghost)]
-use rtdb_columnar::scalar_table::plain;
+use rtdb_value::scalar_table::plain;
 use rtdb_value::logical::{ScalarType, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

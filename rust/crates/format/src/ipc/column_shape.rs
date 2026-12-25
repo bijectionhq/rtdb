@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_columnar::column_type::ColumnKind;
+use rtdb_value::column_type::ColumnKind;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

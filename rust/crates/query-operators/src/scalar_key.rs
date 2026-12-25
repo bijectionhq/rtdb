@@ -1,7 +1,8 @@
 use std::{borrow::Cow, convert::Infallible};
 use arrow_array::Array;
 use arrow_schema::{DataType, Field};
-use rtdb_columnar::{ArrowCell, Cells, Raw, column_type::ColumnKind};
+use rtdb_columnar::{ArrowCell, Cells, Raw};
+use rtdb_value::column_type::ColumnKind;
 use rtdb_value::{
     logical::{LogicalType, ScalarType}, id::StatsSeed, order::{OrderKey, TotalF64}, truth::{NullEquality, absent_equality}, uri::UriParts, value::Value,
 };

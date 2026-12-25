@@ -9,7 +9,8 @@ use arrow_array::{Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, Primit
 use arrow_buffer::{IntervalDayTime, IntervalMonthDayNano, i256};
 use rtdb_value::error::Result;
 
-use crate::{column_type::{ColumnKind, IntervalUnit, TimeUnit}, page::{Bits, Page}, parts::{bits, bytes, cast, fixed_bytes, layout, page, valid}, scalar_table::scalar_unit};
+use crate::{page::{Bits, Page}, parts::{bits, bytes, cast, fixed_bytes, layout, page, valid}};
+use rtdb_value::{column_type::{ColumnKind, IntervalUnit, TimeUnit}, scalar_table::scalar_unit};
 
 /// What stands in a cell that is no null. Integers are told apart from counts of days or ticks, so none is taken for the
 /// other.

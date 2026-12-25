@@ -7,17 +7,16 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{
+use crate::{
+    column_type::{self, ColumnKind},
     decimal_storage::{decimal_storage_precision, decimal_storage_scale},
     extension::ExtensionType,
     logical::{IntervalUnit, ScalarType, TimeUnit},
 };
 #[cfg(verus_keep_ghost)]
-use rtdb_value::decimal_storage::carried;
+use crate::decimal_storage::carried;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-use crate::column_type::{self, ColumnKind};
 
 /// A column of single values.
 #[derive(Clone, Copy)]

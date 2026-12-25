@@ -6,7 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use arrow_array::Array;
 use arrow_schema::DataType;
-use {rtdb_columnar::{Cells, Column, ColumnBatch, Raw, column_type::{self, ColumnKind}, column_unit}, crate::ScalarKey};
+use {rtdb_value::{column_type::{self, ColumnKind}, scalar_table::column_unit}, rtdb_columnar::{Cells, Column, ColumnBatch, Raw}, crate::ScalarKey};
 use rtdb_value::{error::Result, flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::TotalF64, scalar_order, truth::{self, Order, Relation}, value::Value};
 
 enum ThetaOperand {

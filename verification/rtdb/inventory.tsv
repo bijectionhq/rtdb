@@ -4238,8 +4238,8 @@ verification/verus/declared_places/laws.rs	-	verus	keep	r-w4-query	A page shows 
 verification/verus/declared_places/laws.rs	declared_places	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
 verification/verus/declared_places/proof.rs	-	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
 verification/verus/declared_places/proof.rs	declared_places	verus	keep	r-w4-query	A page shows each of its columns once, under its declared name (declared_places)	design	active
-rust/crates/columnar/src/scalar_table.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
-rust/crates/columnar/src/column_type.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
+rust/crates/value/src/scalar_table.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
+rust/crates/value/src/column_type.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
 rust/crates/value/src/decimal_storage.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
 rust/crates/value/src/extension/extension_type.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
 rust/crates/value/src/logical/scalar_type.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
@@ -12097,7 +12097,7 @@ verification/verus/told_word/laws.rs	-	verus	keep	r-w1-core	What a table of erro
 verification/verus/told_word/laws.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
 verification/verus/told_word/proof.rs	-	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
 verification/verus/told_word/proof.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
-rust/crates/columnar/src/column_type.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+rust/crates/value/src/column_type.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 rust/crates/format/src/batch/event_columns.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 rust/crates/format/src/batch/layout.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 verification/verus/event_columns/area.json	-	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
@@ -12106,8 +12106,8 @@ verification/verus/event_columns/laws.rs	-	verus	keep	r-w1-core	the columns of a
 verification/verus/event_columns/laws.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 verification/verus/event_columns/proof.rs	-	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 verification/verus/event_columns/proof.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
-rust/crates/columnar/src/column_type.rs	column_shape	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active
-rust/crates/columnar/src/column_type.rs	event_page_rules	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active
+rust/crates/value/src/column_type.rs	column_shape	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active
+rust/crates/value/src/column_type.rs	event_page_rules	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active
 rust/crates/typed/src/changes/replaced.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
 rust/crates/database/src/feeds/row_commit.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
 rust/crates/database/src/feeds/row_change.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
@@ -12158,7 +12158,7 @@ verification/verus/range_change/laws.rs	-	verus	keep	r-w1-core	What a feed page 
 verification/verus/range_change/laws.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 verification/verus/range_change/proof.rs	-	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 verification/verus/range_change/proof.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
-rust/crates/columnar/src/column_type.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
+rust/crates/value/src/column_type.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
 rust/crates/format/src/batch_ipc.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
 rust/crates/format/src/batch_ipc/schema_text.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
 rust/crates/value/src/big_endian.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
@@ -12169,7 +12169,7 @@ verification/verus/schema_text/laws.rs	-	verus	keep	r-w1-core	the text that the 
 verification/verus/schema_text/laws.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
 verification/verus/schema_text/proof.rs	-	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
 verification/verus/schema_text/proof.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
-rust/crates/columnar/src/column_type.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+rust/crates/value/src/column_type.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
 rust/crates/format/src/batch_ipc.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
 rust/crates/format/src/batch_ipc/run_limit.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
 verification/verus/run_limit/area.json	-	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
@@ -12252,7 +12252,7 @@ verification/verus/id_claim/proof.rs	id_claim	verus	keep	r-w1-core	At most one o
 rust/crates/cell-records/src/records.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
 rust/crates/effects/src/plan/contract.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
-rust/crates/columnar/src/column_type.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
+rust/crates/value/src/column_type.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
 rust/crates/format/src/batch/event_columns.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
 rust/crates/format/src/ipc/event_projection.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
 rust/crates/format/src/ipc/projection.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
@@ -12284,7 +12284,7 @@ verification/verus/part_merge/area.json	-	verus	keep	r-w4-query	The parts of a b
 verification/verus/part_merge/area.json	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
 verification/verus/part_merge/proof.rs	-	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
 verification/verus/part_merge/proof.rs	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
-rust/crates/columnar/src/column_type.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
+rust/crates/value/src/column_type.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
 rust/crates/format/src/batch/cell_rules.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
 rust/crates/format/src/batch/columns.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
 rust/crates/format/src/batch/selected.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
@@ -12398,8 +12398,8 @@ rust/crates/value/src/coercion.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.
 rust/crates/value/src/widening.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/division.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/held.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
-rust/crates/columnar/src/column_type.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
-rust/crates/columnar/src/scalar_table.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
+rust/crates/value/src/column_type.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
+rust/crates/value/src/scalar_table.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/lang/src/common_type.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/lang/src/decimal_shape.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/lang/src/integer_result.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
@@ -12519,8 +12519,8 @@ rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs	answer_run	verus	keep
 rust/crates/effects/src/plan/contract.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
 rust/crates/cell/src/lifecycle/seats/restore.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
 rust/crates/query-operators/src/key_kind.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
-rust/crates/columnar/src/scalar_table.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
-rust/crates/columnar/src/column_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/scalar_table.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/column_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
 rust/crates/value/src/decimal_storage.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
 rust/crates/value/src/extension/extension_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
 rust/crates/value/src/logical/scalar_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active

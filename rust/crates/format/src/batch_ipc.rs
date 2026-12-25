@@ -10,7 +10,8 @@ use sha2::{Digest, Sha256};
 use crate::ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
 
-use rtdb_columnar::{Column, ColumnBatch, FundedBatch, column_type::ColumnTree, compact_arrow_rows, fragment_column, nested_layout};
+use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout};
+use rtdb_value::column_type::ColumnTree;
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())

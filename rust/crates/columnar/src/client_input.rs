@@ -6,7 +6,8 @@ use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Fields};
 use rtdb_value::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 
-use crate::{ArrowCell, column_type::ColumnKind, decimal::check_leaf_cells, raw_cell::{self, Raw}, read_check::{check_periods, holds_period}, scalar_table::is_judged};
+use crate::{ArrowCell, decimal::check_leaf_cells, raw_cell::{self, Raw}, read_check::{check_periods, holds_period}};
+use rtdb_value::{column_type::ColumnKind, scalar_table::is_judged};
 
 /// Refuses an Arrow batch that holds a decimal of more digits than its type declares, an unsigned integer above the largest
 /// signed integer of its width, a local time outside the calendar, or a period that does not start before it ends. Every

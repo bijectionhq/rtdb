@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_columnar::column_type::{ColumnKind, ColumnTree, EndWidth, IntervalUnit, KeyWidth, TimeUnit};
+use rtdb_value::column_type::{ColumnKind, ColumnTree, EndWidth, IntervalUnit, KeyWidth, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_value::{big_endian, field::put};

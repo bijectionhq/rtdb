@@ -8,7 +8,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_columnar::column_type::ColumnKind;
+use rtdb_value::column_type::ColumnKind;
 use rtdb_value::coercion::Width;
 use rtdb_value::division::{self, quotient, remainder};
 use rtdb_value::held::Held;

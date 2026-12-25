@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_columnar::column_type::{ColumnKind, ColumnTree, EndWidth};
+use rtdb_value::column_type::{ColumnKind, ColumnTree, EndWidth};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

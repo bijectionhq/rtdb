@@ -8,7 +8,7 @@ use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 pub fn execution_type(physical: &LogicalType) -> LogicalType {
     use LogicalType as T;
     match physical {
-        T::Scalar(scalar) => T::Scalar(crate::scalar_table::signed_type(scalar).unwrap_or_else(|| scalar.clone())),
+        T::Scalar(scalar) => T::Scalar(rtdb_value::scalar_table::signed_type(scalar).unwrap_or_else(|| scalar.clone())),
         T::Maybe(value) => execution_type(value).maybe(),
         T::RunEndEncoded { width, value } => T::RunEndEncoded { width: *width, value: Box::new(execution_type(value)) },
         T::List { kind, element } => T::List { kind: kind.clone(), element: Box::new(execution_type(element)) },

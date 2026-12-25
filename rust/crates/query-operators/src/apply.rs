@@ -276,7 +276,8 @@ impl ApplyReuse {
     }
 
     fn key(self, batch: &rtdb_columnar::ColumnBatch, row: usize) -> Option<Option<i64>> {
-        use rtdb_columnar::{Cells, Raw, column_type::ColumnKind};
+        use rtdb_columnar::{Cells, Raw};
+        use rtdb_value::column_type::ColumnKind;
         let Self::I64Column(position) = self else { return Some(None) };
         let column = batch.columns.get(position)?;
         let Some((array, field, logical, offset)) = column.arrow_cell(row)? else { return Some(None) };

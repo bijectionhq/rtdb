@@ -6,7 +6,7 @@
 use std::ops::Deref;
 
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::column_type::ColumnKind;
+use rtdb_value::column_type::ColumnKind;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventOrigin, EventPosition}};
 
 use super::{event_columns::{self, EventColumn, Head, LayoutFault, Places, Widths}, page_rules::{self, LegFault}};

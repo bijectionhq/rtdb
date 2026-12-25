@@ -10,7 +10,7 @@ use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::{LEG_TABLES, leg_spans}}};
 use super::cell_rules::{Whole, as_it_lies, walk_of, whole_cell};
-use rtdb_columnar::column_type::ColumnKind;
+use rtdb_value::column_type::ColumnKind;
 
 struct Source<'a> {
     field: &'a Field,

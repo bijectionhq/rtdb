@@ -102,7 +102,7 @@ pub struct ColumnTree<'a> {
     pub children: Vec<ColumnTree<'a>>,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod arrow {
     use arrow_schema::{DataType, Field, IntervalUnit as ArrowInterval, Schema, TimeUnit as ArrowUnit, UnionMode};
@@ -235,7 +235,7 @@ mod arrow {
     }
 }
 
-#[cfg(all(test, not(verus_keep_ghost)))]
+#[cfg(all(test, feature = "arrow", not(verus_keep_ghost)))]
 mod tests {
     use std::sync::Arc;
 

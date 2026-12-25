@@ -1,7 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
-extern crate self as rtdb_columnar;
 
 #[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
 pub mod civil_date;
@@ -46,10 +45,10 @@ pub mod division;
 #[path = "../../../rust/crates/value/src/held.rs"]
 pub mod held;
 
-#[path = "../../../rust/crates/columnar/src/column_type.rs"]
+#[path = "../../../rust/crates/value/src/column_type.rs"]
 pub mod column_type;
 
-#[path = "../../../rust/crates/columnar/src/scalar_table.rs"]
+#[path = "../../../rust/crates/value/src/scalar_table.rs"]
 pub mod scalar_table;
 
 #[path = "../../../rust/crates/lang/src/common_type.rs"]

@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, Decimal32Array, Decimal64Array, Decimal128Arr
 use arrow_buffer::{ScalarBuffer, i256};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 
-use crate::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value, decimal_arrow::*};
+use crate::{column_scalar::column_scalar, decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value, decimal_arrow::*};
 
 #[derive(Clone, Debug)]
 pub struct NumericList {
@@ -298,24 +298,8 @@ impl<'a> NumericSpan<'a> {
 
 #[allow(clippy::expect_used, reason = "Callers pass a field that `supported_scalar` took, whose other types are decimals with checked parameters.")]
 pub(crate) fn scalar_type(field: &Field) -> LogicalType {
-    let scalar = match field.data_type() {
-        DataType::Null => return LogicalType::Null,
-        DataType::Int8 => ScalarType::I8,
-        DataType::UInt8 => ScalarType::U8,
-        DataType::Int16 => ScalarType::I16,
-        DataType::UInt16 => ScalarType::U16,
-        DataType::Int32 => ScalarType::I32,
-        DataType::UInt32 => ScalarType::U32,
-        DataType::Int64 => ScalarType::I64,
-        DataType::UInt64 => ScalarType::U64,
-        DataType::Float16 => ScalarType::F16,
-        DataType::Float32 => ScalarType::F32,
-        DataType::Float64 => ScalarType::F64,
-        _ => {
-            let parameters = decimal_field_parameters(field).expect("validated numeric field").expect("numeric decimal");
-            ScalarType::Decimal { precision: parameters.precision, scale: parameters.scale, bit_width: parameters.bit_width }
-        }
-    };
+    if field.data_type() == &DataType::Null { return LogicalType::Null; }
+    let scalar = column_scalar(field, None).ok().flatten().expect("validated numeric field");
     LogicalType::Scalar(scalar)
 }
 

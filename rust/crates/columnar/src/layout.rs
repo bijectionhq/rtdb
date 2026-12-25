@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField, UnionMode};
-use crate::{column_type::ColumnKind, copy_selected_cells, scalar_table::{is_flat, is_nested}};
+use crate::copy_selected_cells;
+use rtdb_value::{column_type::ColumnKind, scalar_table::{is_flat, is_nested}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 

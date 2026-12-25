@@ -2,7 +2,8 @@ use arrow_array::{Array, StructArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
 
-use crate::{column_type::ColumnKind, interleave::Padding, raw_cell::{self, Raw}, scalar_table::{carrier, has_scalar}};
+use crate::{interleave::Padding, raw_cell::{self, Raw}};
+use rtdb_value::{column_type::ColumnKind, scalar_table::{carrier, has_scalar}};
 
 const CELL_BYTES: usize = 256 + 2 * std::mem::size_of::<Value>();
 

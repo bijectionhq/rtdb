@@ -11,7 +11,7 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunE
 
 use crate::{event::{EncodedEvent, PutColumn, event_size}, ipc::funded::sole_grant};
 use super::cell_rules::{cells_meet, names_apart};
-use rtdb_columnar::column_type::ColumnKind;
+use rtdb_value::column_type::ColumnKind;
 
 #[derive(Clone, Copy)]
 enum Cell<'a> {

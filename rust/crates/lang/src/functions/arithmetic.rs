@@ -2,7 +2,8 @@
 
 
 use arrow_array::{PrimitiveArray, types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type}};
-use rtdb_columnar::{ChargedColumn, column_type::ColumnKind};
+use rtdb_columnar::ChargedColumn;
+use rtdb_value::column_type::ColumnKind;
 
 use rtdb_value::{
     coercion::Width,

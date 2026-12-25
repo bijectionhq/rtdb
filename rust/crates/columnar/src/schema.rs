@@ -7,7 +7,7 @@ use rtdb_value::{
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
 };
 
-use crate::{column_type::{self, ColumnKind}, scalar_table::{Stored, read_alike, scalar_of, stored}};
+use rtdb_value::{column_scalar::column_scalar, column_type::{self, ColumnKind}, scalar_table::{read_alike, stored}};
 
 pub use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType};
 
@@ -178,14 +178,6 @@ pub(crate) fn scalar_reader_accepts(scalar: &ScalarType, data_type: &DataType) -
     stored(scalar).zip(ColumnKind::of(data_type)).is_some_and(|(column, kind)| read_alike(column.kind, kind))
 }
 
-/// The type of the single values of a column, with or without an extension name. `None` where it holds none.
-fn scalar_type(field: &Field, extension: Option<ExtensionType>) -> Result<Option<ScalarType>> {
-    let Some(kind) = ColumnKind::of(field.data_type()) else { return Ok(None); };
-    let zone = match field.data_type() { DataType::Timestamp(_, zone) => zone.as_ref().map(|zone| zone.to_string()), _ => None };
-    let parameters = rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
-    Ok(scalar_of(Stored { kind, extension }, zone, parameters.map(|own| (own.precision, own.scale))))
-}
-
 /// Which list a column with an extension name holds, or one without, and the field of its items. `None` where it holds none.
 pub(crate) fn list_of(data_type: &DataType, extension: Option<ExtensionType>) -> Option<(ListKind, &Arc<Field>)> {
     Some(match (data_type, extension) {
@@ -225,7 +217,7 @@ pub fn from_field(field: &Field) -> Result<LogicalType> {
         };
         match list_of(field.data_type(), Some(kind)) {
             Some((kind, child)) => LogicalType::List { kind, element: Box::new(from_field(child)?) },
-            None => LogicalType::Scalar(scalar_type(field, Some(kind))?.ok_or_else(|| extension_layout_error(extension))?),
+            None => LogicalType::Scalar(column_scalar(field, Some(kind))?.ok_or_else(|| extension_layout_error(extension))?),
         }
     } else {
         plain_field_type(field)?
@@ -322,7 +314,7 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
             }
             LogicalType::RunEndEncoded { width, value: Box::new(value) }
         }
-        other => LogicalType::Scalar(scalar_type(field, None)?.ok_or_else(|| match other {
+        other => LogicalType::Scalar(column_scalar(field, None)?.ok_or_else(|| match other {
             FixedSizeBinary(_) | Time32(_) | Time64(_) => Anomaly::from_code(rtdb_value::errors::INVALID_TYPE, format!("Invalid scalar type: {other:?}")),
             _ => Anomaly::from_code(crate::errors::ARROW_TYPE, format!("Unsupported XTDB Arrow type: {other:?}")),
         })?),

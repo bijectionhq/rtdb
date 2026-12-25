@@ -5,6 +5,7 @@ use arrow_schema::{DataType, Field, TimeUnit as Unit, UnionMode};
 
 use crate::{
     coercion::{Entering, refusal},
+    column_scalar::column_scalar,
     error::Result,
     extension::{EXTENSION_NAME_KEY, ExtensionType},
     id::Keyword,
@@ -37,39 +38,21 @@ impl ScalarList {
         Ok(Some(Self { field, array, scalar }))
     }
 
+    /// The type of a list that this storage holds. Numbers have a storage of their own, and the types without a reader here
+    /// are held as values.
     pub fn supported_type(field: &Field) -> Option<ScalarType> {
-        crate::decimal_arrow::decimal_field_parameters(field).ok()?;
-        let extension = field.metadata().get(EXTENSION_NAME_KEY).map(String::as_str);
-        let parsed = match extension {
+        let extension = match field.metadata().get(EXTENSION_NAME_KEY) {
             None => None,
             Some(name) => Some(ExtensionType::from_name(name)?),
         };
-        Some(match (field.data_type(), parsed) {
-            (DataType::Boolean, None) => ScalarType::Bool,
-            (DataType::Utf8, None) => ScalarType::Utf8,
-            (DataType::Utf8, Some(ExtensionType::Keyword)) => ScalarType::Keyword,
-            (DataType::Binary, None) => ScalarType::Binary,
-            (DataType::FixedSizeBinary(width), None) => ScalarType::FixedSizeBinary(*width),
-            (DataType::FixedSizeBinary(16), Some(ExtensionType::Uuid)) => ScalarType::Uuid,
-            (DataType::Int32, Some(ExtensionType::Oid)) => ScalarType::Oid,
-            (DataType::Int32, Some(ExtensionType::RegProc)) => ScalarType::RegProc,
-            (_, Some(_)) => return None,
-            (ty, None) => match ty {
-                DataType::Date32 => ScalarType::DateDay,
-                DataType::Date64 => ScalarType::DateMilli,
-                DataType::Time32(unit @ (Unit::Second | Unit::Millisecond)) => {
-                    ScalarType::Time { unit: logical_unit(unit), bit_width: 32 }
-                }
-                DataType::Time64(unit @ (Unit::Microsecond | Unit::Nanosecond)) => {
-                    ScalarType::Time { unit: logical_unit(unit), bit_width: 64 }
-                }
-                DataType::Timestamp(unit, zone) => ScalarType::Timestamp {
-                    unit: logical_unit(unit),
-                    timezone: zone.as_ref().map(ToString::to_string),
-                },
-                DataType::Duration(unit) => ScalarType::Duration(logical_unit(unit)),
-                _ => return None,
-            },
+        column_scalar(field, extension).ok().flatten().filter(|scalar| match scalar {
+            ScalarType::Bool | ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Binary | ScalarType::FixedSizeBinary(_)
+            | ScalarType::Uuid | ScalarType::Oid | ScalarType::RegProc | ScalarType::DateDay | ScalarType::DateMilli
+            | ScalarType::Time { .. } | ScalarType::Timestamp { .. } | ScalarType::Duration(_) => true,
+            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 | ScalarType::U8 | ScalarType::U16
+            | ScalarType::U32 | ScalarType::U64 | ScalarType::F16 | ScalarType::F32 | ScalarType::F64
+            | ScalarType::Decimal { .. } | ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro | ScalarType::Uri
+            | ScalarType::RegClass => false,
         })
     }
 
@@ -222,14 +205,5 @@ fn judge_local_times(array: &dyn Array) -> Result<()> {
             (0..union.len()).try_for_each(|index| judge(union.child(union.type_id(index)).as_ref(), union.value_offset(index)))
         }
         _ => Ok(()),
-    }
-}
-
-fn logical_unit(unit: &Unit) -> TimeUnit {
-    match unit {
-        Unit::Second => TimeUnit::Second,
-        Unit::Millisecond => TimeUnit::Millisecond,
-        Unit::Microsecond => TimeUnit::Microsecond,
-        Unit::Nanosecond => TimeUnit::Nanosecond,
     }
 }

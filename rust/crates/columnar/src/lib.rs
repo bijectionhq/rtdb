@@ -8,8 +8,6 @@
 pub mod builders;
 mod cell;
 mod client_input;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod column_type;
 pub mod conform;
 mod decimal;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -51,8 +49,6 @@ mod run_ends;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod run_slice;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod scalar_table;
 mod raw_cell;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe_rows;
@@ -75,7 +71,6 @@ mod values_funded;
 
 pub use cell::{ArrowCell, lendable_list_child};
 pub use raw_cell::{Cells, Raw};
-pub use scalar_table::column_unit;
 pub use client_input::{validate_client_columns, validate_client_parameters};
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
 pub use decimal::{map_schema_fields, validate_projected_decimals};

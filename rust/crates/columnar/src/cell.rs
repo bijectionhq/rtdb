@@ -2,7 +2,8 @@ use arrow_array::{Array, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, TimeUnit}, ordered::StructFields};
 
-use crate::{column_type::ColumnKind, raw_cell::{self, Raw}, scalar_table::{is_number, scalar_unit}};
+use crate::raw_cell::{self, Raw};
+use rtdb_value::{column_type::ColumnKind, scalar_table::{is_number, scalar_unit}};
 
 /// Whether a plain list child can be lent to an expression without changing its read semantics.
 pub fn lendable_list_child(field: &Field) -> bool {

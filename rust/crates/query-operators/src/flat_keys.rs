@@ -12,7 +12,8 @@ use arrow_array::types::{
 };
 use arrow_array::{Array, BinaryArray, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::NullBuffer;
-use rtdb_columnar::{Column, column_type::ColumnKind};
+use rtdb_columnar::Column;
+use rtdb_value::column_type::ColumnKind;
 use rtdb_value::logical::{LogicalType, TimeUnit};
 
 pub(crate) use crate::key_kind::KeyKind;

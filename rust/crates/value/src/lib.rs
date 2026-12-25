@@ -39,6 +39,10 @@ pub mod canonical;
 pub mod calendar_value;
 #[cfg(feature = "arrow")]
 pub mod canonical_size;
+#[cfg(feature = "arrow")]
+pub mod column_scalar;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod column_type;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod comparison;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -210,6 +214,8 @@ pub mod rows;
 mod same_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scalar_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod scalar_table;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

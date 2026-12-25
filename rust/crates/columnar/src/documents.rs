@@ -8,7 +8,8 @@ use arrow_schema::{DataType, Fields};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
-use crate::{FundedColumn, arrow_relayout_bound, column_type::ColumnKind, execution_type, from_field, relayout_arrow_column, scalar_table::{has_scalar, signed_kind}, to_field};
+use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};
+use rtdb_value::{column_type::ColumnKind, scalar_table::{has_scalar, signed_kind}};
 
 mod batch;
 pub mod canonical;
