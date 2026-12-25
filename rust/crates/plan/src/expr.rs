@@ -954,8 +954,8 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
                 results.push(left.clone().maybe());
                 continue;
             }
-            // A pair that nothing computes has no row, so it adds nothing to the type. `check_arithmetic` refuses an operator
-            // that has no other pair.
+            // A row that holds a pair that nothing computes is refused, so the pair adds nothing to the type. `check_arithmetic`
+            // refuses the operator where no other pair is left, and always where two numbers have no type for their result.
             if let (Some(op), LogicalType::Scalar(one), LogicalType::Scalar(other)) = (arithmetic, &left, &right)
                 && let Some(result) = rtdb_lang::arithmetic_scalar(op, one, other)
             {
