@@ -370,17 +370,17 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         BatchOutcome::Writes { held_losses, .. } => held_losses.clone(),
         BatchOutcome::Refused(_) => Default::default(),
     };
-    // The decision asks for no more reads from here on, so an operator hears of each erase once.
-    if let BatchOutcome::Writes { writes, .. } = batch.outcome() {
-        super::super::checked::bounds_stay_charged(cut.basis, predecessor.charged_for_good(writes));
-    }
+    let left = match batch.outcome() {
+        BatchOutcome::Writes { writes, .. } => predecessor.left_counts(writes, cut.system_time),
+        BatchOutcome::Refused(_) => Default::default(),
+    };
     Ok(Decision::Append {
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units, ended_labels: Default::default(), held_losses, dated_units: Vec::new(),
             request: Some(recorded),
             adapter_frame: Some(frame), write_admission: None, reaction_retirements: None,
-            opened: super::super::opened::Opened::requested(&input.canonical_request), appended: None,
+            opened: super::super::opened::Opened::requested(&input.canonical_request).leaving(left), appended: None,
         },
         typed: Some(typed),
         author,

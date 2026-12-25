@@ -21,11 +21,17 @@ pub(super) struct Opened {
     request: OnceLock<Arc<Recorded>>,
     /// The length of the request the decision was made of. A record read from a log has none.
     requested: Option<usize>,
+    /// What the erases of a decision leave counted wrong. A record read from a log does not tell it again.
+    left: Option<Arc<super::left_counts::LeftCounts>>,
 }
 
 impl Opened {
     pub(super) fn requested(canonical: &super::CanonicalRequest) -> Self {
         Self { requested: Some(canonical.as_bytes().len()), ..Self::default() }
+    }
+
+    pub(super) fn leaving(self, left: super::left_counts::LeftCounts) -> Self {
+        Self { left: (!left.is_empty()).then(|| Arc::new(left)), ..self }
     }
 
     /// The record took another submit frame.
@@ -47,6 +53,9 @@ impl ResolvedTransact {
 
     /// The canonical length of the request this decision was made of, `None` for a record read from a log.
     pub fn requested_bytes(&self) -> Option<usize> { self.opened.requested }
+
+    /// What the erases of this decision leave counted wrong. An operator hears of it once the record has landed.
+    pub fn left_counts(&self) -> Option<Arc<super::left_counts::LeftCounts>> { self.opened.left.clone() }
 
     /// What the record keeps of its request.
     pub(crate) fn decoded_request(&self) -> Result<&Recorded> {

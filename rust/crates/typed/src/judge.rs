@@ -57,7 +57,7 @@ pub use fence::judge_fence_claims;
 mod bounds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod own_write;
-pub use bounds::{StoredRows, settle_erased, stays_charged};
+pub use bounds::{StoredRows, goes_uncounted, settle_erased, stays_charged};
 
 use arm::{AfterPass, Checked, Next, Pass, Reach, Together};
 use guard_reads::{Claim, Places, reads, registry_at};

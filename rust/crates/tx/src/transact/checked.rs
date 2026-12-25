@@ -56,19 +56,6 @@ pub(super) fn stored_contradiction(basis: Basis, table: &TableName) -> Anomaly {
         "Nothing was written. The stored rows of {table} contradict each other, which is a fault of the server and not of the request. Sending the request again does not help"))
 }
 
-/// Tells an operator of each of `bounds` that stays charged for good, because the record at `basis` erases a row whose group or
-/// amount no reader decodes. The caller names a bound once for each such row.
-pub(super) fn bounds_stay_charged(basis: Basis, bounds: Vec<(TableName, String)>) {
-    let mut rows = BTreeMap::<_, u64>::new();
-    for bound in bounds { *rows.entry(bound).or_default() += 1; }
-    for ((table, bound), rows) in rows {
-        tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), position = basis.position(),
-            table = %table, bound = %bound, rows,
-            "An erase took rows of which no reader decodes the group or the amount. The bound stays charged for them for good and \
-             admits that much less, in a group that nobody can name. Declare the bound anew to count the rows that are left");
-    }
-}
-
 /// What the caller hears where the writer did not read a piece of `table` that its decision needs. Nothing was written. The
 /// caller is told the table only if its request names it, because no right to see another one was checked.
 pub(super) fn evidence_not_read(basis: Basis, piece: Piece, table: &TableName, named: &BTreeSet<TableName>) -> Anomaly {

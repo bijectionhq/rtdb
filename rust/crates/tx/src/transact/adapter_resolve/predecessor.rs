@@ -3,6 +3,7 @@
 use super::{*, predecessor_step::{Copied, copied}};
 use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
 use rtdb_value::lookup;
+use crate::transact::left_counts::LeftCounts;
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
 /// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
@@ -228,6 +229,25 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     pub(super) lacking: std::sync::OnceLock<(Piece, TableName)>,
     /// The refusal of the unit of [`Self::not_known`] that the judge came to in this round.
     pub(super) awaited: std::sync::OnceLock<Anomaly>,
+}
+
+/// Those of `keys` that a guard or a put still has to read. A row that an erase read without a cell (`lacks`) is one of them: the
+/// guard would find a null where a value is that nobody can tell.
+fn still_unread<K: Ord, R, L>(keys: BTreeSet<K>, rows: &BTreeMap<K, R>, lacks: &BTreeMap<K, L>) -> Vec<K> {
+    keys.into_iter().filter(|key| !rows.contains_key(key) || lacks.contains_key(key)).collect()
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+
+    /// Unrun. The rows of an erase are read ahead of the guards inside an arm. Row 2 does not tell a cell, and a guard of the arm asks
+    /// for rows 1 to 3.
+    #[test]
+    fn a_guard_reads_a_row_again_that_an_erase_read_without_a_cell() {
+        let (rows, lacks) = (BTreeMap::from([(1, "whole"), (2, "without a cell")]), BTreeMap::from([(2, "amount")]));
+        assert_eq!(still_unread([1, 2, 3].into(), &rows, &lacks), [2, 3]);
+    }
 }
 
 /// `None` where the answer needs a unit that only a page of the closed units knows.
@@ -478,23 +498,25 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         self.read_rows(whole, assigned)
     }
 
-    /// Each bound that stays charged for a row that one of `writes` erases, once for the row.
-    pub(super) fn charged_for_good(&self, writes: &[adapter::Write]) -> Vec<(TableName, String)> {
-        writes.iter().filter_map(|write| match write {
-            adapter::Write::Erase { table, key, ends_visible: true, .. } => {
-                let lacks = self.unread_cells.get(&(table.clone(), key.clone()))?;
-                Some(rtdb_typed::judge::stays_charged(self.definitions.get(table)?, lacks).into_iter().map(|bound| (table.clone(), bound.to_owned())))
-            }
-            _ => None,
-        }).flatten().collect()
+    /// What the rows that `writes` erase at `at` leave counted wrong, because they do not tell a cell.
+    pub(super) fn left_counts(&self, writes: &[adapter::Write], at: Timestamp) -> LeftCounts {
+        let mut left = LeftCounts::default();
+        for write in writes {
+            let adapter::Write::Erase { table, key, ends_visible: true, .. } = write else { continue };
+            let row = (table.clone(), key.clone());
+            let (Some(lacks), Some(defined)) = (self.unread_cells.get(&row), self.definitions.get(table)) else { continue };
+            let expires = self.rows.get(&row).and_then(|rows| rows.iter().find(|row| row.valid.contains(at.0))).and_then(|row| row.expires);
+            left.row(table, rtdb_typed::judge::stays_charged(defined, lacks), rtdb_typed::judge::goes_uncounted(defined, lacks, expires, at.0));
+        }
+        left
     }
 
-    /// Reads those of `keys` that are not read yet, each with the version that a fold of its expiry at `assigned` names.
+    /// Reads those of `keys` that are not read yet, each with the version that a fold of its expiry at `assigned` names. A cell that
+    /// no reader decodes refuses the read.
     fn read_rows(&mut self, keys: BTreeSet<(TableName, Vec<u8>)>, assigned: Option<Timestamp>) -> Result<()> {
         let view = self.view;
-        let missing_ids: Vec<_> = keys.into_iter()
-            .filter(|key| !self.rows.contains_key(key) && self.definitions.contains_key(&key.0))
-            .collect();
+        let missing_ids: Vec<_> = still_unread(keys, &self.rows, &self.unread_cells).into_iter()
+            .filter(|key| self.definitions.contains_key(&key.0)).collect();
         let loaded_rows = all_read(missing_ids.into_iter().map(|(table, id)| {
             let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
             let rows = entity_rows(view, def, &id)?;

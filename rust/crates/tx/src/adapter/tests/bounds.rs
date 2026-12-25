@@ -1041,6 +1041,7 @@ fn an_erase_by_unit_goes_over_a_row_that_does_not_tell_its_amount() {
     assert_eq!(spent(Some("note")), Some(1));
     assert_eq!(spent(Some("amount")), None);
     assert_eq!(spent(Some("label")), None);
+    assert_eq!(spent(Some(rtdb_typed::model::WRITTEN_COLUMN)), None, "an earlier table of the name can have charged it");
 }
 
 /// `seats` before its bound: the same total without one.

@@ -158,6 +158,11 @@ pub fn expiry_fold_projections(defined: &Defined, now_micros: i64) -> impl Itera
     })
 }
 
+/// The names of the indexes that [`expiry_fold_projections`] belong to.
+pub fn expiry_fold_totals(defined: &Defined, now_micros: i64) -> impl Iterator<Item = &str> + '_ {
+    maintained_keys(defined, 0, now_micros).filter_map(|(index, projection, ..)| folds_expired(&projection).then_some(index))
+}
+
 /// Derive a payload-free group from the named definition and the actual ended event.
 pub fn expiry_group(defined: &Defined, identity: [u8; 32], now: i64, image: &Image) -> Result<Option<KeptGroup>> {
     let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,

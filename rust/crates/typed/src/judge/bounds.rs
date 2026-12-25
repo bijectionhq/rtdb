@@ -131,9 +131,11 @@ pub(super) fn quantity(bound: &TotalBound, row: &Row) -> i128 {
     rows::amount(bound.sum.is_empty(), row.columns.get(&bound.sum))
 }
 
-/// Whether nobody can tell what a row adds to `bound`, or to which group, where no reader decodes its columns `lacks`.
+/// Whether nobody can tell what a row adds to `bound`, or to which group, where no reader decodes its columns `lacks`. A row that
+/// does not tell when it was written can be of an earlier table of the name, whose ledger was another one. So it takes nothing
+/// from the ledger that stands.
 fn is_untold(bound: &TotalBound, lacks: &BTreeSet<String>) -> bool {
-    lacks.contains(&bound.sum) || bound.scope.iter().any(|column| column != crate::model::PLACE && lacks.contains(column))
+    lacks.contains(crate::model::WRITTEN_COLUMN) || lacks.contains(&bound.sum) || bound.scope.iter().any(|column| column != crate::model::PLACE && lacks.contains(column))
 }
 
 /// The bounds of a table that stay charged for good for a row that is erased and does not tell its columns `lacks`. Taking a
@@ -142,6 +144,15 @@ pub fn stays_charged<'d>(defined: &'d Defined, lacks: &BTreeSet<String>) -> Vec<
     let declared = bounded(&defined.def).into_iter().filter(|total| !total.keeps_erased).map(|total| (total.index, total.bound));
     let staged = defined.staged.iter().filter(|stage| stage.seed.is_some()).filter_map(|stage| Some((stage.index.name.as_str(), stage.bound()?)));
     declared.chain(staged).filter(|(_, bound)| is_untold(bound, lacks)).map(|(index, _)| index).collect()
+}
+
+/// The totals over expired rows that lose a row for good, where an erase at `now` takes one that does not tell its columns `lacks`
+/// and ends at `expires`. The row had to be carried into them, and no group of it is guessed. A row that does not tell its end can
+/// have ended.
+pub fn goes_uncounted<'d>(defined: &'d Defined, lacks: &BTreeSet<String>, expires: Option<i64>, now: i64) -> Vec<&'d str> {
+    let ended = lacks.contains(crate::model::EXPIRES) || super::removals::expired_at(expires, now).is_some();
+    if lacks.is_empty() || !defined.def.expires || !ended { return Vec::new(); }
+    crate::index_projection::expiry_fold_totals(defined, now).collect()
 }
 
 /// The rows a ledger is read from: the state one decision follows, at the instant it commits.

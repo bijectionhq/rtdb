@@ -39,6 +39,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
 mod ended_labels;
+pub mod left_counts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erasure_ids;
 pub use adapter_resolve::erasure::retained_hold_versions;

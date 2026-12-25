@@ -4,7 +4,7 @@ use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowere
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
 use rtdb_value::unit_digest::UnitDigest;
-use crate::typed::derive::RowHistories;
+use crate::{transact::left_counts::LeftCounts, typed::derive::RowHistories};
 
 /// What the erases of one batch find: the versions that they name, and how many more a row has than `versions` holds.
 #[derive(Default)]
@@ -401,8 +401,8 @@ pub(in crate::transact) struct Named {
     pub ops: Lowered,
     /// Whether a later part has more to name.
     pub more: bool,
-    /// Each bound that stays charged for good for a row of the part, once for the row ([`rtdb_typed::judge::stays_charged`]).
-    pub charged_for_good: Vec<(TableName, String)>,
+    /// What the rows of the part leave counted wrong.
+    pub left: LeftCounts,
 }
 
 fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result<Named> {
@@ -411,7 +411,7 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
     let (rows, more) = part_versions(view, &definitions, names, budget)?;
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried, expiries))| {
         // A dropped table shows no row, so nothing visible ends and no bound or expiry is settled.
-        let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, expiries, false, Vec::new(), Vec::new(), BTreeSet::new())) };
+        let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, expiries, false, Vec::new(), Vec::new(), BTreeSet::new(), None)) };
         let table_ref = table.table_ref();
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
         // What the erase ends for a reader stands at the cut. A timeline counts each of its slices.
@@ -447,19 +447,20 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
             }
         }
         let ends_visible = row.is_some();
+        let expires = row.as_ref().and_then(|row| row.expires);
         let erased = slices.unwrap_or_else(|| row.into_iter().collect());
-        Ok((table, key, versions, carried, expiries, ends_visible, erased, expired, lacks))
+        Ok((table, key, versions, carried, expiries, ends_visible, erased, expired, lacks, expires))
     }))?;
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let mut batch = TypedBatch::new(cut.basis.position());
     let mut folded = BTreeMap::<_, BTreeSet<_>>::new();
     let mut ended = Vec::new();
-    let mut charged_for_good = Vec::new();
-    for (table, key, versions, carried, expiries, ends_visible, erased, expired, lacks) in rows {
+    let mut left = LeftCounts::default();
+    for (table, key, versions, carried, expiries, ends_visible, erased, expired, lacks, expires) in rows {
         let versions: Vec<_> = versions.into_iter().collect();
         batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, None, ends_visible, placed(&table.table_ref()))?;
         if !lacks.is_empty() && !erased.is_empty() && let Some(defined) = definitions.get(&table) {
-            charged_for_good.extend(rtdb_typed::judge::stays_charged(defined, &lacks).into_iter().map(|bound| (table.clone(), bound.to_owned())));
+            left.row(&table, rtdb_typed::judge::stays_charged(defined, &lacks), rtdb_typed::judge::goes_uncounted(defined, &lacks, expires, at.0));
         }
         ended.extend(erased.into_iter().map(|row| (table.clone(), row, lacks.clone())));
         for (projection, event) in expired {
@@ -471,7 +472,7 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
         batch = batch.other(EngineOp::FoldExpired { table, place, projection, events });
     }
     let settled = settle_ended(view, &definitions, &ended, at)?;
-    Ok(Named { ops: lowered(lower_onto(batch, &settled, at, &placed)?)?, more, charged_for_good })
+    Ok(Named { ops: lowered(lower_onto(batch, &settled, at, &placed)?)?, more, left })
 }
 
 #[cfg(test)]

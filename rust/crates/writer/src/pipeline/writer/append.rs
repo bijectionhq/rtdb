@@ -915,6 +915,8 @@ impl Writes<'_> {
         let ends_bound = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
         let begins_seed = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_seed::begins_seed));
         let text_places = frames.iter().filter_map(|frame| frame.write.transaction()).flat_map(rtdb_tx::text_room::counted_places).collect();
+        let left: Vec<_> = frames.iter().filter_map(|frame| frame.write.transaction())
+            .filter_map(|tx| Some((tx.receipt().basis, tx.left_counts()?))).collect();
         if self.database.seat.phase.prefix().is_none() {
             Box::pin(self.database.catch_up(through)).await?;
         }
@@ -1029,6 +1031,7 @@ impl Writes<'_> {
         if ends_bound { self.database.bound_reclaim.arm(); }
         if begins_seed { self.database.bound_seed.arm(); }
         self.database.report_outgrown_text(&text_places);
+        for (basis, left) in left { left.tell(basis); }
         // One stand decides what is due and names what is kept: a roll meanwhile leaves its packs to the next group.
         let stand = self.database.db_log.seat().ok_or_else(no_writer)?.stand();
         let segment_base = stand.segment.genesis.predecessor_end();
