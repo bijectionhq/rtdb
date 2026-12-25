@@ -61,7 +61,7 @@ use root_evidence::{
     ordered, still_owned,
 };
 use root_identity::{
-    Held, Import, Misfiled, ReadTime, genesis_cap, is_parent_root, misfiled, named_as, owned_by, reads_as_of, stands_as, window_admitted,
+    Held, Import, Misfiled, ReadTime, genesis_cap, is_parent_root, misfiled, owned_by, reads_as_of, stands_as, window_admitted,
 };
 use root_layout::Marks;
 use rtdb_store::ObjectRead;
@@ -73,7 +73,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_domain::names::CellName;
 use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, DatabaseClass};
-use rtdb_unit_store::passthrough::Passthrough;
+use rtdb_unit_store::passthrough::{Passthrough, root_name::{self, RootName}};
 use rtdb_blob::key::ObjectKey;
 use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, RootBasis, root_digest,
@@ -81,7 +81,7 @@ use logkeeper_contract::{
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::codec::{CanonicalCodec as _, image};
-use rtdb_value::{byte_reader::Reader, decimal20, ordered_hex::parse_hex_bytes, schema::Schema as _};
+use rtdb_value::{byte_reader::Reader, schema::Schema as _};
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
 use uuid::Uuid;
@@ -557,7 +557,8 @@ impl RootObject {
         let (image, root) = object.checked_root()?;
         let held = match &root {
             ColdRoot::Root(own) => Held::Own {
-                named: key.as_str().rsplit('/').next() == Some(publication_name(own.root_publish.root, bytes).as_str()),
+                named: matches!(read_name(db, key), Some(RootName::Own { catalog, digest, .. })
+                    if catalog == own.root_publish.root && digest == root_digest(bytes)),
                 owned: image.is_owned_by(db),
             },
             ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => Held::Birth,
@@ -1230,12 +1231,7 @@ pub fn root_key(db: Uuid, through: Lsn, publisher: u64, catalog: [u8; 32], bytes
 /// The object digest covers the basis too, since the checkpoint digest covers only the inner root. `catalog` is the
 /// root the object publishes; [`RootObject::stored`] refuses an object whose content names another.
 pub fn root_object(db: Uuid, through: Lsn, publisher: u64, catalog: [u8; 32], bytes: &[u8]) -> Result<Passthrough> {
-    Ok(Passthrough::root_object(db, &format!("{:020}/{publisher:020}/{}", through.0, publication_name(catalog, bytes)))?)
-}
-
-fn publication_name(catalog: [u8; 32], bytes: &[u8]) -> String {
-    let hex = rtdb_value::ordered_hex::hex_bytes;
-    format!("{}-{}", hex(&catalog), hex(&root_digest(bytes)))
+    Ok(Passthrough::root_object(db, &RootName::Own { position: through.0, publisher, catalog, digest: root_digest(bytes) })?)
 }
 
 /// The prefix every root object of `db` at `through` is named under, whichever writer published it.
@@ -1297,19 +1293,18 @@ fn names_birth(db: Uuid, key: &ObjectKey) -> bool {
     matches!(named_root(db, key), Some((_, None)))
 }
 
+/// The position and the catalog that `key` names. A birth root stands at position zero and names no catalog.
 fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
-    let rest = key.as_str().strip_prefix(roots_prefix_key(db).ok()?.as_str())?.strip_prefix('/')?;
-    if rest == rtdb_unit_store::passthrough::BIRTH_ROOT_NAME {
-        return Some((Lsn(0), None));
-    }
-    let (position, suffix) = rest.split_once('/')?;
-    let (publisher, name) = suffix.split_once('/')?;
-    let copy = name == rtdb_unit_store::passthrough::BIRTH_COPY_NAME;
-    let (catalog, digest) = if copy { ("", "") } else { name.split_once('-')? };
-    let position = decimal20::parse(position.as_bytes())?;
-    decimal20::parse(publisher.as_bytes())?;
-    let catalog = if copy { None } else { parse_hex_bytes::<32>(digest).and(parse_hex_bytes(catalog)) };
-    named_as(copy, position, catalog).map(|(position, catalog)| (Lsn(position), catalog))
+    read_name(db, key).map(|name| match name {
+        RootName::Birth | RootName::BirthCopy { .. } => (Lsn(0), None),
+        RootName::Own { position, catalog, .. } => (Lsn(position), Some(catalog)),
+    })
+}
+
+/// What `key` says as the name of a root object of `db`.
+fn read_name(db: Uuid, key: &ObjectKey) -> Option<RootName> {
+    let name = key.as_str().strip_prefix(roots_prefix_key(db).ok()?.as_str())?.strip_prefix('/')?;
+    root_name::read(name.as_bytes())
 }
 
 /// How a by-position lookup names the root object it wants: the digest of its root bytes, which a `Checkpoint` names,
@@ -2444,7 +2439,7 @@ pub(crate) mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let db = Uuid::from_u128(1);
         let name = format!("{:020}/{:020}/{}", 9, 1, "ab".repeat(32));
-        Passthrough::root_object(db, &name).unwrap().write(store.as_ref(), Bytes::from_static(b"old")).await.unwrap();
+        Passthrough::misnamed_root(db, &name).unwrap().write(store.as_ref(), Bytes::from_static(b"old")).await.unwrap();
         let refused = |error: Anomaly| assert_eq!(error.code, crate::errors::ROOT_FORMAT);
         refused(newest_object(store.as_ref(), db).await.unwrap_err());
         refused(newest_object_through(store.as_ref(), db, Some(Lsn(3))).await.unwrap_err());

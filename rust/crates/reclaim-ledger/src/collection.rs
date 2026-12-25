@@ -3498,7 +3498,7 @@ mod tests {
         let late = async || {
             Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap();
             Passthrough::birth_copy(db, 7).unwrap().write(&store, Bytes::from_static(b"late copy")).await.unwrap();
-            Passthrough::root_object(db, "00000000000000000007").unwrap().write(&store, Bytes::from_static(b"late root")).await.unwrap();
+            Passthrough::misnamed_root(db, "00000000000000000007").unwrap().write(&store, Bytes::from_static(b"late root")).await.unwrap();
             lineage_secrets::write_birth(&store, db, db).await.unwrap();
         };
         let born = async || (

@@ -28,7 +28,6 @@
     "proof::laws::a_retained_image_is_its_own": "verification/verus/root_identity/laws.rs",
     "proof::laws::an_own_root_needs_its_checkpoint": "verification/verus/root_identity/laws.rs",
     "proof::root_identity::newest_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-    "proof::root_identity::named_as": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs"
   },
   "controls": {
@@ -301,23 +300,6 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
           "function": "newest_at",
           "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "a_copy_above_zero_is_a_birth": {
-      "defect": "A copy of a birth root under a later position is read as the birth.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-          "find": "if position == 0 { Some((0, None)) } else { None }",
-          "replace": "{ let _ = position; Some((0, None)) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-          "function": "named_as",
-          "category": "postcondition not satisfied"
         }
       ]
     },

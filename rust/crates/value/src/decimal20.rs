@@ -81,6 +81,78 @@ pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)
     }
 }
 
+/// The last `size` digits of `value`.
+pub open spec fn digits(value: int, size: int) -> Seq<u8>
+    decreases size,
+{
+    if size <= 0 { Seq::empty() } else { digits(value / 10, size - 1).push((48 + value % 10) as u8) }
+}
+
+proof fn digits_spell(value: int, size: int)
+    requires 0 <= size, 0 <= value < extent(size),
+    ensures digits(value, size).len() == size, spelled(digits(value, size)), number(digits(value, size)) == value,
+    decreases size,
+{
+    if size > 0 {
+        let before = digits(value / 10, size - 1);
+        let text = digits(value, size);
+        assert(extent(size) == 10 * extent(size - 1));
+        digits_spell(value / 10, size - 1);
+        assert(text.drop_last() =~= before);
+        assert(text.last() == (48 + value % 10) as u8);
+        assert forall|i: int| 0 <= i < text.len() implies 48 <= #[trigger] text[i] <= 57 by {
+            if i < size - 1 { assert(text[i] == before[i]); }
+        }
+    }
+}
+
+/// The twenty digits that a name has for a number, and that they spell it.
+pub proof fn text_of_a_number(value: u64)
+    ensures
+        digits(value as int, 20).len() == 20, spelled(digits(value as int, 20)), number(digits(value as int, 20)) == value,
+{
+    assert(extent(20) == 100000000000000000000int) by (compute_only);
+    digits_spell(value as int, 20);
+}
+
+/// Twenty digits that spell a number are the ones that a name has for it.
+pub proof fn one_text(text: Seq<u8>, value: u64)
+    requires text.len() == 20, spelled(text), number(text) == value,
+    ensures text == digits(value as int, 20),
+{
+    text_of_a_number(value);
+    number_order(text, digits(value as int, 20));
+}
+
+}
+
+/// The twenty digits of `value`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == digits(value as int, 20)))]
+pub fn encode(value: u64) -> [u8; 20] {
+    let mut out = [0u8; 20];
+    let mut rest = value;
+    let mut n = 20usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(digits(rest as int, 20) + out@.skip(20) =~= digits(value as int, 20)); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant n <= 20, digits(rest as int, n as int) + out@.skip(n as int) == digits(value as int, 20),
+        decreases n,
+    ))]
+    while n > 0 {
+        let byte = b'0' + (rest % 10) as u8;
+        n -= 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(byte == (48 + rest as int % 10) as u8);
+            assert(digits(rest as int, n as int + 1) == digits(rest as int / 10, n as int).push(byte));
+            assert(digits(value as int, 20) =~= digits(rest as int / 10, n as int) + out@.update(n as int, byte).skip(n as int));
+        }
+        out[n] = byte;
+        rest /= 10;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(digits(rest as int, 0) + out@.skip(0) =~= out@); }
+    out
 }
 
 /// The number that twenty decimal digits spell. None for any other text and for a number beyond 64 bits, whose name would
@@ -131,7 +203,8 @@ mod tests {
     #[test]
     fn a_name_of_another_width_or_beyond_the_range_is_no_number() {
         for value in [0, 1, 9, 10, 1 << 63, u64::MAX] {
-            assert_eq!(parse(format!("{value:020}").as_bytes()), Some(value));
+            assert_eq!(encode(value), format!("{value:020}").as_bytes());
+            assert_eq!(parse(&encode(value)), Some(value));
         }
         for text in ["", "7", "18446744073709551616", "99999999999999999999", "+0000000000000000007", "000000000000000000007", "0000000000000000000a"] {
             assert_eq!(parse(text.as_bytes()), None, "{text}");

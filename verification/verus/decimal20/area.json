@@ -15,7 +15,11 @@
     "proof::decimal20::parse": "rust/crates/value/src/decimal20.rs",
     "proof::lex::before_extends": "rust/crates/value/src/lex.rs",
     "proof::laws::the_rest_of_a_name_follows": "verification/verus/decimal20/laws.rs",
-    "proof::laws::a_listing_by_name_is_a_listing_by_position": "verification/verus/decimal20/laws.rs"
+    "proof::laws::a_listing_by_name_is_a_listing_by_position": "verification/verus/decimal20/laws.rs",
+    "proof::decimal20::digits_spell": "rust/crates/value/src/decimal20.rs",
+    "proof::decimal20::text_of_a_number": "rust/crates/value/src/decimal20.rs",
+    "proof::decimal20::one_text": "rust/crates/value/src/decimal20.rs",
+    "proof::decimal20::encode": "rust/crates/value/src/decimal20.rs"
   },
   "controls": {
     "two_positions_are_swapped": {
@@ -66,6 +70,40 @@
           "file": "rust/crates/value/src/decimal20.rs",
           "function": "parse",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_number_is_written_backwards": {
+      "defect": "The digits are written with the last one first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "find": "        out[n] = byte;\n",
+          "replace": "        out[19 - n] = byte;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "function": "encode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_nine_is_written_as_zero": {
+      "defect": "A digit nine is written as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "find": "let byte = b'0' + (rest % 10) as u8;",
+          "replace": "let byte = b'0' + (rest % 9) as u8;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal20.rs",
+          "function": "encode",
+          "category": "assertion failed"
         }
       ]
     }

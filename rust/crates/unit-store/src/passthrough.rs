@@ -12,6 +12,9 @@ use rtdb_value::error::{Anomaly, Code};
 
 mod record_frame;
 use record_frame::Unread;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod root_name;
+use root_name::RootName;
 
 /// The roots whose objects are registers: replaceable values and their index entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,12 +31,6 @@ impl Register {
     }
 }
 
-/// The name of a birth root under `db/<database>/roots`, below every root a writer can name.
-pub const BIRTH_ROOT_NAME: &str = "00000000000000000000/00000000000000000000";
-
-/// The last part of the name of a copy of a birth root ([`Passthrough::birth_copy`]).
-pub const BIRTH_COPY_NAME: &str = "birth";
-
 /// One write to a plaintext family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Passthrough {
@@ -45,17 +42,23 @@ impl Passthrough {
     pub fn roots(database: Uuid) -> Result<ObjectKey> { ObjectKey::new(format!("db/{database}/roots")) }
 
     /// `db/<database>/roots/<name>`: a root object.
-    pub fn root_object(database: Uuid, name: &str) -> Result<Self> {
+    pub fn root_object(database: Uuid, name: &RootName) -> Result<Self> {
+        Self::publication(format!("{}/{}", Self::roots(database)?, root_name::write(name)))
+    }
+
+    /// An object under a name that no writer gives a root.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn misnamed_root(database: Uuid, name: &str) -> Result<Self> {
         Self::publication(format!("{}/{}", Self::roots(database)?, segment(name)?))
     }
 
     /// The one root object a database is born with, written before any writer of it exists.
-    pub fn birth_root(database: Uuid) -> Result<Self> { Self::root_object(database, BIRTH_ROOT_NAME) }
+    pub fn birth_root(database: Uuid) -> Result<Self> { Self::root_object(database, &RootName::Birth) }
 
     /// The copy that the holder of the head's `version` stores of a birth root whose object does not open. A stored name is
     /// never written over, so the copy takes a name of its own, below every root a writer can name.
     pub fn birth_copy(database: Uuid, version: u64) -> Result<Self> {
-        Self::root_object(database, &format!("{:020}/{version:020}/{BIRTH_COPY_NAME}", 0))
+        Self::root_object(database, &RootName::BirthCopy { version })
     }
 
     /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.

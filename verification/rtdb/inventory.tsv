@@ -12421,3 +12421,15 @@ rust/crates/erasure/src/passes/erasure/frame_bound.rs	restored_erase	verus	keep	
 rust/crates/fold-core/src/erasure/mask_step.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
 rust/crates/erasure/src/passes/erasure/images.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
 rust/crates/writer/src/pipeline/restore.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+rust/crates/unit-store/src/passthrough/root_name.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+rust/crates/value/src/lex.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+rust/crates/value/src/decimal20.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+rust/crates/value/src/ordered_hex/fixed.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+rust/crates/unit-store/src/passthrough.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+rust/crates/fold-persisted/src/durable_roots.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+verification/verus/root_name/area.json	-	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+verification/verus/root_name/area.json	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+verification/verus/root_name/laws.rs	-	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+verification/verus/root_name/laws.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+verification/verus/root_name/proof.rs	-	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
+verification/verus/root_name/proof.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active

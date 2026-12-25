@@ -2157,7 +2157,7 @@ mod tests {
         super::super::lineage_secrets::write_birth(&store, born, parent).await.unwrap();
         reference_birth_root(&store, parent, born, 7, [9; 32]).await.unwrap();
         record_child(&store, parent, born, FORK, None, BornOn::default()).await.unwrap();
-        Passthrough::root_object(born, "00000000000000000012/00000000000000000003/cut").unwrap()
+        Passthrough::misnamed_root(born, "00000000000000000012/00000000000000000003/cut").unwrap()
             .write(&store, Bytes::from_static(b"cut")).await.unwrap();
         lose_register(&store, born).await;
 

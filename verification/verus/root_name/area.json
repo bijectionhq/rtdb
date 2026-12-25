@@ -1,0 +1,216 @@
+{
+  "summary": "The names of the root objects of a database: a name is read back as exactly the position, the writer, the catalog and the digest that it was written from, and a text that no writer gives names no root.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/passthrough.rs",
+    "rust/crates/fold-persisted/src/durable_roots.rs"
+  ],
+  "required_functions": {
+    "proof::root_name::a_place_is_two_numbers": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::an_identity_is_two_digests": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::a_name_is_shaped": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::one_name": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::push_number": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::write_place": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::write": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::marks_a_copy": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::root_name::read": "rust/crates/unit-store/src/passthrough/root_name.rs",
+    "proof::laws::a_name_reads_back": "verification/verus/root_name/laws.rs",
+    "proof::laws::a_cut_root_is_no_birth": "verification/verus/root_name/laws.rs"
+  },
+  "controls": {
+    "a_copy_above_zero_is_a_birth": {
+      "defect": "A copy of a birth root under a later position is read as the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "return if position == 0 { Some(RootName::BirthCopy",
+          "replace": "return if position <= 1 { Some(RootName::BirthCopy"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_place_is_the_birth": {
+      "defect": "A root without a catalog at a later position is read as the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "return if position == 0 && publisher == 0 {",
+          "replace": "return if publisher == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_of_the_catalog_is_not_read": {
+      "defect": "A name with any byte between its two digests is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "if rest.len() != 129 || rest[64] != b'-' { return None; }",
+          "replace": "if rest.len() != 129 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_digests_change_places": {
+      "defect": "A reader takes the digest of the bytes for the catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "    Some(RootName::Own { position, publisher, catalog, digest })",
+          "replace": "    Some(RootName::Own { position, publisher, catalog: digest, digest: catalog })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_and_the_position_change_places": {
+      "defect": "A root is named by its writer first, so a listing has another order.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "write_place(*position, *publisher)",
+          "replace": "write_place(*publisher, *position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_copy_names_no_version": {
+      "defect": "Every copy of a birth root has the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "write_place(0, *version)",
+          "replace": "write_place(0, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_digit_is_left_out": {
+      "defect": "The last digit of a number is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "    while i < 20 {\n        let byte = text[i];",
+          "replace": "    while i < 19 {\n        let byte = text[i];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "push_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_has_one_number": {
+      "defect": "Both numbers of a name are the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "    push_number(&mut out, second);\n",
+          "replace": "    push_number(&mut out, { let _ = second; first });\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "write_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_is_told_by_its_length": {
+      "defect": "Any five bytes mark a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "let out = rest.len() == 5 && rest[0] == b'b' && rest[1]",
+          "replace": "let out = rest.len() == 5 && rest[1]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "function": "marks_a_copy",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_reads_no_name": {
+      "defect": "The law answers without reading the name.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_name/laws.rs",
+          "find": "    let out = read(text);",
+          "replace": "    let out = { let _ = read(text); None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_name/laws.rs",
+          "function": "a_name_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_copies": {
+      "defect": "The law takes a copy of the birth root for a cut root.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_name/laws.rs",
+          "find": "Some(RootName::Birth) | Some(RootName::BirthCopy { .. }) => true",
+          "replace": "Some(RootName::Birth) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_name/laws.rs",
+          "function": "a_cut_root_is_no_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
