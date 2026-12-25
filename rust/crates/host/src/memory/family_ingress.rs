@@ -89,6 +89,8 @@ pub struct FamilyIngress {
     pub reader: Chain,
     pub root_only: Chain,
     pub writer: Chain,
+    /// A chain for the holder of the channel that covers all rows of one database.
+    pub grant: Box<dyn Fn(Db, rtdb_trust::rights::RightSet, rtdb_trust::access::Access) -> Chain>,
 }
 
 /// Run the caller while the family members and the ingress are live, then drain the hosts.
@@ -207,14 +209,17 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         .founder_authority(&Cell::new(MEMORY_CELL), child_id).await.unwrap_err();
     assert!(child_entry.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NotAFounder)));
 
-    let root_only = assignment_chain(&signer, holder, Coverage::Database {
-        id: *root_id.0.as_bytes(), birth_key: root_id.0.as_bytes().to_vec(), labels: rtdb_trust::capability::LabelCoverage::All,
-    }, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
     let writer = assignment_chain(
         &signer, holder, Coverage::Cell, RightSet::DATABASE_ALL,
         Access::READ.union(Access::WRITE).union(Access::SHAPE), media.effects.wall().now(),
     );
-    let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, child_id, local_id, reader: chain, root_only, writer }).await;
+    let now = media.effects.wall().now();
+    let grant = move |database: Db, rights: RightSet, access: Access| assignment_chain(&signer, holder, Coverage::Database {
+        id: *database.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
+        labels: rtdb_trust::capability::LabelCoverage::All,
+    }, rights, access, now);
+    let root_only = grant(root_id, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ);
+    let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, child_id, local_id, reader: chain, root_only, writer, grant: Box::new(grant) }).await;
     drop(root);
     drop(client);
     ingress.shutdown();

@@ -155,20 +155,28 @@ impl NodeHeads {
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
         if let Some(capability) = principal.capability() {
-            if name.is_some() { return Err(Reason::Unauthorized(Default::default())); }
             let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            self.confirmed_or_end(watch, principal, db, watch.confirm_interval(self, principal, db).await).await?;
             let pool = watch.serving_pool();
-            let binding = match self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))? {
-                Ok(binding) => binding,
-                Err(_) => return Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
+            let binding = self.capable_binding(watch, principal, capability, db).await?;
+            let published = binding.name.as_deref();
+            // A grant names a database by its id, so the id stands for the published name. No other name does.
+            let name = match name {
+                None => None,
+                Some(name) if Some(name) == published || name == db.to_string() => Some(published.ok_or(Reason::Unavailable(Empty {}))?),
+                Some(other) => return Err(self.unnamed(other, published, pool, db).await),
             };
-            if !in_pool(&binding.pool, pool) { return Err(Reason::Unavailable(Empty {})); }
+            let named = match name {
+                Some(name) => Some((name, self.name_birth(name, published, pool, db).await?)),
+                None => None,
+            };
             // The clock is read first, so the head is no older than the time says.
             let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
             let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.as_ref())
                 .await.map_err(|error| refusal(&error))?;
             let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
+            if let Some((name, birth)) = named {
+                reply.incarnation_generation = Some(self.incarnation(&reply, name, birth, published, pool, db).await?);
+            }
             // Only a database restored from another region has a head that the pool seals. Every other birth answers unsealed.
             let imported = match reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) {
                 Some(proto::birth_evidence::Birth::Forked(frame)) => crate::protocol::seal_evidence::verify_fork_birth(frame)
@@ -191,25 +199,48 @@ impl NodeHeads {
         };
         let Binding { database: admitted, pool, name: published, .. } = binding;
         let birth = match name {
-            Some(name) => match self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? {
-                Some(birth) => Some(birth),
-                None => return Err(self.unnamed(name, published.as_deref(), &pool, db).await),
-            },
+            Some(name) => Some(self.name_birth(name, published.as_deref(), &pool, db).await?),
             None => None,
         };
         let confirmed = self.access.read(&pool, admitted, writer_epoch, self.seal_history.as_ref())
             .await.map_err(|error| refusal(&error))?;
         let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
         if let Some((name, birth)) = name.zip(birth) {
-            if self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? != Some(birth) {
-                return Err(self.unnamed(name, published.as_deref(), &pool, db).await);
-            }
-            let marker = reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()).map_or(0, |marker| marker.position);
-            let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
-            reply.incarnation_generation = Some(Bytes::copy_from_slice(&generation.to_be_bytes()));
+            reply.incarnation_generation = Some(self.incarnation(&reply, name, birth, published.as_deref(), &pool, db).await?);
         }
         let release = configured_whole_release(self.renewed(principal).await?, name.or(published.as_deref()))?;
         Ok((reply, release))
+    }
+
+    /// The binding of `db` in this pool, once its audience and `capability` admit a read of all its rows.
+    async fn capable_binding(
+        &self, watch: &PoolWatch, principal: &Principal, capability: &AdmittedCapability, db: uuid::Uuid,
+    ) -> Reply<Binding> {
+        self.confirmed_or_end(watch, principal, db, watch.confirm_interval(self, principal, db).await).await?;
+        match self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))? {
+            Ok(binding) if in_pool(&binding.pool, watch.serving_pool()) => Ok(binding),
+            Ok(_) => Err(Reason::Unavailable(Empty {})),
+            Err(_) => Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
+        }
+    }
+
+    /// The generation in which `name` was born for `db`, or what a reader of `db` is told of a name without one.
+    async fn name_birth(&self, name: &str, published: Option<&str>, pool: &str, db: uuid::Uuid) -> Reply<std::num::NonZeroU64> {
+        match self.access.name_birth_generation(name, pool, db).await.map_err(|error| refusal(&error))? {
+            Some(birth) => Ok(birth),
+            None => Err(self.unnamed(name, published, pool, db).await),
+        }
+    }
+
+    /// The incarnation of `name` at the head in `reply`: the generation `birth`, read before the head and again here, then the
+    /// newest restore.
+    async fn incarnation(
+        &self, reply: &proto::HeadEvidence, name: &str, birth: std::num::NonZeroU64, published: Option<&str>, pool: &str, db: uuid::Uuid,
+    ) -> Reply<Bytes> {
+        if self.name_birth(name, published, pool, db).await? != birth { return Err(self.unnamed(name, published, pool, db).await); }
+        let marker = reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()).map_or(0, |marker| marker.position);
+        let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
+        Ok(Bytes::copy_from_slice(&generation.to_be_bytes()))
     }
 
     /// What the holder of a grant is told of a database that does not serve it here: how it ended, if the grant may read it,
@@ -341,7 +372,11 @@ pub struct BoundFenceLineage(BoundHeads);
 impl BoundHeads {
     pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
 
+    /// The name under which the writer of `ledger` opens for a swap, for a caller that may write all its rows. No answer carries it.
     pub async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
+        if let Some(capability) = self.principal.capability() {
+            return self.told(self.capable_ledger_name(capability, ledger.uuid()).await);
+        }
         self.heads.access.binding(ledger.uuid(), self.principal.tenant_member(), |name| {
             authorize_whole_name(&self.principal, name, Right::Write)
         }).await.map_err(|error| refusal(&error))?
@@ -374,6 +409,16 @@ impl BoundHeads {
     fn feed_watch(&self) -> Reply<&PoolWatch> {
         if !stands_without_epoch(self.writer_epoch) { return Err(Reason::Forbidden(Empty {})); }
         self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))
+    }
+
+    async fn capable_ledger_name(&self, capability: &AdmittedCapability, db: uuid::Uuid) -> Reply<String> {
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let binding = self.heads.capable_binding(watch, &self.principal, capability, db).await?;
+        let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, db);
+        if !holds(capability, db, &birth_key, Right::Write, watch.wall.now()).map_err(|error| refusal(&error))? {
+            return Err(Reason::Unauthorized(Default::default()));
+        }
+        binding.name.ok_or(Reason::Forbidden(Empty {}))
     }
 
     /// `answer` as the caller may hear it ([`within_ceiling`]).
@@ -648,8 +693,15 @@ impl BoundHeads {
 fn reads(
     capability: &AdmittedCapability, db: uuid::Uuid, birth_key: &[u8], now: logkeeper_contract::effects::WallTime,
 ) -> Result<bool> {
+    holds(capability, db, birth_key, Right::Read, now)
+}
+
+/// Whether `capability` holds `right` on all rows of `db`, born with `birth_key`.
+fn holds(
+    capability: &AdmittedCapability, db: uuid::Uuid, birth_key: &[u8], right: Right, now: logkeeper_contract::effects::WallTime,
+) -> Result<bool> {
     let target = AccessTarget::Database { id: *db.as_bytes(), birth_key, labels: &LabelCoverage::All };
-    Ok(capability.rights_on(target, now)?.contains(Right::Read))
+    Ok(capability.rights_on(target, now)?.contains(right))
 }
 
 /// Whether `capability` may read `db`, born with a key, in a pool. It is asked before every answer that says something of `db`,

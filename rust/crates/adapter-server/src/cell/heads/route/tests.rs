@@ -30,7 +30,7 @@ use super::*;
 use super::test_fixtures::{
     EmptyAdvanceSource, Fixture, Q, SeedCustody, address, cell_id, configured_reader, empty_root, evidence_record,
     evidence_record_at, evidence_record_with_birth, footprint_query, footprint_reader, pool_id, query,
-    reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
+    reader, restored_evidence_record, chains_within, route_feed_chains, sealed_restore_from_singleton,
 };
 
 #[tokio::test]
@@ -2276,6 +2276,13 @@ async fn a_capability_caller_gets_the_sealed_head_of_an_imported_database_with_i
         head
     };
     let signer = PoolSigner::new(1, &[1; 32]).slot();
+    let named = proto::HeadsRequest {
+        databases: vec![proto::HeadQuery { incarnation_name: Some("imported".into()), ..query(db) }], writer_epoch: None,
+        challenge: Some(Bytes::from_static(&[5; 32])),
+    };
+    let (reply, _) = crate::verbs::heads(&bound, named).await.unwrap().into_parts();
+    let Some(proto::heads_reply::Outcome::Read(mut named)) = reply.outcome else { panic!("expected head evidence") };
+    let named = named.heads.remove(0);
     let verify = |head: &proto::HeadEvidence, challenge| {
         let asked = Asked { challenge, now: Timestamp(watch.wall.now().as_micros()), max_age_micros: 60_000_000, max_ahead_micros: 60_000_000 };
         verify_regional_head(head, "cell", "pool", &signer, &asked)
@@ -2290,6 +2297,10 @@ async fn a_capability_caller_gets_the_sealed_head_of_an_imported_database_with_i
     let mut edited = answered;
     edited.version += 1;
     assert!(verify(&edited, [5; 32]).is_err(), "the seal covers the head");
+
+    assert!(named.incarnation_generation.is_some());
+    verify(&named, [5; 32]).unwrap();
+    assert!(verify(&proto::HeadEvidence { incarnation_generation: None, ..named }, [5; 32]).is_err(), "the seal covers the incarnation");
 
     let unchallenged = ask(None).await;
     assert!(!unchallenged.regional_seal.is_empty());
@@ -2352,6 +2363,78 @@ async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id(
     let ended = history_refusals(&bound, known).await;
     assert!(ended.iter().all(|reason| matches!(reason, Reason::Unauthorized(_))), "{ended:?}");
     assert_eq!(history_refusals(&bound, unknown).await, ended, "an ended grant does not learn that the id has a database");
+}
+
+#[tokio::test]
+async fn a_grant_hears_the_incarnation_of_its_own_database_under_the_published_name_or_the_id() {
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let orders = fixture.create("orders", 121).await;
+    let other = fixture.create("other", 122).await;
+    let issue = route_feed_chains(&fixture, store).await;
+    let over = |db: Db| Arc::clone(&fixture.heads).bind(issue(Coverage::Database {
+        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels: LabelCoverage::All,
+    }, RightSet::only(Right::Read)), None);
+    // The answer goes through the check of the reply, as on the wire.
+    let ask = async |bound: &BoundHeads, database_id: Bytes, name: &str| {
+        let request = proto::HeadsRequest {
+            databases: vec![proto::HeadQuery { database_id, incarnation_name: Some(name.into()) }], writer_epoch: None, challenge: None,
+        };
+        let (reply, _) = crate::verbs::heads(bound, request).await.unwrap().into_parts();
+        let Some(proto::heads_reply::Outcome::Read(mut read)) = reply.outcome else { panic!("expected head evidence") };
+        read.heads.remove(0)
+    };
+    let refused = |head: proto::HeadEvidence| match head.head {
+        Some(Kind::Refusal(refusal)) => refusal.reason.unwrap(),
+        head => panic!("expected a refusal, got {head:?}"),
+    };
+    let id = query(orders).database_id;
+    let account = Arc::clone(&fixture.heads).bind(reader(&["orders"]).await, None);
+    let expected = ask(&account, id.clone(), "orders").await;
+    assert!(expected.incarnation_generation.is_some());
+
+    let own = over(orders);
+    assert_eq!(ask(&own, id.clone(), "orders").await, expected);
+    assert_eq!(ask(&own, id.clone(), &orders.0.to_string()).await, expected, "the id stands for the published name");
+    // The name of another database, its id and a name that nobody has are one and the same to it.
+    for name in ["other".to_owned(), other.0.to_string(), "nobody".to_owned()] {
+        assert_eq!(refused(ask(&own, id.clone(), &name).await), gone(GoneCause::Unspecified), "{name}");
+    }
+
+    let foreign = over(other);
+    for name in ["orders".to_owned(), orders.0.to_string()] {
+        assert_eq!(refused(ask(&foreign, id.clone(), &name).await), Reason::Unauthorized(Default::default()));
+        assert_eq!(refused(ask(&foreign, Bytes::from_static(&[0x77; 16]), &name).await), Reason::Unauthorized(Default::default()));
+    }
+}
+
+#[tokio::test]
+async fn a_grant_opens_a_fence_ledger_for_a_swap_only_with_write_on_that_database() {
+    use rtdb_trust::capability::LabelCoverage;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let ledger = fixture.create("ledger", 131).await;
+    let other = fixture.create("other", 132).await;
+    let read = RightSet::only(Right::Read);
+    let write = read.with(Right::Write);
+    let issue = chains_within(&fixture, store, write.with(Right::ReadProtected)).await;
+    let over = |db: Db, labels, rights| Arc::clone(&fixture.heads).bind(issue(rtdb_trust::capability::Coverage::Database {
+        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels,
+    }, rights), None);
+    let asked = DatabaseId(ledger.0.into_bytes());
+    assert_eq!(over(ledger, LabelCoverage::All, write).fence_ledger_name(asked).await, Ok("ledger".to_owned()));
+    let part = LabelCoverage::Only(rtdb_value::labels::LabelScope {
+        read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into(),
+    });
+    for refused in [
+        over(ledger, LabelCoverage::All, read), over(other, LabelCoverage::All, write), over(ledger, part, write.with(Right::ReadProtected)),
+    ] {
+        assert_eq!(refused.fence_ledger_name(asked).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(refused.fence_ledger_name(DatabaseId([0x77; 16])).await, Err(Reason::Unauthorized(Default::default())));
+    }
 }
 
 #[tokio::test]
