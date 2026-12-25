@@ -107,7 +107,7 @@ fn first_recheck(
 ) -> Option<Version> {
     let mut matcher = witness.footprint().matcher(use_as);
     commits.into_iter().find_map(|(position, (writes, new_member))| {
-        (new_member || matcher.commit(&writes, |_, _| true, |_| true) == Matched::Recheck).then_some(Version(position))
+        (new_member || matcher.commit(&writes, |_, _| true) == Matched::Recheck).then_some(Version(position))
     })
 }
 
@@ -675,7 +675,7 @@ fn witness_part_at(
         // One matcher asks for the rows in the order of their ends, so it also finds when several of them together leave
         // the bounds.
         let mut matcher = witness.footprint().matcher(use_as);
-        for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true, |_| true); }
+        for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true); }
         rows.into_iter().find_map(|(_, row)| {
             rtdb_typed::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
         })

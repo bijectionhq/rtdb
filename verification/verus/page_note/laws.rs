@@ -5,6 +5,7 @@ use vstd::prelude::*;
 use crate::{
     cover::covers,
     observed::held,
+    written::{Written, met},
     page_note::{Item, Reading, answers, commits_beside_the_note_change_no_page, noted},
 };
 
@@ -38,6 +39,28 @@ pub proof fn a_commit_that_meets_no_judged_range_changes_no_page<N, P, V, A, R: 
         assert(recorded(Item::Key(key)) == now(Item::Key(key)));
     }
     commits_beside_the_note_change_no_page(read, first, note, page, recorded, now);
+}
+
+/// The same over the entries of a commit: `written::meets` says no only if none of them lies in a judged range.
+pub proof fn a_commit_that_the_judge_passes_changes_no_page<N, P, V, A, R: Reading<N, P>>(
+    read: R, first: Option<P>, note: N, judged: Seq<(Vec<u8>, Vec<u8>)>, commit: Seq<Written<'_>>,
+    page: spec_fn(spec_fn(Item) -> V) -> A, recorded: spec_fn(Item) -> V, now: spec_fn(Item) -> V,
+)
+    requires
+        noted(read, first, note),
+        answers(read, first, page),
+        forall|item: Item| #[trigger] read.holds(note, item) ==> item is Key && covers(judged, item->Key_0),
+        !met(judged, commit),
+        forall|key: Seq<u8>| #[trigger] recorded(Item::Key(key)) != now(Item::Key(key))
+            ==> exists|i: int| 0 <= i < commit.len() && (#[trigger] commit[i]).key@ == key,
+    ensures page(recorded) == page(now),
+{
+    let written = |key: Seq<u8>| exists|i: int| 0 <= i < commit.len() && (#[trigger] commit[i]).key@ == key;
+    assert forall|key: Seq<u8>| #[trigger] written(key) implies !covers(judged, key) by {
+        let i = choose|i: int| 0 <= i < commit.len() && (#[trigger] commit[i]).key@ == key;
+        assert(commit[i].key@ == key);
+    }
+    a_commit_that_meets_no_judged_range_changes_no_page(read, first, note, judged, written, page, recorded, now);
 }
 
 }

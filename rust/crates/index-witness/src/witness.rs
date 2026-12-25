@@ -744,7 +744,7 @@ impl SummaryClock {
             let mut rows = Vec::new();
             let kept = self.due(time, &mut rows);
             let writes = IndexDelta::from([(self.section.clone(), rows)]);
-            if matcher.commit_with_kept(&writes, Some((&self.section, kept)), |_, _| true, |_| true) == Effect::Recheck {
+            if matcher.commit_with_kept(&writes, Some((&self.section, kept)), |_, _| true) == Effect::Recheck {
                 return Effect::Recheck;
             }
         }
@@ -762,7 +762,7 @@ impl SummaryClock {
         let entries = writes.entry(self.section.clone()).or_default();
         entries.retain(|entry| self.schedule(entry, time));
         let kept_rows = kept.into_iter().map(|count| self.admit_kept(count, time)).sum::<i128>() + self.due(time, entries);
-        matcher.commit_with_kept(&writes, Some((&self.section, kept_rows)), |_, _| true, |_| true)
+        matcher.commit_with_kept(&writes, Some((&self.section, kept_rows)), |_, _| true)
     }
 }
 
@@ -772,10 +772,10 @@ enum MatchRule<A> {
 }
 
 impl<A: SummaryMatch> MatchRule<A> {
-    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, kept_rows: i128, residual: &mut impl FnMut(&SignedEntry) -> bool) -> Effect {
+    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, kept_rows: i128) -> Effect {
         match self {
-            Self::Candidates(matcher) => matcher.commit(entries, residual),
-            Self::Summary(keys, summary) => summary.commit(entries.filter(|entry| keys.contains_candidate(&entry.key) && residual(entry)), kept_rows),
+            Self::Candidates(matcher) => matcher.commit(entries),
+            Self::Summary(keys, summary) => summary.commit(entries.filter(|entry| keys.contains_candidate(&entry.key)), kept_rows),
         }
     }
 }
@@ -789,17 +789,15 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
             .filter_map(|((section, place), epochs)| changed(section, place, epochs)).min()
     }
 
-    /// Match one ordered commit across its selected parts. The caller admits valid time, expiry and row authority
-    /// independently of any candidate residual. The projection footprint excludes writes from every other generation.
+    /// Match one ordered commit across its selected parts. The caller admits valid time, expiry and row authority. The projection footprint excludes writes from every other generation.
     /// The caller judges its definition, erase, row-history and [`crate::touch::touches`] channels first and
     /// folds only a commit none of them fired on: this judges the signed questions alone.
     pub fn commit(
         &mut self,
         writes: &IndexDelta,
         admitted: impl FnMut(&SectionKey, &SignedEntry) -> bool,
-        residual: impl FnMut(&SignedEntry) -> bool,
     ) -> Effect {
-        self.commit_with_kept(writes, None, admitted, residual)
+        self.commit_with_kept(writes, None, admitted)
     }
 
     fn commit_with_kept(
@@ -807,14 +805,13 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
         writes: &IndexDelta,
         kept: Option<(&SectionKey, i128)>,
         mut admitted: impl FnMut(&SectionKey, &SignedEntry) -> bool,
-        mut residual: impl FnMut(&SignedEntry) -> bool,
     ) -> Effect {
         let mut effect = Effect::Stable;
         for MatchedProjection { sections, rule: matcher, .. } in &mut self.projections {
             let result = match sections.as_ref() {
                 Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
                     let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(section, entry));
-                    matcher.commit(entries, sections.kept_rows(kept), &mut residual)
+                    matcher.commit(entries, sections.kept_rows(kept))
                 }
                 Sections::Membership(membership) => {
                     let entries = writes.get(&membership.section).into_iter().flatten().filter(|entry| admitted(&membership.section, entry));
@@ -823,7 +820,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
                 Sections::Rows { .. } => Effect::Stable,
                 Sections::PlaceCensus(premise) => {
                     let entries = writes.get(&premise.section).into_iter().flatten().filter(|entry| admitted(&premise.section, entry));
-                    matcher.commit(entries, 0, &mut residual)
+                    matcher.commit(entries, 0)
                 }
                 // The ordered census judge resolves the first retained put across all admitted runs.
                 Sections::PlaceCensusRange(_) => Effect::Recheck,
@@ -833,7 +830,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
                             split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
                         }).map(move |entry| (key, entry)))
                         .filter_map(|(key, entry)| admitted(key, entry).then_some(entry));
-                    matcher.commit(entries, 0, &mut residual)
+                    matcher.commit(entries, 0)
                 }
             };
             if result == Effect::Recheck { effect = result; }
@@ -1043,7 +1040,7 @@ mod tests {
         assert!(footprint.kept_counts(&delta, ValidSlice { from: 19, to: 20 }, kept_at).is_empty());
         assert!(footprint.kept_counts(&delta, all, |_, _, _, _| None).is_empty());
         let mut matcher = footprint.matcher(Use::Live);
-        assert_eq!(matcher.commit_with_kept(&delta, Some((&section, 2)), |_, _| true, |_| true), Effect::Recheck);
+        assert_eq!(matcher.commit_with_kept(&delta, Some((&section, 2)), |_, _| true), Effect::Recheck);
     }
 
     #[test]
@@ -1086,9 +1083,9 @@ mod tests {
         let hits = BTreeMap::from([(key, vec![signed(&keep)])]);
         for use_as in [Use::Live, Use::Unchanged] {
             let mut matcher = footprint.matcher(use_as);
-            assert_eq!(matcher.commit(&misses, |_, _| true, |_| true), Effect::Stable);
-            assert_eq!(matcher.commit(&hits, |_, _| false, |_| true), Effect::Stable);
-            assert_eq!(matcher.commit(&hits, |_, _| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&misses, |_, _| true), Effect::Stable);
+            assert_eq!(matcher.commit(&hits, |_, _| false), Effect::Stable);
+            assert_eq!(matcher.commit(&hits, |_, _| true), Effect::Recheck);
         }
     }
 
@@ -1134,7 +1131,7 @@ mod tests {
         let posting = writes(b"/posting/fox/new");
         for use_as in [Use::Live, Use::Unchanged] {
             let mut matcher = footprint.matcher(use_as);
-            assert_eq!(matcher.commit(&unrelated, |_, _| true, |_| true), Effect::Stable);
+            assert_eq!(matcher.commit(&unrelated, |_, _| true), Effect::Stable);
             assert_eq!(matcher.first_epoch_change(|_, _, _| None), None);
             assert_eq!(matcher.first_epoch_change(|key, logical_place, epochs| {
                 assert_eq!(key, &section);
@@ -1142,7 +1139,7 @@ mod tests {
                 assert_eq!(epochs, &selected);
                 Some(Version(10))
             }), Some(Version(10)));
-            assert_eq!(matcher.commit(&posting, |_, _| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&posting, |_, _| true), Effect::Recheck);
         }
     }
 
@@ -1160,10 +1157,10 @@ mod tests {
         };
         let crossed = BTreeMap::from([(text.clone(), vec![entry(b"vector-place")]), (vector.clone(), vec![entry(b"text-place")])]);
         let mut matcher = footprint.matcher(Use::Unchanged);
-        assert_eq!(matcher.commit(&crossed, |_, _| true, |_| true), Effect::Stable);
+        assert_eq!(matcher.commit(&crossed, |_, _| true), Effect::Stable);
         for (key, place) in [(text, b"text-place".as_slice()), (vector, b"vector-place".as_slice())] {
             let matching = BTreeMap::from([(key, vec![entry(place)])]);
-            assert_eq!(matcher.commit(&matching, |_, _| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&matching, |_, _| true), Effect::Recheck);
         }
     }
 
@@ -1289,6 +1286,6 @@ mod tests {
             summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         };
         writes.insert(section, vec![entry]);
-        assert_eq!(decoded.footprint().matcher(Use::Live).commit(&writes, |_, _| true, |_| true), Effect::Recheck);
+        assert_eq!(decoded.footprint().matcher(Use::Live).commit(&writes, |_, _| true), Effect::Recheck);
     }
 }

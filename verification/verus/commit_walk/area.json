@@ -1,0 +1,87 @@
+{
+  "summary": "The judge's walk over the entries of one commit. Each written entry is asked once whether the ranges of an answer hold its key, and counts once in each sum of the corpus. An answer that the judge leaves standing was therefore not written, and the parts of a commit count in either order.",
+  "caller_sources": [
+    "rust/crates/index-witness/src/spans.rs",
+    "rust/crates/index-witness/src/footprint.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::written::meets": "rust/crates/index-witness/src/written.rs",
+    "proof::written::totalled": "rust/crates/index-witness/src/written.rs",
+    "proof::laws::an_answer_that_stands_was_not_written": "verification/verus/commit_walk/laws.rs",
+    "proof::laws::the_parts_of_a_commit_count_in_either_order": "verification/verus/commit_walk/laws.rs",
+    "proof::laws::an_entry_that_comes_back_moves_nothing": "verification/verus/commit_walk/laws.rs"
+  },
+  "controls": {
+    "the_first_entry_is_not_asked": {
+      "defect": "A commit whose first entry changes an answer leaves the answer standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "find": "        if contains(ranges, written[next].key) {",
+          "replace": "        if next > 0 && contains(ranges, written[next].key) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "function": "meets",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_written_key_of_the_answer_is_passed": {
+      "defect": "A commit that wrote a key of an answer leaves the answer standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "find": "            return true;",
+          "replace": "            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "function": "meets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withdrawn_entry_counts_as_new": {
+      "defect": "A document that left the corpus raises its size.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "find": "count(sum, ranges, entry.key, entry.new, rows)",
+          "replace": "count(sum, ranges, entry.key, true, rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "function": "totalled",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_length_counts_as_rows": {
+      "defect": "The length of the corpus moves by the number of its documents.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "find": "Measure::Rows => entry.rows, Measure::Length => entry.length };\n        #[cfg",
+          "replace": "Measure::Rows => entry.rows, Measure::Length => entry.rows };\n        #[cfg"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "function": "totalled",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

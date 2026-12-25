@@ -26,7 +26,7 @@ pub fn ends_answer(
     }
     let mut writes = withdrawn(defined, generation, row, at, expiry);
     writes.retain(|section, _| held(footprint.live_at(section)));
-    let matched = matcher.commit(&writes, |_, _| true, |_| true);
+    let matched = matcher.commit(&writes, |_, _| true);
     (matched == Effect::Recheck).then_some(Timestamp(expiry))
 }
 

@@ -963,6 +963,7 @@ The table says what is registered. A run record says what passed.
 | [`column_presence`](../verus/column_presence/area.json) | 6 | 6 | `rust/crates/columnar/src/column_presence.rs` |
 | [`column_shape`](../verus/column_shape/area.json) | 4 | 7 | `rust/crates/format/src/ipc/column_shape.rs` |
 | [`column_values`](../verus/column_values/area.json) | 8 | 4 | `rust/crates/format/src/timeseries/column_values.rs` |
+| [`commit_walk`](../verus/commit_walk/area.json) | 5 | 4 | `rust/crates/index-witness/src/written.rs` |
 | [`common_type`](../verus/common_type/area.json) | 10 | 10 | `rust/crates/lang/src/common_type.rs` |
 | [`compaction_heap`](../verus/compaction_heap/area.json) | 17 | 7 | `rust/crates/maintenance/src/merge/row_heap.rs` |
 | [`compaction_step`](../verus/compaction_step/area.json) | 100 | 87 | `rust/crates/catalog/src/account.rs`, `rust/crates/catalog/src/rebuild_account.rs`, `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/publication_step.rs`, `rust/crates/maintenance/src/compact/decision_step.rs`, `rust/crates/maintenance/src/compact/fate_step.rs`, `rust/crates/maintenance/src/compact/horizon_step.rs`, `rust/crates/maintenance/src/compact/kept_date.rs`, `rust/crates/maintenance/src/compact/row_fate.rs`, `rust/crates/maintenance/src/compact/same_time_step.rs`, `rust/crates/maintenance/src/merge/dealt.rs` |
@@ -1412,7 +1413,7 @@ The table says what is registered. A run record says what passed.
 | [`page_hits`](../verus/page_hits/area.json) | 9 | 6 | `rust/crates/typed/src/query/ranked/page_hits.rs` |
 | [`page_instants`](../verus/page_instants/area.json) | 7 | 9 | `rust/crates/format/src/page_instants.rs` |
 | [`page_leaves`](../verus/page_leaves/area.json) | 9 | 8 | `rust/crates/format/src/run_index/page_leaves.rs`, `rust/crates/format/src/run_index/prefix.rs` |
-| [`page_note`](../verus/page_note/area.json) | 5 | 4 | `rust/crates/typed/src/page_note.rs` |
+| [`page_note`](../verus/page_note/area.json) | 6 | 4 | `rust/crates/typed/src/page_note.rs` |
 | [`page_range`](../verus/page_range/area.json) | 6 | 3 | `rust/crates/format/src/iid_native.rs`, `rust/crates/query-scan/src/page_range.rs` |
 | [`page_reach`](../verus/page_reach/area.json) | 177 | 159 | `rust/crates/blob/src/key/path.rs`, `rust/crates/blob/src/key/space.rs`, `rust/crates/blob/src/object/gathering.rs`, `rust/crates/blob/src/object/listing.rs`, `rust/crates/erasure/src/passes/collection/catalog_candidates.rs`, `rust/crates/fold-persisted/src/catalog/pages/address.rs`, `rust/crates/fold-persisted/src/catalog/pages/walk.rs`, `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/unit-store/src/retirement/permanent.rs`, `rust/crates/unit-store/src/unit_name/family.rs`, `rust/crates/value/src/comparison.rs`, `rust/crates/value/src/ordered_hex/fixed.rs` |
 | [`page_room`](../verus/page_room/area.json) | 13 | 11 | `rust/crates/typed/src/read/page_room.rs`, `rust/crates/typed/src/read/row_page.rs` |

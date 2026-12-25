@@ -751,9 +751,9 @@ class TransactionShellTests(ShellCase):
     def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
         self.check_rejected_replacements(
             "derived-read-footprint", "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)",
-            "(new_member || matcher.commit(&writes, |_, _| true, |_| true) == Matched::Recheck)",
-            ("(new_member)", "(new_member || matcher.commit(&writes, |_, _| false, |_| true) == Matched::Recheck)",
-             "(matcher.commit(&writes, |_, _| true, |_| true) == Matched::Recheck)"),
+            "(new_member || matcher.commit(&writes, |_, _| true) == Matched::Recheck)",
+            ("(new_member)", "(new_member || matcher.commit(&writes, |_, _| false) == Matched::Recheck)",
+             "(matcher.commit(&writes, |_, _| true) == Matched::Recheck)"),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
@@ -794,7 +794,7 @@ class TransactionShellTests(ShellCase):
         totals = "totals compare the value after the complete commit"
         for law, original, mutants in (
             (live, "part.sections.folded(use_as == Use::Live)", ("part.sections.folded(use_as == Use::Unchanged)",)),
-            (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
+            (live, "entries.filter(|entry| keys.contains_candidate(&entry.key))", ("entries",)),
             (count, "delta.checked_add(entry.signed_summary().rows)", ("delta.checked_add(i128::from(entry.summary.rows))",)),
             (count, "delta = next;\n                    after = after.combine(ContributorDigest::signed(entry));",
              ("delta = next;\n                    after = *contributors;",)),

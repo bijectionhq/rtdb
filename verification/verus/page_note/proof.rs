@@ -18,6 +18,10 @@ pub mod span;
 pub mod algebra_cut;
 #[path = "../../../rust/crates/value/src/algebra/heap.rs"]
 pub mod algebra_heap;
+#[path = "../../../rust/crates/index-witness/src/count.rs"]
+mod count;
+#[path = "../../../rust/crates/index-witness/src/written.rs"]
+mod written;
 #[path = "../../../rust/crates/index-witness/src/cover.rs"]
 pub mod cover;
 #[path = "../../../rust/crates/index/src/spatial/leaf_range.rs"]

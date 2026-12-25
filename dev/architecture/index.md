@@ -460,7 +460,7 @@ A membership dependency admits its own ordered interval and fixed valid window.
 It decodes the destination from the declared ordered column and hydrates the registry row by its storage key for label admission.
 It nets both signs by member independently of the data summary, weighting each temporal sign by its overlap with that window.
 A total's live matcher also includes each admitted kept count recorded at that commit's exact time once per selected place and projection.
-A candidate change must meet its key range and residual.
+A candidate change must meet its key range.
 Vector pages record the flat candidate ranges and their section identity.
 Section-served counts, groups and totals record their signed ranges, including when those ranges contain no entries.
 Fuse keeps a dependency for each text or vector component at the same commit, under that component's table and projection.

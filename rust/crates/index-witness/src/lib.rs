@@ -17,3 +17,5 @@ mod spans;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod touch;
 pub mod witness;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod written;

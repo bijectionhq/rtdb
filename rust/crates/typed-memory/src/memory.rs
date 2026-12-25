@@ -2049,7 +2049,7 @@ impl MemoryDatabase {
                 });
                 clock.commit(self.timed_cut(at, &entry.state).system_time, writes.into_owned(), kept, &mut matcher)
             } else {
-                matcher.commit(&writes, admitted, |_| true)
+                matcher.commit(&writes, admitted)
             };
             if matched == Effect::Recheck {
                 return Ok(WitnessVerdict::Invalidated(Version(at)));

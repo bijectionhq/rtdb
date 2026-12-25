@@ -6,7 +6,7 @@ use rtdb_text::score::stability::{TextStability, TextStatistics};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
-use crate::{cover::encloses, reach::candidates, spans::Spans};
+use crate::{cover::encloses, reach::candidates, spans::Spans, written::{Measure, Written}};
 use rtdb_index::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
@@ -115,32 +115,25 @@ pub enum Effect {
 impl Matcher {
     /// `entries` contains both signs and only changes visible under this read's authority and temporal selection.
     /// Supply all partitions of the projection before asking for a verdict so their contributions can cancel.
-    /// `residual` tests candidate changes (such as a covered filter or a distance bound).
-    /// Corpus changes bypass it.
     /// This judges the signed point, successor and statistic questions only. Definition, erase, placement and family
     /// membership changes are the owner's channels: it judges them first and does not fold a commit one of them fired on.
-    pub fn commit<'e>(
-        &mut self,
-        entries: impl IntoIterator<Item = &'e SignedEntry>,
-        mut residual: impl FnMut(&SignedEntry) -> bool,
-    ) -> Effect {
+    pub fn commit<'e>(&mut self, entries: impl IntoIterator<Item = &'e SignedEntry>) -> Effect {
+        let written: Vec<Written<'_>> = entries.into_iter().map(|entry| Written {
+            key: &entry.key, new: entry.sign == Sign::Plus, rows: entry.summary.rows, length: entry.summary.length,
+        }).collect();
         let before = self.statistics.clone();
-        let mut candidate = false;
+        let candidate = self.footprint.candidates.met_by(&written);
         // Sums that do not fit say nothing, so their answer is read again.
         let mut fits = true;
-        for entry in entries {
-            candidate |= self.footprint.candidates.contains(&entry.key) && residual(entry);
-            if let (Some(text), Some(statistics)) = (&self.footprint.text, &mut self.statistics) {
-                let new = entry.sign == Sign::Plus;
-                let mut add = |total: &mut i128, ranges: &Spans, by| match ranges.count(*total, &entry.key, new, by) {
-                    Some(sum) => *total = sum,
-                    None => fits = false,
-                };
-                add(&mut statistics.documents, &text.documents, entry.summary.rows);
-                add(&mut statistics.length, &text.documents, entry.summary.length);
-                for (ranges, frequency) in text.terms.iter().zip(&mut statistics.frequencies) {
-                    add(frequency, ranges, entry.summary.rows);
-                }
+        if let (Some(text), Some(statistics)) = (&self.footprint.text, &mut self.statistics) {
+            let mut add = |total: &mut i128, ranges: &Spans, by| match ranges.totalled(*total, &written, by) {
+                Some(sum) => *total = sum,
+                None => fits = false,
+            };
+            add(&mut statistics.documents, &text.documents, Measure::Rows);
+            add(&mut statistics.length, &text.documents, Measure::Length);
+            for (ranges, frequency) in text.terms.iter().zip(&mut statistics.frequencies) {
+                add(frequency, ranges, Measure::Rows);
             }
         }
         let drifted = match self.use_as {
@@ -181,12 +174,12 @@ mod tests {
     }
 
     #[test]
-    fn one_matcher_checks_both_signs_range_ends_and_residuals() {
+    fn one_matcher_checks_both_signs_and_range_ends() {
         let mut matcher = Arc::new(Footprint::keys(vec![(b"b".to_vec(), b"d".to_vec())])).matcher(Use::Unchanged);
         let removed = entry(b"c", Sign::Minus, 0);
-        assert_eq!(matcher.commit([&removed], |_| false), Effect::Stable);
-        assert_eq!(matcher.commit([&entry(b"d", Sign::Plus, 0)], |_| true), Effect::Stable);
-        assert_eq!(matcher.commit([&removed], |_| true), Effect::Recheck);
+        assert_eq!(matcher.commit([&entry(b"d", Sign::Plus, 0)]), Effect::Stable);
+        assert_eq!(matcher.commit([&entry(b"b", Sign::Plus, 0)]), Effect::Recheck);
+        assert_eq!(matcher.commit([&removed]), Effect::Recheck);
     }
 
     #[test]
@@ -196,12 +189,12 @@ mod tests {
         let mut guard = footprint.matcher(Use::Unchanged);
         let non_hit = entry(b"documents/added", Sign::Plus, 50);
         for _ in 0..3 {
-            assert_eq!(live.commit([&non_hit], |_| false), Effect::Stable);
+            assert_eq!(live.commit([&non_hit]), Effect::Stable);
         }
-        assert_eq!(live.commit([&non_hit], |_| false), Effect::Recheck);
-        assert_eq!(guard.commit([&non_hit], |_| false), Effect::Recheck);
+        assert_eq!(live.commit([&non_hit]), Effect::Recheck);
+        assert_eq!(guard.commit([&non_hit]), Effect::Recheck);
         let posting = entry(b"postings/query/hit", Sign::Minus, 1);
-        assert_eq!(footprint.matcher(Use::Live).commit([&posting], |_| true), Effect::Recheck);
+        assert_eq!(footprint.matcher(Use::Live).commit([&posting]), Effect::Recheck);
     }
 
     #[test]
@@ -210,7 +203,7 @@ mod tests {
         let before = entry(b"documents/old", Sign::Minus, 50);
         let after = entry(b"documents/new", Sign::Plus, 50);
         for use_as in [Use::Live, Use::Unchanged] {
-            assert_eq!(footprint.matcher(use_as).commit([&before, &after], |_| false), Effect::Stable);
+            assert_eq!(footprint.matcher(use_as).commit([&before, &after]), Effect::Stable);
         }
     }
 
@@ -222,7 +215,7 @@ mod tests {
         ));
         let added = entry(b"documents/other", Sign::Plus, 1);
         for use_as in [Use::Live, Use::Unchanged] {
-            assert_eq!(footprint.matcher(use_as).commit([&added], |_| false), Effect::Recheck);
+            assert_eq!(footprint.matcher(use_as).commit([&added]), Effect::Recheck);
         }
     }
 
@@ -240,10 +233,10 @@ mod tests {
         let mut guard = footprint.matcher(Use::Unchanged);
         drop(footprint);
         let other = entry(b"documents/other", Sign::Plus, 12);
-        assert_eq!(live.commit([&other], |_| true), Effect::Stable);
-        assert_eq!(guard.commit([&other], |_| true), Effect::Recheck);
+        assert_eq!(live.commit([&other]), Effect::Stable);
+        assert_eq!(guard.commit([&other]), Effect::Recheck);
         let added = entry(b"documents/hit", Sign::Plus, 3);
         let posting = entry(b"postings/query/hit", Sign::Plus, 1);
-        assert_eq!(live.commit([&added, &posting], |_| true), Effect::Recheck);
+        assert_eq!(live.commit([&added, &posting]), Effect::Recheck);
     }
 }

@@ -13,7 +13,8 @@
     "proof::page_note::commits_beside_the_note_change_no_page": "rust/crates/typed/src/page_note.rs",
     "proof::page_note::the_first_left_is_noted": "rust/crates/typed/src/page_note.rs",
     "proof::laws::a_held_key_is_covered": "verification/verus/page_note/laws.rs",
-    "proof::laws::a_commit_that_meets_no_judged_range_changes_no_page": "verification/verus/page_note/laws.rs"
+    "proof::laws::a_commit_that_meets_no_judged_range_changes_no_page": "verification/verus/page_note/laws.rs",
+    "proof::laws::a_commit_that_the_judge_passes_changes_no_page": "verification/verus/page_note/laws.rs"
   },
   "controls": {
     "an_aggregate_notes_only_what_lies_before_the_group": {
