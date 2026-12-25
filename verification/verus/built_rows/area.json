@@ -1,7 +1,8 @@
 {
   "summary": "Where the children of a row end that a builder of rtdb_columnar appends: behind those of the row before it, and where an offset of the column can name it. What is appended passes the check of a page and reads back as it was given.",
   "caller_sources": [
-    "rust/crates/columnar/src/builders.rs"
+    "rust/crates/columnar/src/builders.rs",
+    "rust/crates/columnar/src/values_funded.rs"
   ],
   "flags": [
     "--no-external-by-default"

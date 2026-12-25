@@ -4202,6 +4202,7 @@ rust/crates/columnar/src/builders/row_ends.rs	built_rows	verus	keep	r-w4-query	W
 rust/crates/columnar/src/builders/bit_run.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 rust/crates/columnar/src/page.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 rust/crates/columnar/src/builders.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	inferred	active
+rust/crates/columnar/src/values_funded.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	inferred	active
 verification/verus/built_rows/area.json	-	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 verification/verus/built_rows/area.json	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 verification/verus/built_rows/laws.rs	-	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active

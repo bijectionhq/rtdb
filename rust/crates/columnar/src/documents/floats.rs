@@ -162,7 +162,8 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayR
                 _ => None,
             };
             let mut children = Vec::new();
-            let mut offsets = vec![0i32];
+            let mut end = 0;
+            let mut offsets = vec![end];
             let mut valid = Vec::with_capacity(cells.len());
             for &cell in cells {
                 let cell = visible(cell)?;
@@ -180,7 +181,8 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayR
                     children.extend(std::iter::repeat_n(FloatCell::Masked, width));
                 }
                 if width.is_none() {
-                    offsets.push(i32::try_from(children.len()).map_err(|_| overflow())?);
+                    end = crate::values_funded::list_end(end, children.len()).map_err(|_| overflow())?;
+                    offsets.push(end);
                 }
             }
             let values = gather_float_layout(item, &children)?;

@@ -595,6 +595,14 @@ fn build_decimal(
     }
 }
 
+/// The end of a list whose children are all up to the count `children`, behind the end `before` of the last one.
+pub(crate) fn list_end(before: i32, children: usize) -> Result<i32> {
+    usize::try_from(before).ok()
+        .and_then(|before| crate::builders::row_ends::reached(before, children, i32::MAX as usize))
+        .map(|end| end as i32)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))
+}
+
 fn build_list(
     logical: &LogicalType,
     kind: &ListKind,
@@ -645,7 +653,8 @@ fn build_list(
     })?;
     let mut flat = try_funded_vec_with_capacity(total_children, credit.allocator())?;
     let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, values.len().saturating_add(1))?;
-    offsets.append(0)?;
+    let mut end = 0;
+    offsets.append(end)?;
     for value in values.iter().map(Borrow::borrow) {
         match value {
             Value::Set(children) => {
@@ -681,10 +690,8 @@ fn build_list(
                 }
             }
         }
-        let next_offset = i32::try_from(flat.len()).map_err(|_| {
-            Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets")
-        })?;
-        offsets.append(next_offset)?;
+        end = list_end(end, flat.len())?;
+        offsets.append(end)?;
     }
     let child = build_in(element, &flat, check_precision, credit, memory)?;
     let nulls = funded_validity(values, credit)?;
@@ -743,7 +750,8 @@ fn build_packed_lists(
     let mut offsets = FundedBufferBuilder::<i32>::with_capacity(
         credit, if width.is_none() { values.len().saturating_add(1) } else { 0 },
     )?;
-    if width.is_none() { offsets.append(0)?; }
+    let mut end = 0;
+    if width.is_none() { offsets.append(end)?; }
     let mut length = 0usize;
     for value in values.iter().map(Borrow::borrow) {
         let child = match value {
@@ -787,7 +795,8 @@ fn build_packed_lists(
             try_push(&mut children, child)?;
         }
         if width.is_none() {
-            offsets.append(i32::try_from(length).map_err(|_| overflow())?)?;
+            end = list_end(end, length)?;
+            offsets.append(end)?;
         }
     }
     let child = match children.as_slice() {
@@ -837,8 +846,9 @@ fn build_funded_float_lists(
                 credit,
                 if width.is_none() { values.len().saturating_add(1) } else { 0 },
             )?;
+            let mut end = 0;
             if width.is_none() {
-                offsets.append(0)?;
+                offsets.append(end)?;
             }
             for value in values.iter().map(Borrow::borrow) {
                 match value {
@@ -855,10 +865,8 @@ fn build_funded_float_lists(
                     _ => return Ok(None),
                 }
                 if width.is_none() {
-                    let next = i32::try_from(builder.len()).map_err(|_| {
-                        Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets")
-                    })?;
-                    offsets.append(next)?;
+                    end = list_end(end, builder.len())?;
+                    offsets.append(end)?;
                 }
             }
             let child = builder.finish()?;

@@ -35,7 +35,7 @@ use crate::{funded::{FundedAllocation, FundedColumn, builder_overflow}, page::Pa
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod bit_run;
-mod row_ends;
+pub(crate) mod row_ends;
 use bit_run::Filled;
 
 /// Common interface implemented by RTDB-owned funded Arrow column builders.

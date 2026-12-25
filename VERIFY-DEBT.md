@@ -9243,3 +9243,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Changed answer: a span that is not all there is an error with the code `COLUMN_ROW`; before, it was a panic for picks and rows of the wrong place for a span or an expansion. No caller asks for one.
   Owes eight more controls and one law in the area `picked_rows`, and the build and tests of `rtdb-columnar` and `rtdb-query-operators`. `Named::new` has no control, since no name can be made up in its place.
 - **A run of equal values is told by `Value::is_same` (columnar, 2026-12-25, by reading).** The second comparison by hand in `values.rs` is gone. Owes the build and tests of `rtdb-columnar`.
+- **Every list builder takes the end of a row from the proved step (columnar, 2026-12-25, by reading).** `values_funded::list_end` over `row_ends::reached`, in `build_list`, `build_packed_lists`, `build_funded_float_lists`, `float_vector.rs`, `float_vectors.rs` and `documents/floats.rs`. The error codes stay.
+  Owes the build and tests of `rtdb-columnar`; the area `built_rows` is unchanged but for its callers.

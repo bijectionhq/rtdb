@@ -12,7 +12,7 @@ use crate::{ArrowCell, copy_nullable_cells, estimate_copy_cell_bytes, estimate_n
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, list_value::{ListValue, ListView}, error::Result, value::Value};
 
-use crate::{Column, scalar_layout, size_error, union_legs::LegPicks};
+use crate::{Column, scalar_layout, size_error, union_legs::LegPicks, values_funded::list_end};
 
 #[derive(Clone)]
 pub struct FloatVector<'a> {
@@ -490,7 +490,8 @@ fn gather_sequence(field: &Field, rows: &[OutputRow<'_>]) -> Result<Option<Array
     let LogicalType::List { kind, .. } = nonnull(&logical) else { return Ok(None); };
     let mut valid = NullBufferBuilder::new(rows.len());
     let mut selections = Vec::new();
-    let mut offsets = vec![0_i32];
+    let mut end = 0;
+    let mut offsets = vec![end];
     for row in rows {
         match row {
             OutputRow::Nested(cell, logical) | OutputRow::Vector(_, Some((cell, logical))) => {
@@ -517,8 +518,9 @@ fn gather_sequence(field: &Field, rows: &[OutputRow<'_>]) -> Result<Option<Array
             _ => return Ok(None),
         }
         if width.is_none() {
-            let Ok(offset) = i32::try_from(selections.len()) else { return Ok(None); };
-            offsets.push(offset);
+            let Ok(next) = list_end(end, selections.len()) else { return Ok(None); };
+            end = next;
+            offsets.push(end);
         }
     }
     let Some(values) = gather(child, selections)? else { return Ok(None); };
@@ -556,7 +558,8 @@ fn gather_vectors(field: &Field, rows: &[OutputRow<'_>]) -> Result<Option<ArrayR
     }
 
     let mut validity = NullBufferBuilder::new(rows.len());
-    let mut offsets = vec![0_i32];
+    let mut end = 0;
+    let mut offsets = vec![end];
     let mut count = 0usize;
     for row in rows {
         match row {
@@ -575,7 +578,8 @@ fn gather_vectors(field: &Field, rows: &[OutputRow<'_>]) -> Result<Option<ArrayR
             _ => return Ok(None),
         }
         if width.is_none() {
-            offsets.push(i32::try_from(count).map_err(|_| size_error())?);
+            end = list_end(end, count).map_err(|_| size_error())?;
+            offsets.push(end);
         }
     }
     let components = rows.iter().flat_map(|row| {

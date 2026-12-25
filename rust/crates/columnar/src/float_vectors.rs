@@ -116,11 +116,12 @@ pub fn pack_float_vectors(
     } else {
         let mut offsets = Vec::with_capacity(values.len() + 1);
         offsets.push(0);
-        let mut end = 0;
+        let (mut end, mut children) = (0, 0usize);
         for value in cells {
             let len = value.list_view().map_or(0, |view| view.len());
-            end += len;
-            offsets.push(i32::try_from(end).map_err(|_| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?);
+            children = children.checked_add(len).ok_or_else(size_error)?;
+            end = crate::values_funded::list_end(end, children)?;
+            offsets.push(end);
         }
         Arc::new(ListArray::try_new(construction_item, OffsetBuffer::new(ScalarBuffer::from(offsets)), child, nulls).map_err(arrow_error)?)
     };
