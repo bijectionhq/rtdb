@@ -1,5 +1,5 @@
 {
-  "summary": "Which stretch of surviving versions a time falls in, or which restore undid the versions that were current then. No version of the stretch was undone by a restore of the line. Premise: the restores are those of one line, newest first, as the lineage validates them.",
+  "summary": "Which stretch of surviving versions a time falls in, or which restore undid the versions that were current then. No version of the stretch was undone by a restore of the line. A version bound inside of what a restore undid moves up to the first version that stands, and passes over none that does. Premise: the restores are those of one line, newest first, as the lineage validates them.",
   "caller_sources": [
     "rust/crates/history/src/basis.rs"
   ],
@@ -8,7 +8,8 @@
   ],
   "required_functions": {
     "proof::time_span::surviving_span": "rust/crates/history/src/basis/time_span.rs",
-    "proof::laws::a_selected_version_was_never_undone": "verification/verus/time_span/laws.rs"
+    "proof::laws::a_selected_version_was_never_undone": "verification/verus/time_span/laws.rs",
+    "proof::time_span::first_surviving": "rust/crates/history/src/basis/time_span.rs"
   },
   "controls": {
     "a_selected_version_was_undone": {
@@ -76,6 +77,40 @@
           "file": "rust/crates/history/src/basis/time_span.rs",
           "function": "surviving_span",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_stays_inside_what_was_undone": {
+      "defect": "A floor stops at a version that a restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "find": "        at = next;\n",
+          "replace": "        let _ = next;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "function": "first_surviving",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_bound_passes_a_version_that_stands": {
+      "defect": "A floor goes to the marker of a restore that undid nothing at the bound, so it drops versions that stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "find": "let next = link.span().advance(at);",
+          "replace": "let next = if at < link.marker.0 { link.marker.0 } else { at };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "function": "first_surviving",
+          "category": "assertion failed"
         }
       ]
     }

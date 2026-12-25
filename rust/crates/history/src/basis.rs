@@ -39,6 +39,7 @@ pub use reverse::{RestoreBoundary, RestoreStep};
 pub use selection::before_time_floor;
 use selection::{Selection, select};
 use time_search::{FirstReached, LastSeen};
+use time_span::first_surviving;
 
 enum TimeSelection {
     Surviving(Version),
@@ -180,11 +181,9 @@ impl History {
         Ok(search.answer())
     }
 
-    /// Advances a version bound past any restore that removed it. Restore links are oldest first.
-    pub fn first_surviving_version(asked: Version, restores: impl IntoIterator<Item = RestoreLink>) -> Version {
-        restores.into_iter().fold(asked, |version, link| {
-            Version(link.span().advance(version.0))
-        })
+    /// Advances a version bound past any restore that removed it. Restore links are newest first.
+    pub fn first_surviving_version(asked: Version, restores: &[RestoreLink]) -> Version {
+        first_surviving(asked, restores)
     }
 
     async fn select_time<F>(
@@ -284,11 +283,11 @@ mod tests {
     #[test]
     fn a_version_bound_advances_through_overlapping_undone_intervals() {
         let restores = [
-            RestoreLink { cap: Version(10), cap_time: Some(Timestamp(100)), marker: Version(20), marker_commit: Some(Timestamp(200)) },
             RestoreLink { cap: Version(9), cap_time: Some(Timestamp(90)), marker: Version(30), marker_commit: Some(Timestamp(300)) },
+            RestoreLink { cap: Version(10), cap_time: Some(Timestamp(100)), marker: Version(20), marker_commit: Some(Timestamp(200)) },
         ];
-        assert_eq!(History::first_surviving_version(Version(15), restores), Version(30));
-        assert_eq!(History::first_surviving_version(Version(9), restores), Version(9));
-        assert_eq!(History::first_surviving_version(Version(30), restores), Version(30));
+        assert_eq!(History::first_surviving_version(Version(15), &restores), Version(30));
+        assert_eq!(History::first_surviving_version(Version(9), &restores), Version(9));
+        assert_eq!(History::first_surviving_version(Version(30), &restores), Version(30));
     }
 }

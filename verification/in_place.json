@@ -3114,6 +3114,7 @@
         "rtdb_history::basis::time_search::LastSeen::begin": "rust/crates/history/src/basis/time_search.rs",
         "rtdb_history::basis::time_search::LastSeen::next": "rust/crates/history/src/basis/time_search.rs",
         "rtdb_history::basis::time_search::LastSeen::told": "rust/crates/history/src/basis/time_search.rs",
+        "rtdb_history::basis::time_span::first_surviving": "rust/crates/history/src/basis/time_span.rs",
         "rtdb_history::basis::time_span::surviving_span": "rust/crates/history/src/basis/time_span.rs",
         "rtdb_history::certificate::page_continues": "rust/crates/history/src/certificate.rs",
         "rtdb_history::change_positions::prefix::Prefix::widest": "rust/crates/history/src/change_positions/prefix.rs",

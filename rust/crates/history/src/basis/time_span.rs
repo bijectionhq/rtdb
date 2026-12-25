@@ -71,6 +71,14 @@ pub(super) open spec fn stretch(
         && restores[i].marker.0 <= head.0 && by_cap(restores[i], asked)
 }
 
+/// This restore undid `version`.
+pub(super) open spec fn takes_back(link: RestoreLink, version: u64) -> bool { link.cap.0 < version < link.marker.0 }
+
+/// One of the restores undid `version`.
+pub(super) open spec fn gone(restores: Seq<RestoreLink>, version: u64) -> bool {
+    exists|i: int| 0 <= i < restores.len() && takes_back(#[trigger] restores[i], version)
+}
+
 } // verus!
 
 /// Restores come newest first, and one whose marker lies above the line that is left has undone nothing of it.
@@ -122,6 +130,42 @@ pub(super) fn surviving_span(
         last = link.cap;
     }
     Ok(SurvivingSpan { first: Version(0), last, marker_commit: None })
+}
+
+/// The first version from `asked` on that no restore undid. Restores come newest first. A later restore can undo the marker of an
+/// earlier one, so the walk starts at the earliest.
+///
+/// A floor at a bound goes there: every version that it passes over is gone already, so it drops none that can still be read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        asked.0 <= out.0,
+        chained(restores@) ==> !gone(restores@, out.0),
+        forall|version: u64| asked.0 <= version < out.0 ==> #[trigger] gone(restores@, version),
+))]
+pub(super) fn first_surviving(asked: Version, restores: &[RestoreLink]) -> Version {
+    let mut at = asked.0;
+    let mut left = restores.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            left <= restores@.len(),
+            asked.0 <= at,
+            chained(restores@) ==> forall|k: int| left <= k < restores@.len() ==> !takes_back(#[trigger] restores@[k], at),
+            forall|version: u64| asked.0 <= version < at ==> #[trigger] gone(restores@, version),
+        decreases left,
+    ))]
+    while left > 0 {
+        left -= 1;
+        let link = restores[left];
+        let next = link.span().advance(at);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|version: u64| asked.0 <= version < next implies #[trigger] gone(restores@, version) by {
+                if at <= version { assert(takes_back(restores@[left as int], version)); }
+            }
+        }
+        at = next;
+    }
+    Version(at)
 }
 
 #[cfg(test)]
