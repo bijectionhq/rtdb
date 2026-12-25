@@ -1706,3 +1706,23 @@ class TrustShellTests(ShellCase):
              ""),
         ):
             self.check_rejected_replacements("certificate-role", law, original, (mutant,))
+
+    def test_unknown_field_mutants(self):
+        alone = '#[serde(deserialize_with = "rtdb_value::bare_variant::alone")]\n'
+        for law, original, mutant in (
+            ("a unit variant of a tagged enum drops the fields beside its tag",
+             alone + "    CellWide,\n", "CellWide,\n"),
+            ("a tagged enum on one line has a unit variant",
+             "pub enum PoolCeiling {\n", "pub enum PoolCeiling { Everywhere,\n"),
+            ("a tagged enum accepts unknown fields",
+             '#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]',
+             '#[serde(tag = "phase", rename_all = "snake_case")]'),
+            ("an untagged enum accepts unknown fields",
+             "#[serde(untagged, deny_unknown_fields)]\nenum HeldEnrollment", "#[serde(untagged)]\nenum HeldEnrollment"),
+            ("a geometry operation without parameters drops the ones that it is given",
+             "    " + alone + "    Centroid => (", "    Centroid => ("),
+        ):
+            self.check_forbidden_replacements("unknown-fields", law, original, (mutant,))
+        self.check_rejected_replacements(
+            "unknown-fields", "the content of a bare variant is an empty struct that refuses every field",
+            "#[serde(deny_unknown_fields)]\nstruct NoFields {}", ("struct NoFields {}",))

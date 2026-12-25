@@ -24,6 +24,7 @@ pub use seat_grant::{Narrowing, SeatGrant, WriterAdmission};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScopeRef {
     pub database_id: Db,
     pub writer_epoch: u64,

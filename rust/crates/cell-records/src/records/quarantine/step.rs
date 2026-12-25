@@ -22,6 +22,7 @@ pub struct QuarantineRecord {
 }
 
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 pub enum QuarantineStatus {
     Pending,
     Verified(QuarantineBound),

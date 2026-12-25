@@ -26,6 +26,7 @@ impl ReceiptLeader for Uuid {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) enum Publication {
     PoolPolicy { pool: Pool, bounds: ValidatedClockBounds },
     Watermark { pool: Pool, through: i64 },
@@ -33,6 +34,7 @@ pub(super) enum Publication {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ReceiptClock {
     pub bounds: ValidatedClockBounds,
     pending: Option<Publication>,

@@ -112,6 +112,7 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Request {
     /// Ask the successor to seal over the exact Hot head the source writer fenced.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
@@ -173,6 +174,7 @@ pub enum Request {
 
 /// What one proof of a successor's keys is for. The answer repeats it whole.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProbeKeys {
     pub db: Db,
     /// The version of the head that names `segment`, whose writer asks.
@@ -186,10 +188,12 @@ pub struct ProbeKeys {
 
 /// A node another process can dial: its id and, when known, its peer address.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NodeRef { pub node: String, pub addr: Option<String> }
 
 /// What an activation here answered (SPEC §4.3): a takeover's and a handoff seal's answer too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Verdict {
     /// This node writes the database at the scope's writer epoch, and holds that tenure's seat.
     Accept { scope: rtdb_cell_records::records::ServingScope },
@@ -244,6 +248,7 @@ impl TryFrom<ScopeJobLeft> for HoldCloseOutcome {
 
 /// Progress outcome of one maintenance pass on a seated database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum MaintenanceProgress {
     /// No further maintenance work or pending bounded receipt horizon remains.
     Done,
@@ -258,6 +263,7 @@ pub enum MaintenanceProgress {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Answer {
     Verdict(Verdict),
     /// The node used its keys once for exactly this question.

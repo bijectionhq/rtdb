@@ -9,6 +9,7 @@ use uuid::Uuid;
 pub(crate) const SCAN_PAGE: usize = 256;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum FenceRecoveryRequest {
     Drain { database: DatabaseId, epoch: u64, namespace: FenceNamespace, rebuild: Uuid },
     Resume { database: DatabaseId, epoch: u64, namespace: FenceNamespace, rebuild: Uuid },
@@ -18,6 +19,7 @@ pub enum FenceRecoveryRequest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StampScan {
     pub(crate) issuer: FenceIssuer,
     pub(crate) sealed_below: FenceLineage,
@@ -26,6 +28,7 @@ pub struct StampScan {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LedgerScan {
     pub(crate) through: Lsn,
     pub(crate) floor: Option<FenceIssuer>,
@@ -33,6 +36,7 @@ pub struct LedgerScan {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum FenceRecoveryAnswer {
     Through(Lsn),
     Resumed,

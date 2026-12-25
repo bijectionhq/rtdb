@@ -139,6 +139,7 @@ impl SuspensionId {
 
 /// The suspension covering a census head or a refused expected-head CAS.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HeldSuspension {
     pub scope: ScopeRef,
     pub retry_key: Vec<u8>,
@@ -223,6 +224,7 @@ impl SuspensionCut {
 
 /// Mandatory CAS precondition on erase-while-suspended and `Resume` (Amendment 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExpectedHead {
     pub position: u64,
     pub version: u64,

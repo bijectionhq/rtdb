@@ -98,6 +98,7 @@ pub type ForkEdges = BTreeMap<String, ForkEdge>;
 
 /// How a database was born of its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Birth {
     /// A fork of the parent's publication at position `at`, read as of `as_of` when its cut was a time.
     Fork { at: u64, as_of: Option<i64> },
@@ -693,6 +694,7 @@ async fn indexed_with_limit(store: &UnitStore, parent: Uuid, index: &str, limit:
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum FamilyEdges {
     #[default]
     Start,

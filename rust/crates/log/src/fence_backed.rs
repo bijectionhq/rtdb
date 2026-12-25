@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Evidence of a fenced end. The checkpoint carries the signing keepers' certificate chains.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FenceBacked {
     pub writer_epoch: u64,
     pub checkpoint: Vec<u8>,

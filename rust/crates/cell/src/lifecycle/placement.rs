@@ -116,7 +116,7 @@ pub struct PlacedAttach {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlacedAttachAudience {
     Inherited { audience: TenantSelectors, proof: CallerProof },
     Fresh { audience: TenantSelectors, proof: CopyExportProof },

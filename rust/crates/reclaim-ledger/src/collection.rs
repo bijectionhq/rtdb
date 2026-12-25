@@ -256,7 +256,7 @@ impl CollectionKey {
 /// Typed storage-root-relative object named by a [`Retirement`] or [`FinalRetirement`].
 /// The variant fixes the object's kind and validates its storage-root-relative key prefix.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "key", rename_all = "snake_case")]
+#[serde(tag = "kind", content = "key", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RetiredObject {
     CatalogPage(ObjectKey),
     PublishedObject(ObjectKey),
@@ -2686,7 +2686,7 @@ const MAX_KEY_SWEEP_CAS_ATTEMPTS: usize = 8;
 /// Stable scope that a persisted [`KeySweepCursor`] belongs to. A scope change resets the cursor
 /// to the beginning of the database's segment-key namespace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum KeySweepScope {
     LivePreBarrier {
         barrier: Uuid,

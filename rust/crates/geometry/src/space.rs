@@ -64,6 +64,7 @@ impl<'de> Deserialize<'de> for Positive {
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum CoordinateFrame {
     /// Longitude and latitude in degrees on WGS84, in that order.
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Wgs84,
     /// WGS84 longitude and latitude in degrees read on the sphere of radius
     /// `radius_m`, geodetic latitude as spherical latitude: the warehouse
@@ -133,6 +134,7 @@ impl LinearUnit {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum Dimensions {
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Xy,
     Xyz {
         vertical: VerticalReference,
@@ -144,7 +146,9 @@ pub enum Dimensions {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum VerticalReference {
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Wgs84Ellipsoid,
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     CartesianAxis,
     Named { name: String },
 }

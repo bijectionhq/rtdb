@@ -29,6 +29,7 @@ pub enum ClaimBinding {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClaimEvidence {
     pub basis: Basis,
     pub footprint: ClaimFootprint,

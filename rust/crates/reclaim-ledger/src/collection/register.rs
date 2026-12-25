@@ -14,6 +14,7 @@ pub type RegisteredRoot = (u64, [u8; 32]);
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 pub(crate) enum Coverage {
     ImportedBirth,
     Log { publication: u64, covered: u64 },

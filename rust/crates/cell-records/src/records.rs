@@ -535,12 +535,14 @@ pub struct ExportedSource {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ForkSource {
     pub parent: Db,
     pub cut: rtdb_value::coord::TerminalCut,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ServingScope {
     pub r#ref: ScopeRef,
     pub pool: Pool,
@@ -549,6 +551,7 @@ pub struct ServingScope {
 
 /// Evidence retained at a database's newest parked head epoch (`ControlFamily::ParkedSeal`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum ParkedSeal {
     Exact { writer_epoch: u64, sealed: Vec<u8> },
     FenceBacked(rtdb_log::fence_backed::FenceBacked),

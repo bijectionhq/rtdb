@@ -17,6 +17,7 @@ fn is_fixed_name(name: &str) -> bool {
 
 /// The rows of one table at the places a selector admits.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CensusGroup {
     /// A fixed name the caller chose. It must carry no row data: it stays in the history of every kept root, logs and alerts
     /// print it, and no erase finds it. Only its form is checked: up to 64 lowercase ASCII letters, digits, `_` and `-`. An
@@ -34,6 +35,7 @@ impl CensusGroup {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CensusCounter {
     /// A fixed name with no row data, as for [`CensusGroup::name`].
     pub name: String,

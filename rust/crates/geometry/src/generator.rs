@@ -103,7 +103,7 @@ pub enum GeneratorRequest {
 
 /// A term over admitted values. Only `value` leaves are evaluated here.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Term {
     Value { value: Value },
     Union { left: Box<Term>, right: Box<Term> },

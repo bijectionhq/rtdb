@@ -93,7 +93,7 @@ pub struct FenceEnrollments {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 enum HeldEnrollment {
     Entry { write_id: Uuid, rebuild: Option<Uuid> },
     Legacy(()),

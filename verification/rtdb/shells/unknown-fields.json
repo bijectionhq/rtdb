@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "forbid": {
+        "a unit variant of a tagged enum drops the fields beside its tag": "derive\\([^)]*\\bDeserialize\\b[^;{}]*?serde\\((?:[^()\\n]*, )?tag = \"\\w+\"(?!, content)[^;{}]*?\\n( *)(?:pub(?:\\(\\w+\\))? )?enum \\w+(?:(?!\\n\\1\\})[\\s\\S])*?(?<!bare_variant::alone\"\\)\\])(?<!bare_variant::alone\"\\)\\)\\])\\n\\1 {4}[A-Z]\\w*,?[ \\t]*(?://[^\\n]*)?\\n",
+        "a tagged enum on one line has a unit variant": "derive\\([^)]*\\bDeserialize\\b[^;{}]*?serde\\((?:[^()\\n]*, )?tag = \"\\w+\"(?!, content)[^;{}]*?\\benum \\w+[^{\\n]*\\{(?:[^\\n]*,)? *[A-Z]\\w* *[,}]",
+        "a tagged enum accepts unknown fields": "derive\\([^)]*\\bDeserialize\\b[^;{}]*?serde\\((?![^\\]]*\\bdeny_unknown_fields\\b)[^\\]]*\\btag = \"",
+        "an untagged enum accepts unknown fields": "derive\\([^)]*\\bDeserialize\\b[^;{}]*?serde\\((?![^\\]]*\\bdeny_unknown_fields\\b)[^\\]]*\\buntagged\\b[^;{}]*?\\benum \\w+[^{\\n]*\\{[^}]*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/geometry/src/operations.rs"
+      ],
+      "forbid": {
+        "a geometry operation without parameters drops the ones that it is given": "(?<!bare_variant::alone\"\\)\\])\\n    [A-Z]\\w+ => \\(\""
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/bare_variant.rs"
+      ],
+      "require": {
+        "the content of a bare variant is an empty struct that refuses every field": "#\\[derive\\(Deserialize\\)\\]\\n#\\[serde\\(deny_unknown_fields\\)\\]\\nstruct NoFields \\{\\}[\\s\\S]*?pub fn alone<\\'de, D: Deserializer<\\'de>>\\(content: D\\) -> Result<\\(\\), D::Error> \\{\\s*NoFields::deserialize\\(content\\)\\.map\\(\\|NoFields \\{\\}\\| \\(\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

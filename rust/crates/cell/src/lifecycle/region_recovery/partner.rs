@@ -157,6 +157,7 @@ impl From<FounderBound> for PartnerFounder {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub enum PartnerRequest {
     ReadCertificate(PartnerCertificateRequest),
     Bear(PartnerBirthRequest),
@@ -168,6 +169,7 @@ pub enum PartnerRequest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub enum PartnerAnswer {
     Certificate(PartnerCertificate),
     /// The certificate read was refused: unavailable, or with `integrity`, the evidence failed to check.

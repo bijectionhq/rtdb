@@ -125,7 +125,7 @@ impl ReplacedRegions {
 /// "A hold stands" and "nobody could check" are no decision. Without one no statement is formed, and the region stays
 /// outstanding. A Cell holds many databases, so a decision speaks of every one that the Cell held.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RegionHoldDecision {
     /// No hold stands, and nobody was ever told of one that the custodian's own record lacks. That is its statement alone.
     /// `readings` is the digest of its list of the databases with the version at which it read each, and `read_at` the time
@@ -134,6 +134,7 @@ pub enum RegionHoldDecision {
     /// The owners released what is left although a hold stands. `statement` is the digest of what they signed.
     Released { statement: [u8; 32] },
     /// No database of the Cell belonged to an installation, so nobody can have placed a hold.
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     NoInstallation,
 }
 

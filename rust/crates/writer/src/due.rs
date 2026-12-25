@@ -127,6 +127,7 @@ impl AfterErase {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 enum OwedAfterErase {
     ReviewArchive { turn: u64 },
     RouterRetirement,
@@ -271,6 +272,7 @@ impl TryFrom<ScopeJobWire> for ScopeJobDue {
 
 /// Every due purpose a database's [`DueSet`] can carry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum DuePurpose {
     /// Pool-level erase job (runs without waking the database).
     Erase { due_at_micros: Option<i64> },

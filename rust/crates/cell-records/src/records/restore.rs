@@ -18,6 +18,7 @@ pub struct RestoreReceipt {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RestoredCut {
     pub mark: crate::restore_points::RestoreMark,
     pub source_through: Lsn,

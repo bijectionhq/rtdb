@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::id::{Iid, TableRef};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum ClaimRegion {
     Table(TableRef),
     /// One row. With `standing` the read saw only what stood of it at the claim's cut. Without it, the read may have asked for

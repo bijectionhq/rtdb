@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// What Control asks one node about its own pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum PoolKekRequest {
     /// Which generation is the newest one.
     Newest,
@@ -19,6 +20,7 @@ pub enum PoolKekRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum PoolKekAnswer {
     Newest { generation: u32 },
     /// Both key buckets hold the successor `by`, created now or by an earlier request.

@@ -11,7 +11,9 @@ use rtdb_history::lineage::Audience;
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(not(verus_keep_ghost), serde(tag = "state", rename_all = "snake_case", deny_unknown_fields))]
 pub enum TenantAccess {
+    #[cfg_attr(not(verus_keep_ghost), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
     Hidden,
+    #[cfg_attr(not(verus_keep_ghost), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
     Open,
     Restricted {
         identities: TenantSelectors,

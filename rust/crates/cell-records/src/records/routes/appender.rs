@@ -13,6 +13,7 @@ const QUEUE_LIMIT: usize = 1024;
 const ACTIVE_POOLS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum JournalRequest {
     Intent { database: Db, nonce: Uuid },
     Retire,

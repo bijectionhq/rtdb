@@ -93,6 +93,7 @@ pub enum PoolRetirement {
 /// Whether a drop may end a quarantined database: an ordinary drop is refused while the writer's
 /// equivocation stands unresolved, and only an operator's explicit drop of the quarantined database ends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum DropScope {
     Ordinary,
     Quarantined { version: u64, evidence_digest: [u8; 32] },
@@ -709,6 +710,7 @@ impl LifecycleAct {
 /// the desk keeps receipts only for acts, and a read is answered fresh). A read never carries out an order of its caller.
 /// `Suspension`, `Forks` and `ReplayRestore` may end a restore that was left pending.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum LifecycleRead {
     /// The committed head's version, position and writer epoch, and the `Standing` it carries: a
     /// suspension's state, and the scope a client serves under.
@@ -746,6 +748,7 @@ pub enum LifecycleRead {
 
 /// What [`LifecycleRead::ReplayTerminal`] answers for a database.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum TerminalReplay {
     /// The database is still live (no terminal decision stands).
     NoDecision,
@@ -778,6 +781,7 @@ impl LifecycleRead {
 
 /// The records that disposed relatives left on a living database. An operator repeats what they name, on that database.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LostErases {
     /// Relatives that committed an erase and could never publish it.
     pub owed: Vec<rtdb_lineage::lineage::owed_erase::OwedErase>,
@@ -787,6 +791,7 @@ pub struct LostErases {
 
 /// What a [`LifecycleRead::Forks`] answers.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ForksView {
     /// The parent as it stood before its register was read.
     pub head: HeadView,
@@ -798,6 +803,7 @@ pub struct ForksView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ForkEntry {
     pub child: Db,
     /// How it was born, or `None` while only an attempt stands.
@@ -806,6 +812,7 @@ pub struct ForkEntry {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum ForkState {
     /// It has no head yet. It may get one, or its attempt ends without it.
     BirthUnderWay,
@@ -820,6 +827,7 @@ pub enum ForkState {
 
 /// The committed head of a database as a [`LifecycleRead::Head`] answers it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HeadView {
     pub version: u64,
     pub position: u64,
@@ -830,6 +838,7 @@ pub struct HeadView {
 
 /// What a [`LifecycleRead`] answers, variant for variant.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum LifecycleReadAnswer {
     /// `None` before the database's birth.
     Head(Option<HeadView>),

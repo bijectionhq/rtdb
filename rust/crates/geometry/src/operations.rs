@@ -183,7 +183,7 @@ pub struct GeometryOperatorDescription {
 }
 
 macro_rules! geometry_operations {
-    ($( $variant:ident $( { $($field:ident: $field_type:ty),* $(,)? } )? =>
+    ($( $( #[$attribute:meta] )* $variant:ident $( { $($field:ident: $field_type:ty),* $(,)? } )? =>
         ($id:literal, [$($operand:ident),*], $result:ident,
          $space_rule:ident, $kernel:expr) ),* $(,)?) => {
         /// Mathematical parameters are independent of libraries and work policy.
@@ -191,7 +191,7 @@ macro_rules! geometry_operations {
         #[serde(tag = "kind", deny_unknown_fields)]
         #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         pub enum GeometryOperation {
-            $( #[serde(rename = $id)] $variant $( { $($field: $field_type),* } )? ),*
+            $( $( #[$attribute] )* #[serde(rename = $id)] $variant $( { $($field: $field_type),* } )? ),*
         }
         pub const GEOMETRY_OPERATORS: &[GeometryOperatorDescription] = &[
             $( GeometryOperatorDescription {
@@ -226,16 +226,25 @@ macro_rules! geometry_operations {
 
 geometry_operations! {
     Buffer { cap: BufferCap, join: BufferJoin, quadrant_segments: u16 } => ("buffer", [Geometry, Metres], Polygons, Xy, None),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Simplify => ("simplify", [Geometry, Metres], Same, Xy, None),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Centroid => ("centroid", [Geometry], Point, Xy, Some(PureKernel::Centroid)),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Standardize => ("standardize", [Geometry], Same, Preserve, Some(PureKernel::Standardize)),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     ConvexHull => ("convex_hull", [Geometry], Geometry, Xy, None),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Boundary => ("boundary", [Geometry], Geometry, Xy, None),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Area => ("area", [Geometry], Number, Xy, Some(PureKernel::Measure(Measurement::Area))),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Length => ("length", [Geometry], Number, Xy, Some(PureKernel::Measure(Measurement::Length))),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Perimeter => ("perimeter", [Geometry], Number, Xy, Some(PureKernel::Measure(Measurement::Perimeter))),
     Overlay { operation: Overlay } => ("overlay", [Geometry, Geometry], Geometry, Xy, None),
     Transform { target: GeometrySpace, mapping: CoordinateMap } => ("transform", [Geometry], Same, Preserve, None),
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     GroundProjection => ("ground_projection", [Geometry], Geometry, Xyz, Some(PureKernel::GroundProjection)),
     Affine3d { matrix: [[Finite; 4]; 3] } => ("affine_3d", [Geometry], Same, CartesianXyz, Some(PureKernel::Affine3d)),
     Destination { bearing_degrees: Finite, distance_m: Finite } => ("destination", [Point], Point, Wgs84Xy, Some(PureKernel::Destination)),

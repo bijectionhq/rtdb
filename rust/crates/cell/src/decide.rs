@@ -34,6 +34,7 @@ pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 /// The operator's evidence for a declared loss (SPEC r4 §3.3, §9 Q11): the lost keepers' instances are terminated, so
 /// their disks cannot return and serve the old quorum. Never produced automatically.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LossEvidence {
     /// The lost keepers, by the ids the segment's genesis names its members by. How many lose a quorum is Logkeeper's
     /// to say, over the segment being lost and the log's replication ([`loss`]). A keeper's id lives and dies with its

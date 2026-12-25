@@ -85,6 +85,7 @@ pub(crate) enum Ticket {
 
 /// A statement query and the read basis it was described at.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct QueryRun {
     pub database: String,
     pub sql: String,
@@ -97,6 +98,7 @@ pub(crate) struct QueryRun {
 
 /// A control inspection such as `SHOW`, bound to the session that described it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Inspection {
     pub database: String,
     pub transaction: Option<Bytes>,
@@ -106,6 +108,7 @@ pub(crate) struct Inspection {
 
 /// A query over the issuing transaction's live read basis and staged writes.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct TransactionQuery {
     pub transaction: Bytes,
     pub sql: String,
@@ -120,6 +123,7 @@ pub(crate) struct TransactionQuery {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct TicketBasis {
     pub current_time: Instant,
     pub timezone: String,
@@ -138,6 +142,7 @@ pub(crate) struct TicketBasis {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) enum Cut {
     Snapshot(String),
     Visible(BTreeMap<String, Option<Instant>>),

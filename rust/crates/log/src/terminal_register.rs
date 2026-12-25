@@ -72,6 +72,7 @@ impl Registers {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TerminalSource {
     pub database: Db,
     pub cut: TerminalCut,
@@ -79,6 +80,7 @@ pub struct TerminalSource {
 
 /// One `seal_terminal` request, as the decision it asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TerminalDecision {
     pub cause: TerminalCause,
     pub expected: TerminalCut,
@@ -87,6 +89,7 @@ pub struct TerminalDecision {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum TerminalCause {
     Successor(Db),
     Split { children: Vec<(Db, [u8; 32])>, source: Option<TerminalSource> },

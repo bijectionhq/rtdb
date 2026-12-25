@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(rename_all = "snake_case"))]
+#[cfg_attr(not(verus_keep_ghost), serde(rename_all = "snake_case", deny_unknown_fields))]
 pub enum DisposalEnd {
     /// An admitted, checked drop at this final log position.
     Dropped { end: u64 },

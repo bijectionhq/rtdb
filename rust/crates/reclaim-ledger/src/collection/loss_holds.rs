@@ -60,7 +60,7 @@ pub enum NoneStandsBasis {
 
 /// The custodian's decision, in the form a drop's order carries one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LossHoldDecision {
     /// No hold stands, as read at `version` of `database`.
     NoneStands { database: Uuid, version: Version, basis: NoneStandsBasis },
@@ -68,11 +68,12 @@ pub enum LossHoldDecision {
     /// no signature: the custodian checks the signers and that the statement names this loss.
     Released { statement: [u8; 32] },
     /// The database belongs to no installation, so nobody can have placed a hold on it.
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     NoInstallation,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LossHoldState {
     Waiting { since_micros: i64 },
     Decided { decision: LossHoldDecision, since_micros: i64 },
@@ -82,6 +83,7 @@ pub enum LossHoldState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LossHolds {
     pub loss: LossNamed,
     /// The log position of the end. No caller is told this number.
@@ -92,6 +94,7 @@ pub struct LossHolds {
 
 /// The one loss a decision is about. An answer for another incarnation of the database names another successor or end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LossNamed {
     pub database: Uuid,
     pub successor: Uuid,
@@ -127,6 +130,7 @@ struct StoredLossHolds {
 
 /// Why a decision is not taken. The record stays as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum LossDecisionRefusal {
     /// It names another lost database, successor or end.
     OtherLoss,
@@ -412,6 +416,17 @@ mod tests {
 
     fn none_stands(database: u128, version: u64, basis: NoneStandsBasis) -> LossHoldDecision {
         LossHoldDecision::NoneStands { database: Uuid::from_u128(database), version: Version(version), basis }
+    }
+
+    #[test]
+    fn a_decision_or_a_lease_with_a_field_that_its_kind_does_not_have_is_refused() {
+        let decision = |text: &str| serde_json::from_str::<LossHoldDecision>(text);
+        assert_eq!(decision(r#"{"kind":"no_installation"}"#).unwrap(), LossHoldDecision::NoInstallation);
+        assert!(decision(r#"{"kind":"no_installation","statement":[1]}"#).is_err());
+        let lease = |text: &str| serde_json::from_str::<super::super::LeaseScope>(text);
+        assert_eq!(lease(r#"{"kind":"unbounded"}"#).unwrap(), super::super::LeaseScope::Unbounded);
+        assert!(lease(r#"{"kind":"unbounded","at":7}"#).is_err());
+        assert!(lease(r#"{"kind":"retirement_at","at":7,"projected":3}"#).is_err());
     }
 
     #[test]

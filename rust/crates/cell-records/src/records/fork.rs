@@ -22,6 +22,7 @@ pub struct ForkDiscardTarget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ForkDiscard {
     pub reservation: [u8; 32],
     pub decision: [u8; 32],
@@ -34,6 +35,7 @@ pub enum DiscardedBirth {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum ForkDiscardFence {
     Unborn(Vec<u8>),
     Born { head_version: u64, position: u64, unreadable_by_micros: i64, birth: DiscardedBirth },
@@ -52,6 +54,7 @@ pub enum ForkDisposition {
     /// ([`ControlRecords::forget_ended_attach`]). `seen_at_millis` is when that recovery first saw the end.
     Ended { binding: ForkPublication, seen_at_millis: Option<i64> },
     /// The expiry owner won the reservation. Head retirement is still a separate step.
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Expired,
     Discarding { order: ForkDiscard, target: ForkDiscardTarget },
     Discarded { order: ForkDiscard, target: ForkDiscardTarget, fence: ForkDiscardFence },

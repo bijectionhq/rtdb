@@ -56,6 +56,7 @@ impl S3CredentialPort for AwsBoundCredentials {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AwsTokenFilePayload {
     access_key_id: String,
     secret_access_key: String,

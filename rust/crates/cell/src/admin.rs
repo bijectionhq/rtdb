@@ -185,8 +185,9 @@ impl Request {
 
 /// The answer to an admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Reply {
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Done,
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
     Created { name: String, db: Db, scope: rtdb_cell_records::records::ServingScope },
@@ -200,6 +201,7 @@ pub enum Reply {
     /// The readable floor and restorable range of `name`.
     RestorePoints { name: String, points: RestorePoints },
     /// The name no longer binds a database.
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Gone,
     /// `name` routes to `pool` at RTDB's route generation `route_generation`: a move's or a route repair's receipt.
     /// A client's pool hint takes it and is replaced only by a higher generation.
@@ -318,6 +320,23 @@ mod tests {
     }
 
     use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange};
+
+    #[test]
+    fn a_whole_kind_with_a_restriction_beside_it_is_refused() {
+        fn alone<T: serde::de::DeserializeOwned>(tag: &str, kind: &str, beside: &str) {
+            assert!(serde_json::from_str::<T>(&format!(r#"{{"{tag}":"{kind}"}}"#)).is_ok(), "{kind}");
+            for refused in [format!(r#"{{"{tag}":"{kind}",{beside}}}"#), format!(r#"{{{beside},"{tag}":"{kind}"}}"#)] {
+                assert!(serde_json::from_str::<T>(&refused).is_err(), "{refused}");
+            }
+        }
+        use rtdb_database::attached::TenantAccess;
+        alone::<TenantAccess>("state", "open", r#""identities":[]"#);
+        alone::<TenantAccess>("state", "hidden", r#""identities":[]"#);
+        alone::<rtdb_cell_records::records::ForkDisposition>("state", "expired", r#""binding":null"#);
+        alone::<rtdb_lineage::lineage_secrets::RegionHoldDecision>("kind", "no_installation", r#""statement":[1]"#);
+        alone::<Reply>("outcome", "done", r#""name":"orders""#);
+        alone::<Reply>("outcome", "gone", r#""name":"orders""#);
+    }
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {

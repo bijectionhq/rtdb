@@ -30,6 +30,7 @@ use SegmentRetirementState::*;
 /// authenticated beginning or by one authenticated local predecessor.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 // lean-link: segment_drop_journal
 pub struct SegmentExtent {
     pub base: u64,

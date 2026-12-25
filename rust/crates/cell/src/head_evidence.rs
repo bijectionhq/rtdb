@@ -79,6 +79,7 @@ pub enum BindingRefusal {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum NameGone {
     /// The database ended and nothing that was read tells how, or no database that the caller may hear of has this id.
     Unknown,

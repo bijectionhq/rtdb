@@ -710,3 +710,17 @@ fn arc_distance_binding_brackets_the_distance_to_an_endpoint() {
     assert!(lower > 0.0 && lower <= exact && exact <= upper);
     assert_eq!(value[1], json!({"lower": 0.0, "upper": 0.0}));
 }
+
+#[test]
+fn a_kind_without_parameters_refuses_each_parameter_beside_it() {
+    fn alone<T: serde::de::DeserializeOwned>(kind: &str, beside: &str) {
+        assert!(serde_json::from_str::<T>(&format!(r#"{{"kind":"{kind}"}}"#)).is_ok(), "{kind}");
+        assert!(serde_json::from_str::<T>(&format!(r#"{{"kind":"{kind}",{beside}}}"#)).is_err(), "{kind}");
+    }
+    alone::<crate::space::CoordinateFrame>("wgs84", r#""radius_m":1.0"#);
+    alone::<crate::space::Dimensions>("xy", r#""unit":{"metres_per_unit":1.0}"#);
+    alone::<crate::space::VerticalReference>("wgs84_ellipsoid", r#""name":"NAP""#);
+    alone::<crate::space::VerticalReference>("cartesian_axis", r#""name":"NAP""#);
+    alone::<crate::GeometryOperation>("simplify", r#""tolerance":1"#);
+    alone::<crate::GeometryOperation>("centroid", r#""tolerance":1"#);
+}

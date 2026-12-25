@@ -14,6 +14,7 @@ pub struct DueReportRecord {
 
 /// Per-item execution state owned by the node's `DueRunner` (T34).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum DueItemState {
     Pending {
         due_at_micros: i64,

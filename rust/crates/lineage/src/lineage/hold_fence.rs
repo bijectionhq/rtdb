@@ -40,6 +40,7 @@ pub struct FenceIdentity {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum FencePhase {
     Arming,
     Capturing,
@@ -292,6 +293,7 @@ pub struct HoldLease {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum HoldLeaseState {
     /// Announced before the writer reads the slot; no gated append is sent while a lease is `Opening` (H.8).
     Opening { sent_through: Lsn },
