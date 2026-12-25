@@ -387,6 +387,47 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
     assert_eq!(masked.row_count(), live.row_count());
 }
 
+/// A period without an instant, which an earlier build stored, stops no erase of another row and is itself erased by its id.
+#[test]
+fn a_row_with_a_cell_that_no_reader_decodes_is_kept_and_erased_like_any_other() {
+    use arrow_array::{FixedSizeListArray, Int64Array, TimestampMicrosecondArray};
+    use rtdb_value::logical::{ListKind, ScalarType, TimeUnit};
+
+    let memory = MemoryBudget::new(16 << 20);
+    let table = TableRef::new("public", "docs");
+    let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) });
+    let period = rtdb_columnar::to_field("during", &LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(instant) }).unwrap();
+    let DataType::FixedSizeList(item, width) = period.data_type() else { unreachable!() };
+    let bounds = Arc::new(TimestampMicrosecondArray::from(vec![5, 5, 5, 6]).with_timezone("UTC"));
+    let periods = FixedSizeListArray::try_new(Arc::clone(item), *width, bounds, None).unwrap();
+    let id = rtdb_columnar::to_field("_id", &LogicalType::Scalar(ScalarType::I64)).unwrap();
+    let documents = StructArray::try_new(
+        vec![id, period].into(), vec![Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef, Arc::new(periods)], None,
+    ).unwrap();
+    let headers = [1u8, 2].map(|row| EventHeader {
+        position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(row) }), commit_position: 0, iid: Iid([row; 16]),
+        system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put,
+    });
+    let funded = rtdb_format::batch::owned_put_batch(Arc::new(documents), &headers, None, &memory).unwrap();
+    let rows = IndexBatch::from_written_headers(funded, headers.to_vec(), &memory).unwrap();
+    assert!(rows.view().read_event(0).is_err() && rows.view().read_event(1).is_ok());
+    let live = LiveTable::new(table.clone(), TrieConfig::default())
+        .append(&TableWrite::new(StructFields::new(), Some(rows)), Timestamp(1)).unwrap();
+    let erasing = |row: u8| {
+        let mut erased = LineageErasures::default();
+        let mark = rtdb_fold_core::erasure::EraseMark { time: Timestamp(2), version: 2, ordinal: 0 };
+        erased.erase_through(&table, Iid([row; 16]), mark);
+        let (masked, _) = live.masking_erased(&erased, &memory).unwrap().expect("one row is erased");
+        assert_eq!(masked.row_count(), live.row_count());
+        let batches = masked.relation().iter().map(|(_, batch)| Arc::clone(batch)).collect::<Vec<_>>();
+        batches.iter().flat_map(|batch| (0..batch.len()).map(move |at| {
+            (batch.header(at).unwrap().iid.0[0], batch.header(at).unwrap().op, batch.view().read_event(at).is_ok())
+        })).collect::<BTreeSet<_>>()
+    };
+    assert_eq!(erasing(2), BTreeSet::from([(1, EventOp::Put, false), (2, EventOp::Erase, true)]));
+    assert_eq!(erasing(1), BTreeSet::from([(1, EventOp::Erase, true), (2, EventOp::Put, true)]));
+}
+
 #[test]
 fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
     use rtdb_value::position::TxId;

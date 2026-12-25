@@ -459,7 +459,7 @@ pub struct PageEvent {
     pub(crate) origin: Option<EventOrigin>,
     /// The bounded retry horizon carried by a receipt row, preserved across redaction.
     pub retry_horizon: Option<Timestamp>,
-    /// Whether the event still shows its protected evidence: its admission, and a delete's units.
+    /// Whether the event still shows its protected evidence: its admission, a delete's units and its entity key.
     pub(crate) retains_admission: bool,
     /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
     pub(crate) bytes: std::sync::OnceLock<usize>,
@@ -685,7 +685,10 @@ impl PageEvent {
 impl EncodedEvent for PageEvent {
     fn header(&self) -> EventHeader { EventHeader { position: self.position, commit_position: self.commit_position, iid: self.iid, system_from: self.system_from, valid_time: self.valid_time, op: self.op } }
     fn recency(&self) -> Option<Timestamp> { self.recency }
-    fn entity_key(&self) -> Option<&[u8]> { self.page.keys.as_ref().map(|keys| keys.value(self.row)) }
+    /// A masked row shows an empty key, as a slot does: the key names what the mask took, and a page has a key for each row.
+    fn entity_key(&self) -> Option<&[u8]> {
+        self.page.keys.as_ref().map(|keys| if self.retains_admission { keys.value(self.row) } else { &[] })
+    }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
     fn admission_bytes(&self) -> Option<&[u8]> {
         self.page.admissions.as_ref().filter(|admissions| self.retains_admission && admissions.is_valid(self.row))

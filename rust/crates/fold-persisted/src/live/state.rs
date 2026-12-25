@@ -10,7 +10,9 @@ use rtdb_columnar::{FundedBatch, FundedBufferBuilder, FundedColumn, copy_event_c
 use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
+use rtdb_format::event::{EncodedEvent, EventRef, PageEvent, StoredEvent};
+#[cfg(test)]
+use rtdb_format::event::StoredOperation;
 use rtdb_format::batch::owned_event_batch;
 use rtdb_format::trie::{EventRow, MemoryHashTrie, TrieConfig, TrieNode, base4_bucket};
 use rtdb_index::moved_entry::Stamp;
@@ -23,7 +25,7 @@ use rtdb_value::byte_sum::ByteSum;
 use crate::live::coverage::{Leaving, TableLeaving};
 use crate::live::{IndexBatch, LiveRelation, RowSource};
 use rtdb_catalog::TableMeta;
-use crate::erasure::{stored_event_mask, unit_mask_columns};
+use crate::erasure::{page_event_mask, unit_mask_columns};
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

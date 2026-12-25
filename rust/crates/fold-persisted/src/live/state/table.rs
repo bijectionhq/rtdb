@@ -321,26 +321,23 @@ impl LiveTable {
         Ok(erases)
     }
 
+    /// The mask is asked by the header and the units of a row, and the rows that stay are copied as they lie. So a row with a
+    /// cell that no reader decodes stops no erase of another row, and it is itself erased by its id. A row whose units cannot be
+    /// read stays, and the flush tells it by name.
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
-        let mut events: Vec<(StoredEvent, Option<Timestamp>)> = Vec::new();
+        let mut events: Vec<PageEvent> = Vec::new();
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
-            for row in 0..batch.len() {
-                let mut event = batch.view().read_event(row)?;
-                let horizon = if is_receipts {
-                    crate::live::receipt_horizon(&batch.view().event_ref(row, batch.put_field_types())?)?
-                } else {
-                    None
-                };
-                let deletes = matches!(event.operation, StoredOperation::Delete(_));
-                let carries = event.admission.is_some() || event.operation != StoredOperation::DELETE;
-                match masked_row(stored_event_mask(erased, &self.table, &event), deletes, carries) {
+            for mut event in batch.view().page_events()? {
+                event.retry_horizon = if is_receipts { crate::live::receipt_horizon(&event)? } else { None };
+                let deletes = event.op == EventOp::Delete;
+                let carries = !deletes || event.admission_bytes().is_some() || event.delete_units().is_some();
+                match masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries) {
                     MaskedRow::Kept => {}
                     MaskedRow::Erased => {
-                        event.operation = StoredOperation::Erase;
-                        event.admission = None;
+                        event.mask_as(EventOp::Erase);
                         event.valid_time = Interval::ALL;
                         event.recency = None;
                         masked = true;
@@ -349,31 +346,23 @@ impl LiveTable {
                         tombstones.insert(VersionId {
                             iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
                         });
-                        event.operation = if redacted { StoredOperation::Redacted } else { StoredOperation::DELETE };
-                        event.entity_key = None;
-                        event.admission = None;
+                        event.mask_as(if redacted { EventOp::Redacted } else { EventOp::Delete });
                         masked = true;
                     }
                     MaskedRow::Stripped { changed } => {
-                        event.admission = None;
-                        event.operation = StoredOperation::DELETE;
+                        event.mask_as(EventOp::Delete);
                         masked |= changed;
                     }
                 }
-                let horizon = match event.operation {
-                    StoredOperation::Put(_) | StoredOperation::Redacted => horizon,
-                    StoredOperation::Delete(_) | StoredOperation::Erase => None,
-                };
-                events.push((event, horizon));
+                if matches!(event.op, EventOp::Delete | EventOp::Erase) { event.retry_horizon = None; }
+                events.push(event);
             }
         }
         if !masked { return Ok(None); }
         let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
-        for group in events.chunk_by(|a, b| a.0.system_from == b.0.system_from) {
-            let [(first, _), ..] = group else { continue };
-            let group_events: Vec<StoredEvent> = group.iter().map(|(event, _)| event.clone()).collect();
-            let group_horizons: Vec<Option<Timestamp>> = group.iter().map(|(_, horizon)| *horizon).collect();
-            let rows = IndexBatch::copy_events_with_retry_horizons(&group_events, &self.column_types, &group_horizons, memory)?;
+        for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
+            let [first, ..] = group else { continue };
+            let rows = IndexBatch::copy_page_events(group, &self.column_types, memory)?;
             let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
             rebuilt = rebuilt.append(&write, first.system_from)?;
         }

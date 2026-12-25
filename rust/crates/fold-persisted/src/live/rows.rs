@@ -5,7 +5,7 @@ use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_fiel
 use rtdb_value::byte_sum::ByteSum;
 use super::relation::{self, Packing, Part, Stack};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::event::{EncodedEvent, StoredEvent, StoredOperation};
+use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableIids, time::{EventHeader, EventOp}, logical::LogicalType, ordered::{OrderedSet, StructFields}, timestamp::Timestamp, value::Value},
@@ -180,15 +180,10 @@ impl IndexBatch {
     pub fn copy_events_with_put_schema(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         Self::build_events(events, declared, EventBuild::CopyCaptured, budget)
     }
-    /// Copies stored events and attaches bounded retry horizons when any row carries one.
-    pub fn copy_events_with_retry_horizons(
-        events: &[StoredEvent],
-        declared: &StructFields<LogicalType>,
-        horizons: &[Option<Timestamp>],
-        budget: &Arc<MemoryBudget>,
-    ) -> Result<Arc<Self>> {
-        let batch = Self::copy_events(events, declared, budget)?;
-        batch.with_retry_horizons(horizons, budget)
+    /// Copies the rows of pages as they lie, with their admissions, delete units and retry horizons. No cell is decoded.
+    pub fn copy_page_events(events: &[PageEvent], put_fields: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let funded = owned_event_batch(events, Some(put_fields.clone()), true, budget)?;
+        Self::from_written_headers(funded, events.iter().map(EncodedEvent::header).collect(), budget)
     }
     /// Attaches bounded retry horizons to this batch when any row carries one or the column is already present.
     pub fn with_retry_horizons(self: &Arc<Self>, horizons: &[Option<Timestamp>], budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {

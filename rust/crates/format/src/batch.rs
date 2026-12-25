@@ -1518,6 +1518,10 @@ mod tests {
         assert_eq!(second.read_event(0).unwrap(), events[1]);
         let same_names = RecordBatch::try_new(Arc::new(page.arrow().schema().as_ref().clone()), page.arrow().columns().to_vec()).unwrap();
         assert_eq!(page.with_same_schema(same_names).unwrap().read_event(0).unwrap(), events[0]);
+        let mut masked = page.page_events().unwrap().remove(0);
+        assert_eq!(masked.entity_key(), events[0].entity_key.as_deref());
+        masked.mask_as(EventOp::Delete);
+        assert_eq!(masked.entity_key(), Some(&[][..]), "the key names what the mask took");
     }
 
     #[test]
