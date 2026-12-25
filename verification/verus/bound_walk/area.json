@@ -1,0 +1,78 @@
+{
+  "summary": "The writer's walks over the ended bounds and the unfinished seeds. A walk is over only after it read every key from the first and found no work, and one that began past the first key starts over.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/bound_reclaim.rs",
+    "rust/crates/writer/src/pipeline/bound_seed.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::walk_step::walked": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::laws::a_walk_that_is_over_read_every_key": "verification/verus/bound_walk/laws.rs",
+    "proof::laws::a_walk_from_the_middle_starts_over": "verification/verus/bound_walk/laws.rs"
+  },
+  "controls": {
+    "a_full_page_ends_the_walk": {
+      "defect": "A walk is over behind a full page, and the keys after it are never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "        (true, _) => Walked::On,",
+          "replace": "        (true, false) => Walked::On,\n        (true, true) => Walked::Over,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "walked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_stop_in_the_middle": {
+      "defect": "A walk that began past the first key is over at the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    out is Over <==> !full && first,",
+          "replace": "    out is Over <==> !full,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "        (false, false) => Walked::Again,",
+          "replace": "        (false, false) => Walked::Over,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_walk_that_is_over_read_every_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_never_stop": {
+      "defect": "A walk that read every key starts over for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    out is Over <==> !full && first,",
+          "replace": "    !(out is Over),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "        (false, true) => Walked::Over,",
+          "replace": "        (false, true) => Walked::Again,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_walk_from_the_middle_starts_over",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

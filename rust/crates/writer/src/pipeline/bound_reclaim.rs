@@ -11,6 +11,9 @@ use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
 
 use super::{Role, WriterCore, expiry::{CLOCK_RETRY, expiry_keys}};
 
+mod walk_step;
+pub(super) use walk_step::{Walked, walked};
+
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
 #[derive(Default)]
 pub(super) struct BoundReclaim {
@@ -121,10 +124,11 @@ impl WriterCore {
             self.bound_reclaim.walk = Some(Walk { end: end.clone(), generation, table: 0, from: Vec::new() });
             return Ok(());
         }
-        match keys.last() {
-            Some((last, _)) if keys.len() == SWEEP_PAGE_SIZE => self.bound_reclaim.ends = after(last),
-            _ if from.is_empty() => self.bound_reclaim.armed = false,
-            _ => self.bound_reclaim.ends.clear(),
+        let last = keys.last().filter(|_| keys.len() == SWEEP_PAGE_SIZE);
+        match walked(last.is_some(), from.is_empty()) {
+            Walked::On => self.bound_reclaim.ends = last.map_or_else(Vec::new, |(last, _)| after(last)),
+            Walked::Again => self.bound_reclaim.ends.clear(),
+            Walked::Over => self.bound_reclaim.armed = false,
         }
         Ok(())
     }

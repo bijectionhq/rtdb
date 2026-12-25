@@ -14981,3 +14981,12 @@ verification/verus/key_doubt/laws.rs	-	verus	keep	r-w4-query	A transaction under
 verification/verus/key_doubt/laws.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 verification/verus/key_doubt/proof.rs	-	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 verification/verus/key_doubt/proof.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
+rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs	bound_walk	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+rust/crates/writer/src/pipeline/bound_reclaim.rs	bound_walk	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+rust/crates/writer/src/pipeline/bound_seed.rs	bound_walk	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+verification/verus/bound_walk/area.json	-	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+verification/verus/bound_walk/area.json	bound_walk	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+verification/verus/bound_walk/laws.rs	-	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+verification/verus/bound_walk/laws.rs	bound_walk	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+verification/verus/bound_walk/proof.rs	-	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active
+verification/verus/bound_walk/proof.rs	bound_walk	verus	keep	r-w1-core	a walk for bound upkeep is over only after it read every key (bound_walk)	design	active

@@ -13,7 +13,7 @@ use rtdb_fold_persisted::persisted::{KeySeek, seek_ranges};
 use rtdb_format::event::StoredEvent;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TypedRange}};
 
-use super::{Role, WriterCore, bound_reclaim::after, expiry::CLOCK_RETRY};
+use super::{Role, WriterCore, bound_reclaim::{Walked, after, walked}, expiry::CLOCK_RETRY};
 
 /// The least time between two pages that go ahead of fresh writes.
 pub(super) const TURN: Duration = Duration::from_millis(20);
@@ -85,17 +85,16 @@ impl WriterCore {
     async fn next_seed(&mut self) -> Result<Option<(Vec<u8>, SeedRow)>> {
         let from = self.bound_seed.from.clone();
         let rows = self.seed_rows(&from).await?;
-        let full = rows.len() == SWEEP_PAGE_SIZE;
-        let last = rows.last().map(|(key, _)| key.clone());
+        let last = rows.last().filter(|_| rows.len() == SWEEP_PAGE_SIZE).map(|(key, _)| key.clone());
         for (key, seed) in rows {
             let Some(seed) = seed.filter(|seed| !seed.whole) else { continue };
             // A withdrawn stage ended its generation. Reclamation deletes the seed row.
             if !self.ended(&key).await? { return Ok(Some((key, seed))); }
         }
-        match last {
-            Some(last) if full => self.bound_seed.from = after(&last),
-            _ if from.is_empty() => self.bound_seed.armed = false,
-            _ => self.bound_seed.from.clear(),
+        match walked(last.is_some(), from.is_empty()) {
+            Walked::On => self.bound_seed.from = last.map_or_else(Vec::new, |last| after(&last)),
+            Walked::Again => self.bound_seed.from.clear(),
+            Walked::Over => self.bound_seed.armed = false,
         }
         Ok(None)
     }
