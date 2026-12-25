@@ -1,7 +1,7 @@
 use crate::production::{Head, Key, from_pages, initialized, minimum, ordered_from,
-    ordered_pages, ordered_rows, precedes, rank, readable, readable_lengths, remaining_heads,
+    ordered_pages, ordered_rows, rank, readable, readable_lengths, remaining_heads,
     take_minimum, valid_heads};
-use rtdb_value::time::row_rank::no_later;
+use rtdb_value::time::row_rank::{no_later, precedes};
 use vstd::{multiset::{Multiset, axiom_multiset_sub, lemma_insert_other_elements_unchanged}, prelude::*};
 
 verus! {
