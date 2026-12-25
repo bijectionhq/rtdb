@@ -477,6 +477,7 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
             guard: Some(proto::guard::Guard::Witnessed(Bytes::from_static(b"invalid"))),
             answer_recipe: Bytes::new(),
         }],
+        conditions: 1,
         report_work,
         ..ordered_submit("tenant", tag)
     };
@@ -2667,7 +2668,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let Some(Next::Witness(witness)) = last.next else { panic!("expected a publication witness") };
         let guard = proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), answer_recipe: Bytes::new() };
         let guarded = |retry| proto::SubmitRequest {
-            guards: vec![guard.clone()], ..puts(retry, &[row_at(b"b", b"guarded")])
+            guards: vec![guard.clone()], conditions: 1, ..puts(retry, &[row_at(b"b", b"guarded")])
         };
         assert!(matches!(submit_at(&mut client, guarded(4), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         assert!(matches!(send(&mut client, puts(5, &[row_at(b"c", b"new")])).await, submit_reply::Outcome::Applied(_)));
@@ -2689,7 +2690,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
             target: Some(target), manifest: held.manifest,
-            terminal: Some(proto::PublicationPart { guards: vec![guard], ..Default::default() }),
+            terminal: Some(proto::PublicationPart { guards: vec![guard], conditions: 1, ..Default::default() }),
             within: Some(proto::HistoryWindow::open()), ..Default::default()
         });
         let refused = client.client.publish(request).await.unwrap().into_inner();
@@ -2721,7 +2722,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d")]);
         assert!(tail.next.is_none());
         let guarded = |retry| proto::SubmitRequest {
-            guards: vec![prefix.clone()], ..puts(retry, &[row_at(b"b", b"guarded")])
+            guards: vec![prefix.clone()], conditions: 1, ..puts(retry, &[row_at(b"b", b"guarded")])
         };
         assert!(matches!(submit_at(&mut client, guarded(10), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         assert!(matches!(send(&mut client, puts(11, &[row_at(b"0", b"prefix")])).await, submit_reply::Outcome::Applied(_)));
@@ -2762,7 +2763,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let request = client.request(proto::PublishRequest {
             target: Some(target), manifest: staged.manifest,
-            terminal: Some(proto::PublicationPart { guards: vec![tail], ..Default::default() }),
+            terminal: Some(proto::PublicationPart { guards: vec![tail], conditions: 1, ..Default::default() }),
             within: Some(proto::HistoryWindow::open()), ..Default::default()
         });
         let published = client.client.publish(request).await.unwrap().into_inner();
@@ -2774,6 +2775,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             guards: vec![proto::Guard {
                 guard: Some(proto::guard::Guard::Witnessed(refreshed.range_witness.unwrap())), ..Default::default()
             }],
+            conditions: 1,
             dedicated_turn: reservation.ticket,
             ..puts(15, &[row_at(b"0", b"reserved attempt")])
         };
@@ -2907,6 +2909,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let write = puts(retry, &[new]);
             proto::PublicationPart {
                 guards: vec![proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), ..Default::default() }],
+                conditions: 1,
                 mutations: write.mutations, rows: write.rows, ..Default::default()
             }
         };
@@ -3197,6 +3200,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(publication_count(&running.server, None).await, 3);
 
         let mut guarded = stage(5, b"e", unprotected(b"e"));
+        guarded.part.as_mut().unwrap().conditions = 1;
         guarded.part.as_mut().unwrap().guards = vec![proto::Guard {
             guard: Some(proto::guard::Guard::Absent(proto::Predicate {
                 table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()

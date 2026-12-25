@@ -504,6 +504,7 @@ pub mod v1 {
     pub struct TransactRequest {
         pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>, pub ops: Vec<Op>, pub otherwise: Vec<Op>,
         pub requires: Vec<Guard>, pub anchor: Option<Anchor>, pub database: u8, pub client_admission_tag: u8, pub retry_key: Option<RetryKey>,
+        pub conditions: u64,
     }
     /// These two are carried whole.
     pub struct Cell { pub value: u8 }

@@ -339,6 +339,7 @@ pub fn framing(
     if append_bytes > SUBMIT_ENVELOPE.max_bytes as usize {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
+    rtdb_value::needed::agrees("conditions", request.conditions, request.held_conditions()).map_err(field_refused)?;
     let mut tables = BTreeSet::new();
     for rows in &request.rows {
         table(rows.table.as_ref())?;

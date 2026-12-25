@@ -79,6 +79,16 @@ pub fn whole<T>(field: &'static str, count: Option<u64>, list: Vec<T>) -> Result
     }
 }
 
+/// Whether a caller's request holds as many entries as the caller states. Zero stands for none, so a caller without any
+/// states nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> stated == held,
+    out matches Err(refused) ==> refused == (Refused { field, lack: Lack::Count }),
+))]
+pub fn agrees(field: &'static str, stated: u64, held: u64) -> Result<(), Refused> {
+    if stated == held { Ok(()) } else { Err(Refused { field, lack: Lack::Count }) }
+}
+
 /// What a refusal says after the name of its field. No two lacks have the same words.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     lack is Missing <==> out@ == "is missing"@,

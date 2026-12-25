@@ -717,6 +717,7 @@
         "rtdb_value::near_list::through": "rust/crates/value/src/near_list.rs",
         "rtdb_value::near_list::ties_chain": "rust/crates/value/src/near_list.rs",
         "rtdb_value::nearest_integer::takes_next": "rust/crates/value/src/nearest_integer.rs",
+        "rtdb_value::needed::rule::agrees": "rust/crates/value/src/needed/rule.rs",
         "rtdb_value::needed::rule::counted": "rust/crates/value/src/needed/rule.rs",
         "rtdb_value::needed::rule::exact": "rust/crates/value/src/needed/rule.rs",
         "rtdb_value::needed::rule::present": "rust/crates/value/src/needed/rule.rs",

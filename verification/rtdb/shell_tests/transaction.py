@@ -5896,7 +5896,7 @@ class TransactionShellTests(ShellCase):
             ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
              "adapter.fences.expected_incarnation = Some(expected);", ("let _ = expected;",)),
             ("stage and publish send global expectations through the shared append envelope (R94)",
-             "terminal.get_or_insert_with(Default::default).expect_global.extend(expectations);",
+             "part.expect_global.extend(expectations);",
              ("let _ = expectations;",)),
             ("even a conditionless staged fragment lowers all common expectations (R94)",
              "let guards = lower_common_guards(request)?;", ("let guards = Vec::new();",)),

@@ -21,6 +21,11 @@ pub mod data {
             }
         }
 
+        impl SubmitRequest {
+            /// How many conditions the request holds. Its sender states the same number in `conditions`.
+            pub fn held_conditions(&self) -> u64 { (self.guards.len() + self.fence_claims.len() + self.expect_global.len()) as u64 }
+        }
+
         impl HistoryWindow {
             /// The window from `not_before` on and until `before`. An end without a limit is said to have none.
             pub fn between(not_before: Option<i64>, before: Option<i64>) -> Self { crate::carried::window_message(not_before, before) }

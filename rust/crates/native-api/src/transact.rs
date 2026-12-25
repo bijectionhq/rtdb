@@ -33,8 +33,9 @@ pub fn request(
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
 ) -> Result<ClientWrite, Status> {
-    let WriteForm { retry_key, mut require, window: WindowForm { not_before, before }, requires, guards, then, otherwise, anchor } =
+    let WriteForm { retry_key, mut require, window: WindowForm { not_before, before }, requires, guards, then, otherwise, anchor, conditions } =
         native_fields::write(request);
+    rtdb_value::needed::agrees("conditions", conditions, (require.len() + requires.len() + guards.len()) as u64).map_err(lost)?;
     let key = decode_retry_key(retry_key.as_ref())?.native_ledger_key();
     require.sort_unstable();
     require.dedup();

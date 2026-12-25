@@ -2,7 +2,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rule;
-pub use rule::{counted, exact, present, whole, Lack, Refused};
+pub use rule::{agrees, counted, exact, present, whole, Lack, Refused};
 use rule::words;
 
 impl std::fmt::Display for Refused {

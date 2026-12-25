@@ -1806,6 +1806,12 @@ The fold encoder is 22, so a database of an earlier build is refused when it ope
 A request that leaves one out is refused as `Incorrect` with the name of the field. Until this release it had no deadline, so a write whose window was lost could land after its sender gave it up.
 A caller without a limit sends `from_any` and `to_any`. To close a key, send `from_any` and `before = 0`.
 
+=== A write states how many conditions it has
+
+`TransactRequest` counts `require`, `guards` and `requires` in the new field `conditions`. `SubmitRequest` and `PublicationPart` count `guards`, `fence_claims` and `expect_global`, and `PublishRequest` counts `expect_global`.
+A request that holds another number is refused as invalid. Until this release a request that had lost its guards on the way was carried out without them.
+A caller without conditions sends what it sent before: zero, or no field, says that there is none.
+
 === A guard or a constraint of `rtdb.v1` says its limits
 
 `Version.valid_at`, and `lower`, `upper` and `valid_at` of `CountAtMost` and `CountRangeConstraint`, are required now, and so are `width` and `valid_at` of `GroupedCountConstraint`.

@@ -143,6 +143,7 @@ fn lower_part(
         rows: part.rows,
         fence_claims: part.fence_claims,
         expect_global: part.expect_global,
+        conditions: part.conditions,
         incarnation: Some(proto::submit_request::Incarnation::of(target.expected_incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())))),
         within: Some(proto::HistoryWindow::open()), ..Default::default()
     }, wire_bytes, memory).map_err(|error| match error {
@@ -182,7 +183,9 @@ fn publication_terminal(
     mut terminal: Option<proto::PublicationPart>, expectations: Vec<proto::ExpectGlobal>, incarnation: Option<FenceIncarnation>,
 ) -> Option<proto::PublicationPart> {
     if !expectations.is_empty() || incarnation.is_some() {
-        terminal.get_or_insert_with(Default::default).expect_global.extend(expectations);
+        let part = terminal.get_or_insert_with(Default::default);
+        part.conditions = part.conditions.saturating_add(expectations.len() as u64);
+        part.expect_global.extend(expectations);
     }
     terminal
 }
@@ -263,6 +266,8 @@ impl WriteCall {
         let reserve_dedicated_turn_before = request.reserve_dedicated_turn_before_micros.map(Timestamp);
         let wire_bytes = request.encoded_len();
         let custody_edep = request.custody_edep;
+        rtdb_value::needed::agrees("conditions", request.conditions, request.expect_global.len() as u64)
+            .map_err(rtdb_adapter_api::status::field_refused)?;
         let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
         let terminal = terminal.map(|part| lower_part(Verb::Publish, target, part, wire_bytes, memory)).transpose()?;
         if terminal.as_ref().is_some_and(Part::carries_erasure) {
@@ -542,6 +547,7 @@ mod tests {
         let guard = Guard::Global { record: GlobalRef::Named(b"selector".to_vec()), generation: Version(7) };
         let partial = proto::PublicationPart {
             expect_global: vec![expectation.clone()],
+            conditions: 1,
             alternative: Some(proto::Alternative {
                 condition: None,
                 on_false: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {

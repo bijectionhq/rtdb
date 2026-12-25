@@ -1372,7 +1372,7 @@ mod tests {
         let expectations = wanted.into_iter().map(|record| proto::ExpectGlobal {
             record: Some(proto::GlobalRef { record: Some(record) }), generation: Some(7),
         }).collect();
-        let request = proto::SubmitRequest { expect_global: expectations, within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default() };
+        let request = proto::SubmitRequest { expect_global: expectations, conditions: 2, within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default() };
         let lowered = decode_transaction(&request, None, 0, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert_eq!(lowered.guards, vec![
             tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },

@@ -417,6 +417,9 @@ message SubmitRequest {
   // A retry sends the same value. Another value, or its absence where the original had one, is another request under the
   // same key. Absent, the request keeps commitments that a guess of a whole part can be tested against.
   optional bytes blinding = 37;
+  // How many conditions the request has: the entries of guards, fence_claims and expect_global together. A request that lost one of them
+  // would write without it, so one that holds another number is refused. Zero, or absent, says that there is none.
+  uint64 conditions = 40;
 }
 
 message PublicationTarget {
@@ -468,6 +471,8 @@ message PublicationPart {
   repeated ExpectGlobal expect_global = 6;
   reserved 7;
   reserved "tenancy_claims";
+  // How many entries guards, fence_claims and expect_global have together, as in SubmitRequest.conditions.
+  uint64 conditions = 8;
 }
 
 message AdmitPublicationPartRequest {
@@ -535,6 +540,8 @@ message PublishRequest {
   rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 19;
   // Ordered generation admission evidence. Empty means absent.
   bytes generation_lease = 20;
+  // How many entries expect_global has, as in SubmitRequest.conditions. The terminal part counts its own.
+  uint64 conditions = 21;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,

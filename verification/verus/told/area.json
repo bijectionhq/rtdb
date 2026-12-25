@@ -78,6 +78,7 @@
     "proof::needed::present": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::exact": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::words": "rust/crates/value/src/needed/rule.rs",
+    "proof::needed::agrees": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::counted": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::whole": "rust/crates/value/src/needed/rule.rs",
     "proof::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
@@ -318,6 +319,23 @@
         {
           "file": "rust/crates/value/src/needed/rule.rs",
           "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_request_that_lost_its_guards_is_taken": {
+      "defect": "A request that holds fewer conditions than its caller states is carried out, so a write goes ahead without its guards.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "find": "    if stated == held { Ok(()) }",
+          "replace": "    if stated >= held { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "function": "agrees",
           "category": "postcondition not satisfied"
         }
       ]

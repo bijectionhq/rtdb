@@ -2013,7 +2013,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     }).collect();
     let defined = transact_wire(&mut client, v1::TransactRequest {
         window: support::any_time(),
-        retry_key: v1_retry_key(3), require: vec!["declare.ranked-index".into()], ops: declarations, ..Default::default()
+        retry_key: v1_retry_key(3), require: vec!["declare.ranked-index".into()], conditions: 1, ops: declarations, ..Default::default()
     }).await.unwrap();
     assert!(matches!(defined.outcome, Some(v1::receipt::Outcome::Then(()))), "{defined:?}");
     let geometry = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -2216,7 +2216,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     ];
     let ranked = transact_wire(&mut client, v1::TransactRequest {
         window: support::any_time(),
-        retry_key: v1_retry_key(20), require: vec!["declare.ranked-index".into()], ops: declarations,
+        retry_key: v1_retry_key(20), require: vec!["declare.ranked-index".into()], conditions: 1, ops: declarations,
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(ranked.outcome, Some(v1::receipt::Outcome::Then(()))));
@@ -2255,7 +2255,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let installed = transact_wire(&mut client, v1::TransactRequest {
         window: support::any_time(),
         retry_key: v1_retry_key(3),
-        require: vec!["declare.constraint.count-range".into()],
+        require: vec!["declare.constraint.count-range".into()], conditions: 1,
         ops: vec![constraint(v1::constraint::Change::CountRange(v1::CountRangeConstraint {
             index: "events_by_partition".into(), n: 2, lower: Some(unbounded()), upper: Some(unbounded()), valid_at: Some(at_transaction()),
         }))],
@@ -2332,7 +2332,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
 
     let stale = v1::TransactRequest {
         window: support::any_time(),
-        retry_key: v1_retry_key(3), require: vec!["transact.requires".into()],
+        retry_key: v1_retry_key(3), require: vec!["transact.requires".into()], conditions: 3,
         requires: vec![version(1, Expect::Written(owner.basis.unwrap()))],
         guards: vec![version(2, Expect::Present(()))],
         ops: vec![put(2, 30)], otherwise: vec![put(3, 40)], ..Default::default()
@@ -2562,6 +2562,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
             table: table.into(), id: Some(integer_cell(2)), valid_at: Some(at_transaction()),
             expect: Some(v1::version::Expect::Absent(())),
         })) }],
+        conditions: 1,
         ..Default::default()
     };
     error(writer.transact(guard_only.clone()).await.unwrap_err(), Kind::Conflict(ConflictKind::KeyConflict));

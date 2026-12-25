@@ -299,6 +299,7 @@ pub fn submit_to_wire(
         bound: Some(proto::submit_request::Bound::of(writer_epoch)),
         basis_generation: basis_generation.map(speculative_generation_to_wire),
         retry_identity: Some(retry_key_to_wire(&submit.retry_key)),
+        conditions: (guards.len() + expect_global.len()) as u64,
         guards,
         expect_global,
         mutations,

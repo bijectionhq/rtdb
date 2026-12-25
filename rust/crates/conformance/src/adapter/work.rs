@@ -218,6 +218,7 @@ impl Adapter {
                 retry_identity: Some(wire::RetryKey {
                     kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
                 }),
+                conditions: guards.len() as u64,
                 guards,
                 within: Some(wire::HistoryWindow::open()), incarnation: Some(wire::submit_request::Incarnation::of(None)), ..Default::default()
             }

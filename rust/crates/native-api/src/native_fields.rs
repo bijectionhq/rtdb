@@ -60,6 +60,8 @@ pub(crate) struct WriteForm {
     pub(crate) otherwise: Vec<Op>,
     /// `None` keeps the receipt at Home.
     pub(crate) anchor: Option<Anchor>,
+    /// How many entries the caller states for `require`, `requires` and `guards` together.
+    pub(crate) conditions: u64,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -187,11 +189,11 @@ fn window(wire: Option<Window>) -> WindowForm {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.retry_key == wire.retry_key, out.require == wire.require, out.window == window_says(wire.window),
     out.requires == wire.requires, out.guards == wire.guards, out.then == wire.ops, out.otherwise == wire.otherwise,
-    out.anchor == wire.anchor,
+    out.anchor == wire.anchor, out.conditions == wire.conditions,
 ))]
 pub(crate) fn write(wire: TransactRequest) -> WriteForm {
     let TransactRequest {
-        require, window: times, guards, ops, otherwise, requires, anchor, database: _, client_admission_tag: _, retry_key,
+        require, window: times, guards, ops, otherwise, requires, anchor, database: _, client_admission_tag: _, retry_key, conditions,
     } = wire;
-    WriteForm { retry_key, require, window: window(times), requires, guards, then: ops, otherwise, anchor }
+    WriteForm { retry_key, require, window: window(times), requires, guards, then: ops, otherwise, anchor, conditions }
 }

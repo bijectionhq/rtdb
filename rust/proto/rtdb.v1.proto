@@ -218,6 +218,9 @@ message TransactRequest {
   // original was decided first, and the original sent again returns that decision. Any other answer, rtdb/key-expired too,
   // settles nothing, so close the key before its horizon.
   RetryKey retry_key = 14;
+  // How many conditions the request has: the entries of require, guards and requires together. A request that lost one of them
+  // would write without it, so one that holds another number is refused. Zero, or absent, says that there is none.
+  uint64 conditions = 15;
 }
 // The locality value a request's receipt is anchored at, under the locality
 // group that places it; the empty group names an ungrouped PLACE BY.

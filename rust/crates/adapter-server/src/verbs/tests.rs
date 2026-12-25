@@ -956,6 +956,7 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
     let mut request = submit(52);
     let guard = unchanged(b"public", 27);
     request.guards = vec![guard.clone()];
+    request.conditions = 1;
     request.mutations = vec![items_put(0)];
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![guard] })),
@@ -2472,6 +2473,7 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
     let mutations = APPEND_ENVELOPE.max_mutations as usize;
     let mut request = submit(52);
     request.guards = vec![append_envelope_guard(); guards - 1];
+    request.conditions = guards as u64 - 1;
     request.mutations = vec![append_envelope_put(); mutations - 1];
     request.alternative = Some(proto::Alternative {
         condition: Some(Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
@@ -2512,6 +2514,7 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     assert!(wide.encoded_len() > APPEND_ENVELOPE.max_bytes_per_operation as usize);
     let mut request = submit(52);
     request.guards = vec![wide.clone()];
+    request.conditions = 1;
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
     assert!(append::framing(&request, request.encoded_len(), AppendMode::PublicationPart).is_ok());
@@ -2539,6 +2542,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     };
     let mut request = submit(52);
     request.guards = vec![answer(Bytes::from(recipe))];
+    request.conditions = 1;
     let wire = request.encoded_len();
     assert!(wire > APPEND_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer();

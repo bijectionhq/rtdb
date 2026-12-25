@@ -68,6 +68,7 @@ pub fn submit_premises(
     mut request: proto::SubmitRequest, claims: &[FenceClaim], expected: Option<FenceIncarnation>,
 ) -> proto::SubmitRequest {
     request.fence_claims = claims.iter().copied().map(claim_to_wire).collect();
+    request.conditions = request.held_conditions();
     request.incarnation = Some(proto::submit_request::Incarnation::of(expected.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes()))));
     request
 }

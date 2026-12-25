@@ -85,6 +85,7 @@ async fn a_native_transact_writes_no_owned_table_in_either_arm() {
                 key += 1;
                 if alternative {
                     // The guard fails, so the second arm is the one that would run.
+                    request.conditions = 1;
                     request.guards = vec![v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
                         table: "public.docs".into(), id: Some(integer_cell(1)), valid_at: Some(v1::ValidAt { at: Some(v1::valid_at::At::TransactionTime(())) }), expect: Some(v1::version::Expect::Absent(())),
                     })) }];
