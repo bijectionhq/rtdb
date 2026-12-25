@@ -142,7 +142,8 @@ pub(crate) fn derive_write<'a>(
             }
         }
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
-        let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
+        // The census read each row before: it refused an author a cell that no reader decodes, and told a replay's by name.
+        let events = (0..batch.len()).map(|row| Ok(batch.view().read_event_set_aside(row)?.0)).collect::<Result<Vec<_>>>()?;
         // A write changes what stood from its least valid time on, and the counts take in what stands at its commit.
         let mut read_from = BTreeMap::new();
         for event in &events {

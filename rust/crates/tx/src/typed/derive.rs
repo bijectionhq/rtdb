@@ -896,7 +896,7 @@ fn place_after_erase<'a>(
     }
     if let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) {
         for ordinal in 0..batch.len() {
-            let event = batch.view().read_event(ordinal)?;
+            let (event, _) = batch.view().read_event_set_aside(ordinal)?;
             let inserted_here = matches!(&event.operation, StoredOperation::Put(cells)
                 if matches!(cells.get(ID), Some(Stored::Binary(key))
                     if split_key(key).is_some_and(|(here, _)| here == place)));

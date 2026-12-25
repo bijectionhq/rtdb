@@ -16,6 +16,7 @@ use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{GROUP_COUNT_COLUMNS, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::coord::{HOME_OWNER, TimedCut as Cut};
+use rtdb_value::unit_evidence::{CellStep, of_cell};
 use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
@@ -1173,6 +1174,9 @@ fn stage_over(
             census.update_index_bytes((table_id, *iid), cut.system_time, segments)?;
         }
     }
+    // The log acknowledged what a replay reads, so a cell that no reader decodes ends no start: it is counted as absent.
+    let acknowledged = matches!(address_source, RecordRowAddresses::Replay(_));
+    let mut unread = Vec::new();
     for (table, written) in write.tables() {
         if !census::includes(table) { continue; }
         let table_id = census::table_id(keys, table);
@@ -1182,10 +1186,20 @@ fn stage_over(
             let definition = meta.table(table).cloned();
             let census = meta.census_fold_mut();
             for row in 0..batch.len() {
-                census.apply_event(table, definition.as_ref(), table_id, cut.system_time, batch.view().read_event(row)?)?;
+                let (event, aside) = batch.view().read_event_set_aside(row)?;
+                let event = match of_cell(aside.is_empty(), acknowledged) {
+                    CellStep::Read => event,
+                    CellStep::Refuse => batch.view().read_event(row)?,
+                    CellStep::Aside => {
+                        unread.push((table.to_string(), event.iid, aside));
+                        event
+                    }
+                };
+                census.apply_event(table, definition.as_ref(), table_id, cut.system_time, event)?;
             }
         }
     }
+    crate::unexplained::report_unread(cut.basis.database_id(), cut.basis.position(), &unread);
     for (table, iid, versions) in masked {
         if census::includes(table) {
             meta.census_fold_mut().erase_versions(census::table_id(keys, table), iid, versions)?;

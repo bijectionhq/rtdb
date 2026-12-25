@@ -564,6 +564,24 @@ impl EventBatch {
             recency: self.layout.recency.map(|index| self.timestamp(index, row)).transpose()? })
     }
 
+    /// Reads a row that was acknowledged and has to be read whatever its cells hold. A cell of its put that no reader decodes, such
+    /// as a period without an instant, is left out and named, so every holder of the row reads the same. Damage outside the cells
+    /// of a put is refused as [`Self::read_event`] refuses it.
+    pub fn read_event_set_aside(&self, row: usize) -> Result<(StoredEvent, Vec<String>)> {
+        let refusal = match self.read_event(row) {
+            Ok(event) => return Ok((event, Vec::new())),
+            Err(refusal) => refusal,
+        };
+        let Some(put) = self.borrow_event(row)?.put else { return Err(refusal) };
+        let (mut kept, mut aside) = (Vec::new(), Vec::new());
+        for (position, field) in put.array.fields().iter().enumerate() {
+            let read = put.value(field.name(), put.field_type(position)?);
+            if read.is_ok() { kept.push(field.name().clone()); } else { aside.push(field.name().clone()); }
+        }
+        if aside.is_empty() { return Err(refusal); }
+        Ok((self.read_event_with_put_columns(row, Some(&kept))?, aside))
+    }
+
     pub fn read_put_document(&self, row: usize) -> Result<StructFields<Value>> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
         let (field, array, offset) = self.operation(row)?;
@@ -660,6 +678,9 @@ fn validating_a_borrowed_document_keeps_errors_in_unread_fields() {
     let event = batch.borrow_event(0).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     assert_eq!(event.validate_document(&memory).unwrap_err().code, batch.read_event(0).unwrap_err().code);
+    let (read, aside) = batch.read_event_set_aside(0).unwrap();
+    assert_eq!(aside, ["uri"], "the cell that no reader decodes is named");
+    assert_eq!(read.operation, StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8("indexed text".into()))])));
     assert_eq!(memory.used_bytes(), 0);
 }
 
