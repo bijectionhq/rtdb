@@ -34,6 +34,10 @@ mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_end;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_page;
+use feed_page::{Gap, Side, last_of_each, standing};
 pub use feed_end::{FeedEnd, WhyEnded, feed_end, holds_nothing_of};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -219,11 +223,17 @@ pub enum LeftOut {
 impl LeftOut {
     /// The statement of a page that two scans made: it leaves out what either of them does.
     pub fn with(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unrecorded, _) | (_, Self::Unrecorded) => Self::Unrecorded,
-            (Self::Lost(left), Self::Lost(right)) => Self::Lost(if left.through < right.through { right } else { left }),
-            (Self::Lost(lost), Self::Nothing) | (Self::Nothing, Self::Lost(lost)) => Self::Lost(lost),
-            (Self::Nothing, Self::Nothing) => Self::Nothing,
+        match standing(self.gap(), other.gap()) {
+            Side::Left => self,
+            Side::Right => other,
+        }
+    }
+
+    fn gap(self) -> Gap {
+        match self {
+            Self::Nothing => Gap::Nothing,
+            Self::Lost(lost) => Gap::Through(lost.through.0),
+            Self::Unrecorded => Gap::Unrecorded,
         }
     }
 }
@@ -384,12 +394,13 @@ pub struct ChangeGroup<T = RowChange> {
 /// Collapse an already bounded, ordered page, preserving its original coverage.
 /// A point keeps one key in the working set, and an event with no key survives unchanged.
 pub fn retain_latest_rows<T, K: Ord>(groups: &mut Vec<ChangeGroup<T>>, mut key: impl FnMut(&mut T) -> Option<K>) {
-    let mut seen = BTreeSet::new();
-    for group in groups.iter_mut().rev() {
-        group.events.reverse();
-        group.events.retain_mut(|event| key(event).is_none_or(|key| seen.insert(key)));
-        group.events.reverse();
-    }
+    let mut numbers = BTreeMap::new();
+    let rows: Vec<_> = groups.iter_mut().flat_map(|group| group.events.iter_mut()).map(|event| key(event).map(|key| {
+        let next = numbers.len();
+        *numbers.entry(key).or_insert(next)
+    })).collect();
+    let mut keep = last_of_each(&rows).into_iter();
+    for group in groups.iter_mut() { group.events.retain(|_| keep.next().unwrap_or(true)); }
     groups.retain(|group| !group.events.is_empty());
 }
 

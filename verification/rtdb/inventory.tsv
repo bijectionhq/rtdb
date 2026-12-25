@@ -12405,3 +12405,9 @@ verification/verus/operator_row/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Arith
 verification/verus/operator_row/laws.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 verification/verus/operator_row/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 verification/verus/operator_row/proof.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
+rust/crates/typed/src/changes/feed_page.rs	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
+rust/crates/typed/src/changes.rs	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
+verification/verus/feed_page/area.json	-	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
+verification/verus/feed_page/area.json	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
+verification/verus/feed_page/proof.rs	-	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
+verification/verus/feed_page/proof.rs	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active

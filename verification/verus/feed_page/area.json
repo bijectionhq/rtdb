@@ -1,0 +1,117 @@
+{
+  "summary": "What a page of a feed says of the changes that it leaves out, and which changes it keeps where it shows only the last one of each row. A page that two scans filled leaves out at least what each of them does. A change is dropped only where a later one on its row is in the same page.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::feed_page::standing": "rust/crates/typed/src/changes/feed_page.rs",
+    "proof::feed_page::last_of_each": "rust/crates/typed/src/changes/feed_page.rs"
+  },
+  "controls": {
+    "the_shorter_loss_stands": {
+      "defect": "A page of two scans names the shorter loss, so a reader takes changes for complete that the other scan left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "find": "if left < right { Side::Right }",
+          "replace": "if left > right { Side::Right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_is_forgotten_beside_a_complete_scan": {
+      "defect": "A page calls itself complete where only one of its scans is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "find": "(Gap::Through(_), Gap::Nothing) => Side::Left,",
+          "replace": "(Gap::Through(_), Gap::Nothing) => Side::Right,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unrecorded_loss_is_named_by_a_version": {
+      "defect": "A page names a version for changes that no version is recorded of.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "find": "(_, Gap::Unrecorded) => Side::Right,",
+          "replace": "(_, Gap::Unrecorded) => Side::Left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_change_of_a_row_is_dropped": {
+      "defect": "A row that changed is in no change of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "find": "let last = !told[row];",
+          "replace": "let last = told[row];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "function": "last_of_each",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_earlier_change_of_a_row_stays": {
+      "defect": "The page shows a row's earlier change beside its last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "find": "told[row] = true;",
+          "replace": "told[row] = last && told[row];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "function": "last_of_each",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_change_without_a_row_is_dropped": {
+      "defect": "A change that names no row is dropped, and nothing in the page stands for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_page.rs",
+          "function": "last_of_each",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

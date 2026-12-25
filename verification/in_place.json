@@ -3556,6 +3556,8 @@
         "rtdb_typed::changes::feed_end::FeedEnd::at": "rust/crates/typed/src/changes/feed_end.rs",
         "rtdb_typed::changes::feed_end::feed_end": "rust/crates/typed/src/changes/feed_end.rs",
         "rtdb_typed::changes::feed_end::holds_nothing_of": "rust/crates/typed/src/changes/feed_end.rs",
+        "rtdb_typed::changes::feed_page::last_of_each": "rust/crates/typed/src/changes/feed_page.rs",
+        "rtdb_typed::changes::feed_page::standing": "rust/crates/typed/src/changes/feed_page.rs",
         "rtdb_typed::changes::feed_hold_step::held": "rust/crates/typed/src/changes/feed_hold_step.rs",
         "rtdb_typed::changes::feed_hold_step::hold_judged_at": "rust/crates/typed/src/changes/feed_hold_step.rs",
         "rtdb_typed::changes::lane_birth::passed_at_birth": "rust/crates/typed/src/changes/lane_birth.rs",
