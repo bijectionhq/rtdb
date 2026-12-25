@@ -4377,6 +4377,7 @@
         "rtdb_typed::model::charge::row": "rust/crates/typed/src/model/charge.rs",
         "rtdb_typed::model::charge::same_bytes": "rust/crates/typed/src/model/charge.rs",
         "rtdb_typed::model::charge::vector": "rust/crates/typed/src/model/charge.rs",
+        "rtdb_typed::model::decimal_type::decimal_digits": "rust/crates/typed/src/model/decimal_type.rs",
         "rtdb_typed::model::declared_name::is_declared": "rust/crates/typed/src/model/declared_name.rs",
         "rtdb_typed::model::table_name::TableName::cmp": "rust/crates/typed/src/model/table_name.rs",
         "rtdb_typed::model::table_name::TableName::eq": "rust/crates/typed/src/model/table_name.rs",

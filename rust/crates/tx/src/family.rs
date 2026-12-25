@@ -40,6 +40,8 @@ pub(crate) mod kept_fields;
 pub(crate) mod nesting;
 pub(crate) mod refusal;
 pub(crate) mod typed;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod column_types;
 mod words;
 pub(crate) use words::{placement, table_ref};
 use words::time_unit;

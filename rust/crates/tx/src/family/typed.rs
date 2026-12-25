@@ -13,6 +13,7 @@ use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, each_once, invalid, known, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::column_types::{column_type, column_type_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::{branch, window as history_window};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
@@ -21,7 +22,7 @@ use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinal
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
     let table = required(table, "a typed table")?;
@@ -104,52 +105,8 @@ pub(crate) fn valid_time_of(valid: Option<proto::TypedValidTime>) -> Result<Vali
     })
 }
 
-fn column_type(ty: &ColumnType) -> proto::TypedColumnType {
-    use proto::typed_column_type::{Decimal, Fields, Kind};
-    let kind = match ty {
-        ColumnType::Bool => Kind::Bool(proto::Empty {}),
-        ColumnType::Int64 => Kind::Int64(proto::Empty {}),
-        ColumnType::Float64 => Kind::Float64(proto::Empty {}),
-        ColumnType::Decimal { precision, scale } => Kind::Decimal(Decimal { precision: u32::from(*precision), scale: Some(u32::from(*scale)) }),
-        ColumnType::Utf8 => Kind::Utf8(proto::Empty {}),
-        ColumnType::Binary => Kind::Binary(proto::Empty {}),
-        ColumnType::Timestamp => Kind::Timestamp(proto::Empty {}),
-        ColumnType::Id => Kind::Id(proto::Empty {}),
-        ColumnType::Vector { dims } => Kind::VectorDims(u32::from(*dims)),
-        ColumnType::Point => Kind::Point(proto::Empty {}),
-        ColumnType::Geometry => Kind::Geometry(proto::Empty {}),
-        ColumnType::List(item) => Kind::List(column_type(item).into()),
-        ColumnType::Struct(fields) => Kind::Struct(Fields {
-            fields: fields.iter().map(|field| proto::TypedFieldType {
-                name: Some(field.name.clone()), column_type: Some(column_type(&field.ty)), nullable: Some(field.nullable),
-            }).collect(),
-        }),
-    };
-    proto::TypedColumnType { kind: Some(kind) }
-}
-
 fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
-    use proto::typed_column_type::Kind;
-    Ok(match required(required(ty, "a column type")?.kind, "a column type's kind")? {
-        Kind::Bool(_) => ColumnType::Bool,
-        Kind::Int64(_) => ColumnType::Int64,
-        Kind::Float64(_) => ColumnType::Float64,
-        Kind::Decimal(decimal) => ColumnType::decimal(decimal.precision, required(decimal.scale, "the scale of a decimal column")?)
-            .ok_or_else(|| invalid("A decimal column requires 1 to 38 digits and scale at most precision"))?,
-        Kind::Utf8(_) => ColumnType::Utf8,
-        Kind::Binary(_) => ColumnType::Binary,
-        Kind::Timestamp(_) => ColumnType::Timestamp,
-        Kind::Id(_) => ColumnType::Id,
-        Kind::VectorDims(dims) => ColumnType::Vector { dims: narrow(dims, "vector width")? },
-        Kind::Point(_) => ColumnType::Point,
-        Kind::Geometry(_) => ColumnType::Geometry,
-        Kind::List(item) => ColumnType::List(Box::new(column_type_of(Some(unboxed::<proto::TypedColumnType>(item)))?)),
-        Kind::Struct(fields) => ColumnType::Struct(fields.fields.into_iter().map(|field| Ok(FieldType {
-            name: required(field.name, "a struct field type's name")?,
-            ty: column_type_of(field.column_type)?,
-            nullable: required(field.nullable, "a struct field type's nullability")?,
-        })).collect::<Result<_>>()?),
-    })
+    column_type_said(&required(ty, "a column type")?).map_err(invalid)
 }
 
 fn index_def(index: &IndexDef) -> proto::TypedIndexDef {

@@ -9838,3 +9838,7 @@ rtdb-format, rtdb-value, rtdb-query-operators and rtdb-resolve (`mutation_encodi
   Read, not proved: that the one bound around the plan ends every act of it, and that the timer of an attempt that stopped finds what it left.
 - **No root over a file with a row of an erase after its receipt is out (erasure, 2026-12-25, by reading).** Laws alone, over `Retained::of`, `upload_claim::proves` and `NoOlderUploads::of`. No shipped code changed.
   Owes the new area `final_receipt` with its 4 controls.
+- **An edge beside a pole does not pass it (geometry, 2026-12-25, by reading).** `edge` in `predicates/box_relation.rs` took two meridians as opposite when the product of the directions was below a constant that is meant for the angle. Within 0.4 m of a pole that held for ends 100 degrees apart, and the edge was led over the pole. It compares the tangent of the angle now.
+  Owes the build and tests of `rtdb-geometry`, first `an_edge_beside_a_pole_does_not_pass_it` and `an_edge_between_opposite_meridians_passes_the_nearer_pole`.
+- **The type of a column is read as it was written (tx, typed, 2026-12-25, by reading).** `family/column_types.rs` has one table for its writer and its reader.
+  Owes the new area `stored_column_types` (8 functions, 12 controls), the in-place proof of `rtdb-typed` and the tests of `rtdb-tx`, first `a_type_within_a_type_comes_back_and_a_refused_one_says_what_it_lacks`.

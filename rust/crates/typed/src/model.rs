@@ -19,6 +19,8 @@ use rtdb_index::total::Overflow;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod charge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimal_type;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared_name;
 mod index_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,6 +30,7 @@ mod table_names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid_time;
 
+pub use decimal_type::{decimal_digits, MAX_DECIMAL_PRECISION};
 pub use table_name::TableName;
 pub use table_names::{typed_table, MAX_NAME_BYTES};
 pub use valid_time::ValidTime;
@@ -47,9 +50,6 @@ pub const MAX_COLUMNS: usize = 1024;
 pub const MAX_INDEXES: usize = 64;
 /// The longest vector a vector column holds.
 pub const MAX_VECTOR_DIMS: u16 = 4096;
-/// A Decimal128 coefficient can hold every signed coefficient of this precision.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub const MAX_DECIMAL_PRECISION: u8 = 38;
 /// The longest `_id`, place or unit, in bytes.
 pub const MAX_KEY_BYTES: usize = 1024;
 /// The cap on ordinary row units and, independently, on exact wrapping generations.
@@ -366,8 +366,7 @@ pub struct FieldType {
 
 impl ColumnType {
     pub fn decimal(precision: u32, scale: u32) -> Option<Self> {
-        let ty = Self::Decimal { precision: u8::try_from(precision).ok()?, scale: u8::try_from(scale).ok()? };
-        ty.valid().then_some(ty)
+        decimal_digits(precision, scale).map(|(precision, scale)| Self::Decimal { precision, scale })
     }
 
     fn admits_decimal(&self, unscaled: i128, scale: u8) -> bool {
@@ -419,7 +418,7 @@ impl ColumnType {
     pub fn valid(&self) -> bool {
         match self {
             Self::Vector { dims } => (1..=MAX_VECTOR_DIMS).contains(dims),
-            Self::Decimal { precision, scale } => (1..=MAX_DECIMAL_PRECISION).contains(precision) && scale <= precision,
+            Self::Decimal { precision, scale } => decimal_digits(u32::from(*precision), u32::from(*scale)).is_some(),
             Self::List(item) => item.valid(),
             Self::Struct(fields) => {
                 !fields.is_empty()

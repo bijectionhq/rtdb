@@ -1,0 +1,226 @@
+{
+  "summary": "The type of a declared column in a stored submission, down to the types within it. One table says what a stored type means. The writer writes what means the type that it was given, and the reader answers with a type that the stored one means. It refuses only what means no type that a column may have, and it never refuses a type whose decimals have 1 to 38 digits.",
+  "caller_sources": [
+    "rust/crates/tx/src/family/typed.rs",
+    "rust/crates/typed/src/model.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::column_types::column_type": "rust/crates/tx/src/family/column_types.rs",
+    "proof::column_types::field_types": "rust/crates/tx/src/family/column_types.rs",
+    "proof::column_types::column_type_said": "rust/crates/tx/src/family/column_types.rs",
+    "proof::column_types::field_types_said": "rust/crates/tx/src/family/column_types.rs",
+    "proof::column_types::field_type_said": "rust/crates/tx/src/family/column_types.rs",
+    "proof::decimal_type::decimal_digits": "rust/crates/typed/src/model/decimal_type.rs",
+    "proof::laws::a_stored_type_means_one": "verification/verus/stored_column_types/laws.rs",
+    "proof::laws::a_column_type_comes_back": "verification/verus/stored_column_types/laws.rs"
+  },
+  "controls": {
+    "a_float_is_stored_as_an_integer": {
+      "defect": "A column of floats is stored as one of integers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "ColumnType::Float64 => Kind::Float64(Empty {}),",
+          "replace": "ColumnType::Float64 => Kind::Int64(Empty {}),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "column_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_scale_is_stored_as_the_precision": {
+      "defect": "A decimal is stored with its scale for its precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "Decimal { precision: *precision as u32, scale: Some(*scale as u32) }",
+          "replace": "Decimal { precision: *scale as u32, scale: Some(*scale as u32) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "column_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_field_may_be_null": {
+      "defect": "A field that must have a value is stored as one that may be null.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "nullable: Some(field.nullable),",
+          "replace": "nullable: Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "field_types",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "text_is_read_as_bytes": {
+      "defect": "A column of texts is read as one of bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "Kind::Utf8(_) => Ok(ColumnType::Utf8),",
+          "replace": "Kind::Utf8(_) => Ok(ColumnType::Binary),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "column_type_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_vector_is_cut": {
+      "defect": "A width that no vector has is read as its last 16 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "            if *width > u16::MAX as u32 { return Err(NO_WIDTH); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "column_type_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_scale_is_zero": {
+      "defect": "A decimal whose scale was lost is read as one without places.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "            None => Err(NO_SCALE),\n",
+          "replace": "            None => Ok(ColumnType::Decimal { precision: 1, scale: 0 }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "column_type_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_field_is_read_again": {
+      "defect": "Each field of a struct is read as its first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "let field = &fields[at];",
+          "replace": "let field = &fields[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "field_types_said",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_field_forgets_its_nullability": {
+      "defect": "A field that says nothing of nulls is read as one that may be null.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "find": "None => Err(NO_NULLABILITY),",
+          "replace": "None => Ok(FieldType { name, ty, nullable: true }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "field_type_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_has_39_digits": {
+      "defect": "A decimal of 39 digits is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "find": "precision > MAX_DECIMAL_PRECISION as u32 ||",
+          "replace": "precision > MAX_DECIMAL_PRECISION as u32 + 1 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "function": "decimal_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scale_passes_the_precision": {
+      "defect": "A decimal with more places than digits is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "find": "|| scale > precision {",
+          "replace": "|| scale > MAX_DECIMAL_PRECISION as u32 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "function": "decimal_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_items_of_a_list_are_not_compared": {
+      "defect": "Two lists are taken for one type before their items are compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_column_types/laws.rs",
+          "find": "            a_stored_type_means_one(*item, *x, *y);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_column_types/laws.rs",
+          "function": "a_stored_type_means_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_type_is_given_up": {
+      "defect": "A type that was read is given up.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_column_types/laws.rs",
+          "find": "            Some(read)\n",
+          "replace": "            None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_column_types/laws.rs",
+          "function": "a_column_type_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
