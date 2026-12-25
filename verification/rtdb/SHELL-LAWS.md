@@ -47,13 +47,13 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-reaction-authority`](shells/authz-reaction-authority.json) | 7 | 1 | - | `auth`, `trust` |
 | [`authz-read-release`](shells/authz-read-release.json) | 131 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
-| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 59 | 2 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer` |
+| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 60 | 2 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer` |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `cell-records`, `trust` |
 | [`authz-signed-pools`](shells/authz-signed-pools.json) | 8 | 0 | - | `adapter-server`, `trust` |
 | [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 8 | 0 | - | `domain`, `wire` |
-| [`automatic-expiry`](shells/automatic-expiry.json) | 7 | 1 | - | `row-deadlines`, `writer` |
+| [`automatic-expiry`](shells/automatic-expiry.json) | 8 | 1 | - | `row-deadlines`, `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |
 | [`binding-cross-owner`](shells/binding-cross-owner.json) | 4 | 0 | - | `tx`, `typed` |
@@ -111,7 +111,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`due-report`](shells/due-report.json) | 58 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
 | [`durable-writes`](shells/durable-writes.json) | 14 | 14 | - | `catalog`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`edep-birth-stamp`](shells/edep-birth-stamp.json) | 3 | 0 | - | `fold-persisted`, `tx` |
-| [`edep-carried-on-place`](shells/edep-carried-on-place.json) | 1 | 0 | - | `fold-persisted` |
 | [`edep-mask-hit`](shells/edep-mask-hit.json) | 1 | 0 | - | `adapter-server` |
 | [`edep-pinned-cover`](shells/edep-pinned-cover.json) | 2 | 0 | - | `fold-core`, `typed` |
 | [`edep-publish-scoped-cover`](shells/edep-publish-scoped-cover.json) | 2 | 0 | - | `erase-ledger`, `tx` |
@@ -318,7 +317,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`reclaim-wiring`](shells/reclaim-wiring.json) | 27 | 3 | - | `erasure`, `lineage`, `log`, every crate |
 | [`record-extension`](shells/record-extension.json) | 10 | 1 | - | `fold-persisted`, `format`, `host`, `log`, `tx`, `writer` |
 | [`recorded-request`](shells/recorded-request.json) | 25 | 0 | - | `adapter-server`, `tx`, `typed` |
-| [`recovery-certificate`](shells/recovery-certificate.json) | 71 | 4 | - | `adapter-api`, `adapter-server`, `cell`, `crypto`, `fold-persisted`, `keys`, `s3`, `writer` |
+| [`recovery-certificate`](shells/recovery-certificate.json) | 72 | 4 | - | `adapter-api`, `adapter-server`, `cell`, `crypto`, `fold-persisted`, `keys`, `s3`, `writer` |
 | [`region-answer`](shells/region-answer.json) | 5 | 4 | - | `cell`, `database`, `host`, `writer`, every crate |
 | [`region-exposure`](shells/region-exposure.json) | 6 | 0 | - | `cell`, `writer` |
 | [`registered-retained-roots`](shells/registered-retained-roots.json) | 64 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |
@@ -390,7 +389,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`shard-total-clearance-transfer`](shells/shard-total-clearance-transfer.json) | 0 | 1 | - | `tx` |
 | [`sharded-serving`](shells/sharded-serving.json) | 3 | 0 | - | `fold-persisted`, `plan` |
 | [`share-row-addresses`](shells/share-row-addresses.json) | 3 | 0 | - | `tx` |
-| [`shared-reach`](shells/shared-reach.json) | 73 | 1 | - | `blob`, `erasure`, `reclaim-ledger`, `unit-store`, `writer` |
+| [`shared-reach`](shells/shared-reach.json) | 75 | 1 | - | `blob`, `erasure`, `reclaim-ledger`, `unit-store`, `writer` |
 | [`signed-slice-replacement`](shells/signed-slice-replacement.json) | 6 | 0 | - | `index`, `maintenance` |
 | [`slice-handoff`](shells/slice-handoff.json) | 1 | 1 | - | `tx` |
 | [`sort-cutoff`](shells/sort-cutoff.json) | 12 | 1 | - | `query-operators`, `sql-indexes`, `text` |

@@ -14,15 +14,38 @@ use quiet::{Extreme, outdone, watched};
 
 use crate::{
     filter::Filter,
-    maintained::coverage::patch_counts,
+    count_contributors::shown_columns,
+    maintained::{coverage::patch_counts, shown::Shown},
     model::Value,
-    query::{AggregateFold, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, group_key}},
+    query::{AggregateFold, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, distinct_bytes, group_key}},
     workspace::Workspace,
     seek::AggregateFields,
 };
 
 type Fields = BTreeMap<String, Value>;
-pub(crate) type GroupInputs = imbl::OrdMap<(GroupKey, Fields), i64>;
+
+/// The columns that an index entry holds, compared by the bytes that they show.
+pub(crate) type Tuple = Shown<Fields>;
+pub(crate) type GroupInputs = imbl::OrdMap<(GroupKey, Tuple), i64>;
+
+/// Only a tuple that no memory holds has no bytes.
+pub(crate) fn tuple(fields: Fields) -> Option<Tuple> {
+    let bytes = shown_columns(&fields)?;
+    Some(Shown::new(fields, bytes))
+}
+
+/// What stands before every tuple: it has no bytes, and each tuple has some.
+fn before_tuples() -> Tuple { Shown::new(Fields::new(), Vec::new()) }
+
+impl Serialize for Shown<Fields> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> { self.held().serialize(serializer) }
+}
+
+impl<'de> Deserialize<'de> for Shown<Fields> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        tuple(Fields::deserialize(deserializer)?).ok_or_else(|| serde::de::Error::custom("An index tuple has no bytes"))
+    }
+}
 
 /// The group of one tuple. Only a key that no memory holds has none.
 pub(crate) fn input_group(keys: &[String], fields: &Fields) -> Option<GroupKey> {
@@ -84,7 +107,7 @@ impl MinimumWitness {
     }
 
     fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> bool {
-        let mut lower = BTreeMap::<Value, i128>::new();
+        let mut lower = BTreeMap::<Vec<u8>, i128>::new();
         let mut contributors = self.contributors;
         let mut ties = 0i128;
         for entry in entries {
@@ -98,7 +121,8 @@ impl MinimumWitness {
                 ties += rows;
                 contributors = contributors.combine(ContributorDigest::signed(entry));
             } else {
-                *lower.entry(value).or_default() += rows;
+                let Some(name) = distinct_bytes(&value) else { return true; };
+                *lower.entry(name).or_default() += rows;
             }
         }
         ties != 0 || contributors != self.contributors || lower.into_values().any(|rows| rows != 0)
@@ -111,15 +135,16 @@ impl SummaryWitness {
     }
 }
 
-type GroupDelta = BTreeMap<BTreeMap<String, Value>, i128>;
+type GroupDelta = BTreeMap<Tuple, i128>;
 
-type Changes = BTreeMap<(GroupKey, Fields), i128>;
+type Changes = BTreeMap<(GroupKey, Tuple), i128>;
 
-/// The first tuple fixes the returned key representation. If it survives
-/// ahead of every edit it can also exclude strictly worse extrema, even
-/// when some other untouched tuple actually wins.
+/// The first tuple of a group stays where no edit reaches it. It then keeps
+/// the group, and excludes strictly worse extrema, even when some other
+/// untouched tuple actually wins. An index entry holds no decimal, so the key
+/// of a group has one form.
 fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, measures: &[Measure]) -> bool {
-    let start = (group.clone(), Fields::new());
+    let start = (group.clone(), before_tuples());
     let Some(((owner, first), rows)) = inputs.range(start.clone()..).next() else { return false; };
     if owner != group || *rows <= 0 { return false; }
     let mut count = 0i128;
@@ -133,8 +158,8 @@ fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, meas
                 Measure::Count => continue,
                 Measure::Min(name) | Measure::Max(name) | Measure::Sum(name) => name,
             };
-            let Some(value) = fields.get(column).filter(|v| !v.is_null()) else { continue; };
-            let Some(anchor) = first.get(column).filter(|v| !v.is_null()) else { return false; };
+            let Some(value) = fields.held().get(column).filter(|v| !v.is_null()) else { continue; };
+            let Some(anchor) = first.held().get(column).filter(|v| !v.is_null()) else { return false; };
             let extreme = match measure {
                 Measure::Min(_) => Extreme::Least,
                 Measure::Max(_) => Extreme::Greatest,
@@ -149,7 +174,7 @@ fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, meas
 fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], deltas: Option<GroupDelta>) -> bool {
     let Some(deltas) = deltas else { return false; };
     let changes: Option<Changes> = deltas.into_iter().filter(|(_, rows)| *rows != 0)
-        .map(|(fields, rows)| Some(((input_group(keys, &fields)?, fields), rows))).collect();
+        .map(|(fields, rows)| Some(((input_group(keys, fields.held())?, fields), rows))).collect();
     let Some(changes) = changes else { return false; };
     if changes.is_empty() { return true; }
     let mut affected: BTreeSet<_> = changes.keys().map(|(group, _)| group.clone()).collect();
@@ -162,9 +187,9 @@ fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measur
         let mut state = Workspace::unlimited();
         let mut aggregate = AggregateFold::new(keys, measures);
         for group in &affected {
-            for ((candidate, fields), rows) in inputs.range((group.clone(), Fields::new())..) {
+            for ((candidate, fields), rows) in inputs.range((group.clone(), before_tuples())..) {
                 if candidate != group { break; }
-                aggregate.push_repeated(fields, LiveRows::new(*rows)?, &mut state).ok()?;
+                aggregate.push_repeated(fields.held(), LiveRows::new(*rows)?, &mut state).ok()?;
             }
         }
         Some(aggregate.finish())
@@ -198,7 +223,7 @@ impl SummaryMatch for SummaryWitness {
                 let deltas = entries.try_fold(GroupDelta::new(), |mut deltas, entry| {
                     let prefix = covered.fields.prefix(&entry.key)?;
                     if covered.residual.as_ref().is_none_or(|filter| prefix.matches(filter)) {
-                        let rows = deltas.entry(prefix.fields).or_insert(0i128);
+                        let rows = deltas.entry(tuple(prefix.fields)?).or_insert(0i128);
                         *rows = rows.checked_add(entry.signed_summary().rows)?;
                         after = after.combine(ContributorDigest::signed(entry));
                     }
@@ -221,13 +246,13 @@ mod tests {
     use bincode::Options;
     use rtdb_index_witness::witness::witness_encoding;
 
-    fn seed(keys: &[String], rows: impl IntoIterator<Item = (Fields, i64)>) -> GroupInputs {
-        rows.into_iter().map(|(fields, n)| ((input_group(keys, &fields).unwrap(), fields), n)).collect()
+    fn seed(keys: &[String], rows: impl IntoIterator<Item = (Tuple, i64)>) -> GroupInputs {
+        rows.into_iter().map(|(fields, n)| ((input_group(keys, fields.held()).unwrap(), fields), n)).collect()
     }
 
     #[test]
     fn quiet_replacement_changes_which_minimum_a_later_retraction_exposes() {
-        let fields = |n| BTreeMap::from([("n".into(), Value::Int64(n))]);
+        let fields = |n| tuple(BTreeMap::from([("n".into(), Value::Int64(n))])).unwrap();
         let mut inputs = seed(&[], [(fields(1), 1), (fields(2), 1)]);
         let measures = [Measure::Min("n".into())];
         assert!(!maintain_groups(&mut inputs, &[], &measures, None));
@@ -242,7 +267,7 @@ mod tests {
 
     #[test]
     fn hot_tail_reloads_and_replays_without_spending_an_invalid_patch() {
-        let row = |n| Fields::from([("n".into(), Value::Int64(n))]);
+        let row = |n| tuple(Fields::from([("n".into(), Value::Int64(n))])).unwrap();
         let measures = [Measure::Count, Measure::Min("n".into())];
         let original = seed(&[], (0..4096).map(|n| (row(n), 1)));
         let group = crate::query::tuple_expr::whole_key();
@@ -267,7 +292,7 @@ mod tests {
 
     #[test]
     fn moving_a_last_member_rechecks_even_when_the_global_count_is_constant() {
-        let fields = |n| BTreeMap::from([("group".into(), Value::Int64(n))]);
+        let fields = |n| tuple(BTreeMap::from([("group".into(), Value::Int64(n))])).unwrap();
         let mut inputs = seed(&["group".into()], [(fields(1), 1), (fields(2), 1)]);
         let before = inputs.clone();
         let delta = [(fields(1), -1), (fields(2), 1)].into();
@@ -279,11 +304,11 @@ mod tests {
     fn indexed_replacements_match_a_full_fold_and_roll_back_across_groups() {
         let keys = ["g".into()];
         let measures = [Measure::Min("v".into()), Measure::Max("v".into()), Measure::Count];
-        let row = |g, v| Fields::from([("g".into(), Value::Int64(g)), ("v".into(), Value::Int64(v))]);
-        let full = |rows: &BTreeMap<Fields, i64>| {
+        let row = |g, v| tuple(Fields::from([("g".into(), Value::Int64(g)), ("v".into(), Value::Int64(v))])).unwrap();
+        let full = |rows: &BTreeMap<Tuple, i64>| {
             let mut fold = AggregateFold::new(&keys, &measures);
             for (fields, count) in rows {
-                fold.push_repeated(fields, LiveRows::new(*count).unwrap(), &mut Workspace::unlimited()).unwrap();
+                fold.push_repeated(fields.held(), LiveRows::new(*count).unwrap(), &mut Workspace::unlimited()).unwrap();
             }
             fold.finish()
         };
@@ -306,6 +331,18 @@ mod tests {
         rows.remove(&row(117, 1));
         assert_ne!(before, full(&rows));
         assert!(!maintain_groups(&mut inputs, &keys, &measures, Some([(row(117, 1), -1)].into())));
+    }
+
+    #[test]
+    fn a_group_begins_behind_its_bound_and_a_witness_keeps_its_tuples_whole() {
+        let tuples = [Fields::new(), Fields::from([("v".into(), Value::Null)]), Fields::from([("v".into(), Value::Int64(-1))])]
+            .map(|fields| tuple(fields).unwrap());
+        assert!(tuples.iter().all(|held| before_tuples() < *held));
+        let inputs = seed(&[], tuples.map(|held| (held, 1)));
+        let opened: GroupInputs = witness_encoding().deserialize(&witness_encoding().serialize(&inputs).unwrap()).unwrap();
+        assert_eq!(opened, inputs);
+        let held = |inputs: &GroupInputs| inputs.keys().map(|(_, fields)| fields.held().clone()).collect::<Vec<_>>();
+        assert_eq!(held(&opened), held(&inputs));
     }
 
     #[test]

@@ -2571,9 +2571,12 @@ fn aggregate_page(
                         if let Some(work) = &mut work { work.examined(added, true); }
                         if rows > 0 && groups.is_some() {
                             let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
-                            type InputKey = (crate::query::tuple_expr::GroupKey, BTreeMap<String, TypedValue>);
+                            type InputKey = (crate::query::tuple_expr::GroupKey, crate::summary_witness::Tuple);
                             let entry = workspace::entry_bytes::<InputKey, i64>() as u64;
-                            let bytes = workspace::checked_add_bytes(entry, workspace::checked_fields_bytes(&prefix.fields)?)?;
+                            // The tuple keeps its fields and the bytes that they show: a count of 8 bytes, and then no more than is held.
+                            let held = workspace::checked_fields_bytes(&prefix.fields)?;
+                            let shown = workspace::checked_add_bytes(held, size_of::<u64>() as u64)?;
+                            let bytes = workspace::checked_add_bytes(entry, workspace::checked_add_bytes(held, shown)?)?;
                             let bytes = group_keys.iter().try_fold(bytes, |total, name| {
                                 // The key keeps the value and the bytes by which its group is found, which are not longer.
                                 let held = prefix.fields.get(name).unwrap_or(&TypedValue::Null).held_bytes() as u64;
@@ -2581,7 +2584,8 @@ fn aggregate_page(
                             })?;
                             budget.charge(bytes)?;
                             let group = crate::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(workspace::exhausted)?;
-                            let key = (group, prefix.fields.clone());
+                            let tuple = crate::summary_witness::tuple(prefix.fields.clone()).ok_or_else(workspace::exhausted)?;
+                            let key = (group, tuple);
                             if let Some(input) = group_inputs.get_mut(&key) {
                                 *input = input.checked_add(rows).ok_or_else(invalid_count)?;
                                 drop(key);
@@ -2605,7 +2609,7 @@ fn aggregate_page(
         for ((_, fields), rows) in &group_inputs {
             let live = LiveRows::new(*rows).ok_or_else(invalid_count)?;
             remaining = remaining.checked_sub(live.get() as u64).ok_or_else(invalid_count)?;
-            batch.push((fields, live));
+            batch.push((fields.held(), live));
             if batch.len() == analytics::ROWS {
                 groups.push_section(&batch, budget)?;
                 batch.clear();
