@@ -3,6 +3,9 @@
 //! The certificates were judged before ([`super::ask_step`]). A certificate says what a process is, and only a record that was
 //! read says that it still is that now. So every request needs one standing of its sender, and a sender whose standing
 //! could not be read has none. The Verus area `peer_order` proves the table.
+//!
+//! The table judges requests, one for each connection. A stream does not go through it: the relay of a client's session is
+//! judged when it opens and lives until the certificate ends, so a node that left the pool keeps the relays that it had.
 
 #![allow(unexpected_cfgs)]
 

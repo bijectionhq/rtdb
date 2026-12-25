@@ -701,6 +701,21 @@ impl Anomaly {
         self.with_key(Key::after(refusal.prior_use_unknown()))
     }
 
+    /// The end of a write that was sent to one place after another: this end, and then `later`. The caller hears the reason of
+    /// the later one. What an earlier place may have done is not taken back by what a later one says, so the write is told as
+    /// not applied only where both ends say so. Every loop that sends one write on joins its ends here.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.leaves_open() <==> self.leaves_open() || later.leaves_open(),
+        !self.leaves_open() ==> out == later,
+        out.kind == later.kind, out.code == later.code, out.message == later.message, out.context == later.context,
+    ))]
+    pub fn then(self, later: Self) -> Self {
+        match self.effect() {
+            OutcomeEffect::MayHaveApplied => later.with_prior_use_unknown(),
+            OutcomeEffect::NotApplied => later,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is MayHaveApplied <==> self.leaves_open()))]
     pub fn effect(&self) -> OutcomeEffect {
         self.kind.effect_under(self.prior_use_unknown())
@@ -779,6 +794,21 @@ mod tests {
     const TEST_EXHAUSTED: Code = Code::new("test/exhausted", Kind::Busy(BusyKind::ResourceExhausted));
     const TEST_ROW_LIMIT: Code = Code::new("test/row-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)));
     const TEST_CORRUPT: Code = Code::new("test/corrupt", Kind::Fault(FaultKind::CorruptObject));
+
+    /// (Unrun.) The first place sent the write and then lost its right to it, and the last one refuses it for another reason.
+    #[test]
+    fn no_later_place_takes_back_what_an_earlier_one_may_have_done() {
+        let refused = || Anomaly::from_code(TEST_ROW_LIMIT, "refused");
+        let doubted = || refused().with_prior_use_unknown();
+        for (end, effect) in [
+            (refused().then(refused()), OutcomeEffect::NotApplied),
+            (doubted().then(refused()), OutcomeEffect::MayHaveApplied),
+            (refused().then(doubted()), OutcomeEffect::MayHaveApplied),
+            (refused().then(doubted()).then(refused()).then(refused()), OutcomeEffect::MayHaveApplied),
+        ] {
+            assert_eq!(end.effect(), effect);
+        }
+    }
 
     /// The leaf each family's codes most often declare, so a test can tell a decision leaf from it.
     fn family_default(category: AnomalyCategory) -> Kind {

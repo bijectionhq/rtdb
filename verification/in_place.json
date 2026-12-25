@@ -319,6 +319,7 @@
         "rtdb_value::error::Anomaly::from_code": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::in_place_of": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::prior_use_unknown": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::Anomaly::then": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::with_context": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::with_key": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::with_prior_use_unknown": "rust/crates/value/src/error.rs",
@@ -1177,6 +1178,7 @@
         "rtdb_value::whole_part::truncated_whole": "rust/crates/value/src/whole_part.rs",
         "rtdb_value::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
         "rtdb_value::widening::widens": "rust/crates/value/src/widening.rs",
+        "rtdb_value::word_bits::marked": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
@@ -1636,6 +1638,12 @@
           "file": "rust/crates/value/src/error/write_end.rs",
           "find": "Self(MayStand::behind(failed).into_anomaly())",
           "replace": "Self(failed)"
+        },
+        "a_later_place_takes_the_doubt_back": {
+          "function": "rtdb_value::error::Anomaly::then",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "OutcomeEffect::MayHaveApplied => later.with_prior_use_unknown(),",
+          "replace": "OutcomeEffect::MayHaveApplied => later,"
         },
         "write_end_doubt_of_the_writer_is_lost": {
           "function": "rtdb_value::error::write_end::WriteEnd::answered",
