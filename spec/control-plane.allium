@@ -1106,7 +1106,7 @@ entity HostedAnalyticalExactCut {
     -- The cell-wide `domainStorage.coldTier` policy decides only which runs nodes and workers graduate and offload; a reader needs no cold-tier setting of its own, and a run offloaded before or after the ticket was issued is read at the pinned cut the same way.
     -- A cold archive attached to a retained root is never dropped while the root is retained, so every cut above the history floor in force stays readable from the reader.
     -- An index read over cold runs reads their sections where they lie, through the same section reader as hot runs, and refuses `rtdb.index/section-missing` while a manifest it reaches does not record the key; the reader adds no section maintenance of its own.
-    -- Erasure masks are pinned with the ticket: a read whose live head's erasure fingerprint advanced since the ticket refuses `rtdb/erased-since-basis`, and physical rows that survive in cold Parquet are masked before any batch leaves the reader.
+    -- Erasure masks are pinned with the ticket: a read whose live head's erasure fingerprint advanced since the ticket is refused, and its caller hears RankedContinuationStale, as for each other event that ends a page, and physical rows that survive in cold Parquet are masked before any batch leaves the reader.
     -- Raw sealed object URIs, cold or hot, never leave the reader.
     answered_at_other_cut: Boolean
     answered_below_floor: Boolean

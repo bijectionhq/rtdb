@@ -58,6 +58,16 @@ pub fn map_status(status: Status) -> Status {
 
 pub fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(message) }
 
+/// The status that leaves for `error`. A read that goes on from an earlier page, or under the ticket of an earlier answer
+/// (`continues`), says of no event which one ended it.
+pub fn page_status(continues: bool, error: Status) -> Status {
+    if !continues { return error; }
+    match decode_status_anomaly(&error) {
+        Some(native) => anomaly(rtdb_database::read_progress::page_refusal(continues, native)),
+        None => error,
+    }
+}
+
 /// What a call is told that `stop` ended while its write stood at `write`.
 pub fn stopped(stop: Stop, write: WriteState) -> Anomaly {
     Anomaly::stopped(stop, write, |reason| match reason {

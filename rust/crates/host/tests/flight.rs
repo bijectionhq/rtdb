@@ -562,7 +562,7 @@ async fn an_erase_between_two_endpoints_refuses_the_later_ones() {
     endpoint_rows(&mut client, &info, 0).await;
     client.update("ERASE FROM docs WHERE _id = 7", None).await;
     for endpoint in 1..4 {
-        assert_eq!(endpoint_refusal(&mut client, &info, endpoint).await, "rtdb/erased-since-basis");
+        assert_eq!(endpoint_refusal(&mut client, &info, endpoint).await, "rtdb.error/conflict-ranked-continuation-stale");
     }
     let info = client.info("SELECT _id FROM docs", None).await;
     let mut actual = Vec::new();

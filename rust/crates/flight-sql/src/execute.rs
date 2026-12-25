@@ -5,6 +5,7 @@ use std::sync::Arc;
 use arrow_flight::{self as flight, FlightData};
 use arrow_schema::Schema;
 use bytes::Bytes;
+use futures::TryStreamExt as _;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
 use rtdb_session::{HeldWatch, ResultCursor, StatementAdmission, StatementRead};
@@ -15,7 +16,7 @@ use rtdb_value::{coord::{Cut as LogCut, DatabaseId}, error::Anomaly, instant_tex
 use sha2::{Digest, Sha256};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
-use rtdb_grpc::status::{cancelled, invalid};
+use rtdb_grpc::status::{cancelled, invalid, page_status};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
@@ -998,6 +999,8 @@ impl Service {
     pub async fn query_stream(&self, call: Call, encoded: Bytes) -> Result<Response<Output<FlightData>>, Status> {
         let decoded = self.memory().reserve(wire::add(wire::mul(encoded.len(), 2)?, 1024)?).map_err(status)?;
         let ticket = Ticket::decode(&encoded, &self.ticket_binding(&call)).map_err(|error| call.error(error))?;
+        // The ticket of a query names the cut and the erase state that it was described at.
+        let continues = matches!(ticket, Ticket::Run(_) | Ticket::PartitionRun(_));
         let work = async {
             let _decoded = decoded;
             if rtdb_effects::buggify!("flight_sql::delay_ticket_redemption") {
@@ -1007,12 +1010,13 @@ impl Service {
             if let Some(FirstBatch { read, .. }) = &redeemed { drop(read.admit(self, &call).await?); }
             Ok::<_, Status>(redeemed)
         };
-        let redeemed = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
+        let redeemed = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result)
+            .map_err(|error| call.error(page_status(continues, error)))?;
         let Some(FirstBatch { mut cursor, read, schema, first }) = redeemed else {
             return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
         };
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
-        let initial = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
+        let initial = cursor.delivery_grant().await.map_err(|error| page_status(continues, read.told(error)))?;
         let (headers, cutoff) = call.delivery_headers(&initial, true).await?;
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
@@ -1067,6 +1071,7 @@ impl Service {
             drop(read.admit(&service, &_call).await?);
             drop(read.context.delivery_grant().await.map_err(|error| read.told(error))?);
         });
+        let stream: Output<FlightData> = Box::pin(stream.map_err(move |error| page_status(continues, error)));
         let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
     }
 }

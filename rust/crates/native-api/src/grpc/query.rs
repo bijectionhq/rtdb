@@ -9,7 +9,7 @@ use futures::TryStreamExt as _;
 use prost::Message;
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::{InflightBasis, page_refusal}, read_tokens::ReadTokenIssuer};
+use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
@@ -135,7 +135,7 @@ impl NativeService {
         request: proto::QueryRequest,
     ) -> Result<Response<Output<proto::QueryFrame>>, Status> {
         let continues = request.page.as_ref().is_some_and(|page| !page.after.is_empty());
-        let (opened, first) = self.open_first_batch(&call, request).await.map_err(|status| page_status(continues, status))?;
+        let (opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error))?;
         let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, inflight, held } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
@@ -222,7 +222,7 @@ impl NativeService {
             call.handoff(grant.cleared(closure), release, cutoff).map_err(status::map_status)?;
             yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
         });
-        let stream: Output<proto::QueryFrame> = Box::pin(stream.map_err(move |status| page_status(continues, status)));
+        let stream: Output<proto::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error)));
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
@@ -635,17 +635,8 @@ impl NativeService {
     }
 }
 
-/// The status that leaves for `status`. A page that goes on from an earlier one says of no event which one ended it.
-fn page_status(continues: bool, status: Status) -> Status {
-    if !continues { return status; }
-    match rtdb_wire::grpc::decode_status_anomaly(&status) {
-        Some(error) => rtdb_wire::grpc::anomaly(page_refusal(continues, error)),
-        None => status,
-    }
-}
-
 /// The erasure state a page of this query is read under: a continuation's must equal the one its first page sealed,
-/// refused before the statement reads a row, in the one word of [`page_refusal`].
+/// refused before the statement reads a row, in the one word of [`status::page_status`].
 fn continued_erasure(continuation: Option<&PageToken>, read: &HeldRead) -> Result<[u8; 32], Status> {
     if let Some(page) = continuation {
         read.require_erasure(page.erasure).map_err(rtdb_wire::grpc::anomaly)?;
