@@ -1,0 +1,209 @@
+{
+  "summary": "Where the evidence of a committed record is looked for, and what is said of it. A frame is given only as the record of the wanted position under its original seal. That it is pending, or that this log never held the position, is said only after the archive and the segment both answered that they lack it, so a read that failed is never taken for an absence.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::evidence_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+    "proof::evidence_run::beyond_the_archive": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+    "proof::evidence_run::EvidenceRun::step": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+    "proof::laws::a_pending_record_is_committed_here": "verification/verus/evidence_run/laws.rs",
+    "proof::laws::a_failed_read_is_no_absence": "verification/verus/evidence_run/laws.rs"
+  },
+  "controls": {
+    "a_seatless_reader_skips_the_archive": {
+      "defect": "A reader without a seat goes to the log, and hears that no segment holds a record that the archive has.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "if wanted.at < wanted.floor || !wanted.seated {",
+          "replace": "if wanted.at < wanted.floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_step_waits_for_another_answer": {
+      "defect": "The archive is asked, and the run waits for a segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Early })",
+          "replace": "Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Locating })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_past_the_head_is_looked_for": {
+      "defect": "A position that this reader has not applied is looked for, and can be told as pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "    if wanted.at > wanted.head {",
+          "replace": "    if wanted.at > wanted.head && wanted.memory {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "beyond_the_archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_head_itself_is_refused": {
+      "defect": "The newest applied record is refused as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "    if wanted.at > wanted.head {",
+          "replace": "    if wanted.at >= wanted.head {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "beyond_the_archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_frame_is_given": {
+      "defect": "A frame that is sealed in another segment than the one that holds the position is given.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "Next::Done(if fits { Ok(Found::Frame(frame)) } else { Err(Refusal::Foreign) }),",
+          "replace": "Next::Done(if fits || true { Ok(Found::Frame(frame)) } else { Err(Refusal::Foreign) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_read_is_an_absence": {
+      "defect": "A read that failed ends the search with the word that the record is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(Found::Pending)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_archive_is_not_asked_again": {
+      "defect": "A segment without the frame ends the search, although a drop can have moved it to the archive.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "(Stage::Locating, Told::Holds(false)) | (Stage::Reading, Told::Nothing) =>\n                Next::Ask((Ask::Archive, wanted), EvidenceRun { wanted, stage: Stage::Late }),",
+          "replace": "(Stage::Locating, Told::Holds(false)) | (Stage::Reading, Told::Nothing) =>\n                Next::Done(Ok(Found::Pending)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inherited_position_is_pending": {
+      "defect": "A position of the parent's history is told as pending, and the reader waits for it for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "if wanted.at > wanted.inherited {",
+          "replace": "if wanted.at >= wanted.inherited {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_memory_is_an_empty_log": {
+      "defect": "What this writer's memory lacks is told as pending, and the log is not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "(Stage::Remembering, Told::Nothing) =>\n                Next::Ask((Ask::Segment, wanted), EvidenceRun { wanted, stage: Stage::Locating }),",
+          "replace": "(Stage::Remembering, Told::Nothing) => Next::Done(Ok(Found::Pending)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_forgets_the_archive": {
+      "defect": "The word that a record is pending no longer says that the archive answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "wanted.inherited < wanted.at <= wanted.head && archive_lacks(wanted.at) && segment_lacks(wanted.at)",
+          "replace": "wanted.inherited < wanted.at <= wanted.head && segment_lacks(wanted.at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/evidence_run/laws.rs",
+          "function": "a_pending_record_is_committed_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "not_own_forgets_both_answers": {
+      "defect": "The word that a position is not of this log no longer says that anybody was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
+          "find": "Err(Refusal::NotOwn) => wanted.at <= wanted.inherited && archive_lacks(wanted.at) && segment_lacks(wanted.at),",
+          "replace": "Err(Refusal::NotOwn) => wanted.at <= wanted.inherited,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/evidence_run/laws.rs",
+          "function": "a_failed_read_is_no_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

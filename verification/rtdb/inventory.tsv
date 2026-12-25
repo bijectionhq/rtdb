@@ -11634,3 +11634,12 @@ verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets th
 verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/evidence_run/area.json	-	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+verification/verus/evidence_run/area.json	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+verification/verus/evidence_run/laws.rs	-	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+verification/verus/evidence_run/laws.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+verification/verus/evidence_run/proof.rs	-	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+verification/verus/evidence_run/proof.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+rust/crates/effects/src/plan/contract.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active

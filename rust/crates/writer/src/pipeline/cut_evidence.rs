@@ -9,6 +9,8 @@ use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
 use rtdb_lineage::lineage_secrets::replaced_regions;
 use rtdb_value::{error::{Anomaly, Result}, span_walk::SpanWalk};
+use rtdb_effects::plan::{drive, lent};
+use std::convert::Infallible;
 use uuid::Uuid;
 
 use super::writer::WriteView;
@@ -16,6 +18,7 @@ use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 use std::sync::Arc;
 
+mod evidence_run;
 mod home_archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod link_step;
@@ -284,49 +287,11 @@ impl WriteView<'_> {
     /// The evidence of the cut ending at the record `at`.
     async fn cut_evidence(&self, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
         let state = self.database.require_prefix()?;
-        if (at < state.log_floor || self.database.db_log.seat().is_none())
-            && let Some(kept) = self.kept_cut(at).await?
-        {
-            return Ok(Some(kept));
-        }
-        if at > state.head {
-            return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
-        }
-        if !matches!(lookup, HomeFrameLookup::Parked(_)) && let Some(recent) = self.recent_frame(at).await? {
-            return Ok(Some(recent));
-        }
-        // Both are log positions: the predecessor root's `through`, and the record the cut ends at.
-        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
-        let committed = at.0 > inherited_through;
-        let holding = match (self.cut_segment(at).await?, &lookup) {
-            (None, HomeFrameLookup::Parked(log)) => log.segment_holding(at).await.map_err(log_error)?
-                .into_segment_or_loss()?
-                .map(|(segment, end)| (*log, segment, end)),
-            (holding, _) => holding,
-        };
-        let nominated = holding.filter(|(log, segment, _)| segment.genesis.db.same_database(&log.db));
-        let nominated_genesis = nominated.as_ref().map(|(_, segment, _)| segment.genesis.clone());
-        if let Some((log, segment, segment_end)) = nominated {
-            let frame = match lookup {
-                HomeFrameLookup::Acknowledged => log.acknowledged_frame(&segment, at, segment_end).await?
-                    .into_option_or_loss()?,
-                HomeFrameLookup::Retained | HomeFrameLookup::Parked(_) => segment_frame(log, &segment, at, segment_end).await?,
-            };
-            if frame.is_some() {
-                return Ok(frame);
-            }
-        }
-        // A drop can publish the pack while a read of its segment is in flight.
-        if let Some(kept) = self.kept_cut(at).await? {
-            if nominated_genesis.as_ref().is_some_and(|genesis| kept.witness.genesis != *genesis) {
-                return Err(invalid_evidence());
-            }
-            return Ok(Some(kept));
-        }
-        if committed { return Ok(None); }
-        // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
-        Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
-            .with_context("position", at.0.into()))
+        let memory = !matches!(lookup, HomeFrameLookup::Parked(_));
+        EvidencePort {
+            store: self.database.store.as_ref(), domain: &self.database.options.domain, log: &self.database.db_log,
+            recent: memory.then_some(self), at, lookup, holding: None,
+        }.find(state).await
     }
 
     /// `frame` with what shows it committed, when its own seal does not: that seal signed again by a writer that still holds
@@ -458,14 +423,7 @@ impl WriteView<'_> {
             return Ok(None);
         }
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
-        let stand = seat.stand();
-        let segment = match stand.segment_holding(at) {
-            Some((segment, end)) => Some((segment.clone(), end)),
-            None => seat.log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?,
-        };
-        Ok(segment
-            .filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db))
-            .map(|(segment, end)| (&seat.log, segment, end)))
+        seat_segment(seat, at).await
     }
 
     /// Whether `segment` starts at this log's first own position, where its birth is. A creator that stopped before its
@@ -768,6 +726,102 @@ impl WriteView<'_> {
     }
 }
 
+/// The segment of this database that holds `at`, by the seat's own stand or else by its log.
+async fn seat_segment(
+    seat: &rtdb_log::segment_log::SeatedLog, at: Lsn,
+) -> Result<Option<(&DatabaseLog, SegmentRef, Option<Lsn>)>> {
+    let stand = seat.stand();
+    let segment = match stand.segment_holding(at) {
+        Some((segment, end)) => Some((segment.clone(), end)),
+        None => seat.log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?,
+    };
+    Ok(segment
+        .filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db))
+        .map(|(segment, end)| (&seat.log, segment, end)))
+}
+
+/// Reads for [`evidence_run`], which decides where the evidence of the record at `at` is looked for and what is said of it.
+struct EvidencePort<'a> {
+    store: &'a UnitStore,
+    domain: &'a str,
+    log: &'a rtdb_log::segment_log::SegmentLog,
+    /// The writer whose recent frames are read.
+    recent: Option<&'a WriteView<'a>>,
+    at: Lsn,
+    lookup: HomeFrameLookup<'a>,
+    /// The segment that holds the position, once it was found, and the log that reads it.
+    holding: Option<(&'a DatabaseLog, SegmentRef, Option<Lsn>)>,
+}
+
+impl EvidencePort<'_> {
+    /// The evidence, for a reader that applied `state`. `None` while its seal is pending.
+    async fn find(self, state: &rtdb_tx::replay::Committed) -> Result<Option<SealedFrame>> {
+        let at = self.at;
+        let wanted = evidence_run::Wanted {
+            at: at.0, head: state.head.0, floor: state.log_floor.0,
+            // A log position, as `at` is: the predecessor root's `through`.
+            inherited: state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0),
+            seated: self.log.seat().is_some(), memory: self.recent.is_some(),
+        };
+        let Ok((end, _)) = drive(lent(evidence_run::begin(wanted), self), |((ask, _), mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(evidence_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        match end {
+            Ok(evidence_run::Found::Frame(frame)) => Ok(Some(frame)),
+            Ok(evidence_run::Found::Pending) => Ok(None),
+            Err(evidence_run::Refusal::Failed(error)) => Err(error),
+            Err(evidence_run::Refusal::NotApplied) =>
+                Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here")),
+            // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
+            Err(evidence_run::Refusal::NotOwn) =>
+                Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
+                    .with_context("position", at.0.into())),
+            Err(evidence_run::Refusal::Foreign | evidence_run::Refusal::Stray) => Err(invalid_evidence()),
+        }
+    }
+
+    async fn answer(&mut self, ask: evidence_run::Ask) -> Result<evidence_run::Told<SealedFrame, Anomaly>> {
+        use evidence_run::{Ask, Told};
+
+        let at = self.at;
+        let frame = match ask {
+            Ask::Archive => archived_frame(self.store, self.domain, self.log.database, at, self.log.replication()).await?,
+            Ask::Memory => match self.recent {
+                Some(writer) => writer.recent_frame(at).await?,
+                None => None,
+            },
+            Ask::Segment => {
+                self.holding = match self.log.seat() {
+                    Some(seat) => seat_segment(seat, at).await?,
+                    None => None,
+                };
+                let parked = if let HomeFrameLookup::Parked(log) = self.lookup { Some(log) } else { None };
+                if self.holding.is_none() && let Some(log) = parked {
+                    self.holding = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
+                        .filter(|(segment, _)| segment.genesis.db.same_database(&log.db))
+                        .map(|(segment, end)| (log, segment, end));
+                }
+                return Ok(Told::Holds(self.holding.is_some()));
+            }
+            Ask::Read => match (&self.holding, &self.lookup) {
+                (Some((log, segment, segment_end)), HomeFrameLookup::Acknowledged) =>
+                    log.acknowledged_frame(segment, at, *segment_end).await?.into_option_or_loss()?,
+                (Some((log, segment, segment_end)), HomeFrameLookup::Retained | HomeFrameLookup::Parked(_)) =>
+                    segment_frame(log, segment, at, *segment_end).await?,
+                (None, _) => return Err(invalid_evidence()),
+            },
+        };
+        Ok(match frame {
+            Some(frame) => {
+                let fits = self.holding.as_ref().is_none_or(|(_, segment, _)| frame.witness.genesis == segment.genesis);
+                Told::Frame { frame, fits }
+            }
+            None => Told::Nothing,
+        })
+    }
+}
+
 /// What describes the segments of this database that no keeper describes any more.
 pub(super) fn segment_descriptions<'a>(
     store: &'a UnitStore, options: &'a crate::WriterOptions,
@@ -847,54 +901,14 @@ impl ArchiveSource {
         let Some(state) = follower.committed() else {
             return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
         };
-        let db_log = follower.db_log();
-        let database = db_log.database;
-        let cut = Cut::new(database.into_bytes(), position);
+        let log = follower.db_log();
+        let cut = Cut::new(log.database.into_bytes(), position);
         let at = state.stream.own_lsn(cut.version())?;
-        if (at < state.log_floor || db_log.seat().is_none())
-            && let Some(kept) = archived_frame(self.store.as_ref(), &self.domain, database, at, db_log.replication()).await?
-        {
-            kept.require_home_cut(cut, at, db_log.facts())?;
-            return Ok(Some(kept));
-        }
-        if at > state.head {
-            return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
-        }
-        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
-        let committed = at.0 > inherited_through;
-        let mut nominated_genesis = None;
-        if let Some(seat) = db_log.seat() {
-            let stand = seat.stand();
-            let segment = match stand.segment_holding(at) {
-                Some((segment, end)) => Some((segment.clone(), end)),
-                None => seat.log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?,
-            };
-            if let Some((segment, segment_end)) = segment.filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db)) {
-                nominated_genesis = Some(segment.genesis.clone());
-                let frame = if wait_acknowledged {
-                    seat.log.acknowledged_frame(&segment, at, segment_end).await?
-                        .into_option_or_loss()?
-                } else {
-                    segment_frame(&seat.log, &segment, at, segment_end).await?
-                };
-                if let Some(frame) = frame {
-                    frame.require_home_cut(cut, at, db_log.facts())?;
-                    return Ok(Some(frame));
-                }
-            }
-        }
-        if let Some(kept) = archived_frame(self.store.as_ref(), &self.domain, database, at, db_log.replication()).await? {
-            if nominated_genesis.as_ref().is_some_and(|genesis| kept.witness.genesis != *genesis) {
-                return Err(invalid_evidence());
-            }
-            kept.require_home_cut(cut, at, db_log.facts())?;
-            return Ok(Some(kept));
-        }
-        if committed {
-            return Ok(None);
-        }
-        Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
-            .with_context("position", at.0.into()))
+        let lookup = if wait_acknowledged { HomeFrameLookup::Acknowledged } else { HomeFrameLookup::Retained };
+        let frame = EvidencePort { store: self.store.as_ref(), domain: &self.domain, log, recent: None, at, lookup, holding: None }
+            .find(state).await?;
+        if let Some(frame) = &frame { frame.require_home_cut(cut, at, log.facts())?; }
+        Ok(frame)
     }
 
     /// Reads the original Home frame from its live segment or retained seal pack.
