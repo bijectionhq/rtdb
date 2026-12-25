@@ -16,7 +16,8 @@ use vstd::prelude::*;
 
 /// What the cells of a key column stand for.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyKind {
     I64,
     /// A timestamp with a time zone.

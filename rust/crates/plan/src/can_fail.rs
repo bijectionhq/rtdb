@@ -1,7 +1,7 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
-use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Written, held_before, in_order}};
+use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Rising, Written, held_before, in_order, rising}};
 
 /// Whether `expression` has a value for every row. False where that is not known.
 ///
@@ -190,9 +190,12 @@ impl Tests {
     /// first. A test that is false for a row keeps those of its own stage from failing for it.
     pub(crate) fn split(mut self, rises: impl Fn(&Expr) -> bool) -> (Self, Self) {
         self.0.sort_by_key(|(stage, _)| *stage);
-        let lowest = self.0.iter().find(|(_, conjunct)| rises(conjunct)).map(|(stage, _)| *stage);
-        let (above, below) = self.0.into_iter().partition(|(stage, conjunct)|
-            rises(conjunct) || lowest.is_some_and(|lowest| lowest <= *stage) && !decides(conjunct));
+        let kinds: Vec<_> = self.0.iter()
+            .map(|(stage, conjunct)| Rising { stage: *stage, must: rises(conjunct), fails: !decides(conjunct) }).collect();
+        let (mut above, mut below) = (Vec::new(), Vec::new());
+        for (test, up) in self.0.into_iter().zip(rising(&kinds)) {
+            if up { above.push(test); } else { below.push(test); }
+        }
         (Self(above), Self(below))
     }
 

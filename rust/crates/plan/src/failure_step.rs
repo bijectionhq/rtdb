@@ -13,6 +13,7 @@ use vstd::prelude::*;
 /// What is known of the value that an operand has for a row. Each field may be false where that is not known, and `open`
 /// may be true.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Operand {
     /// It has a value for every row.
     pub answers: bool,
@@ -27,6 +28,7 @@ pub struct Operand {
 
 /// What an operator asks of its operands.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Asks {
     /// Nothing: it has no operand and always a value.
     Nothing,

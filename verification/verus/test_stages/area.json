@@ -1,5 +1,5 @@
 {
-  "summary": "Tests that run one after another are written as one condition that holds each once: those of a stage beside each other and each stage behind the earlier ones. Where each stands on its own, one that can fail holds the tests of the earlier stages, and n tests are written at most n * n times.",
+  "summary": "Tests that run one after another are written as one condition that holds each once: those of a stage beside each other and each stage behind the earlier ones. Where each stands on its own, one that can fail holds the tests of the earlier stages, and n tests are written at most n * n times. Where some tests rise above the others, one that can fail stays beneath only if it stands in an earlier stage than each of them.",
   "caller_sources": [
     "rust/crates/plan/src/can_fail.rs",
     "rust/crates/plan/src/rule_shapes.rs"
@@ -11,7 +11,8 @@
     "proof::test_stages::by_stage": "rust/crates/plan/src/test_stages.rs",
     "proof::test_stages::held_before": "rust/crates/plan/src/test_stages.rs",
     "proof::test_stages::in_order": "rust/crates/plan/src/test_stages.rs",
-    "proof::test_stages::one_stage": "rust/crates/plan/src/test_stages.rs"
+    "proof::test_stages::one_stage": "rust/crates/plan/src/test_stages.rs",
+    "proof::test_stages::rising": "rust/crates/plan/src/test_stages.rs"
   },
   "controls": {
     "the_last_stage_is_lost": {
@@ -113,6 +114,57 @@
           "file": "rust/crates/plan/src/test_stages.rs",
           "function": "one_stage",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_test_that_can_fail_stays_beneath": {
+      "defect": "1 / a = 1 runs for the rows that a <> 0 leaves out, because only a <> 0 rises.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "rise.push(test.must || (test.fails && behind));",
+          "replace": "rise.push(test.must);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "rising",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "only_the_later_stages_rise": {
+      "defect": "A test that can fail stays beneath one of its own stage, which is false for the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "Some(low) => low <= test.stage,",
+          "replace": "Some(low) => low < test.stage,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "rising",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_risen_stage_counts": {
+      "defect": "Of two risen tests only the later one counts, and a test between them stays beneath.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "Some(low) => Some(if test.stage < low { test.stage } else { low }),",
+          "replace": "Some(_) => Some(test.stage),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "rising",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

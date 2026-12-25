@@ -3,7 +3,8 @@
 //! A test that can fail must run after those of an earlier stage. [`in_order`] writes one condition: the tests of a stage
 //! beside each other, and each stage behind those before it. It holds each test once, so a condition does not grow when it
 //! is taken apart and written again. [`by_stage`] gives it the stages. [`held_before`] says how many earlier tests one must
-//! hold when it stands on its own, and bounds what that costs: `n` tests are written at most `n * n` times. Verus area
+//! hold when it stands on its own, and bounds what that costs: `n` tests are written at most `n * n` times. [`rising`] says
+//! which tests go above when some of them have to. Verus area
 //! `test_stages` checks the code.
 
 #![allow(unexpected_cfgs)]
@@ -357,6 +358,68 @@ pub fn held_before(tests: &[(usize, bool)]) -> Vec<usize> {
     held
 }
 
+/// A test by its stage, whether it has to rise, and whether it can fail.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Rising {
+    pub stage: usize,
+    pub must: bool,
+    pub fails: bool,
+}
+
+/// Which tests rise when a selection is taken apart, so that some of its tests run above and the rest beneath them, first.
+/// Beneath, a test runs also for the rows that a risen one leaves out. So one that can fail stays there only if it stands
+/// in an earlier stage than each test that has to rise.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out@.len() == tests@.len(),
+        forall|at: int| 0 <= at < tests@.len() && tests@[at].must ==> #[trigger] out@[at],
+        forall|at: int, up: int| 0 <= at < tests@.len() && 0 <= up < tests@.len()
+            && !(#[trigger] out@[at]) && tests@[at].fails && (#[trigger] tests@[up]).must ==> tests@[at].stage < tests@[up].stage,
+        forall|at: int| 0 <= at < tests@.len() && #[trigger] out@[at] ==> tests@[at].must || tests@[at].fails,
+))]
+pub fn rising(tests: &[Rising]) -> Vec<bool> {
+    let mut lowest: Option<usize> = None;
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= tests@.len(),
+            forall|up: int| 0 <= up < at && (#[trigger] tests@[up]).must ==> (lowest matches Some(low) && low <= tests@[up].stage),
+        decreases tests@.len() - at,
+    ))]
+    while at < tests.len() {
+        let test = tests[at];
+        if test.must {
+            lowest = match lowest {
+                Some(low) => Some(if test.stage < low { test.stage } else { low }),
+                None => Some(test.stage),
+            };
+        }
+        at += 1;
+    }
+    let mut rise: Vec<bool> = Vec::with_capacity(tests.len());
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= tests@.len(),
+            rise@.len() == at,
+            forall|up: int| 0 <= up < tests@.len() && (#[trigger] tests@[up]).must ==> (lowest matches Some(low) && low <= tests@[up].stage),
+            forall|i: int| 0 <= i < at ==> #[trigger] rise@[i] == (tests@[i].must
+                || (tests@[i].fails && (lowest matches Some(low) && low <= tests@[i].stage))),
+        decreases tests@.len() - at,
+    ))]
+    while at < tests.len() {
+        let test = tests[at];
+        let behind = match lowest {
+            Some(low) => low <= test.stage,
+            None => false,
+        };
+        rise.push(test.must || (test.fails && behind));
+        at += 1;
+    }
+    rise
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -374,5 +437,13 @@ mod tests {
         let tests = [(0, true), (0, false), (1, true), (1, true), (4, false), (4, true)];
         assert_eq!(held_before(&tests), [0, 0, 2, 2, 0, 4]);
         assert!(held_before(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_test_that_can_fail_rises_with_those_that_it_may_run_behind() {
+        let of = |stage, must, fails| Rising { stage, must, fails };
+        assert_eq!(rising(&[of(0, false, true), of(1, false, true), of(1, true, false), of(2, false, true), of(2, false, false)]),
+            [false, true, true, true, false]);
+        assert_eq!(rising(&[of(0, false, true), of(1, false, true)]), [false, false]);
     }
 }

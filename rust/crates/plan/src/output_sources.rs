@@ -13,6 +13,7 @@ use vstd::prelude::*;
 
 /// An output of a projection by its column id.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Output {
     pub id: u32,
     /// The input column that it is, where it computes nothing.
@@ -21,6 +22,7 @@ pub struct Output {
 
 /// An output by its column id, and whether each evaluation of it can give another value.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Drawn {
     pub id: u32,
     pub volatile: bool,
