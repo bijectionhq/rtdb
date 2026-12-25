@@ -77,6 +77,7 @@
   "required_functions": {
     "proof::needed::present": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::exact": "rust/crates/value/src/needed/rule.rs",
+    "proof::needed::words": "rust/crates/value/src/needed/rule.rs",
     "proof::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_form": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_of": "rust/crates/wire/src/told/cut.rs",
@@ -277,7 +278,8 @@
     "proof::laws::a_feed_selects_what_was_named": "verification/verus/told/laws.rs",
     "proof::laws::a_footprint_keeps_what_was_read": "verification/verus/told/laws.rs",
     "proof::laws::a_holder_crosses_whole": "verification/verus/told/laws.rs",
-    "proof::laws::a_grouped_expiry_settles_where_it_did": "verification/verus/told/laws.rs"
+    "proof::laws::a_grouped_expiry_settles_where_it_did": "verification/verus/told/laws.rs",
+    "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
     "a_missing_field_has_a_wrong_length": {
@@ -3822,6 +3824,40 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_grouped_expiry_settles_where_it_did",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_zero_is_told_as_missing": {
+      "defect": "A field that is zero is told as one that was left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "find": "        Lack::Zero => \"is zero\",",
+          "replace": "        Lack::Zero => \"is missing\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "function": "words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_words_of_a_refusal_promise_nothing": {
+      "defect": "The words of a refusal do not say which lack they tell.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/needed/rule.rs",
+          "find": "    lack is Missing <==> out@ == \"is missing\"@,\n    lack is Length <==> out@ == \"has a wrong length\"@,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_refusal_tells_what_was_wrong",
           "category": "assertion failed"
         }
       ]

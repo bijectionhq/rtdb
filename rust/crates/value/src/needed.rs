@@ -3,16 +3,11 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rule;
 pub use rule::{exact, present, Lack, Refused};
+use rule::words;
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let field = self.field;
-        match self.lack {
-            Lack::Missing => write!(f, "{field} is missing"),
-            Lack::Length => write!(f, "{field} has a wrong length"),
-            Lack::Another => write!(f, "{field} names another one than the request"),
-            Lack::Zero => write!(f, "{field} is zero"),
-        }
+        write!(f, "{} {}", self.field, words(self.lack))
     }
 }
 
@@ -29,5 +24,7 @@ mod tests {
         assert_eq!(exact::<2>("digest", &[1, 2]), Ok([1, 2]));
         assert_eq!(exact::<2>("digest", &[]).unwrap_err().lack, Lack::Missing);
         assert_eq!(exact::<2>("digest", &[1]).unwrap_err().to_string(), "digest has a wrong length");
+        assert_eq!(Refused { field: "scope", lack: Lack::Another }.to_string(), "scope names another one than the request");
+        assert_eq!(Refused { field: "epoch", lack: Lack::Zero }.to_string(), "epoch is zero");
     }
 }

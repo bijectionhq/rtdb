@@ -488,4 +488,11 @@ fn a_grouped_expiry_settles_where_it_did(row: folded_fields::CarryRow) {
     assert(told.absorbed_place == sent.absorbed_place && told.absorbed_shard == sent.absorbed_shard);
 }
 
+/// Who reads the text of a refusal can tell a field that was left out from one that is zero or that names something else.
+fn a_refusal_tells_what_was_wrong(one: crate::needed::Lack, other: crate::needed::Lack) {
+    let said = crate::needed::words(one);
+    let also = crate::needed::words(other);
+    assert(said@ == also@ ==> one == other);
+}
+
 }

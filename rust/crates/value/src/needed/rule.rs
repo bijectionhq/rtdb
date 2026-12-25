@@ -57,3 +57,26 @@ pub fn exact<const N: usize>(field: &'static str, bytes: &[u8]) -> Result<[u8; N
         None => Err(Refused { field, lack: if bytes.is_empty() { Lack::Missing } else { Lack::Length } }),
     }
 }
+
+/// What a refusal says after the name of its field. No two lacks have the same words.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    lack is Missing <==> out@ == "is missing"@,
+    lack is Length <==> out@ == "has a wrong length"@,
+    lack is Another <==> out@ == "names another one than the request"@,
+    lack is Zero <==> out@ == "is zero"@,
+))]
+pub fn words(lack: Lack) -> &'static str {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal_strlit("is missing");
+        reveal_strlit("has a wrong length");
+        reveal_strlit("names another one than the request");
+        reveal_strlit("is zero");
+    }
+    match lack {
+        Lack::Missing => "is missing",
+        Lack::Length => "has a wrong length",
+        Lack::Another => "names another one than the request",
+        Lack::Zero => "is zero",
+    }
+}

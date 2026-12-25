@@ -684,6 +684,7 @@
         "rtdb_value::nearest_integer::takes_next": "rust/crates/value/src/nearest_integer.rs",
         "rtdb_value::needed::rule::exact": "rust/crates/value/src/needed/rule.rs",
         "rtdb_value::needed::rule::present": "rust/crates/value/src/needed/rule.rs",
+        "rtdb_value::needed::rule::words": "rust/crates/value/src/needed/rule.rs",
         "rtdb_value::order::coefficient::beside_zero": "rust/crates/value/src/order/coefficient.rs",
         "rtdb_value::order::coefficient::narrowed": "rust/crates/value/src/order/coefficient.rs",
         "rtdb_value::order::coefficient::stays_negative": "rust/crates/value/src/order/coefficient.rs",
