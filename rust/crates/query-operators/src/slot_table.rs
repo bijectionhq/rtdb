@@ -94,7 +94,12 @@ impl<C> SlotTable<C> {
     pub closed spec fn takes(&self, vacancy: Vacancy) -> bool {
         &&& vacancy.at < self.cells@.len()
         &&& !taken(self.cells@, vacancy.at as int)
-        &&& full_between(self.cells@, home(vacancy.hash, self.cells@.len() as int), vacancy.at as int)
+        &&& self.leads_to(vacancy)
+    }
+
+    /// A search under the hash of `vacancy` comes to the slot of `vacancy`. It stays so when another cell is stored.
+    pub closed spec fn leads_to(&self, vacancy: Vacancy) -> bool {
+        full_between(self.cells@, home(vacancy.hash, self.cells@.len() as int), vacancy.at as int)
     }
 }
 
@@ -267,7 +272,7 @@ impl<C: Copy> SlotTable<C> {
         ensures
             out matches Ok(cell) ==> self.holds(cell) && call_ensures(same, (cell,), true),
             out matches Err(vacancy) ==> {
-                &&& self.takes(vacancy) && vacancy.under() == hash
+                &&& self.takes(vacancy) && self.leads_to(vacancy) && vacancy.under() == hash
                 &&& forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash ==> call_ensures(same, (cell,), false)
             },
     ))]
@@ -337,20 +342,27 @@ impl<C: Copy> SlotTable<C> {
         Vacancy { at, hash }
     }
 
-    /// Stores `cell` where the search for its key ended. The table stays large enough while the owner grows a
-    /// [`Self::crowded`] one before the next cell.
+    /// Stores `cell` where the search for its key ended, and says whether it did. It refuses a slot that another cell has
+    /// taken since the search, and the last free slot, without which a search would not end. The owner grows a
+    /// [`Self::crowded`] table before the next cell.
     #[inline]
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(stored =>
         with Ghost(of): Ghost<HashModel<C>>
-        requires
-            old(self).sound(of), old(self).takes(vacancy), of(cell) == vacancy.under(),
-            old(self).pairs() + 1 < old(self).size(),
+        requires old(self).sound(of), old(self).leads_to(vacancy), of(cell) == vacancy.under(),
         ensures
-            final(self).sound(of), final(self).size() == old(self).size(), final(self).pairs() == old(self).pairs() + 1,
-            forall|other: C| #[trigger] final(self).holds(other) <==> old(self).holds(other) || other == cell,
+            stored == (old(self).takes(vacancy) && old(self).pairs() + 1 < old(self).size()),
+            !stored ==> *final(self) == *old(self),
+            stored ==> {
+                &&& final(self).sound(of) && final(self).size() == old(self).size()
+                &&& final(self).pairs() == old(self).pairs() + 1
+                &&& forall|other: C| #[trigger] final(self).holds(other) <==> old(self).holds(other) || other == cell
+            },
+            forall|other: Vacancy| old(self).leads_to(other) ==> #[trigger] final(self).leads_to(other),
     ))]
-    pub fn store(&mut self, vacancy: Vacancy, cell: C) {
+    pub fn store(&mut self, vacancy: Vacancy, cell: C) -> bool {
         let Vacancy { at, hash: _ } = vacancy;
+        let slots = self.cells.len();
+        if at >= slots || self.cells[at].is_some() || self.held + 1 >= slots { return false; }
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = self.cells@; let ghost size = before.len() as int; }
         self.cells[at] = Some(cell);
@@ -368,6 +380,10 @@ impl<C: Copy> SlotTable<C> {
                 assert forall|other: int| 0 <= other < size && on_the_way(home(of(now[met]->0), size), other, met) implies
                     #[trigger] taken(now, other) by { assert(taken(before, other)); }
             }
+            assert forall|other: Vacancy| old(self).leads_to(other) implies #[trigger] self.leads_to(other) by {
+                assert forall|met: int| 0 <= met < size && on_the_way(home(other.hash, size), met, other.at as int) implies
+                    #[trigger] taken(now, met) by { assert(taken(before, met)); }
+            }
             assert forall|other: C| stored(now, size, other) <==> stored(before, size, other) || other == cell by {
                 if stored(now, size, other) {
                     let met = choose|met: int| 0 <= met < size && #[trigger] taken(now, met) && now[met]->0 == other;
@@ -380,6 +396,7 @@ impl<C: Copy> SlotTable<C> {
                 assert(taken(now, at as int));
             }
         }
+        true
     }
 
     /// How many slots there are, each an `Option<C>`.
@@ -436,7 +453,8 @@ impl<C: Copy> SlotTable<C> {
                 let vacancy = wide.vacancy(hash);
                 #[cfg(verus_keep_ghost)]
                 proof_with! { Ghost(of) }
-                wide.store(vacancy, cell);
+                let kept = wide.store(vacancy, cell);
+                if !kept { return None; }
             }
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -509,7 +527,7 @@ mod tests {
         for &key in keys {
             let Err(vacancy) = table.find(hash(key), |place: usize| kept[place] == key) else { continue };
             assert_eq!(vacancy.hash(), hash(key));
-            table.store(vacancy, kept.len());
+            assert!(table.store(vacancy, kept.len()));
             kept.push(key);
             if table.crowded() { table = table.doubled(|place: usize| hash(kept[place])).unwrap(); }
         }
@@ -530,13 +548,26 @@ mod tests {
         }
     }
 
+    /// Two searches end at one slot, and the second cell does not replace the first.
+    #[test]
+    fn a_slot_that_was_taken_since_the_search_is_refused() {
+        let mut table = SlotTable::new();
+        let (Err(first), Err(second)) = (table.find(7, |cell: u32| cell == 1), table.find(7, |cell: u32| cell == 2)) else {
+            panic!("A new table has a cell")
+        };
+        assert!(table.store(first, 1));
+        assert!(!table.store(second, 2));
+        assert_eq!(table.find(7, |cell| cell == 1).ok(), Some(1));
+        assert!(table.find(7, |cell| cell == 2).is_err());
+    }
+
     #[test]
     fn a_sized_table_takes_its_cells_without_growth() {
         assert_eq!([0, 38, 39, 76, 77].map(|cells| size_for(cells).unwrap()), [64, 64, 128, 128, 256]);
         let mut table = SlotTable::sized(size_for(76).unwrap());
         for cell in 0..76u32 {
             let Err(vacancy) = table.find(cell % 9, |other| other == cell) else { panic!("{cell} was not stored") };
-            table.store(vacancy, cell);
+            assert!(table.store(vacancy, cell));
             assert!(!table.crowded());
         }
         for cell in 0..76u32 { assert_eq!(table.find(cell % 9, |other| other == cell).ok(), Some(cell)); }

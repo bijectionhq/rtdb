@@ -40,7 +40,8 @@ impl HashIndex {
             let appended = match firsts.find(slot_of(hash), |held: HashedPlace| held.hash == hash) {
                 Ok(held) => rows.extend(held.place.number(), ()),
                 Err(vacancy) => {
-                    firsts.store(vacancy, HashedPlace { hash, place: Place::new(row).ok_or_else(size_error)? });
+                    let place = Place::new(row).ok_or_else(size_error)?;
+                    if !firsts.store(vacancy, HashedPlace { hash, place }) { return Err(crate::broken("The slot of a new hash is taken")); }
                     rows.start(())
                 }
             };

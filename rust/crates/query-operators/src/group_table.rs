@@ -323,7 +323,7 @@ impl<K: Keys> Numbering for Groups<K> {
         self.keys.push(key)?;
         if let Some(vacancy) = free {
             let cell = K::cell(vacancy.hash(), group);
-            self.slots.store(vacancy, cell);
+            if !self.slots.store(vacancy, cell) { return Err(crate::broken("The slot of a new group is taken")); }
             if self.slots.crowded() {
                 let _wide = memory.reserve(self.slots.slots().saturating_mul(2 * size_of::<Option<K::Cell>>()))?;
                 self.slots = self.slots.doubled(|cell| self.keys.hash_of(cell)).ok_or_else(agg_size_error)?;

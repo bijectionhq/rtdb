@@ -113,15 +113,16 @@ impl FlatJoinIndex {
             Err(vacancy) => vacancy,
         };
         let first = Place::new(ordinal).ok_or_else(crate::batch_join::size_error)?;
-        match (&mut self.firsts, cell) {
+        let stored = match (&mut self.firsts, cell) {
             (FirstRows::Words(slots), KeyCell::I64(value)) => slots.store(vacancy, WordKey { word: value as u64, first }),
             (FirstRows::Words(slots), KeyCell::Bool(value)) => slots.store(vacancy, WordKey { word: u64::from(value), first }),
             (FirstRows::Bytes(slots), _) => {
                 let hash = vacancy.hash();
-                slots.store(vacancy, HashedPlace { hash, place: first });
+                slots.store(vacancy, HashedPlace { hash, place: first })
             }
             (FirstRows::Words(_), _) => return Err(crate::broken("A build key has another kind than its index")),
-        }
+        };
+        if !stored { return Err(crate::broken("The slot of a new build key is taken")); }
         Ok(Some(ordinal))
     }
 

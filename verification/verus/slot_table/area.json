@@ -1,5 +1,5 @@
 {
-  "summary": "The hash table behind GROUP BY and equi-joins over flat keys: a search answers with a stored cell that its owner accepts, or it proves that no cell under the hash is accepted, and growth keeps every cell.",
+  "summary": "The hash table behind GROUP BY and equi-joins over flat keys: a search answers with a stored cell that its owner accepts, or it proves that no cell under the hash is accepted, and growth keeps every cell. A cell is stored only where the slot is still free: the code asks again when it stores, so a second search between the two costs a refusal and no key. That the vacancy came from this table since it last grew stays a premise.",
   "caller_sources": [
     "rust/crates/query-operators/src/group_table.rs",
     "rust/crates/query-operators/src/join_storage.rs",
@@ -308,6 +308,23 @@
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "new",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_taken_slot_is_overwritten": {
+      "defect": "A cell is stored in a slot that another one has taken since the search, and the key there is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "at >= slots || self.cells[at].is_some() || self.held",
+          "replace": "at >= slots || self.held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "store",
           "category": "precondition not satisfied"
         }
       ]
