@@ -110,13 +110,19 @@ impl ReplacementHistory for History {
         Ok(!self.used.lock().contains(&replacement))
     }
 
-    async fn reserve(&self, replacement: Uuid) -> Result<()> {
-        self.reserved.lock().insert(replacement);
+    async fn reserve(&self, intent: &ImportIntent, _: Timestamp) -> Result<()> {
+        self.reserved.lock().insert(intent.replacement);
         if let Some(late) = self.born_late.lock().take() { self.used.lock().insert(late); }
         Ok(())
     }
 
-    async fn release(&self, replacement: Uuid) -> Result<()> {
+    async fn reserved(&self, replacement: Uuid) -> Result<Option<PoolReference>> {
+        let held = self.reserved.lock().contains(&replacement);
+        Ok(held.then(|| serde_json::from_value(serde_json::json!({ "pool": "recovery", "admitted": replacement })).unwrap()))
+    }
+
+    async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()> {
+        assert_eq!(self.reserved(replacement).await?.as_ref().unwrap_or(held), held);
         self.reserved.lock().remove(&replacement);
         Ok(())
     }
@@ -350,7 +356,7 @@ async fn a_used_replacement_id_leaves_the_source_free_for_another_one() {
         assert!(history.reserved.lock().is_empty(), "the route is given up");
     }
     let claim = installer.imports.claims.read(&installer.imports.claim_key(second).unwrap()).await.unwrap().unwrap().value;
-    assert_eq!(claim.standing, ClaimStanding::GivenBack);
+    assert!(matches!(claim.standing, ClaimStanding::GivenBack { reservation: Some(_) }));
     assert_eq!(history.births.load(Ordering::SeqCst), 0);
     installer.install(&import_intent(fence(&certificate, 12), REPLACEMENT), &cut).await.unwrap();
 }
@@ -366,9 +372,9 @@ async fn the_loser_of_two_imports_gives_its_id_back() {
     let installer = installer(history.clone());
     let loser = import_intent(fence(&certificate, 12), Uuid::from_u128(21));
     let Told::<_, Tag, [u8; 32], _, _>::Taken(claim) = installer.imports.take(&loser).await.unwrap() else { panic!("a new claim") };
-    history.reserve(loser.replacement).await.unwrap();
+    history.reserve(&loser, Timestamp(40)).await.unwrap();
     assert!(matches!(installer.imports.vouch::<[u8; 32]>(&loser, claim).await.unwrap(), Told::Vouched));
-    assert!(matches!(installer.imports.give_back(&loser, Why::Used).await.unwrap(), Given::Vouched), "its attempt may still bind it");
+    assert!(matches!(installer.imports.give_back(history.as_ref(), &loser, Why::Used).await.unwrap(), Given::Vouched), "its attempt may still bind it");
 
     let winner = import_intent(fence(&certificate, 12), REPLACEMENT);
     installer.install(&winner, &cut).await.unwrap();

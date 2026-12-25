@@ -94,6 +94,8 @@ pub enum Told<K, W, H, P, F> {
 pub enum Unfinished<F> {
     /// The source is not bound by this call.
     Refused(Why),
+    /// Another attempt vouched for the id, so the use that this one saw may be the birth of this very import.
+    Overtaken,
     /// `wrote`: something may be written.
     Failed { why: F, wrote: bool },
     /// The answer belongs to another act.
@@ -220,6 +222,8 @@ impl<F> ImportRun<F> {
             (Stage::Vouching, Told::Vouched) => next(Act::Bind, Stage::Binding),
             (Stage::Giving(why), Told::Given(how)) => if how is Back {
                 next(Act::Release, Stage::Releasing(why))
+            } else if how is Vouched {
+                ends(Err(Unfinished::Overtaken))
             } else {
                 ends(Err(Unfinished::Refused(why)))
             },
@@ -346,7 +350,8 @@ impl<F> ImportRun<F> {
             },
             (Stage::Vouching, Told::Vouched) => go(Act::Bind, Stage::Binding),
             (Stage::Giving(why), Told::Given(Given::Back)) => go(Act::Release, Stage::Releasing(why)),
-            (Stage::Giving(why), Told::Given(Given::Nothing | Given::Vouched)) => Next::Done(Err(Unfinished::Refused(why))),
+            (Stage::Giving(_), Told::Given(Given::Vouched)) => Next::Done(Err(Unfinished::Overtaken)),
+            (Stage::Giving(why), Told::Given(Given::Nothing)) => Next::Done(Err(Unfinished::Refused(why))),
             (Stage::Releasing(why), Told::Released) => Next::Done(Err(Unfinished::Refused(why))),
             (Stage::Bearing, Told::Born { bound: record, born: birth }) =>
                 go(Act::Settle { bound: record, born: birth }, Stage::Settling),

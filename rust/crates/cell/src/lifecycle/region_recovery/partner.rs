@@ -52,6 +52,10 @@ pub trait PartnerNode: Send + Sync {
         &self, request: &PartnerCertificateRequest,
     ) -> std::result::Result<PartnerCertificate, CertificateReadRefusal>;
 
+    /// Arm the timer that ends an import into `replacement` which stopped, at the keepers' time `at`, when no attempt can bear it
+    /// any more. `attempt` names the timer, so a repeat arms the same one.
+    async fn arm_import(&self, replacement: Uuid, attempt: Uuid, at: i64) -> Result<()>;
+
     /// Restore the fenced source database's checked image and bear `replacement` from it in this Cell's storage plane.
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;

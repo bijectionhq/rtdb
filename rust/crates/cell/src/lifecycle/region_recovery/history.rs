@@ -31,6 +31,8 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::lifecycle::seats::BIRTH_BOUND;
+
 use super::{
     ImportIntent,
     installer::{ReplacementBirth, ReplacementHistory},
@@ -161,21 +163,26 @@ impl ReplacementHistory for ImportedHistory {
             && self.records.unborn_birth(cell, db).await?.is_none())
     }
 
-    async fn reserve(&self, replacement: Uuid) -> Result<()> {
-        self.records.reserve_import(&self.cell, &self.founders.pool, Db(replacement)).await.map(drop)
+    async fn reserve(&self, intent: &ImportIntent, images_end: Timestamp) -> Result<()> {
+        // The timer first, so that no reservation of an import that stops keeps the pool for ever. It fires once no attempt bears
+        // the replacement any more, and every attempt of one loss arms the same one.
+        let at = images_end.0.saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
+        self.partner.arm_import(intent.replacement, intent.fence.loss.operation, at).await?;
+        self.records.reserve_import(&self.cell, &self.founders.pool, Db(intent.replacement)).await.map(drop)
     }
 
-    async fn release(&self, replacement: Uuid) -> Result<()> {
-        let db = Db(replacement);
-        // The attach of a prepared fork reserves the route of the fork under the same state, and it ends its own.
-        if self.records.named(&self.cell, db).await?.is_some_and(|birth| birth.value.fork_reservation_pool.is_some()) {
-            return Ok(());
-        }
-        self.records.release_reserved(&self.cell, &self.founders.pool, db).await
+    async fn reserved(&self, replacement: Uuid) -> Result<Option<PoolReference>> {
+        self.records.import_reservation(&self.cell, Db(replacement)).await
+    }
+
+    async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()> {
+        self.records.release_reserved(&self.cell, Db(replacement), held).await
     }
 
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]> {
-        let enrollment = self.records.reserve_import(&self.cell, &self.founders.pool, Db(intent.replacement)).await?;
+        // Only `reserve` makes a reservation, because only it arms the timer that ends one.
+        let enrollment = self.records.enrolled_import(&self.cell, &self.founders.pool, Db(intent.replacement)).await?
+            .ok_or_else(another_birth)?;
         let request = PartnerBirthRequest { fence: intent.fence.clone(), source: intent.source, replacement: intent.replacement };
         let born: PartnerBirth = self.partner.bear(&request).await?;
         if born.source != intent.source || born.replacement != intent.replacement

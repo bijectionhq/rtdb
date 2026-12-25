@@ -851,7 +851,9 @@ impl RegisterDisposer<'_> {
             records.forget_route(cell, pool, db, route.value.stamp()).await?;
         }
         // An import that never ended leaves its route reserved, and the pool could not retire over it.
-        records.release_reserved(cell, pool, db).await?;
+        if let Some(held) = records.import_reservation(cell, db).await?.filter(|held| held.pool() == pool) {
+            records.release_reserved(cell, db, &held).await?;
+        }
         if let Some(name) = birth.as_ref().and_then(|birth| birth.name.as_deref()) {
             records.forget_route_name(cell, name, db).await?;
         }

@@ -2246,7 +2246,7 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     // The timer of an import attempt ends no database. It waits out the attempt, and then a disposal that is under way.
     let imported = Db(Uuid::from_u128(806));
     heads.insert_live(imported, 1, 5, 1);
-    let late = DuePurpose::LateBirth { attempt, at_micros: 7_000 };
+    let late = DuePurpose::LateBirth { attempt, at_micros: 7_000, import: false };
     assert_eq!(runner.fire_purpose(imported, &late).await.unwrap(), FireOutcome::NotYet);
     assert_eq!(withdrawn(imported), 0);
     *heads.fork_time_lo.lock() = 7_000;
@@ -2284,4 +2284,15 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     }
     records.publish_import(&cell, unpublished, &enrolled).await.unwrap();
     assert_eq!(runner.fire_purpose(unpublished, &late).await.unwrap(), FireOutcome::Done);
+
+    // One that stopped right after it reserved its route wrote nothing in storage. Only its own timer, which waited for the end of
+    // the images, spends the id, and the disposal then gives the route up.
+    let whole = DuePurpose::LateBirth { attempt, at_micros: 7_000, import: true };
+    let (reserved, given_back) = (Db(Uuid::from_u128(811)), Db(Uuid::from_u128(812)));
+    records.reserve_import(&cell, &pool, reserved).await.unwrap();
+    assert_eq!(runner.fire_purpose(reserved, &late).await.unwrap(), FireOutcome::Done);
+    assert!(!heads.retired_unborn.lock().contains(&reserved), "a repeat can still bear it");
+    for db in [reserved, given_back] { assert_eq!(runner.fire_purpose(db, &whole).await.unwrap(), FireOutcome::Done); }
+    assert!(heads.retired_unborn.lock().contains(&reserved) && heads.unborn_disposals.lock().contains(&reserved));
+    assert!(!heads.retired_unborn.lock().contains(&given_back), "nothing is held for it");
 }

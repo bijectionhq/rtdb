@@ -67,6 +67,13 @@ impl PartnerNode for PeerPartnerNode {
         }
     }
 
+    async fn arm_import(&self, replacement: uuid::Uuid, attempt: uuid::Uuid, at: i64) -> Result<()> {
+        let db = Db(replacement);
+        let mut marker = DueMarker::of_db(self.pool.clone(), at.div_euclid(1_000), DueKind::LateBirth, db);
+        marker.id = format!("{db}.{}", attempt.simple());
+        self.plane.registers.timers().arm_named(&marker, "control", Some(&format!("{attempt}:{at}:import"))).await
+    }
+
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         match self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)? {
             PartnerAnswer::Born(born) => Ok(born),

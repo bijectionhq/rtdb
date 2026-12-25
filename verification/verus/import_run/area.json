@@ -20,7 +20,8 @@
     "proof::laws::a_repeat_gets_the_receipt": "verification/verus/import_run/laws.rs",
     "proof::laws::another_fence_gives_nothing_back": "verification/verus/import_run/laws.rs",
     "proof::laws::a_birth_in_doubt_is_looked_for": "verification/verus/import_run/laws.rs",
-    "proof::laws::a_doubt_that_finds_no_receipt_is_told": "verification/verus/import_run/laws.rs"
+    "proof::laws::a_doubt_that_finds_no_receipt_is_told": "verification/verus/import_run/laws.rs",
+    "proof::laws::another_attempt_is_told": "verification/verus/import_run/laws.rs"
   },
   "controls": {
     "an_import_begins_with_the_claim": {
@@ -126,8 +127,8 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/import_run.rs",
-          "find": "Told::Given(Given::Nothing | Given::Vouched))",
-          "replace": "Told::Given(Given::Nothing))"
+          "find": "            (Stage::Giving(_), Told::Given(Given::Vouched)) => Next::Done(Err(Unfinished::Overtaken)),\n",
+          "replace": ""
         }
       ],
       "expect": [

@@ -93,7 +93,7 @@ pub open spec fn may_end(end: Result<(), Unfinished<()>>, heard: Heard) -> bool 
     match end {
         Ok(_) => heard.installed,
         // A refusal is definite: this call bound the source to nothing.
-        Err(Unfinished::Refused(_)) => !heard.bound,
+        Err(Unfinished::Refused(_) | Unfinished::Overtaken) => !heard.bound,
         Err(Unfinished::Failed { wrote, .. }) => !wrote ==> !heard.claimed && !heard.bound,
         Err(Unfinished::Unsettled) => true,
     }
@@ -153,6 +153,14 @@ fn another_fence_gives_nothing_back<K, W, H, P, F>(binding: bool) -> (out: Turn<
 {
     let run: ImportRun<F> = ImportRun { stage: if binding { Stage::Binding } else { Stage::Looking } };
     run.on(Told::Found(Found::Otherwise))
+}
+
+/// **An id that another attempt vouched for is never told as used.** It may be in use by the birth of this very import.
+fn another_attempt_is_told<K, W, H, P, F>(why: Why) -> (out: Turn<K, W, H, P, F>)
+    ensures out == ends::<K, W, H, P, F>(Err(Unfinished::Overtaken)),
+{
+    let run: ImportRun<F> = ImportRun { stage: Stage::Giving(why) };
+    run.on(Told::Given(Given::Vouched))
 }
 
 /// **A birth without an answer is looked for, and is never taken as done.**

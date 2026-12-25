@@ -12,7 +12,7 @@ use std::{convert::Infallible, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_blob::Tag;
-use rtdb_cell_records::records::{Cell, ControlFamily, ControlRecords, Db};
+use rtdb_cell_records::records::{Cell, ControlFamily, ControlRecords, Db, PoolReference};
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_effects::plan::drive;
 use rtdb_history::lineage::ForkPoint;
@@ -23,7 +23,7 @@ use rtdb_keys::family_head::recovery::{
 };
 use rtdb_keys::keyrings::LineageKey;
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, RegisterStore, Tagged};
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -39,12 +39,15 @@ pub trait ReplacementHistory: Send + Sync {
     /// Whether no database of this Cell has the id of `replacement` or had it.
     async fn is_free(&self, replacement: Uuid) -> Result<bool>;
 
-    /// Reserve the route of `replacement`. From then on no other birth is recorded under its id. A repeat finds the same
+    /// Reserve the route of the replacement of `intent`, once a timer stands that ends it after `images_end`. From then on no other birth is recorded under its id. A repeat finds the same
     /// reservation.
-    async fn reserve(&self, replacement: Uuid) -> Result<()>;
+    async fn reserve(&self, intent: &ImportIntent, images_end: Timestamp) -> Result<()>;
 
-    /// Give up the reserved route of a `replacement` that no import is bound to. Idempotent.
-    async fn release(&self, replacement: Uuid) -> Result<()>;
+    /// The reservation that an import holds for `replacement`, while its route is not published.
+    async fn reserved(&self, replacement: Uuid) -> Result<Option<PoolReference>>;
+
+    /// Give up exactly the reservation `held` of a `replacement` that no import is bound to. Idempotent.
+    async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()>;
 
     /// Have the designated recovery node bear `intent.replacement` as the `SucceedsLoss { lost: source, start:
     /// At(point) }` successor at the certified cut, from the source's checked image, then record the birth and
@@ -107,15 +110,16 @@ pub struct ReplacementClaim {
 }
 
 /// Whether the source may be bound to the replacement of a claim.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub enum ClaimStanding {
     /// Nobody judged the id since its route was reserved.
     Open,
     /// The id was free while its route was reserved for this import.
     Vouched,
-    /// The id is used, or the source went to another replacement. No import binds it any more.
-    GivenBack,
+    /// The id is used, or the source went to another replacement. No import binds it any more. `reservation` is the one that the
+    /// import held then, and every attempt gives up that one alone.
+    GivenBack { reservation: Option<PoolReference> },
 }
 
 impl ReplacementClaim {
@@ -263,7 +267,7 @@ impl RegionImports {
         let held = self.claims.read(&key).await?.ok_or_else(unsettled)?;
         Ok(match held.value.standing {
             _ if !held.value.names(intent) => Told::OtherSource,
-            ClaimStanding::GivenBack => Told::TakenBack,
+            ClaimStanding::GivenBack { .. } => Told::TakenBack,
             ClaimStanding::Open | ClaimStanding::Vouched => Told::Taken(held),
         })
     }
@@ -275,26 +279,37 @@ impl RegionImports {
         if let CasOutcome::Applied(_) = self.claims.cas(&key, Some(&claim.tag), &vouched).await? { return Ok(Told::Vouched); }
         match self.claims.read(&key).await?.map(|held| held.value.standing) {
             Some(ClaimStanding::Vouched) => Ok(Told::Vouched),
-            Some(ClaimStanding::GivenBack) => Ok(Told::TakenBack),
+            Some(ClaimStanding::GivenBack { .. }) => Ok(Told::TakenBack),
             Some(ClaimStanding::Open) | None => Err(unsettled()),
         }
     }
 
     /// Records that no import binds the replacement any more. A claim that was vouched for ends only once the source went to
     /// another replacement, since an attempt may be about to bind it.
-    async fn give_back(&self, intent: &ImportIntent, why: Why) -> Result<Given> {
+    async fn give_back(&self, history: &dyn ReplacementHistory, intent: &ImportIntent, why: Why) -> Result<Given> {
         let key = self.claim_key(intent.replacement)?;
         for _ in 0..CLAIM_ATTEMPTS {
             let Some(held) = self.claims.read(&key).await?.filter(|held| held.value.names(intent)) else { return Ok(Given::Nothing) };
-            match (held.value.standing, why) {
-                (ClaimStanding::GivenBack, _) => return Ok(Given::Back),
+            match (&held.value.standing, why) {
+                (ClaimStanding::GivenBack { .. }, _) => return Ok(Given::Back),
                 (ClaimStanding::Vouched, Why::Used) => return Ok(Given::Vouched),
                 (ClaimStanding::Open, _) | (ClaimStanding::Vouched, Why::Elsewhere) => {}
             }
-            let given = ReplacementClaim { standing: ClaimStanding::GivenBack, ..held.value };
+            // Read while the claim stands: the swap below succeeds only if it still did, so the reservation is this import's.
+            let reservation = history.reserved(intent.replacement).await?;
+            let given = ReplacementClaim { standing: ClaimStanding::GivenBack { reservation }, ..held.value };
             if let CasOutcome::Applied(_) = self.claims.cas(&key, Some(&held.tag), &given).await? { return Ok(Given::Back); }
         }
         Err(unsettled())
+    }
+
+    /// The reservation that the claim of `intent` gave back.
+    async fn given(&self, intent: &ImportIntent) -> Result<Option<PoolReference>> {
+        let claim = self.claims.read(&self.claim_key(intent.replacement)?).await?.filter(|held| held.value.names(intent));
+        Ok(match claim.map(|held| held.value.standing) {
+            Some(ClaimStanding::GivenBack { reservation }) => reservation,
+            Some(ClaimStanding::Open | ClaimStanding::Vouched) | None => None,
+        })
     }
 
     /// Creates the source's record, or reads the one that stands.
@@ -399,6 +414,7 @@ impl RegionalReplacementInstaller {
         end.map(|installed| installed.proof).map_err(|unfinished| match unfinished {
             import_run::Unfinished::Refused(Why::Used) => used_id(intent.replacement),
             import_run::Unfinished::Refused(Why::Elsewhere) => another_import(),
+            import_run::Unfinished::Overtaken => overtaken(intent.replacement),
             import_run::Unfinished::Failed { why, wrote: false } => why,
             import_run::Unfinished::Failed { why, wrote: true } => why.with_prior_use_unknown(),
             import_run::Unfinished::Unsettled => unsettled(),
@@ -416,14 +432,14 @@ impl RegionalReplacementInstaller {
             Act::Check => Told::Free(self.history.is_free(replacement).await?),
             Act::Take => self.imports.take(intent).await?,
             Act::Reserve(claim) => {
-                self.history.reserve(replacement).await?;
+                self.history.reserve(intent, cut.database(intent.source)?.bucket.expires_at).await?;
                 Told::Reserved(claim)
             }
             Act::Vet(claim) => Told::Vetted { claim, free: self.history.is_free(replacement).await? },
             Act::Vouch(claim) => self.imports.vouch(intent, claim).await?,
-            Act::GiveBack(why) => Told::Given(self.imports.give_back(intent, why).await?),
+            Act::GiveBack(why) => Told::Given(self.imports.give_back(self.history.as_ref(), intent, why).await?),
             Act::Release => {
-                self.history.release(replacement).await?;
+                if let Some(held) = self.imports.given(intent).await? { self.history.release(replacement, &held).await?; }
                 Told::Released
             }
             Act::Bind => Told::Found(self.imports.bind(intent).await?),
@@ -444,6 +460,12 @@ fn used_id(replacement: Uuid) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!(
         "{replacement} is or was the id of another database, and the source is not bound to it; import under another id",
     ))
+}
+
+fn overtaken(replacement: Uuid) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!(
+        "Another attempt of this import goes on under {replacement}; repeat the import under the same id to see its end",
+    )).with_prior_use_unknown()
 }
 
 fn another_import() -> Anomaly {

@@ -234,6 +234,12 @@ impl ControlRecords {
         }).await
     }
 
+    /// The reservation of an import of `db` in `pool`, also once its route is published.
+    pub async fn enrolled_import(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<Option<PoolReference>> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?;
+        Ok(slot.and_then(|slot| slot.value.state().import_reference()).filter(|held| held.pool() == pool))
+    }
+
     pub async fn import_enrolled(&self, cell: &Cell, db: Db, enrolled: &PoolReference) -> Result<bool> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
         Ok(slot.and_then(|slot| slot.value.state().import_reference()).as_ref() == Some(enrolled))
@@ -246,10 +252,19 @@ impl ControlRecords {
         Ok(slot.is_some_and(|slot| matches!(slot.value.state(), RouteState::BirthReserved(_))))
     }
 
-    /// Gives up the route that is reserved for `db` in `pool` and was never published. A published route stays.
-    pub async fn release_reserved(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+    /// The reservation that an import holds for `db`, while its route is not published. The one of a prepared fork is no import's.
+    pub async fn import_reservation(&self, cell: &Cell, db: Db) -> Result<Option<PoolReference>> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?;
+        let Some(RouteState::BirthReserved(held)) = slot.map(|slot| slot.value.state().clone()) else { return Ok(None) };
+        // A fork has its birth record before its attach reserves a route, so this read misses none.
+        let is_fork = self.named(cell, db).await?.is_some_and(|birth| birth.value.fork_reservation_pool.is_some());
+        Ok(if is_fork { None } else { Some(held) })
+    }
+
+    /// Gives up exactly the reservation `held` of `db`. A later one and a published route stay.
+    pub async fn release_reserved(&self, cell: &Cell, db: Db, held: &PoolReference) -> Result<()> {
         self.transit_route(cell, db, None, |state| Ok(match state {
-            RouteState::BirthReserved(reference) if reference.pool() == pool => RouteStep::Vacate,
+            RouteState::BirthReserved(reference) if reference == held => RouteStep::Vacate,
             _ => RouteStep::Done(()),
         })).await
     }

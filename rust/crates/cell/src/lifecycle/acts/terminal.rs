@@ -756,10 +756,17 @@ impl LifecycleActs {
     /// then on every attempt is refused at the keepers' clock, so without a head the database is never born. The head slot
     /// decides that against a create that is still on its way. Its disposal then gives up its place in the family, which
     /// would keep the family's lineage key for good.
-    pub async fn end_unborn_import(&self, db: Db, images: rtdb_reclaim::ImportWindow) -> Result<ImportEnd> {
+    ///
+    /// Without `images` the import wrote nothing in storage, and the caller knows that they ended. Only a reservation of the route
+    /// can be left then, which would keep the pool for good.
+    pub async fn end_unborn_import(&self, db: Db, images: Option<rtdb_reclaim::ImportWindow>) -> Result<ImportEnd> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
+        if images.is_none() && self.records.import_reservation(&self.cell, db).await?.is_none() {
+            return Ok(ImportEnd::Settled);
+        }
         let now = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+        let ended = images.is_none_or(|images| images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros())));
         let stands = match self.heads.head_view(db).await {
             Ok(Some(view)) if matches!(view.standing, Standing::Ended(_)) => Stands::Ended,
             Ok(Some(_)) if self.records.named(&self.cell, db).await?.is_none() => Stands::Unrecorded,
@@ -770,7 +777,7 @@ impl LifecycleActs {
             Err(error) if error.is_gone() => Stands::Unborn,
             Err(error) => return Err(error),
         };
-        Ok(match watch(stands, images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros()))) {
+        Ok(match watch(stands, ended) {
             Watch::Wait => ImportEnd::Open,
             Watch::Over => ImportEnd::Settled,
             Watch::Tell if stands == Stands::Unrecorded => ImportEnd::Unrecorded,

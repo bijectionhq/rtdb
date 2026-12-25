@@ -1066,18 +1066,28 @@ impl ControlRecords {
     /// at the route. So one of the two sees the other, and no import is bound to an id under which another database is born.
     /// Only a prepared fork has a birth record before its own route is reserved.
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
-        if self.named(cell, db).await?.is_none() && self.birth_reserved(cell, db).await? {
+        if self.named(cell, db).await?.is_none() && self.import_holds(cell, db, record).await? {
             return Err(held_by_import(db));
         }
         let written = self.write_named(cell, db, record).await?;
-        let first = matches!(written, CasOutcome::Applied(_));
-        if (first || record.fork_reservation_pool.is_none()) && self.birth_reserved(cell, db).await? {
+        if self.import_holds(cell, db, record).await? {
             if let CasOutcome::Applied(tag) = &written {
                 let _ = self.name_bindings().delete_tagged(&self.named_key(cell, db)?, tag).await?;
             }
             return Err(held_by_import(db));
         }
         Ok(written)
+    }
+
+    /// Whether the route of `db` is reserved for an import and not for the birth of `record`. The attach of a prepared fork
+    /// reserves the same way, and it claims the fork first. It may do so while the preparation that wrote `record` still looks.
+    async fn import_holds(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<bool> {
+        if !self.birth_reserved(cell, db).await? { return Ok(false); }
+        let Some(pool) = &record.fork_reservation_pool else { return Ok(true) };
+        Ok(!matches!(
+            self.fork_disposition(pool, db).await?.map(|disposition| disposition.value),
+            Some(ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. })
+        ))
     }
 
     /// Records the birth of an import, whose route is still reserved as `enrolled` or already published from it.

@@ -297,8 +297,9 @@ pub enum DuePurpose {
     /// Pool-level lifecycle hygiene: close an abandoned fork edge attempt on `parent` once keeper time passes `at_micros`.
     ForkEdge { parent: Uuid, attempt: Uuid, at_micros: i64 },
     /// Pool-level lifecycle hygiene: take back what a birth attempt wrote for a database that was disposed meanwhile, once
-    /// keeper time passes `at_micros` and the attempt can write no more.
-    LateBirth { attempt: Uuid, at_micros: i64 },
+    /// keeper time passes `at_micros` and the attempt can write no more. `import`: it stands for a whole import from a lost
+    /// region, of which no attempt can bear the database after `at_micros`.
+    LateBirth { attempt: Uuid, at_micros: i64, import: bool },
     /// Pool-level lifecycle hygiene: collect an abandoned fork staging attempt (T9a).
     ForkStaging { attempt: String, at_micros: i64 },
     /// Pool-level disposal of a dropped database. A failing one keeps the time of its first failure.

@@ -1041,17 +1041,37 @@ async fn an_id_that_an_import_holds_takes_no_other_birth() {
     // The record of a birth that stopped stands, and the import reserved the route after it.
     let stopped = db(612);
     records.create_named(&cell, stopped, &birth).await.unwrap().applied().unwrap();
-    records.reserve_import(&cell, &pool, stopped).await.unwrap();
+    let theirs = records.reserve_import(&cell, &pool, stopped).await.unwrap();
     assert!(records.create_named(&cell, stopped, &birth).await.is_err(), "its repeat does not go on over the reservation");
-    records.release_reserved(&cell, &Pool::new("other"), stopped).await.unwrap();
-    assert!(records.birth_reserved(&cell, stopped).await.unwrap(), "another pool gives nothing up");
-    records.release_reserved(&cell, &pool, stopped).await.unwrap();
+    records.release_reserved(&cell, stopped, &enrolled).await.unwrap();
+    assert!(records.birth_reserved(&cell, stopped).await.unwrap(), "another reservation gives nothing up");
+    records.release_reserved(&cell, stopped, &theirs).await.unwrap();
     assert_eq!(records.create_named(&cell, stopped, &birth).await.unwrap(), CasOutcome::Conflict, "the birth goes on");
+
+    // A preparation writes the record of its fork and stalls. Another node finishes it, and Control claims the fork and reserves
+    // its route for the attach. The stalled one finds its fork there and takes nothing back.
+    let fork = db(613);
+    let prepared = crate::records::NamedRecord { fork_reservation_pool: Some(pool.clone()), ..crate::records::NamedRecord::at_birth(None, birth.statement) };
+    records.create_named(&cell, fork, &prepared).await.unwrap().applied().unwrap();
+    records.reserve_birth_pool(&cell, &pool, fork).await.unwrap();
+    assert_eq!(records.create_named(&cell, fork, &prepared).await.unwrap_err().code, crate::errors::CLAIMED_ID_TAKEN, "nobody claimed the fork");
+    let binding = ForkPublication {
+        name: None, placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(
+            "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+        ).unwrap(),
+    };
+    records.put_fork_disposition(&pool, fork, None, &ForkDisposition::Claimed { binding }).await.unwrap().applied().unwrap();
+    assert_eq!(records.create_named(&cell, fork, &prepared).await.unwrap(), CasOutcome::Conflict);
+    assert!(records.named(&cell, fork).await.unwrap().is_some());
+    assert!(records.import_reservation(&cell, fork).await.unwrap().is_none(), "an import gives nothing of a fork up");
+    records.release_fork_placement(&cell, fork, None).await.unwrap();
 
     // No route of an import that ended keeps the pool.
     records.drain_route_pool(&cell, &pool).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
-    records.release_reserved(&cell, &pool, held).await.unwrap();
+    records.release_reserved(&cell, held, &enrolled).await.unwrap();
     records.retire_route_pool(&cell, &pool).await.unwrap();
 }
 

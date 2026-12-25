@@ -153,6 +153,8 @@ struct StagedNode {
 
 #[async_trait]
 impl PartnerNode for StagedNode {
+    async fn arm_import(&self, _: Uuid, _: Uuid, _: i64) -> Result<()> { Ok(()) }
+
     async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_records::records::ServingScope> {
         assert_eq!(source, TimedCut { basis: Cut::new(SOURCE.into_bytes(), 10), system_time: Timestamp(13) });
         assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
@@ -198,6 +200,7 @@ impl Fixture {
     /// Control asks the node to bear `staged` for `intent`.
     async fn bear(&self, staged: Staged, intent: &ImportIntent) -> Result<[u8; 32]> {
         *self.node.staged.lock() = Some(staged);
+        self.history.reserve(intent, Timestamp(40)).await?;
         self.history.bear(intent).await
     }
 }
@@ -582,9 +585,9 @@ async fn a_used_id_is_not_free_for_an_import() {
     let fixture = fixture().await;
     let (cell, db) = (Cell::new("partner"), Db(REPLACEMENT));
     assert!(fixture.history.is_free(REPLACEMENT).await.unwrap());
-    fixture.history.reserve(REPLACEMENT).await.unwrap();
-    assert!(fixture.records.birth_reserved(&cell, db).await.unwrap());
-    fixture.history.release(REPLACEMENT).await.unwrap();
+    fixture.history.reserve(&intent(), Timestamp(40)).await.unwrap();
+    let held = fixture.history.reserved(REPLACEMENT).await.unwrap().unwrap();
+    fixture.history.release(REPLACEMENT, &held).await.unwrap();
     assert!(!fixture.records.birth_reserved(&cell, db).await.unwrap());
     fixture.records.create_named(&cell, db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     assert!(!fixture.history.is_free(REPLACEMENT).await.unwrap());
@@ -596,7 +599,9 @@ async fn an_import_whose_reservation_is_gone_is_not_admitted() {
     let image = image(ImageClass::Data, ImageAccess::Open).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     let (cell, db) = (Cell::new("partner"), Db(REPLACEMENT));
-    fixture.history.release(REPLACEMENT).await.unwrap();
+    let held = fixture.history.reserved(REPLACEMENT).await.unwrap().unwrap();
+    fixture.history.release(REPLACEMENT, &held).await.unwrap();
+    assert!(fixture.history.bear(&intent()).await.is_err(), "no birth makes a reservation without its timer");
     assert!(fixture.history.admit(point(&image).cut, &proof(digest)).await.is_err());
     assert!(fixture.records.read_route(&cell, db).await.unwrap().is_none());
 }

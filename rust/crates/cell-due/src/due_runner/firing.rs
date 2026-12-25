@@ -391,13 +391,14 @@ impl DueRunner {
             DueKind::LateBirth => {
                 let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
                 let payload = body.name().ok_or_else(|| malformed("late birth"))?;
-                let (attempt, at_micros) = payload.split_once(':')
+                let (timer, import) = payload.strip_suffix(":import").map_or((payload, false), |timer| (timer, true));
+                let (attempt, at_micros) = timer.split_once(':')
                     .and_then(|(attempt, at)| Some((Uuid::try_parse(attempt).ok()?, at.parse::<i64>().ok()?)))
                     .ok_or_else(|| malformed("late birth"))?;
                 if marker.id != format!("{}.{}", db()?, attempt.simple()) {
                     return Err(malformed("late birth attempt"));
                 }
-                DuePurpose::LateBirth { attempt, at_micros }
+                DuePurpose::LateBirth { attempt, at_micros, import }
             }
             DueKind::ForkStaging => {
                 let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };

@@ -1369,13 +1369,14 @@ impl DueExecutor for NodeDueExecutor {
                 let closed = self.work.close_fork_edge_attempt(Db(*parent), db, *attempt, lower).await?;
                 Ok(if closed { FireOutcome::Done } else { FireOutcome::NotYet })
             }
-            DuePurpose::LateBirth { at_micros, .. } => {
+            DuePurpose::LateBirth { at_micros, import, .. } => {
                 let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
                 if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
                     return Ok(FireOutcome::NotYet);
                 }
                 // The attempt is over. It may have recorded an import and stopped before the database was born.
-                if let Some(images) = self.work.import_window(db).await? {
+                let images = self.work.import_window(db).await?;
+                if images.is_some() || *import {
                     match self.acts.end_unborn_import(db, images).await? {
                         ImportEnd::Open => return Ok(FireOutcome::NotYet),
                         ImportEnd::Unrecorded => {
