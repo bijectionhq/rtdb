@@ -173,6 +173,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_retraction_stands_behind_its_assertion": {
+      "defect": "The two entries of one write stand the other way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "    last.plus && !next.plus\n",
+          "replace": "    next.plus && !last.plus\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "stands_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_halves_of_a_sum_are_swapped": {
+      "defect": "A sum is read with its low half first.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "(((high as u128) << 64u128) | (low as u128)) as i128;",
+          "replace": "(((low as u128) << 64u128) | (high as u128)) as i128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "function": "numbers",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

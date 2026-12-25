@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 
 use rtdb_value::{byte_reader::Reader, index_key::KeySpan, lex_native};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{big_endian::bytes32, index_key::ends_above, lex};
+use rtdb_value::{big_endian::{self, bytes32}, index_key::ends_above, lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -138,6 +138,24 @@ pub(super) open spec fn first_of(first: Option<(u64, usize)>, count: u64) -> int
     match first { Some((index, _)) => index as int, None => count as int }
 }
 
+/// `a` stands behind `b` under one key: by row, then by the version, then by the write, and an assertion behind the retraction of
+/// the same write.
+pub(super) open spec fn stands_behind(a: Tail, b: Tail) -> bool {
+    lex::before(b.iid@, a.iid@) || a.iid@ == b.iid@ && {
+        ||| a.system_from > b.system_from
+        ||| a.system_from == b.system_from && a.version > b.version
+        ||| a.system_from == b.system_from && a.version == b.version && a.ordinal > b.ordinal
+        ||| a.system_from == b.system_from && a.version == b.version && a.ordinal == b.ordinal && a.at > b.at
+        ||| a.system_from == b.system_from && a.version == b.version && a.ordinal == b.ordinal && a.at == b.at && a.plus && !b.plus
+    }
+}
+
+/// Sixteen bytes that spell a signed number, the high half first.
+pub(super) open spec fn spells_number(data: Seq<u8>, n: i128) -> bool {
+    exists|high: u64, low: u64| data == #[trigger] (big_endian::bytes(high) + big_endian::bytes(low))
+        && n == (((high as u128) << 64u128) | (low as u128)) as i128
+}
+
 /// `after` is an end of `whole`.
 spec fn is_end(whole: Seq<u8>, after: Seq<u8>) -> bool {
     after.len() <= whole.len() && whole == whole.take(whole.len() - after.len()) + after
@@ -184,9 +202,11 @@ proof fn one_more_rises(read: Seq<Spelled>, one: Spelled)
 
 }
 
-/// Whether an event stands after another one of the same key.
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+/// Whether an event stands after the one that follows it under the same key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stands_behind(*last, *next)))]
 fn stands_after(last: &Tail, next: &Tail) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { lex::order(last.iid@, next.iid@); }
     match lex_native::compare(last.iid.as_slice(), next.iid.as_slice()) {
         Ordering::Less => return false,
         Ordering::Greater => return true,
@@ -200,8 +220,13 @@ fn stands_after(last: &Tail, next: &Tail) -> bool {
 }
 
 /// Whether two neighbours are in the order of a section.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out ==> !lex::before(key@, previous@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => 
+    ensures out == (lex::before(previous@, key@) || previous@ == key@ && !stands_behind(*last, *next)),
+        out ==> !lex::before(key@, previous@),
+))]
 fn in_order(previous: &[u8], last: &Tail, key: &[u8], next: &Tail) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { lex::order(previous@, key@); }
     match lex_native::compare(previous, key) {
         Ordering::Less => true,
         Ordering::Greater => false,
@@ -234,11 +259,11 @@ fn event(rest: &mut Reader<'_>, plus: bool) -> Option<(Tail, i64)> {
     proof! {
         assert(whole =~= whole.take(0) + whole);
         a_part_leaves_an_end(whole, whole, iid@, one);
-        a_part_leaves_an_end(whole, one, rtdb_value::big_endian::bytes(system_from), two);
-        a_part_leaves_an_end(whole, two, rtdb_value::big_endian::bytes(version), three);
-        a_part_leaves_an_end(whole, three, rtdb_value::big_endian::bytes(ordinal), four);
-        a_part_leaves_an_end(whole, four, rtdb_value::big_endian::bytes(at), five);
-        a_part_leaves_an_end(whole, five, rtdb_value::big_endian::bytes(time), rest.rest());
+        a_part_leaves_an_end(whole, one, big_endian::bytes(system_from), two);
+        a_part_leaves_an_end(whole, two, big_endian::bytes(version), three);
+        a_part_leaves_an_end(whole, three, big_endian::bytes(ordinal), four);
+        a_part_leaves_an_end(whole, four, big_endian::bytes(at), five);
+        a_part_leaves_an_end(whole, five, big_endian::bytes(time), rest.rest());
     }
     Some((Tail { iid, system_from: system_from as i64, version, ordinal, at, plus }, time as i64))
 }
@@ -263,8 +288,8 @@ fn summary<'a>(rest: &mut Reader<'a>) -> Option<(i64, i64, &'a [u8])> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(whole =~= whole.take(0) + whole);
-        a_part_leaves_an_end(whole, whole, rtdb_value::big_endian::bytes(rows), one);
-        a_part_leaves_an_end(whole, one, rtdb_value::big_endian::bytes(length), two);
+        a_part_leaves_an_end(whole, whole, big_endian::bytes(rows), one);
+        a_part_leaves_an_end(whole, one, big_endian::bytes(length), two);
         a_part_leaves_an_end(whole, two, bytes32(width as u32), three);
         a_part_leaves_an_end(whole, three, sums@, rest.rest());
     }
@@ -272,17 +297,44 @@ fn summary<'a>(rest: &mut Reader<'a>) -> Option<(i64, i64, &'a [u8])> {
 }
 
 /// The signed 128-bit numbers in `bytes`.
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out@.len() == bytes@.len() / 16,
+        forall|i: int| 0 <= i < out@.len() ==> spells_number(bytes@.subrange(16 * i, 16 * i + 16), #[trigger] out@[i]),
+))]
 fn numbers(bytes: &[u8]) -> Vec<i128> {
     let mut rest = Reader::new(bytes);
-    let mut sums = Vec::new();
-    let mut left = bytes.len() / 16;
-    #[cfg_attr(verus_keep_ghost, verus_spec(decreases left))]
-    while left > 0 {
-        let Ok(high) = rest.u64_be() else { break };
-        let Ok(low) = rest.u64_be() else { break };
-        sums.push((((high as u128) << 64u128) | (low as u128)) as i128);
-        left -= 1;
+    let mut sums: Vec<i128> = Vec::new();
+    let count = bytes.len() / 16;
+    let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= bytes@.take(0) + bytes@); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= count == bytes@.len() / 16,
+            sums@.len() == next,
+            bytes@ == bytes@.take(16 * next as int) + rest.rest(),
+            forall|i: int| 0 <= i < next ==> spells_number(bytes@.subrange(16 * i, 16 * i + 16), #[trigger] sums@[i]),
+        decreases count - next,
+    ))]
+    while next < count {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost start = rest.rest(); }
+        let Ok(high) = rest.u64_be() else { return sums };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost middle = rest.rest(); }
+        let Ok(low) = rest.u64_be() else { return sums };
+        let number = (((high as u128) << 64u128) | (low as u128)) as i128;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = 16 * next as int;
+            assert(start == big_endian::bytes(high) + middle && middle == big_endian::bytes(low) + rest.rest());
+            assert(bytes@.subrange(at, at + 16) =~= big_endian::bytes(high) + big_endian::bytes(low));
+            assert(bytes@ =~= bytes@.take(at + 16) + rest.rest());
+            assert(spells_number(bytes@.subrange(at, at + 16), number));
+        }
+        sums.push(number);
+        next += 1;
     }
     sums
 }

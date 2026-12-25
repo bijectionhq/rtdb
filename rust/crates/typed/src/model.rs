@@ -497,7 +497,8 @@ pub enum IndexKind {
         #[serde(default)]
         filter_fields: Vec<String>,
     },
-    /// Cosine distance over one fixed-width vector column.
+    /// Cosine distance over one fixed-width vector column. A vector that is all zero or not finite has no distance, so neither the
+    /// index nor an exact search answers its row, and the answer does not say so.
     Vector {
         column: String,
         #[serde(default)]
