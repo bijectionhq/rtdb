@@ -36,13 +36,13 @@ pub(super) enum Offered<T> {
 verus! {
 
 /// When a row may stand before another. Any two rows compare.
-pub(super) type Before<T> = spec_fn(T, T) -> bool;
+pub(crate) type Before<T> = spec_fn(T, T) -> bool;
 
 #[verifier::opaque]
-pub(super) open spec fn ranks<T>(before: Before<T>) -> bool { strongly_connected(before) && transitive(before) }
+pub(crate) open spec fn ranks<T>(before: Before<T>) -> bool { strongly_connected(before) && transitive(before) }
 
 /// `later` tells when the left row must stand after the right one.
-pub(super) open spec fn tells_later<T, P: Fn(&T, &T) -> bool>(later: P, before: Before<T>) -> bool {
+pub(crate) open spec fn tells_later<T, P: Fn(&T, &T) -> bool>(later: P, before: Before<T>) -> bool {
     &&& forall|a: &T, b: &T| #[trigger] call_requires(later, (a, b))
     &&& forall|a: &T, b: &T, out: bool| #[trigger] call_ensures(later, (a, b), out) ==> out == !before(*a, *b)
 }
@@ -86,14 +86,14 @@ impl<T> FirstRows<T> {
     }
 }
 
-proof fn compares<T>(before: Before<T>, a: T, b: T)
+pub(crate) proof fn compares<T>(before: Before<T>, a: T, b: T)
     requires ranks(before),
     ensures before(a, b) || before(b, a),
 {
     reveal(ranks);
 }
 
-proof fn follows<T>(before: Before<T>, a: T, b: T, c: T)
+pub(crate) proof fn follows<T>(before: Before<T>, a: T, b: T, c: T)
     requires ranks(before), before(a, b), before(b, c),
     ensures before(a, c),
 {

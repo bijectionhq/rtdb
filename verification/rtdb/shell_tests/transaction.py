@@ -5061,9 +5061,9 @@ class TransactionShellTests(ShellCase):
     def test_typed_page_comparator_and_cut_intents(self):
         for law, original, replacement in (
             ("ranked window order and position exclusion share the full comparator",
-             "!order.compare_positions(position, stop).is_gt()", "true"),
+             "may_enter(&self.page, |last| compare(last).is_lt())", "may_enter(&self.page, |last| compare(last).is_le())"),
             ("duplicate full positions refuse through the first excluded key before cursor selection",
-             "order.compare_positions(&last.position, next).is_eq()", "false"),
+             "Ended::Repeated => return Err(", "Ended::Repeated => drop("),
             ("duplicate full positions refuse through the first excluded key before cursor selection",
              "ranking: position.binding(self.generation, self.ranking)", "ranking: self.ranking"),
             ("captured ranking binds the read scope mask and incarnation even without hits",
@@ -5071,9 +5071,9 @@ class TransactionShellTests(ShellCase):
             ("only fusion inputs bypass the output ceiling",
              "component_slots.push(false);", "component_slots.push(true);"),
             ("only a settled exclusion changes the charged work cursor",
-             "self.excluded.as_ref().is_some_and(within)", "self.excluded.is_some()"),
+             "room.map(|left| left.unwrap_or(0))", "None"),
             ("heap exclusion retains the earliest full position",
-             "self.exclude(pos, budget);", "drop(pos);"),
+             "self.exclude(position, budget);", "drop(position);"),
             ("ordered and ranked point batches validate every slot before hydration",
              "keys.len() != groups.len()", "false"),
             ("scoring validates router bounds before trimming and text before cursor pruning",

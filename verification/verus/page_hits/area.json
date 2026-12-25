@@ -1,0 +1,124 @@
+{
+  "summary": "The window of a ranked page, for text, vector, fused and spatial reads and for the replay of a held answer. Hits come in any order. What the page shows, together with the hits behind its cursor, is all that was offered, in strict order, whether the page ends by its count, by its bytes, by the place where the read stopped or by a combination of them. The hits and the cursor fit in the bytes of the page.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/ranked.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_hits::no_hits": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::may_enter": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::has_no_room": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::turn_away": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::take_in": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::is_over": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::evict_last": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::end": "rust/crates/typed/src/query/ranked/page_hits.rs",
+    "proof::page_hits::a_page_is_whole": "rust/crates/typed/src/query/ranked/page_hits.rs"
+  },
+  "controls": {
+    "a_hit_past_the_last_is_forgotten": {
+      "defect": "A hit leaves the page and nothing says so. The page ends without a cursor and its rows are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "let mut next = Some(position);\n            core::mem::swap(&mut page.next, &mut next);",
+          "replace": "let mut next: Option<K> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "evict_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_cut_by_its_bytes_says_nothing_of_more": {
+      "defect": "The last hits are dropped to fit the bytes of the page, and the page says that it is the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "        more = true;\n    }\n}",
+          "replace": "    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "two_hits_at_the_cursor_pass": {
+      "defect": "The first hit turned away has the position of the last one shown. The next page begins behind both, so it is never shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "if !later(next, &hits[within - 1].position) { return Ended::Repeated; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "end",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_hits_before_one_turned_away_leave_too": {
+      "defect": "A hit is turned away and all held ones go with it. The page is empty, and the rows before its cursor are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "if !later(&page.kept[last].position, &position) { break; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "turn_away",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_hit_with_room_is_turned_away": {
+      "defect": "A page with room left turns a hit away and ends too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "if held >= limit { return true; }",
+          "replace": "return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "has_no_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_hits_up_to_the_stop_leave_too": {
+      "defect": "A read that stopped early drops the hits that it has found up to there, and its cursor passes over them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "find": "if !later(&hits[last].position, stop) { break; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/ranked/page_hits.rs",
+          "function": "end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

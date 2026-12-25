@@ -1360,6 +1360,7 @@ The table says what is registered. A run record says what passed.
 | [`page_end`](../verus/page_end/area.json) | 4 | 5 | `rust/crates/log/src/segment_log/page_step.rs` |
 | [`page_facts`](../verus/page_facts/area.json) | 20 | 16 | `rust/crates/format/src/page_facts.rs` |
 | [`page_fetch`](../verus/page_fetch/area.json) | 14 | 22 | `rust/crates/fold-persisted/src/persisted/page_fetch.rs` |
+| [`page_hits`](../verus/page_hits/area.json) | 9 | 6 | `rust/crates/typed/src/query/ranked/page_hits.rs`, `rust/crates/typed/src/read/first_rows.rs`, `rust/crates/value/src/algebra/cut.rs`, `rust/crates/value/src/algebra/heap.rs` |
 | [`page_instants`](../verus/page_instants/area.json) | 7 | 9 | `rust/crates/format/src/page_instants.rs` |
 | [`page_leaves`](../verus/page_leaves/area.json) | 9 | 8 | `rust/crates/format/src/run_index/page_leaves.rs`, `rust/crates/format/src/run_index/prefix.rs` |
 | [`page_note`](../verus/page_note/area.json) | 5 | 4 | `rust/crates/typed/src/page_note.rs` |

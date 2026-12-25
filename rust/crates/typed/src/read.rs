@@ -73,7 +73,7 @@ mod empty_range;
 mod ended_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod first_rows;
+pub(crate) mod first_rows;
 mod first_expiry;
 mod held;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
