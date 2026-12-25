@@ -1612,7 +1612,7 @@ impl<'a> CollectionRecords<'a> {
         type Position = (u64, u64, Uuid);
         let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
         let observed = self.store.get_tagged(&cursor).await?;
-        let after: Option<Position> = observed.as_ref()
+        let resumed: Option<Position> = observed.as_ref()
             .map(|(bytes, _)| serde_json::from_slice(bytes).map_err(|_| malformed_retirement()))
             .transpose()?;
         // Rank the suffix before the wrapped prefix, independent of object listing order.
@@ -1632,7 +1632,7 @@ impl<'a> CollectionRecords<'a> {
                         SegmentRetirementState::Withdrawn(_) => {}
                         _ => {
                             let position = (retirement.extent.base, retirement.extent.end, segment);
-                            window.insert((Some(position) <= after, position), retirement);
+                            window.insert((Some(position) <= resumed, position), retirement);
                             if window.len() > MAX_SEGMENT_DROP_RETRIES_PER_PASS {
                                 window.pop_last();
                                 overflow_pending += 1;
