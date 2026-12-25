@@ -1,5 +1,5 @@
 {
-  "summary": "An apply becomes the join of its kind, on the condition of its dependent plan and over its two inputs. A selection on a mark is the semi join on the condition and the comparison, and one on its negation the anti join on the candidates that are not false.",
+  "summary": "An apply becomes the join of its kind, on the condition of its dependent plan and over its two inputs. A selection on a mark is the semi join on the condition and the comparison, and one on its negation the anti join on the candidates that are not false. Each kind of apply gets only the ways that give its rows, and a correlated selection stands only over an operator that gives the same rows with it above.",
   "caller_sources": [
     "rust/crates/plan/src/rules/decorrelate.rs"
   ],
@@ -10,7 +10,11 @@
     "proof::apply_shapes::joined": "rust/crates/plan/src/apply_shapes.rs",
     "proof::apply_shapes::mark_joined": "rust/crates/plan/src/apply_shapes.rs",
     "proof::apply_shapes::is_guarded": "rust/crates/plan/src/apply_shapes.rs",
-    "proof::apply_shapes::counted": "rust/crates/plan/src/apply_shapes.rs"
+    "proof::apply_shapes::counted": "rust/crates/plan/src/apply_shapes.rs",
+    "proof::apply_shapes::marked": "rust/crates/plan/src/apply_shapes.rs",
+    "proof::apply_shapes::fits": "rust/crates/plan/src/apply_shapes.rs",
+    "proof::apply_shapes::lifts_over": "rust/crates/plan/src/apply_shapes.rs",
+    "proof::apply_shapes::group_keys": "rust/crates/plan/src/apply_shapes.rs"
   },
   "controls": {
     "a_scalar_apply_is_a_left_join": {
@@ -128,6 +132,108 @@
         {
           "file": "rust/crates/plan/src/apply_shapes.rs",
           "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_condition_of_a_mark_is_lost": {
+      "defect": "x IN (SELECT ... WHERE p) counts the rows that p leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "P::mark(input, dependent, on, comparison, column)",
+          "replace": "P::mark(input, dependent, None, comparison, column)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_left_apply_puts_the_selection_above": {
+      "defect": "The WHERE of a LEFT JOIN LATERAL over a join leaves out the rows without a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "Way::OneKeptRow | Way::Groups | Way::Above => matches!(kind, ApplyKind::Inner),",
+          "replace": "Way::OneKeptRow | Way::Groups | Way::Above => matches!(kind, ApplyKind::Inner | ApplyKind::Left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scalar_subquery_refuses_no_second_row": {
+      "defect": "A scalar subquery with two rows gives two rows, as an element list does.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "Way::Elements => matches!(kind, ApplyKind::Inner | ApplyKind::Left),",
+          "replace": "Way::Elements => matches!(kind, ApplyKind::Inner | ApplyKind::Left | ApplyKind::Scalar),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_selection_is_lifted_from_the_extended_side": {
+      "defect": "A selection on the right input of a left join stands over it and leaves out the rows without a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "Operator::Join { kind, left } => join_push::selection_moves(kind, left),",
+          "replace": "Operator::Join { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "lifts_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_operator_fails_for_a_row_that_was_left_out": {
+      "defect": "A sum overflows over rows of another outer row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "commutes && (never_fails || !more_rows)",
+          "replace": "commutes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "lifts_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_equal_input_rows_share_a_group": {
+      "defect": "A lateral aggregate over two equal input rows gives one row, and counts twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "find": "    keys.push(number);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_shapes.rs",
+          "function": "group_keys",
           "category": "postcondition not satisfied"
         }
       ]

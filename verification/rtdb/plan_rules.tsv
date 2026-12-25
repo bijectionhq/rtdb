@@ -24,17 +24,17 @@ condition_by_conjuncts	rule_shapes::condition_by_conjuncts	Failures.Step.restate
 select_beneath_apply	rule_shapes::select_beneath_apply	Semantics.selection_on_apply_input Semantics.selection_on_apply_dependent	is_steady
 select_applied_mark	apply_shapes::mark_joined	Apply.exists_is_mark Apply.selected_in_is_semi Apply.selected_not_in_is_anti	Applied
 select_mark	apply_shapes::mark_joined	Apply.selected_in_is_semi Apply.selected_not_in_is_anti	is_volatile
-mark_as_join	open	Apply.in_is_mark	movable
-apply_as_join	open	Apply.apply_is_join	Applied
+mark_as_join	apply_shapes::marked	Apply.in_is_mark	movable
+apply_as_join	apply_shapes::fits	Apply.apply_is_join	Applied
 uncorrelated	apply_shapes::joined	Apply.apply_is_join	Applied
 lateral	apply_shapes::joined	Apply.apply_is_join Apply.a_projection_leaves_an_inner_apply Apply.a_projection_leaves_an_outer_apply	Applied
-singleton_outer_join	open	Apply.apply_is_join	Applied
-keyed_collection	open	Apply.a_collection_joins_its_groups	Applied
+singleton_outer_join	apply_shapes::joined	Apply.apply_is_join	Applied
+keyed_collection	apply_shapes::joined	Apply.a_collection_joins_its_groups	Applied
 ungrouped_aggregate	apply_shapes::counted	Apply.an_aggregate_is_one_row Apply.aggregate_apply_is_grouped_join	Applied
 scalar_single	apply_shapes::joined	Apply.apply_is_join Apply.a_projection_leaves_an_outer_apply	Applied
-exists_mark	open	Apply.exists_is_mark	Applied
-apply_mark	open	Apply.in_is_mark	Applied
-peel_inner	open	Apply.a_selection_leaves_an_inner_apply Apply.a_projection_leaves_an_inner_apply	Applied
-grouped_lateral	open	Semantics.apply_groups	Applied
-column_table	open	Apply.a_projection_leaves_an_inner_apply	Applied
+exists_mark	apply_shapes::marked	Apply.exists_is_mark	Applied
+apply_mark	apply_shapes::marked	Apply.in_is_mark	Applied
+peel_inner	apply_shapes::fits	Apply.a_selection_leaves_an_inner_apply Apply.a_projection_leaves_an_inner_apply	Applied
+grouped_lateral	apply_shapes::group_keys	Semantics.apply_groups	Applied
+column_table	apply_shapes::fits	Apply.a_projection_leaves_an_inner_apply	Applied
 failing_candidates_apart	test_places::parted	Failures.a_split_list_is_the_written_one Failures.a_table_that_cannot_fail_is_its_mark	is_volatile
