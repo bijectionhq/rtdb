@@ -98,6 +98,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "two_argument_types_share_a_kind": {
+      "defect": "The law holds for a SUM over BIGINT and one over DOUBLE.",
+      "mutate": [
+        {
+          "file": "verification/verus/aggregate_types/laws.rs",
+          "find": ", computes(a).1 == computes(b).1,",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/aggregate_types/laws.rs",
+          "function": "an_aggregate_has_one_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

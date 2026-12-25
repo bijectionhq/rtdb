@@ -156,6 +156,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_column_that_is_there_is_not_found": {
+      "defect": "A volatile output that the outer query reads counts as dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "if ids[at] == id { return Some(at); }",
+          "replace": "if ids[at] == id { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_test_gets_no_sources": {
+      "defect": "A test that moves beneath a projection gets no columns for those that it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "    proof! { assert(reads@.take(at as int) =~= reads@); }\n    Some(found)\n",
+          "replace": "    proof! { assert(reads@.take(at as int) =~= reads@); }\n    Some(Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "sources",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
