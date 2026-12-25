@@ -238,7 +238,7 @@ pub fn plan_join_order_request_to_wire(
                     key_columns: key_columns.clone(),
                     index_shape: index_shape_to_wire(*index_shape) as i32,
                     filter_column: filter_column.clone(),
-                    has_residual_filter: *has_residual_filter,
+                    has_residual_filter: Some(*has_residual_filter),
                 })
             }
             JoinOrderTarget::Materialized {
@@ -248,7 +248,7 @@ pub fn plan_join_order_request_to_wire(
                 index_shape,
             } => proto::join_order_step_spec::Target::Materialized(
                 proto::JoinOrderMaterializedTarget {
-                    rows: *rows,
+                    rows: Some(*rows),
                     distinct_keys: *distinct_keys,
                     max_key_fanout: *max_key_fanout,
                     index_shape: index_shape_to_wire(*index_shape) as i32,
@@ -273,7 +273,7 @@ pub fn plan_join_order_request_to_wire(
             unique: step.unique,
             right_disclosure: Some(disclosure_to_wire(step.right_disclosure)),
             right_valid_time: valid_time_to_wire(step.right_valid_time) as i32,
-            staged: step.staged,
+            staged: Some(step.staged),
             base_key_column: step.base_key_column.clone(),
             target: Some(target),
         });
@@ -287,7 +287,7 @@ pub fn plan_join_order_request_to_wire(
         base_table,
         base_disclosure: Some(disclosure_to_wire(request.base_disclosure)),
         base_valid_time: valid_time_to_wire(request.base_valid_time) as i32,
-        base_staged: request.base_staged,
+        base_staged: Some(request.base_staged),
         protected_order_fixed: Some(request.protected_order_fixed),
         allow_cost_alternatives: request.allow_cost_alternatives,
         steps,
@@ -349,13 +349,13 @@ pub fn plan_join_order_request_from_wire(
                     key_columns: raw.key_columns.clone(),
                     index_shape,
                     filter_column: raw.filter_column.clone(),
-                    has_residual_filter: raw.has_residual_filter,
+                    has_residual_filter: raw.has_residual_filter.ok_or_else(|| invalid("a join plan target must say whether a filter is left over"))?,
                 }
             }
             Some(proto::join_order_step_spec::Target::Materialized(raw)) => {
                 let index_shape = index_shape_from_wire(raw.index_shape)?;
                 JoinOrderTarget::Materialized {
-                    rows: raw.rows,
+                    rows: raw.rows.ok_or_else(|| invalid("a materialized join plan target must say its rows"))?,
                     distinct_keys: raw.distinct_keys,
                     max_key_fanout: raw.max_key_fanout,
                     index_shape,
@@ -371,7 +371,7 @@ pub fn plan_join_order_request_from_wire(
             unique: step.unique,
             right_disclosure,
             right_valid_time,
-            staged: step.staged,
+            staged: step.staged.ok_or_else(|| invalid("a join plan step must say whether it reads staged rows"))?,
             base_key_column: step.base_key_column.clone(),
             target,
         });
@@ -381,7 +381,7 @@ pub fn plan_join_order_request_from_wire(
         base_table,
         base_disclosure,
         base_valid_time,
-        base_staged: wire.base_staged,
+        base_staged: wire.base_staged.ok_or_else(|| invalid("a join plan must say whether its base reads staged rows"))?,
         protected_order_fixed: wire.protected_order_fixed.ok_or_else(|| invalid("a join plan must say whether its protected order is fixed"))?,
         allow_cost_alternatives: wire.allow_cost_alternatives,
         steps,

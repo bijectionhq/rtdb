@@ -182,7 +182,7 @@ A message without one of these fields is refused now, and nothing is applied. A 
 * In a typed read: the corners, points and radii of a spatial read, the weight of a fused component, the operator of a comparison, the side of a keyset bound, `OrderKey.descending`, `SealedReadRequest.at`, the starts of the ranges, the clocks of a total, and each part of a cursor.
 * In a typed submit: `PublicationCell.Span.start`, `Put.row`, `TableDef.valid_mode`, the scale of a decimal, the numbers of a field delta and of a bounded add, the times of a row deadline, and the owner of an owner counter.
 * In an answer: the count of a total, the score and origin of a fused hit, whether a component was cut short, whether scores may be sampled or statistics were limited, the totals of a logical census, and what of an index is held and missing. The client refuses an answer without one of them.
-* In a join plan: each property of a disclosure, and `protected_order_fixed`.
+* In a join plan: each property of a disclosure, `protected_order_fixed`, `base_staged`, and in a step `staged`, `has_residual_filter` and the `rows` of a materialized relation.
 * In `rtdb.cell.v1`: both times of `ArmedDeadlinesRequest`, and in the recovery view the time, each reader's expiry and the restorable floor of a bucket.
 
 `ReadIndexReply` names its database and its position itself (fields 6 and 7), and its `cut` is gone.

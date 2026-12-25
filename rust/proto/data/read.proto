@@ -704,13 +704,15 @@ message JoinOrderTableTarget {
   repeated string key_columns = 3;
   JoinOrderIndexShape index_shape = 4;
   optional string filter_column = 5;
-  bool has_residual_filter = 6;
+  // Required.
+  optional bool has_residual_filter = 6;
 }
 
 // Already-materialized in-request intermediate right partner admitted by a
 // trusted caller. Never overrides committed tables; rejected if inconsistent.
 message JoinOrderMaterializedTarget {
-  uint64 rows = 1;
+  // Required: 0 is an empty relation.
+  optional uint64 rows = 1;
   optional uint64 distinct_keys = 2;
   optional uint64 max_key_fanout = 3;
   JoinOrderIndexShape index_shape = 4;
@@ -727,7 +729,8 @@ message JoinOrderStepSpec {
   bool unique = 5;
   JoinOrderDisclosure right_disclosure = 6;
   JoinOrderValidTime right_valid_time = 7;
-  bool staged = 8;
+  // Required.
+  optional bool staged = 8;
   optional string base_key_column = 9;
   oneof target {
     JoinOrderTableTarget table = 10;
@@ -754,7 +757,8 @@ message PlanJoinOrderRequest {
   Table base_table = 7;
   JoinOrderDisclosure base_disclosure = 8;
   JoinOrderValidTime base_valid_time = 9;
-  bool base_staged = 10;
+  // Required.
+  optional bool base_staged = 10;
   optional bool protected_order_fixed = 11;
   bool allow_cost_alternatives = 12;
   // 1..=7 steps in declared order.
