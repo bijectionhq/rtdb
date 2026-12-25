@@ -46,13 +46,14 @@ use rtdb_cell_records::records::{
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::LossEvidence;
+use super::drop_park_step::{OrderedScope, ordered_scope};
 use rtdb_cell_records::standing::{ResumeTarget, SuspensionId, SuspensionParty};
 pub use rtdb_reclaim_ledger::collection::{
     AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
 };
 pub use super::receipt_step::{
-    ExistingReceipt, FinishReceiptStep, ForkReceipt, OutsiderStep, ReceiptAdmissionStep, UnseenOrder, admit_receipt_step, finish_receipt_step,
-    no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
+    AttachClaim, AttachReceipt, ExistingReceipt, FinishReceiptStep, ForkReceipt, HomeRoute, OutsiderStep, ReceiptAdmissionStep,
+    UnseenOrder, admit_receipt_step, finish_receipt_step, freed_receipt, keeps_every_receipt, no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
 };
 
 /// Typed caller scope admitted by [`LifecycleDesk`] (replaces synthetic control pool, I05-09).
@@ -116,15 +117,19 @@ impl DropScope {
     /// Over a head that ended, the order is taken for a repetition whose first answer was lost. It ends nothing more, and
     /// the act answers what the first one recorded.
     pub(crate) fn ordered(db: Db, view: &HeadView, holds_read_after: Option<[u8; 32]>) -> Result<Self> {
-        if view.standing.is_ended() { return Ok(Self::Ordinary); }
-        match (Self::observed(view.version, &view.standing), holds_read_after) {
-            (scope @ Self::Quarantined { evidence_digest, .. }, Some(named)) if named == evidence_digest => Ok(scope),
-            (Self::Ordinary, None) => Ok(Self::Ordinary),
-            (Self::Quarantined { .. }, _) => Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
+        let read = Self::observed(view.version, &view.standing);
+        let (quarantined, names_it) = match read {
+            Self::Quarantined { evidence_digest, .. } => (true, holds_read_after == Some(evidence_digest)),
+            Self::Ordinary => (false, false),
+        };
+        match ordered_scope(view.standing.is_ended(), quarantined, holds_read_after.is_some(), names_it) {
+            OrderedScope::Repetition => Ok(Self::Ordinary),
+            OrderedScope::AsRead => Ok(read),
+            OrderedScope::Unnamed => Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
                 "The drop of {db} does not name the quarantine that stands. This database is quarantined: send `read_quarantine`, \
                     then read its legal holds, and then name its `digest` as `holds_read_after_quarantine`",
             ))),
-            (Self::Ordinary, Some(_)) => Err(Self::no_quarantine(db)),
+            OrderedScope::NoneStands => Err(Self::no_quarantine(db)),
         }
     }
 
@@ -331,7 +336,9 @@ impl LifecycleRequest {
         match self {
             Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => Some(*parent_db),
             Self::Restore { db, .. } => Some(*db),
-            _ => None,
+            Self::Create { .. } | Self::Attach { .. } | Self::DiscardFork { .. } | Self::Drop { .. } | Self::Suspend { .. }
+            | Self::Resume { .. } | Self::MovePool { .. } | Self::EditHistoryWindow { .. } | Self::ClearQuarantine { .. }
+            | Self::SealTerminal { .. } | Self::EditCensusRegister { .. } | Self::Extension { .. } => None,
         }
     }
 
@@ -688,21 +695,18 @@ impl LifecycleAct {
 
     /// Whether a pool node hosting the pool's lifecycle desk may forward this act to another node
     /// of the same pool that holds the writer. Control owns Create, quarantine clearing,
-    /// quarantined drops, declared loss, and pool moves.
+    /// quarantined drops, declared loss, and pool moves. A node takes a forwarded act from any member of its pool, so each act
+    /// is listed, and a new one does not compile before somebody decides it.
     pub const fn follows_pool_writer(&self) -> bool {
-        !matches!(
-            self,
-            Self::RetirePool { .. }
-                | Self::Create { .. }
-                | Self::ClearQuarantine { .. }
-                | Self::DeclareLost { .. }
-                | Self::DecideLossHolds { .. }
-                | Self::Drop { scope: DropScope::Quarantined { .. }, .. }
-                | Self::MovePool { .. }
-                | Self::Adopt { .. }
-                | Self::MarkMoved { .. }
-                | Self::RefuseMove { .. }
-        )
+        match self {
+            Self::RetirePool { .. } | Self::Create { .. } | Self::ClearQuarantine { .. } | Self::DeclareLost { .. }
+            | Self::DecideLossHolds { .. } | Self::Drop { scope: DropScope::Quarantined { .. }, .. } | Self::MovePool { .. }
+            | Self::Adopt { .. } | Self::MarkMoved { .. } | Self::RefuseMove { .. } => false,
+            Self::Fork { .. } | Self::PrepareFork { .. } | Self::Attach { .. } | Self::DiscardFork { .. }
+            | Self::Drop { scope: DropScope::Ordinary, .. } | Self::Restore { .. } | Self::Suspend { .. } | Self::Resume { .. }
+            | Self::EditHistoryWindow { .. } | Self::SealTerminal { .. } | Self::EditCensusRegister { .. }
+            | Self::Extension { .. } => true,
+        }
     }
 }
 

@@ -203,6 +203,78 @@ pub fn outsider_step(held: bool, issued_at_millis: i64, watermark_millis: i64) -
     OutsiderStep::NeverAdmitted
 }
 
+/// Where the route of the database of an order leads, as far as it was read.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum HomeRoute {
+    /// The order names its pool itself, and no database.
+    Pool,
+    /// The route could not be read.
+    Unread,
+    /// No route stands. `bears`: the order bears the database, so it had none before.
+    Unrouted { bears: bool },
+    /// The route that the database was born with. It never moved.
+    First,
+    Moved,
+}
+
+/// Whether no other pool can hold a receipt of the order. A receipt stays in the pool that wrote it when its database moves.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> route is Pool || route is First || route == (HomeRoute::Unrouted { bears: true }),
+))]
+pub fn keeps_every_receipt(route: HomeRoute) -> bool {
+    match route {
+        HomeRoute::Pool | HomeRoute::First => true,
+        HomeRoute::Unrouted { bears } => bears,
+        HomeRoute::Unread | HomeRoute::Moved => false,
+    }
+}
+
+/// What stands under the receipt key of an attach before it begins.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum AttachReceipt {
+    None,
+    /// A receipt that has its outcome, or one of this very request.
+    Settles,
+    /// An unfinished receipt of another request for the same fork.
+    Another,
+}
+
+/// Whose claim stands on the fork.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum AttachClaim {
+    None,
+    Own,
+    Another,
+}
+
+/// What an attach does with the receipt that it finds.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct FreedReceipt {
+    /// The receipt says nothing any more, and it goes.
+    pub delete: bool,
+    /// The claim of this request stands without its receipt, so the attach goes on, whatever this attempt says.
+    pub goes_on: bool,
+}
+
+/// The claim alone decides what the fork publishes. So the receipt of another request says nothing once its claim is gone, and
+/// it stays while that claim stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.delete <==> held is Another && !(claim is Another),
+    out.goes_on <==> !(held is Settles) && claim is Own,
+))]
+pub fn freed_receipt(held: AttachReceipt, claim: AttachClaim) -> FreedReceipt {
+    let own = matches!(claim, AttachClaim::Own);
+    match held {
+        AttachReceipt::Settles => FreedReceipt { delete: false, goes_on: false },
+        AttachReceipt::None => FreedReceipt { delete: false, goes_on: own },
+        AttachReceipt::Another => FreedReceipt { delete: !matches!(claim, AttachClaim::Another), goes_on: own },
+    }
+}
+
 /// Whether nothing that was ever ordered under the key of a refused order took effect. `first`: this attempt wrote the first
 /// receipt of the key. `for_certain`: its refusal leaves nothing open. `unfinished`: the receipt still has no outcome.
 /// `alone`: no other attempt had gone on under that receipt when it was read after the refusal. `only_here`: no other pool can

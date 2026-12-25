@@ -621,14 +621,22 @@ impl LifecycleDesk {
         &self, pool: &Pool, receipt_key: &ReceiptKey, fingerprint: [u8; 32], child: Db, name: Option<&DatabaseName>, owner: &ReceiptKey,
     ) -> Result<bool> {
         let held = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|held| held.value);
-        if held.as_ref().is_some_and(|held| held.outcome.is_some() || held.request_fingerprint == fingerprint) { return Ok(false); }
-        let claim = self.records.fork_disposition(pool, child).await?;
-        let own = claim.as_ref().and_then(|attach| attach.value.binding())
-            .is_some_and(|binding| binding.owner == *owner && binding.name.as_deref() == name.map(DatabaseName::as_str));
-        if let Some(held) = held && (claim.is_none() || own) {
+        let found = match &held {
+            None => AttachReceipt::None,
+            Some(held) if held.outcome.is_some() || held.request_fingerprint == fingerprint => AttachReceipt::Settles,
+            Some(_) => AttachReceipt::Another,
+        };
+        let claim = match self.records.fork_disposition(pool, child).await? {
+            None => AttachClaim::None,
+            Some(attach) if attach.value.binding()
+                .is_some_and(|binding| binding.owner == *owner && binding.name.as_deref() == name.map(DatabaseName::as_str)) => AttachClaim::Own,
+            Some(_) => AttachClaim::Another,
+        };
+        let freed = freed_receipt(found, claim);
+        if let Some(held) = held && freed.delete {
             self.records.delete_unfinished_receipt(pool, receipt_key, held.request_fingerprint).await?;
         }
-        Ok(own)
+        Ok(freed.goes_on)
     }
 
     /// The caller presented a pool-lifecycle grant at the control process.
@@ -650,16 +658,17 @@ impl LifecycleDesk {
 
     /// Whether no other pool can hold a receipt of an order at `home`. A route that cannot be read leaves that open.
     async fn keeps_every_receipt(&self, home: ReceiptHome) -> bool {
-        let (database, unrouted) = match home {
-            ReceiptHome::Pool => return true,
+        let (database, bears) = match home {
+            ReceiptHome::Pool => return keeps_every_receipt(HomeRoute::Pool),
             ReceiptHome::Birth(database) => (database, true),
             ReceiptHome::Routed(database) => (database, false),
         };
-        match self.records.read_route(&self.cell, database).await {
-            Ok(Some(route)) => route.value.generation == RouteGeneration::FIRST,
-            Ok(None) => unrouted,
-            Err(_) => false,
-        }
+        keeps_every_receipt(match self.records.read_route(&self.cell, database).await {
+            Ok(Some(route)) if route.value.generation == RouteGeneration::FIRST => HomeRoute::First,
+            Ok(Some(_)) => HomeRoute::Moved,
+            Ok(None) => HomeRoute::Unrouted { bears },
+            Err(_) => HomeRoute::Unread,
+        })
     }
 
     /// Runs `work` under the receipt of `receipt_key`. The refusal says whether anything was ever recorded under the key

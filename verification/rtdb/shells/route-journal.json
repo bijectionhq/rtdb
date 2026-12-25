@@ -128,7 +128,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the receipt of an attach whose claim ended does not refuse another name": "LifecycleRequest::Attach \\{ child, name, reservation_receipt, \\.\\. \\} =>\\s+self\\.free_attach_receipt\\([\\s\\S]*?async fn free_attach_receipt\\([\\s\\S]*?if held\\.as_ref\\(\\)\\.is_some_and\\(\\|held\\| held\\.outcome\\.is_some\\(\\) \\|\\| held\\.request_fingerprint == fingerprint\\) \\{ return Ok\\(false\\); \\}[\\s\\S]*?binding\\.owner == \\*owner && binding\\.name\\.as_deref\\(\\) == name\\.map\\(DatabaseName::as_str\\)\\);\\s+if let Some\\(held\\) = held && \\(claim\\.is_none\\(\\) \\|\\| own\\) \\{[\\s\\S]*?\\}\\s+Ok\\(own\\)"
+        "the receipt of an attach whose claim ended does not refuse another name": "LifecycleRequest::Attach \\{ child, name, reservation_receipt, \\.\\. \\} =>\\s+self\\.free_attach_receipt\\([\\s\\S]*?async fn free_attach_receipt\\([\\s\\S]*?Some\\(held\\) if held\\.outcome\\.is_some\\(\\) \\|\\| held\\.request_fingerprint == fingerprint => AttachReceipt::Settles,[\\s\\S]*?binding\\.owner == \\*owner && binding\\.name\\.as_deref\\(\\) == name\\.map\\(DatabaseName::as_str\\)\\) => AttachClaim::Own,[\\s\\S]*?let freed = freed_receipt\\(found, claim\\);\\s+if let Some\\(held\\) = held && freed\\.delete \\{[\\s\\S]*?\\}\\s+Ok\\(freed\\.goes_on\\)"
       }
     },
     {

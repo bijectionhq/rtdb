@@ -326,7 +326,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "only the digest of the quarantine that stands opens a quarantined head to a drop": "if view\\.standing\\.is_ended\\(\\) \\{ return Ok\\(Self::Ordinary\\); \\}\\s*match \\(Self::observed\\(view\\.version, &view\\.standing\\), holds_read_after\\) \\{\\s*\\(scope @ Self::Quarantined \\{ evidence_digest, \\.\\. \\}, Some\\(named\\)\\) if named == evidence_digest => Ok\\(scope\\),\\s*\\(Self::Ordinary, None\\) => Ok\\(Self::Ordinary\\),"
+        "only the digest of the quarantine that stands opens a quarantined head to a drop": "let read = Self::observed\\(view\\.version, &view\\.standing\\);\\s*let \\(quarantined, names_it\\) = match read \\{\\s*Self::Quarantined \\{ evidence_digest, \\.\\. \\} => \\(true, holds_read_after == Some\\(evidence_digest\\)\\),\\s*Self::Ordinary => \\(false, false\\),\\s*\\};\\s*match ordered_scope\\(view\\.standing\\.is_ended\\(\\), quarantined, holds_read_after\\.is_some\\(\\), names_it\\) \\{\\s*OrderedScope::Repetition => Ok\\(Self::Ordinary\\),\\s*OrderedScope::AsRead => Ok\\(read\\),\\s*OrderedScope::Unnamed => Err\\("
       }
     }
   ]

@@ -3,6 +3,7 @@
 // confirming watermark re-read and `finish_receipt_step` after `finish_receipt`, as `shells/lifecycle-receipts.json`
 // binds; `RTDB.Cell.ReceiptRace` interleaves them with the store steps (`admitStep`, `finishStep`).
 use crate::production::{
+    AttachClaim, AttachReceipt, HomeRoute, freed_receipt, keeps_every_receipt,
     ExistingReceipt, FinishReceiptStep, ForkReceipt, ReceiptAdmissionStep, UnseenOrder, admit_receipt_step, finish_receipt_step,
     no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
 };
@@ -22,6 +23,18 @@ pub fn an_unrecorded_order_never_acted(
 {
     let out = nothing_recorded(first, for_certain, unfinished, alone, only_here);
     assert(out ==> !earlier && !this_one && !recorded && !beside && !elsewhere);
+}
+
+// A database that moved, or whose route nobody read, may have left a receipt of the order in another pool.
+pub fn a_moved_database_leaves_receipts_behind() {
+    let (moved, unread) = (keeps_every_receipt(HomeRoute::Moved), keeps_every_receipt(HomeRoute::Unread));
+    assert(!moved && !unread);
+}
+
+// While the claim of another request stands, its receipt stays, and this attach does not go on.
+pub fn a_standing_claim_keeps_its_receipt(held: AttachReceipt) {
+    let freed = freed_receipt(held, AttachClaim::Another);
+    assert(!freed.delete && !freed.goes_on);
 }
 
 // Admission: expiry, then skew, then the receipt the admission began on.

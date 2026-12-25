@@ -1,6 +1,7 @@
-//! What a Drop does with a head that did not park. Verus area `drop_park_step`.
+//! Which quarantine an ordered Drop may end, and what a Drop does with a head that did not park. Verus area `drop_park_step`.
 //!
-//! A Drop ends a parked head. Ending a head straight from `Hot` is final for a writer that could still park it, so it needs
+//! Whoever orders the Drop of a quarantined database read its legal holds after the quarantine, and shows it by naming the
+//! quarantine. A Drop ends a parked head. Ending a head straight from `Hot` is final for a writer that could still park it, so it needs
 //! that no writer can: neither the one that this node holds, nor one on another node.
 
 #![allow(unexpected_cfgs)]
@@ -32,5 +33,37 @@ pub(super) fn after_failed_park(held: bool, lasting: bool, ends_from_hot: bool, 
         AfterFailedPark::ProveWriterGone
     } else {
         AfterFailedPark::EndFromHot
+    }
+}
+
+/// What the scope of an operator's Drop is.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum OrderedScope {
+    /// The head ended. The order repeats one whose answer was lost, and ends nothing more.
+    Repetition,
+    /// The order goes for the head as it was read.
+    AsRead,
+    /// A quarantine stands that the order does not name.
+    Unnamed,
+    /// The order names a quarantine, and none stands.
+    NoneStands,
+}
+
+/// `named` says that the order names a quarantine, and `names_it` that it names the one that stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Repetition <==> ended,
+    !ended && quarantined ==> (names_it ==> out is AsRead) && (!names_it ==> out is Unnamed),
+    !ended && !quarantined ==> (named ==> out is NoneStands) && (!named ==> out is AsRead),
+))]
+pub(super) fn ordered_scope(ended: bool, quarantined: bool, named: bool, names_it: bool) -> OrderedScope {
+    if ended {
+        OrderedScope::Repetition
+    } else if quarantined {
+        if names_it { OrderedScope::AsRead } else { OrderedScope::Unnamed }
+    } else if named {
+        OrderedScope::NoneStands
+    } else {
+        OrderedScope::AsRead
     }
 }

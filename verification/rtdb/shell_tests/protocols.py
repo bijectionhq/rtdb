@@ -91,6 +91,8 @@ class ProtocolsShellTests(ShellCase):
              "TenantSelectors::provision(self.actor.clone(), None)?", "TenantSelectors::provision(unrelated.clone(), None)?"),
             ("The receiving Control binds founder access and settlement to the same current receipt actor",
              "records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;", ""),
+            ("Create never participates in same-pool writer forwarding",
+             "Self::RetirePool { .. } | Self::Create { .. } | Self::ClearQuarantine", "Self::RetirePool { .. } | Self::ClearQuarantine"),
         ):
             self.check_rejected_replacements("founder-installation-create", law, original, (mutant,))
 
@@ -2286,7 +2288,7 @@ class ProtocolsShellTests(ShellCase):
             ("an operator's drop is judged against the quarantine that stands",
              "DropScope::ordered(db, &view, holds_read_after_quarantine)?,", ("DropScope::Ordinary,",)),
             ("only the digest of the quarantine that stands opens a quarantined head to a drop",
-             "Some(named)) if named == evidence_digest => Ok(scope),", ("_) => Ok(scope),",)),
+             "(true, holds_read_after == Some(evidence_digest))", ("(true, holds_read_after.is_some())",)),
         ):
             self.check_rejected_replacements("drop-deadline", law, original, replacements)
 

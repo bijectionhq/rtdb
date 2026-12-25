@@ -2,10 +2,12 @@
 
 use rtdb_cell_records::records::LifecycleOutcome;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::outcome::{Fate, Outcome, Recourse, Standing, Turn};
+use rtdb_value::outcome::{Outcome, Standing, Turn};
 
 use crate::lifecycle::dispatch_unavailable;
 use crate::peer::Answer;
+
+use super::repeat_ask::{ActHeard, act_fate};
 
 /// What the nodes asked so far left of the act. A node may have applied it although a later one refuses it, so the call
 /// ends with that said.
@@ -31,19 +33,17 @@ impl ActSends {
     /// Takes the answer of one node. The dialer marks each error that came after it sent the act, so an unmarked one was
     /// raised before the send and says nothing of the act.
     pub(super) fn answered(&mut self, reply: Result<Answer>) -> Next {
-        let answered = match reply {
-            Ok(Answer::Acted(outcome)) => Outcome::Decided(outcome),
-            // The next node can run the policy that this one does not, and it gets the same act.
-            Ok(Answer::Refused(refusal)) if super::of_one_node(&refusal) =>
-                Outcome::undecided(Fate::Unknown { recourse: Recourse::SameKey }, refusal),
-            Ok(Answer::Refused(refusal)) => Outcome::undecided(fate_of_act(&refusal), refusal),
-            Ok(_) => {
-                let other = Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else");
-                Outcome::undecided(other.fate(), other)
-            }
-            Err(error) if error.prior_use_unknown() => Outcome::undecided(error.fate(), error),
-            Err(error) => Outcome::Transient(error),
+        let (heard, error) = match reply {
+            Ok(Answer::Acted(outcome)) => return Next::Acted(outcome),
+            Ok(Answer::Refused(refusal)) => (ActHeard::Refused {
+                of_one_node: super::of_one_node(&refusal), may_stand: refusal.prior_use_unknown(), reason: refusal.kind.fate_under(false),
+            }, refusal),
+            Ok(_) => (ActHeard::Unanswered,
+                Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")),
+            Err(error) if error.prior_use_unknown() => (ActHeard::Unanswered, error),
+            Err(error) => (ActHeard::Unsent, error),
         };
+        let answered = Outcome::<LifecycleOutcome, Anomaly>::undecided(act_fate(heard), error);
         let earlier = self.standing;
         self.standing = earlier.after(&answered);
         match answered.retry_boundary() {
@@ -72,17 +72,6 @@ impl ActSends {
             Some(error) => error,
             None => dispatch_unavailable(),
         }
-    }
-}
-
-/// What a node's refusal of an act lets control do. A node marks the act as one that may stand as soon as it sent a write of
-/// it. Another node that gets the same act finishes what stands, so the reason alone says whether to ask again, and the doubt
-/// stays with the call.
-fn fate_of_act(refusal: &Anomaly) -> Fate {
-    match (refusal.prior_use_unknown(), refusal.kind.fate_under(false)) {
-        (false, fate) | (true, fate @ Fate::Unknown { .. }) => fate,
-        (true, Fate::Transient) => Fate::Unknown { recourse: Recourse::SameKey },
-        (true, Fate::Refused) => Fate::Unknown { recourse: Recourse::Resolve },
     }
 }
 

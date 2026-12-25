@@ -27,7 +27,7 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/desk.rs"],
       "require": {
-        "Create never participates in same-pool writer forwarding": "(?s)fn follows_pool_writer\\(&self\\) -> bool \\{\\s*!matches!\\(\\s*self,\\s*Self::RetirePool \\{ \\.\\. \\}\\s*\\| Self::Create \\{ \\.\\. \\}"
+        "Create never participates in same-pool writer forwarding": "(?s)fn follows_pool_writer\\(&self\\) -> bool \\{\\s*match self \\{\\s*Self::RetirePool \\{ \\.\\. \\} \\| Self::Create \\{ \\.\\. \\}[^=]*=> false,"
       }
     }
   ]

@@ -1,12 +1,15 @@
-//! Whether Control asks the next node of a pool after one node gave no answer. Verus area `repeat_ask`.
+//! What Control does after one node of a pool gave no answer: whether it asks the next one, and what it holds of an act that it
+//! sent. Verus area `repeat_ask`.
 //!
-//! This is for a request that every node of the pool may get, one after another: a read, or an order that changes something
-//! once however often it is sent. An act that a second send could repeat goes by `ActSends`.
+//! [`next_ask`] is for a request that every node of the pool may get, one after another: a read, or an order that changes something
+//! once however often it is sent. A lifecycle act goes by `ActSends`, which reads each reply by [`act_fate`].
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+use rtdb_value::outcome::{Fate, Recourse};
 
 /// What one node said instead of an answer.
 #[derive(Clone, Copy)]
@@ -36,5 +39,45 @@ pub(super) fn next_ask(heard: Heard) -> AskNext {
         Heard::Refused { for_good: true } => AskNext::End,
         Heard::Refused { for_good: false } => AskNext::Another,
         Heard::Other | Heard::Nothing => AskNext::Another,
+    }
+}
+
+/// What one node said of an act that Control asked it for, where it did not answer it as done.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum ActHeard {
+    /// The act was never sent.
+    Unsent,
+    /// It was sent, and no answer of the node says what became of it.
+    Unanswered,
+    /// The node refused. `of_one_node`: the reason holds for this node alone. `may_stand`: the node sent a write of the act that
+    /// can stand. `reason`: what the reason says of an act without such a write.
+    Refused { of_one_node: bool, may_stand: bool, reason: Fate },
+}
+
+/// What Control holds of the act after that. Another node that gets the same act finishes what stands. So where only this node
+/// or only this moment refused, the next one is asked, and the doubt stays with the call.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    // What may stand is never told as undone.
+    heard is Unanswered || (heard matches ActHeard::Refused { may_stand: true, .. }) ==> out is Unknown,
+    // An act that was not sent did nothing.
+    heard is Unsent ==> out is Transient,
+    // The next node is asked with the same act.
+    heard matches ActHeard::Refused { of_one_node, may_stand, reason }
+        && (of_one_node || (may_stand && reason is Transient)) ==> out == (Fate::Unknown { recourse: Recourse::SameKey }),
+    // The call ends with a reason that every node gives, and with a lost answer.
+    heard is Unanswered || (heard matches ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Refused })
+        ==> out == (Fate::Unknown { recourse: Recourse::Resolve }),
+    // Everything else is what the reason says.
+    heard matches ActHeard::Refused { of_one_node: false, may_stand, reason } && (!may_stand || reason is Unknown) ==> out == reason,
+))]
+pub(super) fn act_fate(heard: ActHeard) -> Fate {
+    match heard {
+        ActHeard::Unsent => Fate::Transient,
+        ActHeard::Unanswered => Fate::Unknown { recourse: Recourse::Resolve },
+        ActHeard::Refused { of_one_node: true, .. } => Fate::Unknown { recourse: Recourse::SameKey },
+        ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Transient } => Fate::Unknown { recourse: Recourse::SameKey },
+        ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Refused } => Fate::Unknown { recourse: Recourse::Resolve },
+        ActHeard::Refused { of_one_node: false, reason, .. } => reason,
     }
 }

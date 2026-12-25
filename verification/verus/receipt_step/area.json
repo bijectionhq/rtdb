@@ -1,5 +1,5 @@
 {
-  "summary": "Pass C3 receipt steps: expiry at the pool watermark, then the skew ceiling, then the receipt the admission began on; a lost finish answers the recorded winner and never records its own outcome. A caller outside the audience of its database gets its own receipt, else learns that the key is expired, and only a key above the watermark is told that the order was never admitted. A refused order is told as never recorded only on the first receipt of its key, after a certain refusal, while that receipt has no outcome and no other pool can hold one. A replay is told that no fork stands under its key only if no receipt holds one, or once the key and the reservation of an unfinished order are over. An order that its object does not show is told as never admitted only while its receipt would still be kept here.",
+  "summary": "Pass C3 receipt steps: expiry at the pool watermark, then the skew ceiling, then the receipt the admission began on; a lost finish answers the recorded winner and never records its own outcome. A caller outside the audience of its database gets its own receipt, else learns that the key is expired, and only a key above the watermark is told that the order was never admitted. A refused order is told as never recorded only on the first receipt of its key, after a certain refusal, while that receipt has no outcome, no other attempt went on under it and no other pool can hold one. Another pool can hold one if the database moved or its route was not read. The unfinished receipt of another attach of the same fork goes only when no claim of that attach stands. A replay is told that no fork stands under its key only if no receipt holds one, or once the key and the reservation of an unfinished order are over. An order that its object does not show is told as never admitted only while its receipt would still be kept here.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -18,6 +18,10 @@
     "proof::production::nothing_recorded": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::no_fork_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::unseen_order_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::keeps_every_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::freed_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::laws::a_moved_database_leaves_receipts_behind": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_standing_claim_keeps_its_receipt": "verification/verus/receipt_step/laws.rs",
     "proof::laws::a_free_fork_key_bore_nothing_that_can_stay": "verification/verus/receipt_step/laws.rs",
     "proof::laws::an_unseen_order_that_is_told_as_never_admitted_did_nothing": "verification/verus/receipt_step/laws.rs",
     "proof::laws::an_unrecorded_order_never_acted": "verification/verus/receipt_step/laws.rs",
@@ -302,6 +306,57 @@
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
           "function": "nothing_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_route_rules_out_other_pools": {
+      "defect": "A route that could not be read counts as proof that the database never moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "HomeRoute::Unread | HomeRoute::Moved => false,",
+          "replace": "HomeRoute::Unread => true,\n        HomeRoute::Moved => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "keeps_every_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_receipt_of_a_running_attach_is_deleted": {
+      "defect": "The receipt of another attach goes although its claim stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "FreedReceipt { delete: !matches!(claim, AttachClaim::Another), goes_on: own }",
+          "replace": "FreedReceipt { delete: true, goes_on: own }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "freed_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attach_without_its_receipt_is_told_as_refused": {
+      "defect": "The claim of this request stands without a receipt, and nobody is told that the attach goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "AttachReceipt::None => FreedReceipt { delete: false, goes_on: own },",
+          "replace": "AttachReceipt::None => FreedReceipt { delete: false, goes_on: false },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "freed_receipt",
           "category": "postcondition not satisfied"
         }
       ]

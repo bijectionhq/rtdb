@@ -1,6 +1,7 @@
 //! One node that is gone, busy or confused does not speak for its pool. A refusal for good does.
 
-use super::repeat_ask::{AskNext, Heard, next_ask};
+use super::outcome::{Fate, Outcome, Standing, Turn};
+use super::repeat_ask::{ActHeard, AskNext, Heard, act_fate, next_ask};
 use vstd::prelude::*;
 
 verus! {
@@ -15,6 +16,21 @@ fn a_silent_node_ends_nothing() {
 fn a_refusal_for_good_ends_the_request() {
     let next = next_ask(Heard::Refused { for_good: true });
     assert(next is End);
+}
+
+/// ASK-3: once a node may have begun the act, no later answer of another node ends the call as if nothing was done.
+fn a_begun_act_stays_in_doubt(of_one_node: bool, reason: Fate, later: ActHeard, error: u64) {
+    let first = Outcome::<(), u64>::undecided(act_fate(ActHeard::Refused { of_one_node, may_stand: true, reason }), error);
+    let standing = Standing::Clean.after(&first);
+    let second = Outcome::<(), u64>::undecided(act_fate(later), error);
+    let end = standing.after(&second);
+    assert(end is InDoubt);
+}
+
+/// ASK-4: a node that failed behind its seal does not end the call, because the next one finishes the same act.
+fn the_next_node_finishes_what_stands() {
+    let turn = act_fate(ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Transient }).turn();
+    assert(turn is SameKey);
 }
 
 }

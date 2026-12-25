@@ -1,16 +1,20 @@
 {
-  "summary": "Whether Control asks the next node of a pool after one node gave no answer to a request that every node may get: only a refusal for good ends it.",
+  "summary": "Whether Control asks the next node of a pool after one node gave no answer to a request that every node may get: only a refusal for good ends it (next_ask). What Control holds of a lifecycle act after a node did not answer it as done: what may stand is never told as undone, and the next node gets the same act (act_fate).",
   "caller_sources": [
     "rust/crates/cell/src/control.rs",
-    "rust/crates/cell/src/control/pool_kek.rs"
+    "rust/crates/cell/src/control/pool_kek.rs",
+    "rust/crates/cell/src/control/act_sends.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::repeat_ask::next_ask": "rust/crates/cell/src/control/repeat_ask.rs",
+    "proof::repeat_ask::act_fate": "rust/crates/cell/src/control/repeat_ask.rs",
     "proof::laws::a_silent_node_ends_nothing": "verification/verus/repeat_ask/laws.rs",
-    "proof::laws::a_refusal_for_good_ends_the_request": "verification/verus/repeat_ask/laws.rs"
+    "proof::laws::a_refusal_for_good_ends_the_request": "verification/verus/repeat_ask/laws.rs",
+    "proof::laws::a_begun_act_stays_in_doubt": "verification/verus/repeat_ask/laws.rs",
+    "proof::laws::the_next_node_finishes_what_stands": "verification/verus/repeat_ask/laws.rs"
   },
   "controls": {
     "a_silent_node_ends_the_request": {
@@ -43,6 +47,57 @@
         {
           "file": "rust/crates/cell/src/control/repeat_ask.rs",
           "function": "next_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_begun_act_is_told_as_undone": {
+      "defect": "A node that sealed and then met a busy store lets the call end as if nothing was done.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Transient } => Fate::Unknown { recourse: Recourse::SameKey },",
+          "replace": "ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Transient } => Fate::Transient,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "act_fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_begun_act_ends_the_call": {
+      "defect": "No other node is asked to finish an act that one node began.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Transient } => Fate::Unknown { recourse: Recourse::SameKey },",
+          "replace": "ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Transient } => Fate::Unknown { recourse: Recourse::Resolve },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "act_fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_answer_did_nothing": {
+      "defect": "An act whose answer was lost counts as one that did nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "ActHeard::Unanswered => Fate::Unknown { recourse: Recourse::Resolve },",
+          "replace": "ActHeard::Unanswered => Fate::Transient,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "act_fate",
           "category": "postcondition not satisfied"
         }
       ]
