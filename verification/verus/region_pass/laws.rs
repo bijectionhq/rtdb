@@ -44,6 +44,15 @@ fn a_bucket_has_its_keys_first(registered: bool) -> (out: (Needs, Needs))
     (bucket_needs(registered, false), bucket_needs(registered, true))
 }
 
+/// **Keys that are still there a day after their expiry are told**, and none before its expiry.
+fn keys_that_outlive_their_expiry_are_told(expires_at: i64, earliest: i64) -> (told: bool)
+    ensures
+        earliest >= expires_at + OVERDUE_AFTER ==> told,
+        earliest < expires_at ==> !told,
+{
+    overdue(expires_at, earliest, OVERDUE_AFTER)
+}
+
 /// **An image is replaced before its keys end.** The image was sealed at the last moment of its bucket's width, and the image
 /// that takes its place comes at most two passes later.
 fn an_image_is_replaced_in_time(pass: u64, width: u64, window: u64) -> (admitted: bool)

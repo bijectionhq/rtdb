@@ -9,19 +9,25 @@
 //! The successor exists before its width begins, so a capture at a width boundary always finds a live bucket.
 //! As the writer raises the database's restorable floor (the head annex's retained-history boundary), each pass raises
 //! the floor of that database's live buckets to it, so no certificate ever offers a cut below retained history.
+//! The expired buckets end beside the look at the databases. A head or a pool that gives no answer holds up
+//! its own databases, and no key that is due.
 //! A live bucket is destroyed only when the whole round lies at or past its fixed expiry ([`ExpiredBucket`]): its generations
 //! are tombstoned in both key buckets first, then the witness closes it ([`DestroyedBucket`]), so a retried pass finishes a destruction an interrupted one left undone and a closed
 //! epoch is never registered again.
+//! No head carries a reason to keep a key longer: a key seals images of one bucket alone, and nobody reads them past its expiry.
+//! A legal hold keeps the log and the files of its database, and never an image.
 //! A database whose head ended keeps its buckets until they expire.
 //! Each database's head is read in the pool its route names ([`CellDatabaseLogs`]), whichever pool serves it.
 
-use std::{sync::Arc, time::Duration};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
+use futures::{StreamExt as _, stream};
 use logkeeper_contract::{Head, OnlineBounds};
 use rtdb_cell_records::records::ControlRecords;
+use rtdb_effects::plan::drive;
 use rtdb_keys::family_head::recovery::{
     Window,
-    buckets::{BucketGenerations, BucketSchedule, ExpiredBucket},
+    buckets::{BucketGenerations, BucketSchedule, DestroyedBucket, ExpiredBucket},
     cell::{KeeperClock, LiveBucket},
     witness::RecoveryWitness,
 };
@@ -31,9 +37,24 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{barrier::CellDatabaseLogs, pass_step::{Needs, bucket_needs, image_outlives, successor_in_time}};
+use super::{
+    barrier::CellDatabaseLogs,
+    bucket_run::{self, Act, End, Told, Unfinished},
+    pass_step::{Needs, OVERDUE_AFTER, bucket_needs, image_outlives, overdue, successor_in_time},
+};
 use crate::databases::WriterDatabases;
 use crate::passes::{Ticked, run_job};
+
+/// How many heads a pass reads at a time.
+const HEADS_AT_ONCE: usize = 32;
+
+/// The part of a period after which a pass gives the head of one database up. With [`HEADS_AT_ONCE`] a pass then gets past about
+/// two hundred databases that give no answer.
+const HEAD_READS: u32 = 8;
+
+/// How many expired buckets end at a time. Many of them share a page of the witness, and each change of a page has a bounded
+/// number of attempts.
+const ENDS_AT_ONCE: usize = 8;
 
 /// Every period a shipping pass may take, so its newest coverage stays live: `2 · shipper < window − width`.
 /// The lifecycle pass itself runs more often than once per width, so the successor bucket always precedes its start.
@@ -99,24 +120,39 @@ impl RecoveryBuckets {
         }), cancel.cancelled()).await;
     }
 
-    /// One pass over the Cell. A failure on one database leaves the others' buckets settled and is reported.
+    /// One pass over the Cell: the databases get their next buckets, and beside that the expired buckets lose their keys. A
+    /// failure on one database or bucket leaves the others settled and is reported.
     pub async fn pass(&self) -> Result<()> {
         let now = self.clock.round().await?;
-        let mut census = Vec::new();
-        let mut unread = Ok(());
-        for db in self.records.named_databases(&self.ledger.cell).await? {
-            match self.observed(db).await {
-                Ok(database) => census.extend(database),
+        let live = self.ledger.witness.live_buckets(self.ledger.cell.as_str()).await?;
+        let (settled, ended) = futures::join!(self.settle(&live, now), self.ledger.end_expired(&live, now));
+        settled.and(ended)
+    }
+
+    /// Gives every database of the Cell its buckets.
+    async fn settle(&self, live: &[LiveBucket], now: OnlineBounds) -> Result<()> {
+        let databases = self.records.named_databases(&self.ledger.cell).await?;
+        let mut heads = stream::iter(databases.into_iter().map(|db| async move {
+            let observed = tokio::time::timeout(self.period / HEAD_READS, self.observed(db)).await
+                .unwrap_or_else(|_| Err(fault("The head of a database gave no answer in time")));
+            (db, observed)
+        })).buffer_unordered(HEADS_AT_ONCE);
+        let mut outcome = Ok(());
+        while let Some((db, observed)) = heads.next().await {
+            let settled = match observed {
+                Ok(None) => Ok(()),
+                Ok(Some(database)) => self.ledger.settle(&database, live, now).await,
                 Err(error) => {
                     tracing::warn!(
                         cell = %self.ledger.cell.as_str(), database = %db.0, code = %error.code.name,
-                        "the head of a database gave no answer, so its recovery buckets stay as they are"
+                        "the head of a database gave no answer, so it gets no new recovery bucket in this pass"
                     );
-                    unread = unread.and(Err(error));
+                    Err(error)
                 }
-            }
+            };
+            outcome = outcome.and(settled);
         }
-        self.ledger.pass(census, now).await.and(unread)
+        outcome
     }
 
     /// `None` for a database that has no route or has ended.
@@ -133,22 +169,34 @@ impl RecoveryBuckets {
 }
 
 impl BucketLedger {
-    async fn pass(&self, census: Vec<Census>, now: OnlineBounds) -> Result<()> {
-        let cell = self.cell.as_str();
-        let live = self.witness.live_buckets(cell).await?;
-        let mut first_error = None;
-        for database in census {
-            if let Err(error) = self.settle_database(&database, Timestamp(now.latest_begin_us()), &live).await {
-                tracing::warn!(cell, database = %database.database, code = %error.code.name, "recovery buckets did not settle");
-                first_error.get_or_insert(error);
-            }
+    async fn settle(&self, database: &Census, live: &[LiveBucket], now: OnlineBounds) -> Result<()> {
+        // An expired bucket ends meanwhile, and nothing is certified in it any more.
+        let live: Vec<_> = live.iter().filter(|live| live.bucket.database == database.database && ExpiredBucket::of(live, now).is_none())
+            .cloned().collect();
+        let settled = self.settle_database(database, Timestamp(now.latest_begin_us()), &live).await;
+        if let Err(error) = &settled {
+            tracing::warn!(cell = %self.cell.as_str(), database = %database.database, code = %error.code.name, "recovery buckets did not settle");
         }
-        for expired in live.iter().filter_map(|live| ExpiredBucket::of(live, now)) {
-            if let Err(error) = self.close(expired).await {
-                first_error.get_or_insert(error);
-            }
+        settled
+    }
+
+    /// Ends every bucket of `live` that has expired. A bucket that fails keeps no other one from its end.
+    async fn end_expired(&self, live: &[LiveBucket], now: OnlineBounds) -> Result<()> {
+        self.tell_overdue(live, now);
+        stream::iter(live.iter().map(|bucket| self.end(bucket, now))).buffer_unordered(ENDS_AT_ONCE)
+            .collect::<Vec<Result<End>>>().await.into_iter().map(|ended| ended.map(drop)).collect()
+    }
+
+    /// Tells an operator before the pass tries again, because an attempt that hangs is cut off with the pass.
+    fn tell_overdue(&self, live: &[LiveBucket], now: OnlineBounds) {
+        let late = || live.iter().map(|live| live.bucket.expires_at.0)
+            .filter(|expires_at| overdue(*expires_at, now.earliest_end_us(), OVERDUE_AFTER));
+        if let Some(oldest) = late().min() {
+            tracing::error!(
+                target: "rtdb::incident", cell = %self.cell.as_str(), buckets = late().count(), oldest_expiry = oldest,
+                "Keys of recovery images are still there one day after their expiry, so images that should be unreadable are not"
+            );
         }
-        first_error.map_or(Ok(()), Err)
     }
 
     async fn settle_database(&self, at: &Census, now: Timestamp, live: &[LiveBucket]) -> Result<()> {
@@ -179,9 +227,34 @@ impl BucketLedger {
         Ok(())
     }
 
-    async fn close(&self, expired: ExpiredBucket) -> Result<()> {
-        let destroyed = self.generations.destroy(expired).await?;
-        self.witness.close_bucket(self.cell.as_str(), &destroyed).await
+    /// Ends `live` if its expiry has passed for certain at `now`.
+    async fn end(&self, live: &LiveBucket, now: OnlineBounds) -> Result<End> {
+        let port = |act| async move { Ok::<_, Infallible>(self.act(live, now, act).await.unwrap_or_else(Told::Failed)) };
+        let Ok(end) = drive(bucket_run::begin(), port).await;
+        end.map_err(|unfinished| match unfinished {
+            Unfinished::Failed(why) => {
+                tracing::warn!(
+                    cell = %self.cell.as_str(), database = %live.bucket.database, epoch = live.bucket.epoch, code = %why.code.name,
+                    "an expired recovery bucket did not end; the next pass goes on"
+                );
+                why
+            }
+            Unfinished::Unsettled => fault("An act on a recovery bucket got the answer to another one"),
+        })
+    }
+
+    async fn act(
+        &self, live: &LiveBucket, now: OnlineBounds, act: Act<ExpiredBucket, DestroyedBucket>,
+    ) -> Result<Told<ExpiredBucket, DestroyedBucket, Anomaly>> {
+        Ok(match act {
+            // `Past` stays true, so the round of the pass serves every bucket.
+            Act::Judge => ExpiredBucket::of(live, now).map_or(Told::Lives, Told::Expired),
+            Act::Destroy(expired) => Told::Destroyed(self.generations.destroy(expired).await?),
+            Act::Close(destroyed) => {
+                self.witness.close_bucket(self.cell.as_str(), &destroyed).await?;
+                Told::Closed
+            }
+        })
     }
 }
 
@@ -278,7 +351,10 @@ mod tests {
         /// One pass at keeper time `now` on a host whose clock reads `host`.
         async fn with_host_clock(&self, now: i64, host: i64, floor: u64) -> Vec<LiveBucket> {
             self.clock.store(host, std::sync::atomic::Ordering::SeqCst);
-            self.ledger.pass(vec![Census { database: DATABASE, founder: FOUNDER, floor: Version(floor) }], round_at(now)).await.unwrap();
+            let (now, live) = (round_at(now), self.ledger.witness.live_buckets(CELL).await.unwrap());
+            let database = Census { database: DATABASE, founder: FOUNDER, floor: Version(floor) };
+            let (settled, ended) = futures::join!(self.ledger.settle(&database, &live, now), self.ledger.end_expired(&live, now));
+            settled.and(ended).unwrap();
             self.ledger.witness.live_buckets(CELL).await.unwrap()
         }
 
@@ -306,6 +382,17 @@ mod tests {
         // The next pass, on a host whose clock is right, destroys nothing either.
         assert_eq!(epochs(&pass.at(6, 5).await), vec![(1, 5), (2, 5)]);
         assert!(pass.states(&first).await.iter().all(|state| *state == GenerationState::Live));
+    }
+
+    /// The keys of an expired bucket go without a look at any database.
+    #[tokio::test]
+    async fn expired_keys_go_without_an_answer_of_any_database() {
+        let pass = Pass::open().await;
+        let first = pass.at(0, 3).await[0].bucket.clone();
+        let live = pass.ledger.witness.live_buckets(CELL).await.unwrap();
+        pass.ledger.end_expired(&live, round_at(first.expires_at.0)).await.unwrap();
+        assert!(pass.states(&first).await.iter().all(|state| *state == GenerationState::Destroyed));
+        assert!(pass.ledger.witness.live_buckets(CELL).await.unwrap().iter().all(|live| live.bucket != first));
     }
 
     #[tokio::test]

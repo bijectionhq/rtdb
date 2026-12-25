@@ -12557,3 +12557,12 @@ verification/verus/restore_floor/proof.rs	-	verus	keep	r-w1-core	Which record sa
 verification/verus/restore_floor/proof.rs	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
 rust/crates/writer/src/pipeline/restore/floor_step.rs	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
 rust/crates/writer/src/pipeline/restore.rs	restore_floor	verus	keep	r-w1-core	Which record says how far back a database can be restored (restore_floor)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+rust/crates/effects/src/plan/contract.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+verification/verus/bucket_run/area.json	-	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+verification/verus/bucket_run/area.json	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+verification/verus/bucket_run/laws.rs	-	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+verification/verus/bucket_run/laws.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+verification/verus/bucket_run/proof.rs	-	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+verification/verus/bucket_run/proof.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active

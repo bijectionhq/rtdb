@@ -116,6 +116,18 @@ pub fn bucket_needs(registered: bool, keys: bool) -> Needs {
     }
 }
 
+/// How long the keys of a bucket may outlive its expiry before an operator is told, in microseconds.
+pub const OVERDUE_AFTER: u64 = 24 * 60 * 60 * 1_000_000;
+
+/// Whether an operator is told that the keys of a bucket are still there. `earliest` is the earliest time that it can be now, so
+/// a clock that can't tell gives no alarm.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (earliest - expires_at >= limit),
+))]
+pub fn overdue(expires_at: i64, earliest: i64, limit: u64) -> bool {
+    earliest as i128 - expires_at as i128 >= limit as i128
+}
+
 /// Whether two passes fit into the time that a bucket lives after its width has ended. An image is never older than two
 /// passes, so it is then replaced before its keys end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -153,6 +165,13 @@ mod tests {
         for lost in [Image::Kept { accepted: Some(false) }, Image::Missing { again: true }] {
             assert_eq!(tell(lost), Tell::Incident, "{lost:?}");
         }
+    }
+
+    #[test]
+    fn an_operator_hears_of_keys_that_outlived_their_expiry_by_a_day() {
+        let day = i64::try_from(OVERDUE_AFTER).unwrap();
+        assert!(!overdue(10, 10 + day - 1, OVERDUE_AFTER) && overdue(10, 10 + day, OVERDUE_AFTER));
+        assert!(!overdue(i64::MAX, i64::MIN, OVERDUE_AFTER) && overdue(i64::MIN, i64::MAX, OVERDUE_AFTER));
     }
 
     #[test]

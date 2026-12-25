@@ -466,6 +466,9 @@ class StorageShellTests(ShellCase):
             ("the exact frozen bucket is required for every settlement record",
              "if settlement.bucket != bucket {",
              "if settlement.bucket.database != bucket.database {"),
+            ("the expired recovery buckets end beside the look at the databases",
+             "let (settled, ended) = futures::join!(self.settle(&live, now), self.ledger.end_expired(&live, now));",
+             "let settled = self.settle(&live, now).await;\n        let ended = self.ledger.end_expired(&live, now).await;"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 

@@ -23,7 +23,9 @@
     "proof::laws::an_unknown_answer_is_not_covered": "verification/verus/region_pass/laws.rs",
     "proof::laws::a_park_is_certified_by_an_image_that_serves": "verification/verus/region_pass/laws.rs",
     "proof::laws::a_bucket_has_its_keys_first": "verification/verus/region_pass/laws.rs",
-    "proof::laws::an_image_is_replaced_in_time": "verification/verus/region_pass/laws.rs"
+    "proof::laws::an_image_is_replaced_in_time": "verification/verus/region_pass/laws.rs",
+    "proof::pass_step::overdue": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::laws::keys_that_outlive_their_expiry_are_told": "verification/verus/region_pass/laws.rs"
   },
   "controls": {
     "an_old_image_is_kept_without_a_refresh": {
@@ -281,6 +283,28 @@
         {
           "file": "verification/verus/region_pass/laws.rs",
           "function": "an_image_is_replaced_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "late_keys_are_never_told": {
+      "defect": "The contract and the step tell nobody of keys that outlived their expiry by exactly the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "ensures out == (earliest - expires_at >= limit),",
+          "replace": "ensures out == (earliest - expires_at > limit),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "earliest as i128 - expires_at as i128 >= limit as i128",
+          "replace": "earliest as i128 - expires_at as i128 > limit as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/region_pass/laws.rs",
+          "function": "keys_that_outlive_their_expiry_are_told",
           "category": "postcondition not satisfied"
         }
       ]

@@ -247,6 +247,14 @@
       "require": {
         "the operator read port withholds a surviving certificate while recovery is disabled": "match self\\.recovery\\.service\\(\\) \\{\\s*Ok\\(port\\) => port\\.read_surviving_certificate\\(request\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\.into\\(\\)\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs"
+      ],
+      "require": {
+        "the expired recovery buckets end beside the look at the databases": "let \\(settled, ended\\) = futures::join!\\(self\\.settle\\(&live, now\\), self\\.ledger\\.end_expired\\(&live, now\\)\\);\\s*settled\\.and\\(ended\\)"
+      }
     }
   ]
 }

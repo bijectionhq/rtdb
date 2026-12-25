@@ -709,6 +709,9 @@ Each pass, for every database of the barrier census, creates the generations of 
 It raises each live bucket's floor to the head annex's restorable floor as the writer raises it, so no certificate offers a cut below retained history.
 The floor is a version of the database's own line, and a cut is held to it by its covered version, never by its log position.
 A bucket whose fixed expiry the pass's keeper round lies wholly at or past has its three generations tombstoned in both key buckets and is then closed in the witness, so a retried pass finishes an interrupted destruction and a closed epoch never returns.
+The expiry is the only reason to keep these keys, and no head carries another one: a key seals images of one bucket alone, and no reader is admitted past the expiry. A legal hold keeps the log and the files of its database, never an image.
+So the pass ends expired buckets beside its look at the databases, and a head or a pool without an answer holds up only its own databases. Keys that are still there one day after their expiry raise an incident (`region_recovery/bucket_run.rs`, `verification/verus/bucket_run`).
+The Cell destroys its own buckets. After the loss of its region nobody does, and the copy of these keys in the other region stays.
 The lifecycle runs more often than once per width, and its construction refuses a shipper period that breaks the cadence rule.
 `WitnessBarriers` (`region_recovery/barrier.rs`) is the production `BarrierReservation` and the witness's only `reserve_barrier` caller.
 Its census is every database with a birth record in the Cell (`ControlRecords::named_databases`), whatever pool serves it, so the Cell catalog's root database in the Cell pool is certified beside the installation databases; a database whose head has ended leaves the census.
