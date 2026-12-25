@@ -4,6 +4,62 @@
 //! only while both have the same. prost makes the shipped messages from `outcome.proto`. The numbers of the words are those
 //! of that file. No proof rests on which number a word has, only on that no two words of one kind have the same.
 
+use vstd::prelude::*;
+
+verus! {
+
+/// The bytes of a key. The shipped type shares them between its readers.
+pub struct Bytes(Vec<u8>);
+
+impl View for Bytes {
+    type V = Seq<u8>;
+
+    closed spec fn view(&self) -> Seq<u8> { self.0@ }
+}
+
+impl Bytes {
+    pub fn from(held: Vec<u8>) -> (out: Self) ensures out@ == held@ { Bytes(held) }
+
+    pub fn to_vec(&self) -> (out: Vec<u8>)
+        ensures out@ == self@,
+    {
+        let mut out: Vec<u8> = Vec::with_capacity(self.0.len());
+        out.extend_from_slice(self.0.as_slice());
+        assert(out@ =~= self@);
+        out
+    }
+}
+
+/// An id, which is its 16 bytes.
+#[derive(Clone, Copy)]
+pub struct Uuid(pub [u8; 16]);
+
+impl Uuid {
+    pub open spec fn text(self) -> Seq<u8> { self.0@ }
+
+    pub fn as_bytes(&self) -> (out: &[u8; 16]) ensures out@ == self.text() { &self.0 }
+
+    pub fn from_bytes(bytes: [u8; 16]) -> (out: Self) ensures out.text() == bytes@ { Uuid(bytes) }
+}
+
+}
+
+pub mod row_deadline {
+    use super::Uuid;
+
+    #[derive(Clone, Copy)]
+    pub struct Armed { pub at_micros: i64, pub event_id: Uuid }
+    #[derive(Clone, Copy)]
+    pub enum Edit<Offset> {
+        Set { at_micros: i64 },
+        Move { event_id: Uuid, at_micros: i64 },
+        Cancel { event_id: Uuid },
+        SetAtCommit { plus_micros: Offset },
+        MoveAtCommit { event_id: Uuid, plus_micros: Offset },
+        SetMinimum { at_micros: i64, plus_micros: Offset },
+    }
+}
+
 pub mod filter {
     use super::model::ValidTime;
 
@@ -26,6 +82,7 @@ pub mod model {
 
 pub mod submit {
     use crate::timestamp::Timestamp;
+    use super::{Bytes, id::TableRef, row_deadline::{Armed, Edit}};
 
     #[derive(Clone, Copy)]
     pub enum Instant { At(i64), CommitTime { plus_micros: i64 } }
@@ -35,6 +92,17 @@ pub mod submit {
     pub enum DeadlineMinimumArm { Absolute, CommitRelative }
     #[derive(Clone, Copy)]
     pub struct VersionAt { pub system_from: Timestamp, pub version: u64, pub ordinal: u64 }
+    pub struct Key { pub table: TableRef, pub bytes: Bytes }
+    pub struct RowDeadlineAddress { pub key: Key, pub role: String }
+    pub struct RowDeadlineEdit { pub address: RowDeadlineAddress, pub edit: Edit<i64> }
+    pub struct RowDeadlineEdited {
+        pub mutation_ordinal: u32,
+        pub address: RowDeadlineAddress,
+        pub armed: Option<Armed>,
+        pub minimum_arm: Option<DeadlineMinimumArm>,
+    }
+    pub struct RowDeadlineCancelled { pub mutation_ordinal: u32, pub address: RowDeadlineAddress, pub armed: Armed }
+    pub struct CancelledDeadline { pub address: RowDeadlineAddress, pub armed: Armed }
 }
 
 pub mod changes {
@@ -95,6 +163,36 @@ pub mod proto {
         #[derive(Clone, Copy)]
         #[repr(i32)]
         pub enum MinimumArm { Unspecified = 0, Absolute = 1, CommitRelative = 2 }
+    }
+    pub struct RowDeadlineAddress { pub table: Option<TableRef>, pub key: Option<Vec<u8>>, pub role: Option<String> }
+    pub struct ArmedDeadline { pub at_micros: Option<i64>, pub event_id: Option<Vec<u8>> }
+    pub struct RowDeadlineEdited {
+        pub mutation_ordinal: Option<u32>,
+        pub address: Option<RowDeadlineAddress>,
+        pub armed: Option<ArmedDeadline>,
+        pub minimum_arm: Option<i32>,
+    }
+    pub struct RowDeadlineCancelled {
+        pub mutation_ordinal: Option<u32>,
+        pub address: Option<RowDeadlineAddress>,
+        pub armed: Option<ArmedDeadline>,
+    }
+    pub struct CancelledDeadline { pub address: Option<RowDeadlineAddress>, pub armed: Option<ArmedDeadline> }
+    pub struct RowDeadlineEdit { pub address: Option<RowDeadlineAddress>, pub edit: Option<DeadlineEdit> }
+    pub struct DeadlineEdit { pub kind: Option<deadline_edit::Kind> }
+    pub mod deadline_edit {
+        pub struct Move { pub event_id: Option<Vec<u8>>, pub at_micros: Option<i64> }
+        pub struct MoveAtCommit { pub event_id: Option<Vec<u8>>, pub commit_time_plus_micros: Option<i64> }
+        #[derive(Clone, Copy)]
+        pub struct SetMinimum { pub at_micros: Option<i64>, pub commit_time_plus_micros: Option<i64> }
+        pub enum Kind {
+            SetAtMicros(i64),
+            Move(Move),
+            Cancel(Vec<u8>),
+            SetAtCommitTimePlusMicros(i64),
+            MoveAtCommit(MoveAtCommit),
+            SetMinimum(SetMinimum),
+        }
     }
     pub mod reaction_edit {
         pub mod lost_history {

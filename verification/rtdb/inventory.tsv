@@ -14555,3 +14555,5 @@ verification/verus/slice_instant/area.json	-	verus	keep	r-w4-query	Slices of val
 verification/verus/slice_instant/area.json	slice_instant	verus	keep	r-w4-query	Slices of valid time hold an instant exactly where one of them does (slice_instant)	design	active
 verification/verus/slice_instant/proof.rs	-	verus	keep	r-w4-query	Slices of valid time hold an instant exactly where one of them does (slice_instant)	design	active
 verification/verus/slice_instant/proof.rs	slice_instant	verus	keep	r-w4-query	Slices of valid time hold an instant exactly where one of them does (slice_instant)	design	active
+rust/crates/tx/src/family/stored_deadlines.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/value/src/record_field.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active

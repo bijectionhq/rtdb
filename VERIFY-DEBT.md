@@ -10151,3 +10151,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the new areas `name_create` (5 functions, 5 controls), `fence_marks` (6 functions, 6 controls) and `record_life` (13 functions, 14 controls), the build and the tests of `rtdb-cell-records`, and the shells `birth-audience`, `route-journal` and `tenure-fences` with 5 rules and their planted errors pointed at the new text.
   Read, not proved: `next_create_name` reads which database ended before it asks the step, and `bind_act` judges a bound name by its own table.
 - **The law on closed swaps speaks of one closing (`swap_or_mark`, 2026-12-25).** Owes the area `swap_or_mark` with the two controls that expect another law now.
+- **A stored deadline is read as it was written (tx, 2026-12-25, by reading).** `family/stored_deadlines.rs` has one table for the writer and the reader of each message.
+  Owes the area `stored_words` again (21 more functions, 21 more controls) and the tests of `rtdb-tx`, first `a_deadline_comes_back_and_a_refused_one_says_what_it_lacks`.

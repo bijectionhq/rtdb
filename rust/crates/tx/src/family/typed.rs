@@ -7,13 +7,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bytes::Bytes;
 use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, known, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, table_of, table_ref, unboxed};
+use super::{array, each_once, invalid, known, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
 use super::column_types::{column_type, column_type_said};
+pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
+use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
 pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
@@ -21,7 +22,7 @@ pub(crate) use super::words::{branch, window as history_window};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
-use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
@@ -607,71 +608,7 @@ pub(crate) fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
     })
 }
 
-pub(crate) fn row_deadline_address(address: &RowDeadlineAddress) -> proto::RowDeadlineAddress {
-    proto::RowDeadlineAddress {
-        table: Some(table_ref(&address.key.table)),
-        key: Some(address.key.bytes.to_vec()),
-        role: Some(address.role.clone()),
-    }
-}
-
-pub(crate) fn row_deadline_address_of(address: Option<proto::RowDeadlineAddress>) -> Result<RowDeadlineAddress> {
-    let address = required(address, "a row deadline's address")?;
-    Ok(RowDeadlineAddress {
-        key: Key { table: table_of(address.table)?, bytes: Bytes::from(required(address.key, "a row deadline's row key")?) },
-        role: required(address.role, "a row deadline's role")?,
-    })
-}
-
-fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
-    use proto::deadline_edit::{Kind, Move, MoveAtCommit, SetMinimum};
-    use rtdb_history::row_deadline::Edit;
-    proto::RowDeadlineEdit {
-        address: Some(row_deadline_address(&edit.address)),
-        edit: Some(proto::DeadlineEdit {
-            kind: Some(match &edit.edit {
-                Edit::Set { at_micros } => Kind::SetAtMicros(*at_micros),
-                Edit::Move { event_id, at_micros } => Kind::Move(Move {
-                    event_id: Some(event_id.as_bytes().to_vec()), at_micros: Some(*at_micros),
-                }),
-                Edit::Cancel { event_id } => Kind::Cancel(event_id.as_bytes().to_vec()),
-                Edit::SetAtCommit { plus_micros } => Kind::SetAtCommitTimePlusMicros(*plus_micros),
-                Edit::MoveAtCommit { event_id, plus_micros } => Kind::MoveAtCommit(MoveAtCommit {
-                    event_id: Some(event_id.as_bytes().to_vec()), commit_time_plus_micros: Some(*plus_micros),
-                }),
-                Edit::SetMinimum { at_micros, plus_micros } => Kind::SetMinimum(SetMinimum {
-                    at_micros: Some(*at_micros), commit_time_plus_micros: Some(*plus_micros),
-                }),
-            }),
-        }),
-    }
-}
-
-fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit> {
-    use proto::deadline_edit::Kind;
-    use rtdb_history::row_deadline::Edit;
-    let event = |id| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(id, "deadline event id")?));
-    Ok(RowDeadlineEdit {
-        address: row_deadline_address_of(edit.address)?,
-        edit: match required(required(edit.edit, "a row deadline's edit")?.kind, "a deadline edit's kind")? {
-            Kind::SetAtMicros(at_micros) => Edit::Set { at_micros },
-            Kind::Move(moved) => Edit::Move {
-                event_id: event(required(moved.event_id, "a moved deadline's event")?)?,
-                at_micros: required(moved.at_micros, "a moved deadline's instant")?,
-            },
-            Kind::Cancel(id) => Edit::Cancel { event_id: event(id)? },
-            Kind::SetAtCommitTimePlusMicros(plus_micros) => Edit::SetAtCommit { plus_micros },
-            Kind::MoveAtCommit(moved) => Edit::MoveAtCommit {
-                event_id: event(required(moved.event_id, "a moved deadline's event")?)?,
-                plus_micros: required(moved.commit_time_plus_micros, "a moved deadline's commit-time offset")?,
-            },
-            Kind::SetMinimum(terms) => Edit::SetMinimum {
-                at_micros: required(terms.at_micros, "a minimum deadline's absolute instant")?,
-                plus_micros: required(terms.commit_time_plus_micros, "a minimum deadline's commit-time offset")?,
-            },
-        },
-    })
-}
+fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit> { row_deadline_edit_said(edit).map_err(invalid) }
 
 pub(super) fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedStageLease {
     proto::TypedStageLease { owner: Some(owner.to_vec()), expires_at_micros: Some(expires_at_micros) }
@@ -1358,78 +1295,18 @@ pub(crate) fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
     })
 }
 
-pub(crate) fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdited {
-    proto::RowDeadlineEdited {
-        mutation_ordinal: Some(edited.mutation_ordinal),
-        address: Some(row_deadline_address(&edited.address)),
-        armed: edited.armed.map(|armed| proto::ArmedDeadline {
-            at_micros: Some(armed.at_micros), event_id: Some(armed.event_id.as_bytes().to_vec()),
-        }),
-        minimum_arm: edited.minimum_arm.map(words::minimum_arm),
-    }
-}
-
-pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
-    let minimum_arm = edited.minimum_arm.map(|arm| {
-        known(words::minimum_arm_said(arm), "A minimum row deadline requires a recognized selected arm")
-    }).transpose()?;
-    if minimum_arm.is_some() && edited.armed.is_none() {
-        return Err(invalid("A minimum row deadline's selected arm requires an armed deadline"));
-    }
-    Ok(RowDeadlineEdited {
-        mutation_ordinal: required(edited.mutation_ordinal, "a row deadline's mutation ordinal")?,
-        address: row_deadline_address_of(edited.address)?,
-        armed: edited.armed.map(|armed| Ok::<_, rtdb_value::error::Anomaly>(rtdb_history::row_deadline::Armed {
-            at_micros: required(armed.at_micros, "an armed deadline's instant")?,
-            event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "an armed deadline's event id")?, "event id")?),
-        })).transpose()?,
-        minimum_arm,
-    })
-}
-
-pub(crate) fn row_deadline_cancelled(cancelled: &RowDeadlineCancelled) -> proto::RowDeadlineCancelled {
-    proto::RowDeadlineCancelled {
-        mutation_ordinal: Some(cancelled.mutation_ordinal),
-        address: Some(row_deadline_address(&cancelled.address)),
-        armed: Some(proto::ArmedDeadline {
-            at_micros: Some(cancelled.armed.at_micros), event_id: Some(cancelled.armed.event_id.as_bytes().to_vec()),
-        }),
-    }
-}
+pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> { row_deadline_said(edited).map_err(invalid) }
 
 pub(crate) fn row_deadline_cancelled_of(cancelled: proto::RowDeadlineCancelled) -> Result<RowDeadlineCancelled> {
-    let armed = required(cancelled.armed, "a cancelled deadline's schedule")?;
-    Ok(RowDeadlineCancelled {
-        mutation_ordinal: required(cancelled.mutation_ordinal, "a cancelled deadline's mutation ordinal")?,
-        address: row_deadline_address_of(cancelled.address)?,
-        armed: rtdb_history::row_deadline::Armed {
-            at_micros: required(armed.at_micros, "a cancelled deadline's instant")?,
-            event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "a cancelled deadline's event id")?, "event id")?),
-        },
-    })
-}
-
-pub(crate) fn cancelled_deadline(cancelled: &rtdb_typed::submit::CancelledDeadline) -> proto::CancelledDeadline {
-    proto::CancelledDeadline {
-        address: Some(row_deadline_address(&cancelled.address)),
-        armed: Some(proto::ArmedDeadline {
-            at_micros: Some(cancelled.armed.at_micros),
-            event_id: Some(cancelled.armed.event_id.as_bytes().to_vec()),
-        }),
-    }
+    row_deadline_cancelled_said(cancelled).map_err(invalid)
 }
 
 pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<rtdb_typed::submit::CancelledDeadline> {
-    let armed = required(cancelled.armed, "a cancelled deadline's schedule")?;
-    let at_micros = required(armed.at_micros, "a cancelled deadline's instant")?;
-    let event_id = uuid::Uuid::from_bytes(array(required(armed.event_id, "a cancelled deadline's event id")?, "event id")?);
-    if event_id.is_nil() || !rtdb_history::row_deadline::valid_time(at_micros) {
+    let armed = cancelled_schedule_said(cancelled.armed).map_err(invalid)?;
+    if armed.event_id.is_nil() || !rtdb_history::row_deadline::valid_time(armed.at_micros) {
         return Err(invalid("A cancelled deadline's schedule is invalid"));
     }
-    Ok(rtdb_typed::submit::CancelledDeadline {
-        address: row_deadline_address_of(cancelled.address)?,
-        armed: rtdb_history::row_deadline::Armed { at_micros, event_id },
-    })
+    Ok(rtdb_typed::submit::CancelledDeadline { address: address_said(cancelled.address).map_err(invalid)?, armed })
 }
 
 /// The columns of a row, each under its own name.
@@ -1680,7 +1557,8 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
 mod tests {
     use prost::Message;
     use rtdb_index::total::Overflow;
-    use rtdb_typed::{filter::KeysetSide, model::F32};
+    use bytes::Bytes;
+    use rtdb_typed::{filter::KeysetSide, model::F32, submit::{Key, RowDeadlineAddress}};
 
     use super::*;
 

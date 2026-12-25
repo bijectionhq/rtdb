@@ -1,5 +1,5 @@
 {
-  "summary": "The words of a stored submission or outcome that say which of a few things is meant: the column and the comparison of a predicate, the instant of a write, the window of a submission, the arm that was applied, what an add does over its bound and what a total does with a share that expired, why a change was lost, the class of a table's places and the unit of a time. Each word has one table of what it says. The reader answers by it, and what the writer writes says what it was given. A number that no word has says nothing, so the callers refuse it. The two names of a table and the version and ordinal of a commit keep their places.",
+  "summary": "The words of a stored submission or outcome that say which of a few things is meant: the column and the comparison of a predicate, the instant of a write, the window of a submission, the arm that was applied, what an add does over its bound and what a total does with a share that expired, why a change was lost, the class of a table's places and the unit of a time. Each word has one table of what it says. The reader answers by it, and what the writer writes says what it was given. A number that no word has says nothing, so the callers refuse it. The two names of a table and the version and ordinal of a commit keep their places. The deadline of a row stands in the same area, as it is asked for and as its outcome tells it: its address, the kind of its edit with the instant, the offset and the event, and the arm that a minimum selected. What is written is read back, and an outcome that names an arm without a deadline is refused.",
   "caller_sources": [
     "rust/crates/tx/src/family.rs",
     "rust/crates/tx/src/family/typed.rs"
@@ -38,7 +38,28 @@
     "proof::words::placement": "rust/crates/tx/src/family/words.rs",
     "proof::words::placement_said": "rust/crates/tx/src/family/words.rs",
     "proof::laws::a_comparison_comes_back": "verification/verus/stored_words/laws.rs",
-    "proof::laws::a_window_comes_back": "verification/verus/stored_words/laws.rs"
+    "proof::laws::a_window_comes_back": "verification/verus/stored_words/laws.rs",
+    "proof::stored_deadlines::row_deadline_address": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::event_bytes": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::armed": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::row_deadline_edit": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::row_deadline": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::row_deadline_cancelled": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::cancelled_deadline": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::address_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::event_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::armed_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::cancelled_schedule_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::edit_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::row_deadline_edit_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::row_deadline_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::stored_deadlines::row_deadline_cancelled_said": "rust/crates/tx/src/family/stored_deadlines.rs",
+    "proof::messages::Bytes::from": "verification/verus/stored_words/messages.rs",
+    "proof::messages::Bytes::to_vec": "verification/verus/stored_words/messages.rs",
+    "proof::messages::Uuid::as_bytes": "verification/verus/stored_words/messages.rs",
+    "proof::messages::Uuid::from_bytes": "verification/verus/stored_words/messages.rs",
+    "proof::laws::a_deadline_comes_back": "verification/verus/stored_words/laws.rs",
+    "proof::laws::an_edit_comes_back": "verification/verus/stored_words/laws.rs"
   },
   "controls": {
     "a_schema_is_stored_as_the_name": {
@@ -564,6 +585,363 @@
         {
           "file": "verification/verus/stored_words/laws.rs",
           "function": "a_window_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_role_is_lost": {
+      "defect": "The address of a deadline loses its role.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "role: Some(held.role.clone()),",
+          "replace": "role: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "row_deadline_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_is_empty": {
+      "defect": "The event of a deadline is written without its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "    out.extend_from_slice(event.as_bytes());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "event_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_schedule_loses_its_event": {
+      "defect": "A schedule is written without its event.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "proto::ArmedDeadline { at_micros: Some(held.at_micros), event_id: Some(event_bytes(&held.event_id)) }",
+          "replace": "proto::ArmedDeadline { at_micros: Some(held.at_micros), event_id: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "armed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_terms_of_a_minimum_change_places": {
+      "defect": "The offset of a minimum is written as its instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "at_micros: Some(*at_micros), commit_time_plus_micros: Some(*plus_micros),\n        }),\n    };",
+          "replace": "at_micros: Some(*plus_micros), commit_time_plus_micros: Some(*at_micros),\n        }),\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "row_deadline_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_outcome_loses_its_schedule": {
+      "defect": "An outcome is written as if no deadline were armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "armed: match edited.armed { Some(held) => Some(armed(held)), None => None },",
+          "replace": "armed: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "row_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cancelled_deadline_has_another_ordinal": {
+      "defect": "A cancelled deadline is told of the first mutation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "mutation_ordinal: Some(cancelled.mutation_ordinal),",
+          "replace": "mutation_ordinal: Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "row_deadline_cancelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_deadline_loses_its_schedule": {
+      "defect": "An ended deadline is written without its schedule.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "address: Some(row_deadline_address(&cancelled.address)), armed: Some(armed(cancelled.armed)),",
+          "replace": "address: Some(row_deadline_address(&cancelled.address)), armed: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "cancelled_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_names_of_a_table_change_places": {
+      "defect": "The schema of a table is read as its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "TableRef { schema, table: name }",
+          "replace": "TableRef { schema: name, table: schema }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "address_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_schedule_without_an_instant_is_due_at_once": {
+      "defect": "A schedule whose instant was lost is due at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "let at_micros = match message.at_micros { Some(at) => at, None => return Err(names.instant) };",
+          "replace": "let at_micros = match message.at_micros { Some(at) => at, None => 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "armed_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_known_schedule_is_refused": {
+      "defect": "The schedule of a cancelled deadline is refused although it stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "Some(message) => armed_said(message, CANCELLED), None",
+          "replace": "Some(_) => Err(NO_CANCELLED_SCHEDULE), None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "cancelled_schedule_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_offset_is_read_as_an_instant": {
+      "defect": "A deadline after the commit is read as one at an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "Kind::SetAtCommitTimePlusMicros(plus_micros) => Ok(Edit::SetAtCommit { plus_micros }),",
+          "replace": "Kind::SetAtCommitTimePlusMicros(plus_micros) => Ok(Edit::Set { at_micros: plus_micros }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "edit_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_edit_is_refused": {
+      "defect": "An edit that says something is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "Ok(edit) => Ok(RowDeadlineEdit { address, edit }), Err(lack) => Err(lack)",
+          "replace": "Ok(_) => Err(NO_EDIT), Err(lack) => Err(lack)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "row_deadline_edit_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arm_stands_without_a_deadline": {
+      "defect": "A selected arm is taken without the deadline that it armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "    if minimum_arm.is_some() && message.armed.is_none() { return Err(NO_SCHEDULE_FOR_ARM); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "row_deadline_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_ordinal_is_the_first": {
+      "defect": "A cancelled deadline whose ordinal was lost is told of the first mutation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "None => return Err(NO_CANCELLED_ORDINAL)",
+          "replace": "None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "row_deadline_cancelled_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_emptied": {
+      "defect": "A key is taken without its bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "find": "{ Bytes(held) }",
+          "replace": "{ Bytes(Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "function": "Bytes::from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_copied_empty": {
+      "defect": "A key is copied without its bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "find": "        out.extend_from_slice(self.0.as_slice());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "function": "Bytes::to_vec",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_id_shows_other_bytes": {
+      "defect": "An id shows bytes that are not its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "find": "{ &self.0 }",
+          "replace": "{ &[0; 16] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "function": "Uuid::as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_is_made_of_nothing": {
+      "defect": "An id is made without the bytes given.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "find": "{ Uuid(bytes) }",
+          "replace": "{ Uuid([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_words/messages.rs",
+          "function": "Uuid::from_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_that_was_read_is_given_up": {
+      "defect": "An outcome that was read is given up.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_words/laws.rs",
+          "find": "match row_deadline_said(row_deadline(edited)) {\n        Ok(read) => Some(read),",
+          "replace": "match row_deadline_said(row_deadline(edited)) {\n        Ok(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_words/laws.rs",
+          "function": "a_deadline_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edit_that_was_read_is_given_up": {
+      "defect": "An edit that was read is given up.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_words/laws.rs",
+          "find": "match row_deadline_edit_said(row_deadline_edit(asked)) {\n        Ok(read) => Some(read),",
+          "replace": "match row_deadline_edit_said(row_deadline_edit(asked)) {\n        Ok(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_words/laws.rs",
+          "function": "an_edit_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_that_stands_is_refused": {
+      "defect": "An event that 16 bytes name is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "find": "        Some(bytes) => Some(Uuid::from_bytes(bytes)),",
+          "replace": "        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_deadlines.rs",
+          "function": "event_said",
           "category": "postcondition not satisfied"
         }
       ]
