@@ -1,7 +1,8 @@
 {
-  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, that of a cell holds every latitude between its sides, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. A cover is sought as far as the test by distance accepts a position, since the test refuses that reach itself. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
+    "rust/crates/geometry/src/cells.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/lib.rs",
     "rust/crates/geometry/src/planar.rs",
@@ -34,6 +35,7 @@
     "proof::boxes::some_boxes_meet": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::boxes_meet": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::joined": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::around_sides": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::edge_box": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::wider": "rust/crates/geometry/src/boxes.rs",
     "proof::nodes::pushed_members": "rust/crates/geometry/src/spatial_tree/nodes.rs",
@@ -68,12 +70,16 @@
     "proof::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::reaches": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::sought_to": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_either": "rust/crates/geometry/src/predicates/places.rs",
     "proof::laws::a_way_and_the_way_back_go_round": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_pole_has_no_longitude": "verification/verus/box_tree/laws.rs",
     "proof::laws::nearer_is_inside_too": "verification/verus/box_tree/laws.rs",
+    "proof::laws::an_edge_in_a_cell_is_among_those_looked_at": "verification/verus/box_tree/laws.rs",
+    "proof::laws::an_accepted_boundary_is_sought": "verification/verus/box_tree/laws.rs",
+    "proof::laws::a_position_in_reach_of_a_circle_is_sought": "verification/verus/box_tree/laws.rs",
     "proof::laws::parts_have_no_order": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_common_point_is_in_boxes_that_meet": "verification/verus/box_tree/laws.rs",
     "proof::laws::meeting_is_symmetric": "verification/verus/box_tree/laws.rs",
@@ -714,6 +720,108 @@
           "file": "rust/crates/geometry/src/predicates/places.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_guess_is_sought_without_a_test": {
+      "defect": "The guess is taken as the reach though the test accepts that distance itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "if reaches(guess, slack, limit) { whole } else { guess }",
+          "replace": "if reaches(guess, slack, limit) { guess } else { whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "sought_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_is_sought_to_its_limit": {
+      "defect": "A cover ends at the limit, and what the slack adds is not sought.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let reach = sought_to(guess, guess_slack, limit, whole);",
+          "replace": "let reach = limit;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "an_accepted_boundary_is_sought",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_circle_is_sought_to_its_radius": {
+      "defect": "A cover ends at the radius, whatever the accuracy.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let reach = sought_to(guess, accuracy, radius, whole);",
+          "replace": "let reach = radius;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "a_position_in_reach_of_a_circle_is_sought",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cell_ends_below_its_sides": {
+      "defect": "The margin of a cell's box goes inwards at its northern side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "raised(all[3], spare)]",
+          "replace": "lowered(all[3], spare)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "around_sides",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_cell_is_a_line_at_its_western_side": {
+      "defect": "The box of a cell is a line at its western side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "    whole\n}",
+          "replace": "    [whole[0], whole[1], whole[0], whole[3]]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "around_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cell_is_its_first_side": {
+      "defect": "The box of a cell is that of its first side.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let cell = around_sides(sides, west, east, spare);",
+          "replace": "let cell = sides[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "an_edge_in_a_cell_is_among_those_looked_at",
+          "category": "assertion failed"
         }
       ]
     },

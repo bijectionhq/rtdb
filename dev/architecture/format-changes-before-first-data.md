@@ -38,7 +38,7 @@ A later change raised the fold encoder to 9. Some fields of these records could 
 | The erasure snapshot (`rtdb.fold.ErasureSnapshot`): `SettledEvent`, `SettledCorrection`, `HeldCopies` | each field has presence and is required | A settled event without its time was one from 1970, so the next compaction forgot it and the event could settle twice |
 | The fence floors (`rtdb.fold.FenceFloors`) and the fence edits (`rtdb.fold.FenceEdits`), with the enrollment tags | the epoch and the generation of an issuer, `enrolled`, `active_enrollment` and `ledger_stamp` have presence and are required | An issuer without its epoch was one from before the register was rebuilt, and an active enrollment became an inactive one |
 
-The changes below raised the fold encoder to 15, for the same reason. Encoder 16 came with spatial recipe v3, and encoder 17 when each publication came to say which erases its files were masked under.
+The changes below raised the fold encoder to 15, for the same reason. Encoder 16 came with spatial recipe v3, and encoder 17 when each publication came to say which erases its files were masked under. Encoder 18 came when the box of a spatial cell counted the rounding of its sides.
 
 | Record | What changed | What a lost field did before |
 |---|---|---|

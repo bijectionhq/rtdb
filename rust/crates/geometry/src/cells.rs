@@ -19,6 +19,7 @@ use crate::{
         self,
         Vector,
     },
+    boxes::around_sides,
     GeometryRefusal,
     GeometryWork,
     Pos,
@@ -63,6 +64,9 @@ const _: () = {
 /// Padding of every cell test in face coordinates s and t: 2^-40, against a
 /// direction's rounding in s of about 1e-15 and a leaf's width of 2^-27.
 const PAD: f64 = 1.0 / (1u64 << 40) as f64;
+/// What a cell's box has beyond the boxes of its sides, for the padding above
+/// and for a direction that rounds into the cell from beside it.
+const CELL_SPARE_DEGREES: f64 = 1e-9;
 /// Within this many radians of a padded cell's edge a direction counts as in
 /// the cell for distance bounds: the padding is narrower than this.
 const NEAR: f64 = 1e-9;
@@ -272,21 +276,17 @@ impl Cell {
         let size = 1.0 / (1u64 << level) as f64;
         let range = |k: u32| [f64::from(k) * size - PAD, f64::from(k + 1) * size + PAD];
         let corners = corners(id);
-        let positions = corners.map(arcs::position);
-        let boxes: Vec<[f64; 4]> = (0..4)
-            .map(|k| arcs::arc_bounds(positions[k], positions[(k + 1) % 4]))
-            .collect();
-        let south = boxes.iter().map(|b| b[1]).fold(f64::INFINITY, f64::min);
-        let north = boxes.iter().map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max);
-        let (west, east) = arcs::covering(boxes.iter().map(|b| (b[0], b[2])));
+        // The rule for the edges of shapes: a side's box counts the rounding
+        // of its arc, which for a short side is more than a fixed margin.
+        let sides = [0, 1, 2, 3].map(|k| arcs::arc_box(true, corners[k], corners[(k + 1) % 4]));
+        let (west, east) = arcs::covering(sides.iter().map(|b| (b[0], b[2])));
         let mut cell = Self {
             id,
             face,
             s: range(i),
             t: range(j),
             corners,
-            // Margins for the corners' rounding to positions.
-            bounds: [west - 1e-9, south - 1e-9, east + 1e-9, north + 1e-9],
+            bounds: around_sides(&sides, west, east, CELL_SPARE_DEGREES),
         };
         if cell.holds_direction([0.0, 0.0, 1.0]) {
             cell.bounds = [-180.0, cell.bounds[1], 180.0, 90.0];

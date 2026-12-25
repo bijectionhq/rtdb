@@ -504,3 +504,23 @@ fn one_merge_keeps_shape_ancestors_and_closed_descendants_in_their_class() {
     assert!(contains(span.start) && contains(span.end));
     assert!(!contains(key(8, cell.parent(0))));
 }
+
+/// A side of about 1e-5 radians has a plane that is known to a few 1e-9 degrees, and at a high latitude it rises above its ends.
+#[test]
+fn the_box_of_a_cell_holds_the_middle_of_each_side() -> Result<(), GeometryRefusal> {
+    for latitude in [45.0, 70.0, 80.0, 85.0, 89.0, -80.0] {
+        for step in 0..200 {
+            let leaf = leaf_of([f64::from(step) * 1.7 - 170.0, latitude + f64::from(step) * 1e-3]);
+            for level in 12..=20 {
+                let cell = Cell::new(leaf.parent(level), &mut GeometryWork::default())?;
+                let corners = cell.corners();
+                for k in 0..4 {
+                    let (a, b) = (corners[k], corners[(k + 1) % 4]);
+                    let middle = crate::arcs::position([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+                    assert!(cell.bounds()[1] <= middle[1] && middle[1] <= cell.bounds()[3], "{latitude} {step} {level} {k}");
+                }
+            }
+        }
+    }
+    Ok(())
+}

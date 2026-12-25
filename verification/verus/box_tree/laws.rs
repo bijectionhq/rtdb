@@ -1,8 +1,8 @@
-use crate::boxes::{Bounds, HALF_TURN, POLE, a_turn_on, all_round, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
-use crate::float::{in_order, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
+use crate::boxes::{Bounds, HALF_TURN, POLE, a_turn_on, all_round, around_sides, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
+use crate::float::{in_order, less, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
 use crate::nodes::{Arranges, Visits, VisitsPairs, leads, pair_passed_over, pair_seen, packed, passed_over};
 use crate::float::order_kept;
-use crate::places::{Classification, as_written, box_has, in_circle, in_either, spans};
+use crate::places::{Classification, as_written, box_has, in_circle, in_either, reaches, sought_to, spans};
 use vstd::prelude::*;
 
 verus! {
@@ -239,6 +239,76 @@ fn nearer_is_inside_too(near: f64, far: f64, accuracy: f64, radius: f64)
         }
     }
     assert(other is Inside ==> one is Inside);
+}
+
+/// An edge that has a position of a cell is among those whose boxes meet the cell's. PREMISES: the box of an arc, be it an edge
+/// or a side of the cell, holds the arc, the longitudes hold the cell's, and a cell has no position north or south of all its
+/// sides. The boxes of edges and sides come from one function, `arcs::arc_box`.
+fn an_edge_in_a_cell_is_among_those_looked_at(
+    sides: &[Bounds; 4], west: f64, east: f64, spare: f64, edge: Bounds, x: Ghost<f64>, y: Ghost<f64>, j: Ghost<int>, k: Ghost<int>,
+)
+    requires
+        margin(spare), within(edge, x@, y@), west.ieee_le(x@), x@.ieee_le(east),
+        0 <= j@ < 4, 0 <= k@ < 4, sides@[j@]@[1].ieee_le(y@), y@.ieee_le(sides@[k@]@[3]),
+{
+    let cell = around_sides(sides, west, east, spare);
+    let looked_at = boxes_meet(&cell, &edge);
+    proof {
+        assert(within(cell, x@, y@));
+        a_common_point_is_in_boxes_that_meet(cell, edge, x@, y@);
+    }
+    assert(looked_at);
+}
+
+/// What the test of a boundary accepts lies as far as its cover is sought. PREMISE of the caller: a greater distance less its
+/// slack is no smaller, since the slack grows by a ten millionth of what the distance does.
+fn an_accepted_boundary_is_sought(guess: f64, guess_slack: f64, distance: f64, slack: f64, limit: f64, whole: f64)
+    requires
+        number(guess), number(distance), distance.ieee_le(whole),
+        guess.ieee_le(distance) ==> forall|p: f64, q: f64| #[trigger] less(guess, guess_slack, p) && #[trigger] less(distance, slack, q) ==> p.ieee_le(q),
+{
+    let reach = sought_to(guess, guess_slack, limit, whole);
+    let near = reaches(distance, slack, limit);
+    proof {
+        if near && reach != whole {
+            one_is_at_most(guess, distance);
+            if guess.ieee_le(distance) {
+                let p = choose|o: f64| #[trigger] less(guess, guess_slack, o) && !o.ieee_le(limit);
+                let q = choose|o: f64| #[trigger] less(distance, slack, o) && o.ieee_le(limit);
+                in_order(p, q, limit);
+            }
+        }
+    }
+    assert(near ==> distance.ieee_le(reach));
+}
+
+/// A position that isn't told as outside a circle lies as far as its cover is sought.
+fn a_position_in_reach_of_a_circle_is_sought(guess: f64, distance: f64, accuracy: f64, radius: f64, whole: f64)
+    requires rounds_in_order(), margin(accuracy), number(guess), number(distance), distance.ieee_le(whole),
+{
+    let reach = sought_to(guess, accuracy, radius, whole);
+    let told = in_circle(distance, accuracy, radius);
+    proof {
+        if reach != whole {
+            one_is_at_most(guess, distance);
+            if guess.ieee_le(distance) {
+                margins_round_to_their_side();
+                assert(order_kept(guess, distance, accuracy));
+                let p = choose|o: f64| #[trigger] less(guess, accuracy, o) && !o.ieee_le(radius);
+                assert forall|o: f64| #[trigger] less(distance, accuracy, o) implies !o.ieee_le(radius) by {
+                    if o.ieee_le(radius) { in_order(p, o, radius); }
+                }
+                assert forall|o: f64| #[trigger] crate::float::more(distance, accuracy, o) implies !o.ieee_le(radius) by {
+                    if o.ieee_le(radius) {
+                        in_order(distance, o, radius);
+                        in_order(guess, distance, radius);
+                        in_order(p, guess, radius);
+                    }
+                }
+            }
+        }
+    }
+    assert(told is Outside || distance.ieee_le(reach));
 }
 
 /// The order in which the parts of a union are asked changes nothing.

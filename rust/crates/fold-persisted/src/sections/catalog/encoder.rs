@@ -43,7 +43,9 @@ use vstd::prelude::*;
 /// count has no bound, and that a group is named by its whole value.
 /// Encoder 15 filed stored shapes by spatial cell recipe v2. An area could lack a cell that it holds, and a read missed it there.
 /// Encoder 16 wrote a publication without the erases that its files were masked under.
-pub const FOLD_ENCODER: u64 = 17;
+/// Encoder 17 filed stored shapes by recipe v3 with boxes of cells that could end below the highest point of a short side. A
+/// shape that touched only that sliver was left out of the cell.
+pub const FOLD_ENCODER: u64 = 18;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

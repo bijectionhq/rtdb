@@ -294,6 +294,9 @@ pub fn point_distance(a: Pos, b: Pos) -> f64 {
     }
     crate::geodesy::inverse(a[1], a[0], b[1], b[0]).s12
 }
+/// PREMISE of every answer by a distance, stated here alone: a computed distance
+/// is off by no more than [`distance_slack`] of itself. It rests on libm and on
+/// the series of the geodesic, and is tested, not proved.
 const SLACK_METRES: f64 = 1e-3;
 const SLACK_RATIO: f64 = 1e-7;
 
@@ -308,10 +311,12 @@ fn within_slack(distance: f64, limit: f64) -> bool {
     places::reaches(distance, distance_slack(distance), limit)
 }
 
-/// The farthest distance [`within_slack`] accepts for `limit`:
-/// `d - (a + r * d) <= limit` exactly when `d <= (limit + a) / (1 - r)`.
+/// A distance that no boundary has which [`within_slack`] accepts for `limit`:
+/// `d - (a + r * d) <= limit` exactly when `d <= (limit + a) / (1 - r)`, and
+/// that is rounded, so it gets a millimetre more and is put to the test itself.
 pub fn distance_reach(limit: f64) -> f64 {
-    (limit + SLACK_METRES) / (1.0 - SLACK_RATIO)
+    let guess = (limit + SLACK_METRES) / (1.0 - SLACK_RATIO) + SLACK_METRES;
+    places::sought_to(guess, distance_slack(guess), limit, MAX_POINT_DISTANCE_METRES)
 }
 
 /// An indexable predicate as a candidate cover sees it. A cover keeps every
@@ -354,8 +359,12 @@ impl CoverPredicate {
             Self::ClassifyInside => 0.0,
             Self::ClassifyInsideCircle { radius_m } => radius_m,
             // `classify_circle` is "outside" once the centre distance exceeds
-            // radius plus accuracy.
-            Self::ClassifyCircle { radius_m } => radius_m + accuracy_m,
+            // radius plus accuracy. The sum is rounded, so it gets the slack
+            // and is put to the test itself.
+            Self::ClassifyCircle { radius_m } => {
+                let sum = radius_m + accuracy_m;
+                places::sought_to(sum + distance_slack(sum), accuracy_m, radius_m, MAX_POINT_DISTANCE_METRES)
+            },
             // `distance` is attained by points of both operands, so it never
             // reports under their separation; the slack absorbs rounding.
             Self::Within { distance_m } => distance_m + distance_slack(distance_m),

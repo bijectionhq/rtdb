@@ -124,6 +124,7 @@ pub(crate) fn box_has(area: Bounds, x: f64, y: f64) -> bool {
     ensures
         number(distance) && margin(slack) && distance.ieee_le(limit) ==> out,
         out ==> exists|o: f64| #[trigger] less(distance, slack, o) && o.ieee_le(limit),
+        !out ==> exists|o: f64| #[trigger] less(distance, slack, o) && !o.ieee_le(limit),
 ))]
 pub(crate) fn reaches(distance: f64, slack: f64, limit: f64) -> bool {
     let nearest = lowered(distance, slack);
@@ -132,6 +133,15 @@ pub(crate) fn reaches(distance: f64, slack: f64, limit: f64) -> bool {
         if number(distance) && margin(slack) && distance.ieee_le(limit) { in_order(nearest, distance, limit); }
     }
     at_most(nearest, limit)
+}
+
+/// How far to seek what [`reaches`] accepts within `limit`: as far as `guess` where the test refuses that distance itself, and
+/// `whole`, the farthest that there is, where it doesn't.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == whole || out == guess && exists|o: f64| #[trigger] less(guess, slack, o) && !o.ieee_le(limit),
+))]
+pub(crate) fn sought_to(guess: f64, slack: f64, limit: f64, whole: f64) -> f64 {
+    if reaches(guess, slack, limit) { whole } else { guess }
 }
 
 /// The classification of a position by whether the region's boundary is within its accuracy, and whether the position itself

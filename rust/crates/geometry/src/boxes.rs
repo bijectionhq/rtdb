@@ -238,6 +238,47 @@ pub(crate) fn joined(a: &Bounds, b: &Bounds) -> Bounds {
     [least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]
 }
 
+/// The box of a cell from the boxes of its four sides and from the longitudes that hold all of them, with a margin. No point of
+/// a cell is north or south of all its sides, but for a pole that lies in it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires margin(spare),
+    ensures
+        forall|j: int, k: int, y: f64| 0 <= j < 4 && 0 <= k < 4 && #[trigger] sides@[j]@[1].ieee_le(y) && #[trigger] y.ieee_le(sides@[k]@[3])
+            ==> out@[1].ieee_le(y) && y.ieee_le(out@[3]),
+        forall|x: f64| west.ieee_le(x) && #[trigger] x.ieee_le(east) ==> out@[0].ieee_le(x) && x.ieee_le(out@[2]),
+))]
+pub(crate) fn around_sides(sides: &[Bounds; 4], west: f64, east: f64, spare: f64) -> Bounds {
+    let (one, other) = (joined(&sides[0], &sides[1]), joined(&sides[2], &sides[3]));
+    let all = joined(&one, &other);
+    let whole = [lowered(west, spare), lowered(all[1], spare), raised(east, spare), raised(all[3], spare)];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        around_through(all, one, sides@[0]);
+        around_through(all, one, sides@[1]);
+        around_through(all, other, sides@[2]);
+        around_through(all, other, sides@[3]);
+        assert forall|j: int, k: int, y: f64| 0 <= j < 4 && 0 <= k < 4 && #[trigger] sides@[j]@[1].ieee_le(y) && #[trigger] y.ieee_le(sides@[k]@[3])
+            implies whole@[1].ieee_le(y) && y.ieee_le(whole@[3]) by {
+            assert(around(all, sides@[j]) && around(all, sides@[k]));
+            ordered_are_numbers(sides@[j]@[1], y);
+            ordered_are_numbers(y, sides@[k]@[3]);
+            in_order(all@[1], sides@[j]@[1], y);
+            in_order(y, sides@[k]@[3], all@[3]);
+            ordered_are_numbers(all@[1], y);
+            ordered_are_numbers(y, all@[3]);
+            in_order(whole@[1], all@[1], y);
+            in_order(y, all@[3], whole@[3]);
+        }
+        assert forall|x: f64| west.ieee_le(x) && #[trigger] x.ieee_le(east) implies whole@[0].ieee_le(x) && x.ieee_le(whole@[2]) by {
+            ordered_are_numbers(west, x);
+            ordered_are_numbers(x, east);
+            in_order(whole@[0], west, x);
+            in_order(x, east, whole@[2]);
+        }
+    }
+    whole
+}
+
 /// The box of the straight edge between two points, with a margin on each side.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
