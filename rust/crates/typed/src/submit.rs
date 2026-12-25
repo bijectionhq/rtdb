@@ -35,7 +35,7 @@ mod stored;
 mod window;
 
 use disclosure::{RestsOn, tells_of_rows};
-use guard_order::{Part, part_of};
+use guard_order::{Part as GuardPart, part_of};
 use label_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
 pub use branch::Branch;
@@ -779,13 +779,14 @@ impl ScopedUnique {
             return None;
         }
         let by_id = |earlier: &ScopedHolder, later: &ScopedHolder| earlier.id < later.id;
+        let by_final_id = |earlier: &ScopedFinalHolder, later: &ScopedFinalHolder| earlier.id < later.id;
         let mut prefixes = Vec::with_capacity(tuples.len());
         for tuple in &tuples {
             prefixes.push(crate::seek::ordered_tuple_key(&scope, &tuple.values)?);
             if tuple.values.is_empty()
                 || !page::ascends(&tuple.holders, &by_id)
                 || tuple.holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES || holder.position == 0)
-                || !page::ascends(&tuple.final_holders, &by_id)
+                || !page::ascends(&tuple.final_holders, &by_final_id)
                 || tuple.final_holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES)
             {
                 return None;
@@ -1213,7 +1214,7 @@ impl Submit {
     }
 
     pub(crate) fn observation_offset(&self, branch: Branch) -> usize {
-        let part = match branch { Branch::Primary => Part::Primary, Branch::Alternative => Part::Alternative };
+        let part = match branch { Branch::Primary => GuardPart::Primary, Branch::Alternative => GuardPart::Alternative };
         let (selection, primary) = self.guard_counts();
         guard_order::start(part, selection, primary)
     }
@@ -1227,9 +1228,9 @@ impl Submit {
     pub fn conflict_guards(&self, index: usize) -> impl Iterator<Item = &Guard> {
         let (selection, primary) = self.guard_counts();
         let branch = match part_of(index, selection, primary) {
-            Part::Selection => None,
-            Part::Primary => Some(Branch::Primary),
-            Part::Alternative => Some(Branch::Alternative),
+            GuardPart::Selection => None,
+            GuardPart::Primary => Some(Branch::Primary),
+            GuardPart::Alternative => Some(Branch::Alternative),
         };
         let condition = branch.is_some().then_some(self.conditional_guards()).into_iter().flatten();
         self.guards.iter().chain(condition).chain(branch.into_iter().flat_map(move |branch| self.arm_observations(branch)))

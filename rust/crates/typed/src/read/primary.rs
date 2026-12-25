@@ -28,7 +28,7 @@ use crate::{
 #[cfg(test)]
 use super::page_room::most_edits;
 use super::{
-    AccessPath, AdapterRow, QueryWork, SectionSource,
+    AccessPath, AdapterRow, Admission, QueryWork, SectionSource,
     after_window::{AfterWindow, after_window},
     page_bytes::PageBytes,
     page_room::{WalkCount, history_cost},
