@@ -6,7 +6,7 @@
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
 use acknowledge_step::{Event, Reach, may_acknowledge};
-use answer_step::{Progress, completes, handoff_fits, pin_fits, progress, restore_meets, rose};
+use answer_step::{Met, Next, Progress, handoff_fits, pin_fits, proceed, progress, restore_meets, rose};
 use submitted::{Ordered, submit_reply};
 use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
@@ -439,12 +439,13 @@ pub fn change_feed<P: ChangeFeedPort>(
         }
         let mut collection_update = port.retained_floor_advanced(retained.as_ref().map_or(0, |floor| floor.collected_before));
         let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).map_or(0, |cut| cut.position);
-        // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
-        let mut owed = false;
+        // A read is owed after a registration or an advance, until one moves the position no further.
+        let mut turn = Next::Wait;
         let mut witness_position = position;
         let mut pending_invalidations = PendingInvalidations::default();
         loop {
             let reading = !interests.is_empty();
+            let owed = matches!(turn, Next::ReadOn);
             let lapse = interests.next_lapse();
             let witnessed = interests.has_witnesses().then_some(witness_position);
             let witness_wake = interests.next_witness_wake();
@@ -475,7 +476,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let report = ReadReport::default();
                         match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, &open, &report).await {
                             Ok((lapses_at, lane_cursor)) => {
-                                owed = true;
+                                turn = proceed(turn, Met::Registered);
                                 yield FeedFrame::Control(reply(Reply::Registered(proto::InterestRegistered {
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
                                     after_event: after_event.clone(), lane_cursor,
@@ -556,7 +557,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         yield FeedFrame::Control(reply(Reply::AuthorityEnded(proto::AuthorityEnded { handle, refusal: Some(refusal) })));
                     }
                 }
-                Step::Advanced(Ok(())) => owed = true,
+                Step::Advanced(Ok(())) => turn = proceed(turn, Met::WriterAdvanced),
                 Step::FloorRaised(Ok(raised)) => {
                     floor_seen = raised;
                     match port.floors().await {
@@ -583,10 +584,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                     let seen = retained.as_ref().map_or(0, |floor| floor.collected_before);
                     collection_update = port.retained_floor_advanced(seen.max(next.collected_before));
                     if next.collected_before > seen {
-                        if interests.has_witnesses() {
-                            interests.require_witness_judgment();
-                            owed = true;
-                        }
+                        let judges = interests.has_witnesses();
+                        if judges { interests.require_witness_judgment(); }
+                        turn = proceed(turn, Met::FloorRose { judges });
                         retained = Some(next.clone());
                         let delivered = port.retained_floor_for(&mut next, &interests, None).await;
                         if let Some((ids, release)) = delivered {
@@ -602,7 +602,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 }
                 Step::Read => match port.page(read).await {
                     Ok(FeedPage::AuthorityLapsed(lapsed)) => {
-                        owed = true;
+                        turn = proceed(turn, Met::InterestsEnded);
                         for (handle, reason) in lapsed {
                             let refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
                             let ended_ids = interests.end_authority(handle);
@@ -615,7 +615,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     }
                     // The page is not delivered: the lapsed interests end, and the page is read again without them.
                     Ok(FeedPage::Lapsed(lapsed)) => {
-                        owed = true;
+                        turn = proceed(turn, Met::InterestsEnded);
                         let mut live = 0;
                         for (id, refusal) in lapsed {
                             if interests.unregister(id) {
@@ -628,9 +628,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             Err(internal_status("the change feed's port lapsed no live interest", RefusalEffect::NotApplied))?;
                         }
                     }
-                    Ok(FeedPage::Waiting) => {
-                        owed = false;
-                    }
+                    Ok(FeedPage::Waiting) => turn = proceed(turn, Met::Nothing),
                     Ok(FeedPage::Read(answer, advances, release)) => {
                         let (response, closure) = answer.split();
                         let page = match response {
@@ -654,7 +652,6 @@ pub fn change_feed<P: ChangeFeedPort>(
                             Err(internal_status("a change page ends before its cursor", RefusalEffect::NotApplied))?;
                         }
                         let progressed = matches!(progress, Progress::Advances);
-                        owed = progressed && page.through_event.is_some();
                         // The page and the invalidations it drains enter the stream together, under its release.
                         let mut released = Vec::new();
                         if progressed {
@@ -686,7 +683,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 pending_invalidations.insert(observed, invalidated);
                             }
                         }
-                        owed |= progressed && pending_invalidations.through().is_some();
+                        turn = proceed(turn, Met::Page {
+                            progress, end: open.through, through, whole_commit: after_event.is_none(),
+                            draining: pending_invalidations.through().is_some(),
+                        });
                         for (id, invalidated) in delivered {
                             if interests.unregister(id) {
                                 released.push(reply(Reply::WitnessInvalidated(invalidated)));
@@ -696,7 +696,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             yield FeedFrame::Released(closure.over(released), release);
                         }
                         // A bounded feed ends at its complete page at the limit, after the invalidations drained there.
-                        if completes(progress, open.through, through, after_event.is_none()) {
+                        if matches!(turn, Next::End) {
                             break;
                         }
                     }

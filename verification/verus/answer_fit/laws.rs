@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
 use crate::acknowledge_step::{covered, Reach};
-use crate::answer_step::{completes, handoff_fits, progress, raise_fits, restore_meets, rose, Raise};
+use crate::answer_step::{completes, handoff_fits, proceed, progress, raise_fits, restore_meets, rose, Met, Next, Raise};
 
 verus! {
 
@@ -49,6 +49,26 @@ pub(crate) fn a_new_writer_raises_nothing(floor: u64) {
     let new = rose(None, floor);
     let same = rose(Some(floor), floor);
     assert(!new && !same);
+}
+
+/// A read that was owed is made, whatever a floor does before it. Only its own answer lets the feed wait.
+pub(crate) fn an_owed_read_is_made(held: Next, judges: bool)
+    requires !(held is End),
+{
+    let owed = proceed(held, Met::WriterAdvanced);
+    let after_a_floor = proceed(owed, Met::FloorRose { judges });
+    assert(after_a_floor is ReadOn);
+    let answered = proceed(after_a_floor, Met::Nothing);
+    assert(answered is Wait);
+}
+
+/// A page that ends within a commit is followed by the rest of it, also at the end of the feed.
+pub(crate) fn a_commit_is_told_to_its_end(held: Next, after: u64, through: u64, end: Option<u64>, draining: bool)
+    requires !(held is End), after < through,
+{
+    let moved = progress(after, through, Reach::Part, false);
+    let next = proceed(held, Met::Page { progress: moved, end, through, whole_commit: false, draining });
+    assert(next is ReadOn);
 }
 
 }

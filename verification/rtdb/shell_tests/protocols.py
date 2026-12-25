@@ -2473,8 +2473,8 @@ class ProtocolsShellTests(ShellCase):
             ("SR1 cap the read at through", "request.open.through",
              ("cap", "cap.into_iter().chain(request.open.through).max()")),
             ("SR1 validate the limit and its precise evidence", "end: open.through,", ("end: None,",)),
-            ("SR1 close after delivering the completed cut", "completes(progress, open.through, through, after_event.is_none())",
-             ("completes(progress, open.through, through, true)",)),
+            ("SR1 close after delivering the completed cut", "progress, end: open.through, through, whole_commit: after_event.is_none(),",
+             ("progress, end: open.through, through, whole_commit: true,",)),
         ):
             self.check_rejected_replacements("sub-reader-common-to", law, original, mutants)
 

@@ -826,7 +826,7 @@ The table says what is registered. A run record says what passed.
 | [`anomaly_kind`](../verus/anomaly_kind/area.json) | 7 | 8 | `rust/crates/value/src/error/kind.rs` |
 | [`answer_delivery`](../verus/answer_delivery/area.json) | 9 | 4 | `rust/crates/database/src/serving/delivery_step.rs`, `rust/crates/session/src/admission/authority.rs` |
 | [`answer_evidence`](../verus/answer_evidence/area.json) | 4 | 11 | `rust/crates/adapter-api/src/evidence/cut/judge.rs` |
-| [`answer_fit`](../verus/answer_fit/area.json) | 13 | 9 | `rust/crates/adapter-server/src/verbs/answer_step.rs` |
+| [`answer_fit`](../verus/answer_fit/area.json) | 16 | 13 | `rust/crates/adapter-server/src/verbs/answer_step.rs` |
 | [`answer_footprint`](../verus/answer_footprint/area.json) | 30 | 27 | `rust/crates/index-witness/src/witness/parts.rs`, `rust/crates/index/src/section/key.rs` |
 | [`answer_run`](../verus/answer_run/area.json) | 3 | 5 | `rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs` |
 | [`append_landing`](../verus/append_landing/area.json) | 18 | 23 | `rust/crates/log/src/segment_log/authority.rs`, `rust/crates/log/src/segment_log/landing.rs` |

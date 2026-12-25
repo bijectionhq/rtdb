@@ -90,6 +90,78 @@ pub(super) fn completes(progress: Progress, end: Option<u64>, through: u64, whol
     }
 }
 
+/// What a feed does after a step of its loop.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Next {
+    /// A page read is owed.
+    ReadOn,
+    /// Nothing is owed until the writer goes on or an interest is registered.
+    Wait,
+    End,
+}
+
+/// What a step of a feed's loop met.
+#[derive(Clone, Copy)]
+pub(super) enum Met {
+    Registered,
+    WriterAdvanced,
+    /// The retained floor rose. `judges` says that a witness has to be judged again for it.
+    FloorRose { judges: bool },
+    /// Interests or their authority ended, and the page that would have told them was not delivered.
+    InterestsEnded,
+    /// A read found nothing to deliver.
+    Nothing,
+    /// A page moved the cursor by `progress` and ends at `through`. `draining` says that an invalidation still waits for a
+    /// later position.
+    Page { progress: Progress, end: Option<u64>, through: u64, whole_commit: bool, draining: bool },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// More may stand ready for the reader, and no advance of the writer would tell of it.
+pub(super) open spec fn owes_a_read(met: Met) -> bool {
+    match met {
+        Met::Registered | Met::WriterAdvanced | Met::InterestsEnded => true,
+        Met::FloorRose { judges } => judges,
+        Met::Nothing => false,
+        Met::Page { progress, whole_commit, draining, .. } => progress is Advances && (!whole_commit || draining),
+    }
+}
+
+pub(super) open spec fn closes(met: Met) -> bool {
+    met matches Met::Page { progress, end, through, whole_commit, .. } && progress is Advances && end == Some(through) && whole_commit
+}
+
+/// Only a read settles what was owed before it.
+pub(super) open spec fn is_read(met: Met) -> bool { met is Nothing || met is Page }
+
+}
+
+/// The feed never waits while a read is owed: it would sleep until the next commit, with a change ready for its reader.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(held is End),
+    ensures
+        out is End <==> closes(met),
+        out is Wait ==> !owes_a_read(met) && (held is Wait || is_read(met)),
+        out is ReadOn ==> owes_a_read(met) || (held is ReadOn && !is_read(met)),
+))]
+pub(super) fn proceed(held: Next, met: Met) -> Next {
+    match met {
+        Met::Registered | Met::WriterAdvanced | Met::InterestsEnded => Next::ReadOn,
+        Met::FloorRose { judges } => if judges { Next::ReadOn } else { held },
+        Met::Nothing => Next::Wait,
+        Met::Page { progress, end, through, whole_commit, draining } => {
+            if completes(progress, end, through, whole_commit) { return Next::End; }
+            match progress {
+                Progress::Advances => if !whole_commit || draining { Next::ReadOn } else { Next::Wait },
+                Progress::Stays | Progress::Regresses => Next::Wait,
+            }
+        }
+    }
+}
+
 /// Whether a floor rose. `previous` is absent for a writer that the earlier answer did not list: it opens at the floor in
 /// force, and that is no raise.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (previous is Some && next > previous->0)))]
@@ -103,6 +175,23 @@ pub(super) fn rose(previous: Option<u64>, next: u64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_feed_waits_only_when_nothing_is_owed() {
+        let page = |progress, whole_commit, draining| Met::Page { progress, end: Some(9), through: 8, whole_commit, draining };
+        for held in [Next::ReadOn, Next::Wait] {
+            for met in [Met::Registered, Met::WriterAdvanced, Met::InterestsEnded, Met::FloorRose { judges: true },
+                page(Progress::Advances, false, false), page(Progress::Advances, true, true)] {
+                assert_eq!(proceed(held, met), Next::ReadOn);
+            }
+            for met in [Met::Nothing, page(Progress::Advances, true, false), page(Progress::Stays, false, true)] {
+                assert_eq!(proceed(held, met), Next::Wait);
+            }
+            assert_eq!(proceed(held, Met::FloorRose { judges: false }), held, "a floor settles no read");
+            let last = Met::Page { progress: Progress::Advances, end: Some(8), through: 8, whole_commit: true, draining: true };
+            assert_eq!(proceed(held, last), Next::End);
+        }
+    }
 
     #[test]
     fn a_page_that_ends_within_the_commit_a_reader_finished_goes_back() {

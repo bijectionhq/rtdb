@@ -23,7 +23,10 @@
     "proof::laws::a_handoff_claims_one_epoch": "verification/verus/answer_fit/laws.rs",
     "proof::laws::a_raise_ends_at_or_below_the_asked_floor": "verification/verus/answer_fit/laws.rs",
     "proof::laws::a_restore_that_meets_a_cursor_undid_what_follows_it": "verification/verus/answer_fit/laws.rs",
-    "proof::laws::a_new_writer_raises_nothing": "verification/verus/answer_fit/laws.rs"
+    "proof::laws::a_new_writer_raises_nothing": "verification/verus/answer_fit/laws.rs",
+    "proof::answer_step::proceed": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::laws::an_owed_read_is_made": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::a_commit_is_told_to_its_end": "verification/verus/answer_fit/laws.rs"
   },
   "controls": {
     "a_restore_at_the_cursor_is_missed": {
@@ -175,6 +178,74 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
           "function": "rose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_waits_although_a_read_is_owed": {
+      "defect": "A page that ends within a commit lets the feed wait for the next commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "if !whole_commit || draining { Next::ReadOn }",
+          "replace": "if draining { Next::ReadOn }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "proceed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_settles_an_owed_read": {
+      "defect": "A floor that rose before the read lets the feed wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "if judges { Next::ReadOn } else { held }",
+          "replace": "if judges { Next::ReadOn } else { Next::Wait }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "proceed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_invalidation_is_left_behind": {
+      "defect": "A feed waits while an invalidation has still to be drained.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "if !whole_commit || draining { Next::ReadOn } else",
+          "replace": "if !whole_commit { Next::ReadOn } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "proceed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_reads_past_its_end": {
+      "defect": "A feed with an end goes on after its last page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "{ return Next::End; }",
+          "replace": "{ return Next::Wait; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "proceed",
           "category": "postcondition not satisfied"
         }
       ]
