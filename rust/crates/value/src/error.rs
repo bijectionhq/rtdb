@@ -453,8 +453,8 @@ mod context {
     }
 }
 
-/// The text of a refusal, borrowed or owned. Only strings have it, so no conversion with a decision of its own runs
-/// between a caller and the message it states.
+/// A text, borrowed or owned: what a refusal says, or a name. Only strings have it, so no conversion with a decision of its
+/// own runs between a caller and the text it gives.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Wording {
     fn worded(self) -> String;

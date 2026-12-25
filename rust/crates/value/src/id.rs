@@ -229,8 +229,8 @@ impl TypedRange {
 }
 
 impl TableRef {
-    pub fn new(schema: impl Into<String>, table: impl Into<String>) -> Self {
-        Self { schema: schema.into(), table: table.into() }
+    pub fn new(schema: impl crate::error::Wording, table: impl crate::error::Wording) -> Self {
+        Self { schema: schema.worded(), table: table.worded() }
     }
 
     pub fn parse(value: &str) -> Result<Self> {
