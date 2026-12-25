@@ -30,6 +30,13 @@ fn unaccounted_inputs(job: &CompactionJob, message: String) -> rtdb_value::error
     }
 }
 
+/// The refusal of a rewrite whose inputs hold an index version twice. The same inputs give the same refusal each time, so it
+/// names them: they are tried apart, the one at fault is left out of later merges and an operator is told. Any other error stays.
+fn repeated_version(job: &CompactionJob, error: rtdb_value::error::Anomaly) -> rtdb_value::error::Anomaly {
+    if error.code != rtdb_index::errors::DUPLICATE_INDEX_ENTRY { return error; }
+    unaccounted_inputs(job, format!("The index sections of {} inputs hold a version twice", job.inputs.len()))
+}
+
 impl SegmentCompactor {
     pub(crate) async fn publish_outputs(
         &self,
@@ -144,7 +151,8 @@ impl SegmentCompactor {
         if let Some(primary) = primary
             && (job.horizon.is_none() || self.projections.is_none())
         {
-            self.carry_sections(job, &mut files, (&written, primary), &names, cancellation).await?;
+            self.carry_sections(job, &mut files, (&written, primary), &names, cancellation).await
+                .map_err(|error| repeated_version(job, error))?;
         }
         let record = PublishRecord::rewrite(kept, Rewrite {
             table_oid: entry.oid,

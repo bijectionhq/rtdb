@@ -2748,6 +2748,19 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
             assert_eq!(Section::decode(&bytes)?.into_entries().len(), 1, "the row stays, and so does its entry");
         }
     }
+
+    // A second run with the same entry. No plan can merge it, so the refusal says which file it is.
+    file.sections.push(crate::key_tables::put_section(&store, &names, &unmaintained, section).await?);
+    let input = crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(&file)?, &file, Version(4), None)?;
+    let job = CompactionJob {
+        table: table.clone(), base: Version(4), inputs: vec![input], part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&flushed])?, recency_mode: RecencyMode::Partition,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+    };
+    let refused = compactor.execute(&job, &CancellationToken::new()).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::UNACCOUNTED);
+    let named = UnaccountedFile::refused_by(&refused);
+    assert_eq!(named.iter().map(|file| file.file.clone()).collect::<Vec<_>>(), [input_key_of(database, 1).to_string()]);
     Ok(())
 }
 
