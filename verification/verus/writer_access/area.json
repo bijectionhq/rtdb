@@ -1,5 +1,5 @@
 {
-  "summary": "What a call must hold before it opens the writer of its database. Every call that changes state asks for Write or for the handoff of the writer, a submit session that only erases asks for Erase, Read opens only the place of a row, only the status of an erasure that names no epoch wakes a suspended database at once, a refusal wakes it only for a submit session that begins with an erasure and names no epoch, a read wakes none for erasure, and the holds and the handoff are for a caller that sees the whole database. The first check admits nothing without its grant and, at pool ingress, no capability of another pool. That the facts given to it are those of the caller is read from the source. Only `Call::bind_writer` binds a call to a writer, and it takes the call, not a right.",
+  "summary": "What a call must hold before it opens the writer of its database. Every call that changes state asks for Write or for the handoff of the writer, a submit session that only erases asks for Erase, Read opens only the place of a row, only the status of an erasure that names no epoch wakes a suspended database at once, a refusal wakes it only for a submit session that begins with an erasure and names no epoch, a read wakes none for erasure, and the holds and the handoff are for a caller that sees the whole database. The first check admits nothing without its grant and, at pool ingress, no capability of another pool, and it refuses what needs the whole database to a caller that sees only some of its rows. That the facts given to it are those of the caller is read from the source. Only `Call::bind_writer` binds a call to a writer, and it takes the call, not a right.",
   "caller_sources": [
     "rust/crates/adapter-server/src/data/adapter.rs",
     "rust/crates/adapter-server/src/data/service.rs",
@@ -73,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/data/writer_step.rs",
-          "find": "        Some(true) => if of_pool { Entry::Admitted } else { Entry::AnotherPool },",
-          "replace": "        Some(true) => Entry::Admitted,"
+          "find": "        Some(true) => if of_pool { granted } else { Entry::AnotherPool },",
+          "replace": "        Some(true) => granted,"
         }
       ],
       "expect": [
@@ -206,6 +206,23 @@
           "file": "verification/verus/writer_access/laws.rs",
           "function": "holds_and_handoff_are_for_the_whole_database",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_grant_that_hides_rows_enters": {
+      "defect": "What needs the whole database is not asked of the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "let granted = if whole && !every_row { Entry::HidesRows } else { Entry::Admitted };",
+          "replace": "let granted = Entry::Admitted;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
         }
       ]
     },

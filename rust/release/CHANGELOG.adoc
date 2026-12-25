@@ -117,6 +117,10 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== What needs the whole database is refused to a capability that hides rows
+
+`PinFeed`, `ReleaseFeedPin`, `ReadPinRegister`, `Handoff` and an opening of `Changes` with `cursor_pin_id` are refused as `Unsupported(row-visibility)` to a capability without `ReadProtected` or with only some labels, as they were to a configured account.
+
 === A restore tells a reaction what no place names any more
 
 *Breaking for every host of reactions: upgrade the host before any cell runs this release.*

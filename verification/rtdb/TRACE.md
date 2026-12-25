@@ -1589,7 +1589,7 @@ The table says what is registered. A run record says what passed.
 | [`write_order`](../verus/write_order/area.json) | 5 | 5 | `rust/crates/fold-persisted/src/live/transaction/write_order.rs` |
 | [`write_rights`](../verus/write_rights/area.json) | 30 | 19 | `rust/crates/trust/src/rights/grant_step.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/trust/src/rights/write_step.rs`, `rust/crates/tx/src/model/effect_use.rs` |
 | [`write_touch`](../verus/write_touch/area.json) | 19 | 17 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs`, `rust/crates/value/src/iid_order.rs` |
-| [`writer_access`](../verus/writer_access/area.json) | 18 | 13 | `rust/crates/adapter-server/src/data/writer_step.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
+| [`writer_access`](../verus/writer_access/area.json) | 18 | 14 | `rust/crates/adapter-server/src/data/writer_step.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
 | [`writer_asked`](../verus/writer_asked/area.json) | 13 | 11 | `rust/crates/writer/src/pipeline/writer/asked.rs` |
 | [`writer_continuation`](../verus/writer_continuation/area.json) | 2 | 5 | `rust/crates/cell-records/src/standing/continuation.rs` |
 | [`writer_turns`](../verus/writer_turns/area.json) | 9 | 8 | `rust/crates/writer/src/pipeline/writer/turns.rs` |

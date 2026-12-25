@@ -252,7 +252,6 @@ impl NodeHeads {
         }
     }
 
-    /// The refusal of a head asked for under a name that has no birth generation for the database.
     /// Whether `capability` reaches a read of this node's cell. `right` says that it holds the right of the read.
     fn reaches_cell(&self, read: CellRead, capability: Option<&AdmittedCapability>, right: bool) -> Reply<()> {
         let held = capability.map(|capability| CellHeld {
@@ -265,6 +264,7 @@ impl NodeHeads {
         Ok(())
     }
 
+    /// The refusal of a head asked for under a name that has no birth generation for the database.
     async fn unnamed(&self, name: &str, published: Option<&str>, pool: &str, db: uuid::Uuid) -> Reason {
         match self.access.unnamed(name, published, pool, db).await {
             Ok(told) => super::name_gone(told),
@@ -369,13 +369,13 @@ impl BoundHeads {
         Ok((entries, release))
     }
 
-    /// `answer` as the caller may hear it ([`within_ceiling`]).
     /// The watch of this node's pool, for a feed. No feed is of one writer epoch.
     fn feed_watch(&self) -> Reply<&PoolWatch> {
         if !stands_without_epoch(self.writer_epoch) { return Err(Reason::Forbidden(Empty {})); }
         self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))
     }
 
+    /// `answer` as the caller may hear it ([`within_ceiling`]).
     fn told<T>(&self, answer: Reply<T>) -> Reply<T> { answer.map_err(|reason| within_ceiling(&self.principal, reason)) }
 
     /// The rights that the bound principal has now, for one release.

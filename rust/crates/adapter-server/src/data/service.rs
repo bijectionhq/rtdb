@@ -557,7 +557,9 @@ async fn relay_to_peer(peer: CellChannel) -> Result<DataClient<Channel>, Status>
         .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES))
 }
 
-fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>) -> Result<(), Status> {
+/// The one check of what a caller holds before a data call opens anything. `whole` says that the call needs a caller that sees
+/// every row of the database, which a capability has to show as a configured account does.
+fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: Option<&str>) -> Result<(), Status> {
     let principal = admitted.principal();
     let capability = principal.capability();
     if capability.is_none() {
@@ -569,7 +571,8 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>)
     // A birth-gated Erase is decided at the exact birth when the call binds its attachment.
     let holds = capability.is_none_or(|capability| capability.held_rights().contains(needed));
     let of_pool = pool.is_none_or(|pool| capability.is_none_or(|capability| capability.pool().as_str() == pool));
-    match enter(holds, pool.map(|_| !name.is_empty()), of_pool) {
+    let every_row = principal.reader_scope(name) == ReaderScope::Unrestricted;
+    match enter(holds, whole, every_row, pool.map(|_| !name.is_empty()), of_pool) {
         Entry::Admitted => Ok(()),
         Entry::LacksRight => Err(forbidden_status(match needed {
             Right::Read => "The capability does not grant read access",
@@ -580,6 +583,7 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>)
         })),
         Entry::NeedsName => Err(invalid_request_status("A pool data request requires its database field")),
         Entry::AnotherPool => Err(forbidden_status("The capability names another pool")),
+        Entry::HidesRows => Err(pre(rtdb_auth::hides_rows())),
     }
 }
 
@@ -1107,16 +1111,12 @@ impl DataService {
     /// and configured access must authorize it on the name (and, served from this node's catalog, read it). Through
     /// pool ingress the request must name its database and a capability must be of this pool.
     fn admit(&self, admitted: &Admitted, name: &str, needed: Right) -> Result<(), Status> {
-        authorize(admitted, name, needed, self.ingress().map(|ingress| ingress.pool()))
+        authorize(admitted, name, needed, false, self.ingress().map(|ingress| ingress.pool()))
     }
 
     /// Admits a call that opens the writer of the database named `name`, for what the call needs.
     fn admit_needs(&self, admitted: &Admitted, name: &str, needs: Needs) -> Result<(), Status> {
-        self.admit(admitted, name, right_of(needs.grant))?;
-        if needs.whole && !admitted.principal().is_capability() {
-            rtdb_auth::require_unrestricted_read(&admitted.principal().reader_scope(name)).map_err(pre)?;
-        }
-        Ok(())
+        authorize(admitted, name, right_of(needs.grant), needs.whole, self.ingress().map(|ingress| ingress.pool()))
     }
 
     /// The database this node's catalog serves under `name`, held for the call and checked attached. Behind pool ingress a

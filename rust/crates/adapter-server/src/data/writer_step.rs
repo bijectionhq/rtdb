@@ -56,7 +56,7 @@ pub enum WriterPurpose {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) struct Needs {
     pub(super) grant: Grant,
-    /// The answer tells of the whole database, so a caller that sees only some labels gets none.
+    /// The call moves the writer, or tells or changes what every reader holds, so it needs a caller that sees every row.
     pub(super) whole: bool,
     pub(super) opens: WriterPurpose,
 }
@@ -69,6 +69,8 @@ pub(super) enum Entry {
     LacksRight,
     NeedsName,
     AnotherPool,
+    /// The grant is there, and hides some rows of a database that the call needs whole.
+    HidesRows,
 }
 
 /// The verb whose policy gives the effect of a refusal of `call`.
@@ -141,27 +143,42 @@ pub(super) fn reopens(needs: Needs, suspended: bool, at_epoch: bool) -> Option<W
 }
 
 /// `named` is `None` outside pool ingress. There, it says whether the request names its database. `of_pool` says that no
-/// capability of another pool came with the call.
+/// capability of another pool came with the call. `whole` says that the call needs the whole database, and `every_row` that
+/// the caller sees all of it, whether a capability or a configured grant says so.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Admitted == (holds && (named matches Some(n) ==> n && of_pool)),
+        out is Admitted == (holds && (named matches Some(n) ==> n && of_pool) && (whole ==> every_row)),
         out is LacksRight == !holds,
         out is NeedsName == (holds && named == Some(false)),
+        out is HidesRows == (holds && (named matches Some(n) ==> n && of_pool) && whole && !every_row),
 ))]
-pub(super) fn enter(holds: bool, named: Option<bool>, of_pool: bool) -> Entry {
+pub(super) fn enter(holds: bool, whole: bool, every_row: bool, named: Option<bool>, of_pool: bool) -> Entry {
     if !holds {
         return Entry::LacksRight;
     }
+    let granted = if whole && !every_row { Entry::HidesRows } else { Entry::Admitted };
     match named {
         Some(false) => Entry::NeedsName,
-        Some(true) => if of_pool { Entry::Admitted } else { Entry::AnotherPool },
-        None => Entry::Admitted,
+        Some(true) => if of_pool { granted } else { Entry::AnotherPool },
+        None => granted,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grant_that_hides_rows_opens_only_what_needs_no_whole_database() {
+        for named in [None, Some(true)] {
+            assert_eq!(enter(true, true, false, named, true), Entry::HidesRows);
+            assert_eq!(enter(true, true, true, named, true), Entry::Admitted);
+            assert_eq!(enter(true, false, false, named, true), Entry::Admitted);
+            assert_eq!(enter(false, true, true, named, true), Entry::LacksRight);
+        }
+        assert_eq!(enter(true, true, false, Some(true), false), Entry::AnotherPool);
+        assert_eq!(enter(true, true, false, Some(false), true), Entry::NeedsName);
+    }
 
     #[test]
     fn a_writer_call_has_the_verb_of_its_name() {

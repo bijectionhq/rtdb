@@ -49,23 +49,28 @@ pub(crate) fn no_writer_verb_opens_speculatively(call: WriterVerb) {
     assert(!(out.opens is Speculative) && !(read.opens is Speculative));
 }
 
-/// A caller that sees only some labels neither moves the writer nor reads or changes the holds of others.
+/// A caller that sees only some rows neither moves the writer nor reads or changes the holds of others, whatever its grant
+/// gives and at every door.
 pub(crate) fn holds_and_handoff_are_for_the_whole_database(call: WriterVerb)
     requires call is PinFeed || call is ReleaseFeedPin || call is ReadPinRegister || call is Handoff,
 {
     let out = needs(call);
+    let named: Option<bool> = None;
+    let direct = enter(true, out.whole, false, named, true);
+    let pooled = enter(true, out.whole, false, Some(true), true);
     assert(out.whole);
+    assert(direct is HidesRows && pooled is HidesRows);
 }
 
 /// No call passes without its grant.
-pub(crate) fn nothing_passes_without_its_grant(named: Option<bool>, of_pool: bool) {
-    let out = enter(false, named, of_pool);
+pub(crate) fn nothing_passes_without_its_grant(whole: bool, every_row: bool, named: Option<bool>, of_pool: bool) {
+    let out = enter(false, whole, every_row, named, of_pool);
     assert(out is LacksRight);
 }
 
 /// Pool ingress serves no capability of another pool, whatever it grants.
-pub(crate) fn a_capability_of_another_pool_is_refused(holds: bool, named: bool) {
-    let out = enter(holds, Some(named), false);
+pub(crate) fn a_capability_of_another_pool_is_refused(holds: bool, whole: bool, every_row: bool, named: bool) {
+    let out = enter(holds, whole, every_row, Some(named), false);
     assert(!(out is Admitted));
 }
 

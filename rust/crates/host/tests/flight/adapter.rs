@@ -232,7 +232,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let protected = read.with(Right::ReadProtected);
     let root_set = RootSet::genesis().apply(RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: protected },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: protected.with(Right::Write) },
         rule: RootRule::Single { key: signer.slot().key().clone() },
     }).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
@@ -264,6 +264,21 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let seat = running.seat("tenant");
     let handle = seat.handle().as_ref();
     let database = DatabaseId(running.database_id("tenant"));
+    // The holds of the database are for a writer that sees every row of it.
+    for (rights, told) in [(read.with(Right::Write), false), (protected.with(Right::Write), true)] {
+        let mut request = Request::new(proto::ReadPinRegisterRequest {
+            database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), ..Default::default()
+        });
+        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain(rights).parse().unwrap());
+        match client.read_pin_register(request).await {
+            Ok(_) => assert!(told, "a chain that hides rows read the register"),
+            Err(error) => {
+                assert!(!told, "{error}");
+                assert!(matches!(decode_status_refusal(&error).and_then(|refusal| refusal.reason),
+                    Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
+            }
+        }
+    }
     let epoch = handle.adapter_writer().await.unwrap().epoch;
     let submit = |key, ops| async move {
         let request = Submit {

@@ -1622,6 +1622,11 @@ class ProtocolsShellTests(ShellCase):
 
     def test_hosted_cursor_pin_requires_write_and_warns_during_idle_delivery(self):
         for law, original, replacement in (
+            ("a call to the writer is admitted by its right and by whether it needs the whole database",
+             "needs.whole, self.ingress()", "false, self.ingress()"),
+            ("a capability that hides rows is refused what needs the whole database, as an account is",
+             "let every_row = principal.reader_scope(name) == ReaderScope::Unrestricted;",
+             "let every_row = capability.is_some() || principal.reader_scope(name) == ReaderScope::Unrestricted;"),
             ("a cursor pin open requires the same write right as a named hold",
              "self.admit_needs(&admitted, &open.database, needs(WriterVerb::PinFeed))?;", "self.admit_needs(&admitted, &open.database, read_needs(false))?;"),
             ("a cursor pin open requires the same write right as a named hold",

@@ -101,8 +101,13 @@ pub fn require_unrestricted_read(scope: &ReaderScope) -> Result<()> {
     if *scope == ReaderScope::Unrestricted {
         return Ok(());
     }
-    Err(Anomaly::from_code(errors::RESTRICTED_READ_PROJECTION, "This operation requires unrestricted row visibility")
-        .with_context("feature", ROW_VISIBILITY.into()))
+    Err(hides_rows())
+}
+
+/// The refusal of an operation on the whole database to a caller that sees only some of its rows.
+pub fn hides_rows() -> Anomaly {
+    Anomaly::from_code(errors::RESTRICTED_READ_PROJECTION, "This operation requires unrestricted row visibility")
+        .with_context("feature", ROW_VISIBILITY.into())
 }
 
 

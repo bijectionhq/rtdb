@@ -396,7 +396,7 @@ impl FamilySubjects {
             .ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
         let (selection, after) = Selection::open(&body)?;
         let capability = admitted.principal().capability().ok_or_else(protected)?;
-        authorize(admitted, &body.database, right_of(read_needs(false).grant), Some(self.ingress.pool()))?;
+        authorize(admitted, &body.database, right_of(read_needs(false).grant), read_needs(false).whole, Some(self.ingress.pool()))?;
         let grant = metadata
             .get(rtdb_auth::CAPABILITY_CHAIN_HEADER)
             .ok_or_else(protected)?
