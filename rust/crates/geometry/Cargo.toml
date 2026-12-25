@@ -9,7 +9,11 @@ publish.workspace = true
 [lib]
 doctest = false
 
+[package.metadata.verus]
+verify = true
+
 [features]
+verus = ["rtdb-value/verus"]
 bindings = ["dep:ts-rs"]
 
 [dependencies]
