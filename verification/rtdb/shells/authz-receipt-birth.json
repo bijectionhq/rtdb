@@ -236,7 +236,7 @@
         "rust/crates/tx/src/ledger.rs"
       ],
       "require": {
-        "a binding is refused past the longest window that a writer admits": "let\\s+latest\\s+=\\s+i128::from\\(wall\\.0\\)\\s+\\+\\s+\\(DEFAULT_MAX_RETRY_WINDOW\\s+\\+\\s+BINDING_CLOCK_SKEW\\)\\.as_micros\\(\\)\\s+as\\s+i128;\\s+if\\s+i128::from\\(horizon\\.0\\)\\s+>\\s+latest\\s+\\{"
+        "a binding is refused past the longest window that a writer admits": "let ahead = \\(DEFAULT_MAX_RETRY_WINDOW \\+ BINDING_CLOCK_SKEW\\)\\.as_micros\\(\\) as u64;\\s+if !binding_horizon::is_within\\(horizon\\.0, wall\\.0, ahead\\) \\{"
       }
     },
     {

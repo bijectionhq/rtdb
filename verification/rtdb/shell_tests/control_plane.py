@@ -173,7 +173,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
              "hash.update([kind as u8]);\n", ""),
             ("a binding is refused past the longest window that a writer admits",
-             "if i128::from(horizon.0) > latest {", "if false {"),
+             "if !binding_horizon::is_within(horizon.0, wall.0, ahead) {", "if false {"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
              "rtdb_tx::ledger::admit_binding(owner.issued_key.horizon(), now)?;", ""),
             ("a node tells when Control has not deleted the expired key births for an hour",

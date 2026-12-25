@@ -11535,3 +11535,11 @@ verification/verus/founder_raise/laws.rs	founder_raise	verus	keep	r-w1-core	The 
 verification/verus/founder_raise/proof.rs	-	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
 verification/verus/founder_raise/proof.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
 rust/crates/tx/src/founder_authority.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+rust/crates/tx/src/ledger/binding_horizon.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+verification/verus/binding_horizon/area.json	-	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+verification/verus/binding_horizon/area.json	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+verification/verus/binding_horizon/laws.rs	-	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+verification/verus/binding_horizon/laws.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+verification/verus/binding_horizon/proof.rs	-	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+verification/verus/binding_horizon/proof.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+rust/crates/tx/src/ledger.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active

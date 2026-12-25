@@ -21,6 +21,7 @@ use rtdb_value::{
 use crate::model::Receipt;
 pub use crate::model::TxKey;
 
+mod binding_horizon;
 mod key_admission;
 
 /// Default upper bound on a retry key's horizon less the witnessed lower bound when a deployment names none (1 hour).
@@ -144,8 +145,8 @@ const BINDING_CLOCK_SKEW: Duration = Duration::from_secs(60);
 /// horizon further ahead than [`DEFAULT_MAX_RETRY_WINDOW`], so a binding past it would answer no write and would stay
 /// until that horizon.
 pub fn admit_binding(horizon: Timestamp, wall: Timestamp) -> std::result::Result<(), SubmitRefusal> {
-    let latest = i128::from(wall.0) + (DEFAULT_MAX_RETRY_WINDOW + BINDING_CLOCK_SKEW).as_micros() as i128;
-    if i128::from(horizon.0) > latest {
+    let ahead = (DEFAULT_MAX_RETRY_WINDOW + BINDING_CLOCK_SKEW).as_micros() as u64;
+    if !binding_horizon::is_within(horizon.0, wall.0, ahead) {
         return Err(SubmitRefusal::KeyWindowTooLong { not_after: horizon, max_window: DEFAULT_MAX_RETRY_WINDOW });
     }
     Ok(())
