@@ -254,7 +254,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         catalog,
         crate::QueryHost::detached(),
         crate::Observation::unobserved(),
-        crate::ReadSettings { system_time_cap: Some(Timestamp(100)), ..crate::ReadSettings::at(Timestamp(110), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)) },
+        crate::ReadSettings { system_time_cap: Some(Timestamp(100)), ..crate::ReadSettings::at(Timestamp(110), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)) },
         memory,
         QueryOptions::default(),
         &cancellation,

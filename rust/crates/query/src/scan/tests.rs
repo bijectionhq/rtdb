@@ -3096,7 +3096,7 @@ async fn scan_iid_range_confines_partition_read_disjointly_across_slices() {
     // Inverted IID range is rejected on QueryAdmission construction.
     let bad = crate::ReadSettings {
         scan_iid_range: Some((Iid([0x10; 16]), Iid([0x0f; 16]))),
-        ..crate::ReadSettings::at(Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal))
+        ..crate::ReadSettings::at(Timestamp(100), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal))
     };
     assert!(crate::QueryAdmission::new(
         catalog.clone(),
@@ -3122,7 +3122,7 @@ async fn scan_iid_range_confines_partition_read_disjointly_across_slices() {
             catalog.clone(),
             crate::QueryHost::detached(),
             crate::Observation::unobserved(),
-            crate::ReadSettings::at(Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
+            crate::ReadSettings::at(Timestamp(100), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
             Arc::clone(&memory),
             QueryOptions::default(),
             &cancel,
@@ -3202,7 +3202,7 @@ async fn default_valid_time_pins_default_valid_filter_without_overriding_explici
         catalog,
         crate::QueryHost::detached(),
         crate::Observation::unobserved(),
-        crate::ReadSettings::at(Timestamp(25), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
+        crate::ReadSettings::at(Timestamp(25), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
         Arc::clone(&memory),
         QueryOptions::default(),
         &cancel,
@@ -3306,7 +3306,7 @@ async fn default_valid_time_range_windows_default_valid_filter_and_enforces_mutu
     let memory = MemoryBudget::new(1 << 24);
 
     // Combining default_valid_time and default_valid_time_range is refused.
-    let mut conflict = crate::ReadSettings::at(Timestamp(35), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal));
+    let mut conflict = crate::ReadSettings::at(Timestamp(35), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal));
     conflict.default_valid_time = Some(Timestamp(15));
     conflict.default_valid_time_range = Some(Interval::from_micros(10, 30).unwrap());
     assert!(crate::QueryAdmission::new(
@@ -3326,7 +3326,7 @@ async fn default_valid_time_range_windows_default_valid_filter_and_enforces_mutu
         catalog,
         crate::QueryHost::detached(),
         crate::Observation::unobserved(),
-        crate::ReadSettings::at(Timestamp(35), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
+        crate::ReadSettings::at(Timestamp(35), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
         Arc::clone(&memory),
         QueryOptions::default(),
         &cancel,

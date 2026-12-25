@@ -82,7 +82,7 @@ impl PlacedWrite {
         self.staged.batch.apply_returning(sql, binding, args.as_ref()).await
     }
 
-    pub(crate) fn capture(&self, timezone: String, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {
+    pub(crate) fn capture(&self, timezone: String, search_path: Vec<String>, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {
         let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
         let batch = self.staged.batch.as_ref();
         let read = batch.read()?;
@@ -98,7 +98,7 @@ impl PlacedWrite {
             snapshot: rtdb_value::position::TimeBasis::default(), current_time: key.system_time.into(),
             capture: Some(QueryCapture::Transaction(Arc::new(capture))),
             resume_token: None, await_floor: floor.and_then(|floor| floor.basis_for(&database.database_id())),
-            snapshot_time: None, timezone,
+            snapshot_time: None, timezone, search_path,
         })
     }
 }

@@ -338,7 +338,7 @@ class ReadShellTests(ShellCase):
             ("write preparation and execution both project the session floor",
              "open.read_basis(timezone, self.read_floor.as_deref().map(|floor| &floor.value))", "open.read_basis(timezone, None)"),
             ("both open write paths pass the floor into capture",
-             "self.read = true;\n        self.staged.capture(timezone, floor)", "self.read = true;\n        self.staged.capture(timezone, None)"),
+             "self.read = true;\n        self.staged.capture(timezone, search_path, floor)", "self.read = true;\n        self.staged.capture(timezone, search_path, None)"),
             ("the session floor names the same database and a covered durable position",
              "head.meta.floor_held(cut.basis.position(), cut.basis.position(), floor.position())",
              "head.meta.floor_held(floor.position(), floor.position(), cut.basis.position())"),

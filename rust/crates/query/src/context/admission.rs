@@ -86,7 +86,7 @@ impl QueryAdmission {
         }
         let _ = catalog.database(&catalog.default_database)?;
         cap_system_time(&mut catalog, settings.system_time_cap)?;
-        let ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope, delivery_guard, traffic_lane, deadline } = settings;
+        let ReadSettings { clock, pinned, timezone, asker, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope, delivery_guard, traffic_lane, deadline } = settings;
         if default_valid_time.is_some() && default_valid_time_range.is_some() {
             return Err(invalid(
                 crate::errors::INVALID_OPTIONS,
@@ -101,7 +101,7 @@ impl QueryAdmission {
         {
             return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
         }
-        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard, traffic_lane, deadline };
+        let settings = ReadSettings { clock, pinned, timezone, asker, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard, traffic_lane, deadline };
         catalog.restricts_schema = settings.reader_scope.restricts_table(true);
         Ok(Self {
             catalog, host, observation, settings, memory, options,

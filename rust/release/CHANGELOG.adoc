@@ -1010,6 +1010,16 @@ It is now refused with `rtdb.session/identity-setting` (`0A000`), and so are `SE
 `NONE`, `DEFAULT` and the name of the user who is connected are accepted and change nothing.
 Connect as the principal that has the rights you want.
 
+=== `current_user` names the user who is connected
+
+`current_user`, `session_user` and `user` used to answer `xtdb` for every connection, and `current_schema()`, `current_schemas()` and `current_setting('search_path')` answered `public` whatever the search path was.
+So `WHERE owner = current_user` read the rows of `xtdb` for everyone, and `INSERT ... SELECT current_user` recorded `xtdb`.
+They now answer the account that the connection was admitted as and the search path of the session, in reads and in writes, and `'name'::regclass` finds its table on that path.
+Rows that recorded `xtdb` keep it: nothing in them tells who wrote them.
+A connection that proved a key and no account has no user: these functions fail there with `rtdb.lang/no-session-value`, and `SET ROLE rtdb` is refused.
+Where a trust rule admits a connection, the account is the name that the client gave, so `current_user` is no proof of who is asking.
+`has_table_privilege` and its kind no longer take `rtdb` as a name for the current user, unless the user is `rtdb`.
+
 === `SET LOCAL TIME ZONE` ends with its transaction
 
 `SET LOCAL TIME ZONE` used to change the time zone of the whole session, so the next user of a pooled connection computed dates in it.

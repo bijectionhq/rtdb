@@ -872,7 +872,7 @@ fn a_bin_is_exact_to_the_nanosecond_whatever_the_unit_of_its_source() {
         names: &crate::EmptyCatalogNames,
         text_scores: None,
         snapshot_token: None,
-        principal: "test",
+        principal: Some("test"),
         database: "xtdb",
         search_path: &[],
         server_version: "test",

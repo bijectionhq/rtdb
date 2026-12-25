@@ -86,7 +86,8 @@ impl Observation {
 }
 
 /// What a statement reads under, resolved by the session before its context is built (Pass J §3.1 `Execution`, §3.2;
-/// coordinator ruling 2026-12-08): the statement clock and whether it was pinned, the session time zone, the system-time
+/// coordinator ruling 2026-12-08): the statement clock and whether it was pinned, the session time zone, whom it runs for and
+/// where it looks its names up, the system-time
 /// cap every captured partition is lowered to, the redeemed snapshot token, the reader scope auth admission placed,
 /// and the guard a delivery of its answer is checked against.
 #[derive(Clone)]
@@ -94,6 +95,8 @@ pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
     pub clock: rtdb_value::instant_text::Instant,
     pub pinned: bool,
     pub timezone: String,
+    /// What `current_user` and the functions of the search path answer.
+    pub asker: rtdb_lang::Asker,
     pub system_time_cap: Option<Timestamp>,
     pub default_valid_time: Option<Timestamp>,
     pub default_valid_time_range: Option<rtdb_value::time::Interval>,
@@ -108,9 +111,9 @@ pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
 impl<V> ReadSettings<V> {
     /// Reads at the observed instant under the caller's supplied scope, with no cap or token. `delivery_guard`
     /// judges each delivery of the answer.
-    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, reader_scope: V, delivery_guard: DeliveryGuard) -> Self {
+    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, asker: rtdb_lang::Asker, reader_scope: V, delivery_guard: DeliveryGuard) -> Self {
         Self {
-            clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None,
+            clock: clock.into(), pinned: false, timezone: timezone.into(), asker, system_time_cap: None,
             default_valid_time: None, default_valid_time_range: None, scan_iid_range: None, snapshot_token: None,
             reader_scope, delivery_guard,
             traffic_lane: rtdb_budget::traffic_lane::TrafficLane::Interactive,
@@ -177,15 +180,14 @@ pub struct QueryContext {
     deadline: Option<logkeeper_contract::effects::Tick>,
 }
 
-fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_lang::SessionEnv>> {
+fn session_env(timezone: &str, database: &str, asker: rtdb_lang::Asker) -> Result<Arc<rtdb_lang::SessionEnv>> {
     let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
     let session_memory = MemoryBudget::new(32 << 20);
     rtdb_lang::SessionEnv::new(
         zone,
         rtdb_lang::DeclaredLocale::root(),
-        "xtdb",
+        asker,
         database,
-        vec!["public".into()],
         rtdb_lang::ServerIdentity::current(),
         &session_memory,
     )
@@ -326,7 +328,7 @@ impl QueryContext {
         current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>,
         reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions, parent_cancellation: &CancellationToken,
     ) -> Result<Arc<Self>> {
-        Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone, reader_scope, DeliveryGuard::Unguarded(Unguarded::Internal)), memory, options, parent_cancellation, parent_cancellation)
+        Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone, rtdb_lang::Asker::in_public(Some("xtdb")), reader_scope, DeliveryGuard::Unguarded(Unguarded::Internal)), memory, options, parent_cancellation, parent_cancellation)
     }
     /// A statement executing with `host`'s ports, observed through `observation`, reading under `settings`. Both
     /// cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged. The query holds a child
@@ -338,13 +340,13 @@ impl QueryContext {
 
     fn start(admission: QueryAdmission) -> Result<Arc<Self>> {
         let QueryAdmission { mut catalog, host, observation, settings, memory, options, cancellation, owner_cancellation } = admission;
-        let ReadSettings { clock: current_time, pinned, timezone, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, traffic_lane, deadline, .. } = settings;
+        let ReadSettings { clock: current_time, pinned, timezone, asker, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, traffic_lane, deadline, .. } = settings;
         let read_ctx = rtdb_unit_store::ReadContextSlot::new(
             rtdb_unit_store::ReadContext::foreground().with_lease(catalog.read_lease()),
         );
         catalog.bind_read_context(read_ctx.clone());
         let spill = Arc::new(SpillRegion::new(options.spill_limit_bytes)?);
-        let session_env = default_session_env(&timezone, &catalog.default_database)?;
+        let session_env = session_env(&timezone, &catalog.default_database, asker)?;
         let statement_instant = statement_instant(current_time, pinned);
         let monotonic = host.monotonic.clone().unwrap_or_else(|| Arc::clone(catalog.monotonic()));
         let held = Arc::new(HeldJudgement::new(Arc::clone(&monotonic)));
@@ -944,7 +946,7 @@ async fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create(&context.memory).await?;
         writer.write_frame(b"first".to_vec()).await?;

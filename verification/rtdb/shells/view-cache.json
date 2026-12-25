@@ -31,7 +31,7 @@
       ],
       "require": {
         "the session lets go of the floor that a refusal names as undone, and of no other": "(?s)lets_go\\(refusal\\.is\\(&Kind::Conflict\\(ConflictKind::CutUndone\\)\\), refusal\\.context\\.get\\(\"floor\"\\).*?, floor\\.position\\(\\)\\).*?fn told_undone_floor<T>.*?kept\\.forget\\(&floor\\.database_id\\(\\)\\);",
-        "write preparation and execution both project the session floor": "(?s)async fn opened_prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn opened_unchecked_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
+        "write preparation and execution both project the session floor": "(?s)async fn opened_prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.settings\\(\\)\\.search_path\\(\\)\\.to_vec\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn opened_unchecked_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.settings\\(\\)\\.search_path\\(\\)\\.to_vec\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, search_path, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
       }
     },
     {
@@ -39,7 +39,7 @@
         "rust/crates/session/src/connection/open_write.rs"
       ],
       "require": {
-        "both open write paths pass the floor into capture": "(?s)pub fn read_basis\\(.*?self\\.staged\\.capture\\(timezone, floor\\).*?pub fn prepare_basis\\(.*?self\\.staged\\.capture\\(timezone, floor\\)"
+        "both open write paths pass the floor into capture": "(?s)pub fn read_basis\\(.*?self\\.staged\\.capture\\(timezone, search_path, floor\\).*?pub fn prepare_basis\\(.*?self\\.staged\\.capture\\(timezone, search_path, floor\\)"
       }
     },
     {

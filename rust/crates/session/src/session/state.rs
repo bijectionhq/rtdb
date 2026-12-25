@@ -42,14 +42,17 @@ pub struct QueryBasis<C> {
     pub snapshot_time: Option<Timestamp>,
     pub current_time: Instant,
     pub timezone: String,
+    /// The search path of the session when the statement began.
+    pub search_path: Vec<String>,
 }
 
 impl<C> QueryBasis<C> {
-    /// What a statement reads under: its observed clock, time zone, `SNAPSHOT_TIME` cap and admitted scope.
-    pub fn read_settings<V>(&self, reader_scope: V, delivery_guard: Arc<dyn rtdb_query::QueryDeliveryGuard>) -> rtdb_query::ReadSettings<V> {
+    /// What a statement reads under: its observed clock, time zone and search path, `SNAPSHOT_TIME` cap and
+    /// admitted scope, and `user`, the account of the principal that it was admitted for.
+    pub fn read_settings<V>(&self, user: Option<&str>, reader_scope: V, delivery_guard: Arc<dyn rtdb_query::QueryDeliveryGuard>) -> rtdb_query::ReadSettings<V> {
         rtdb_query::ReadSettings {
             system_time_cap: self.snapshot_time,
-            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone(), reader_scope, rtdb_query::DeliveryGuard::Judged(delivery_guard))
+            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone(), rtdb_query::Asker::new(user, &self.search_path), reader_scope, rtdb_query::DeliveryGuard::Judged(delivery_guard))
         }
     }
 
@@ -196,6 +199,7 @@ impl RetainedBasis {
     fn copy(basis: &QueryBasis<QueryCapture<Database>>, judgement: HeldJudgement, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut bytes = basis.timezone.capacity().checked_add(256)
             .and_then(|bytes| bytes.checked_add(basis.resume_token.as_ref().map_or(0, String::capacity)))
+            .and_then(|bytes| basis.search_path.iter().try_fold(bytes, |bytes, schema| bytes.checked_add(schema.capacity())?.checked_add(std::mem::size_of::<String>())))
             .ok_or_else(allocation_overflow)?;
         for (name, values) in &basis.snapshot.databases {
             bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(values.capacity().checked_mul(std::mem::size_of::<Option<rtdb_value::instant_text::Instant>>())?)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?;
@@ -374,10 +378,10 @@ impl SessionState {
         self.replace_settings(next)
     }
     pub fn user(&self) -> Option<&str> { self.service.user() }
-    /// The user that the session's statements see as the current one.
-    pub fn user_name(&self) -> &str { self.user().unwrap_or("rtdb") }
+    /// Whom a statement that begins now runs for, and where it looks its names up.
+    pub(crate) fn asker(&self) -> rtdb_lang::Asker { rtdb_lang::Asker::new(self.user(), self.settings().search_path()) }
     /// Whether a setting asks for the rights that the session has.
-    fn names_own_user(&self, name: &str, value: &str) -> bool { is_identity(name) && value == self.user_name() }
+    fn names_own_user(&self, name: &str, value: &str) -> bool { is_identity(name) && self.user() == Some(value) }
     pub fn auto_commit(&self) -> bool { self.auto_commit }
     pub fn effective_timezone(&self) -> &str { self.txn.scope().and_then(|scope| scope.timezone.as_ref()).map_or(self.settings().timezone(), |timezone| timezone) }
     pub fn session_timezone(&self) -> &str { self.settings().timezone() }
@@ -803,12 +807,12 @@ impl SessionState {
                 rtdb_lang::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
             }
         };
-        Ok(QueryBasis { snapshot, capture, resume_token, await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() })
+        Ok(QueryBasis { snapshot, capture, resume_token, await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned(), search_path: self.settings().search_path().to_vec() })
     }
     /// The snapshot that a read-only transaction keeps, for a statement that must see the floor the session has now.
     fn at_pinned(&self, basis: &QueryBasis<QueryCapture<Database>>, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {
         let await_floor = self.effective_read_floor().map(|floor| self.service.placed_floor(floor)).transpose()?.flatten();
-        require_seen(QueryBasis { await_floor, timezone, ..basis.clone() })
+        require_seen(QueryBasis { await_floor, timezone, search_path: self.settings().search_path().to_vec(), ..basis.clone() })
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         let basis = self.opened_read_basis().await;
@@ -846,7 +850,7 @@ impl SessionState {
         self.require_usable_transaction()?;
         let options = match &self.txn {
             TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(),
-            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor())?),
+            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?),
             TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => {
                 return self.at_pinned(&basis.basis, self.effective_timezone().to_owned());
             }
@@ -867,7 +871,7 @@ impl SessionState {
             if matches!(self.txn.stands(), Stands::Staged { .. }) {
                 self.confirm_writing().await?;
                 if let TxnState::Writing(WriteTxn { open: Some(open), .. }) = &self.txn {
-                    return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor())?);
+                    return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?);
                 }
             }
             self.pin(&ReadOptions::default()).await
@@ -880,11 +884,12 @@ impl SessionState {
         if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) = &self.txn {
             let mut basis = basis.basis.clone();
             basis.timezone = self.effective_timezone().to_owned();
+            basis.search_path = self.settings().search_path().to_vec();
             return Ok(basis);
         }
         let current_time = self.clock_time()
             .unwrap_or_else(|| self.service.query_instant());
-        Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned() })
+        Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned(), search_path: self.settings().search_path().to_vec() })
     }
     pub fn require_live_clock(&self) -> Result<()> {
         if self.clock().is_fixed() {
@@ -1080,14 +1085,14 @@ impl SessionState {
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.confirm_writing().await?;
-        let timezone = self.effective_timezone().to_owned();
+        let (timezone, search_path) = (self.effective_timezone().to_owned(), self.settings().search_path().to_vec());
         let TxnState::Writing(tx) = &mut self.txn else {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"));
         };
         let Some(open) = &mut tx.open else {
             return Err(Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"));
         };
-        require_seen(open.read_basis(timezone, self.read_floor.as_deref().map(|floor| &floor.value))?)
+        require_seen(open.read_basis(timezone, search_path, self.read_floor.as_deref().map(|floor| &floor.value))?)
     }
     /// What a commit is sent under: the transaction's client `key`, or a key minted for the call, and the
     /// `statement_timeout` that is set now.

@@ -1086,7 +1086,7 @@ fn each_operator_gives_a_value_of_the_type_that_the_table_gives() {
         names: &crate::EmptyCatalogNames,
         text_scores: None,
         snapshot_token: None,
-        principal: "test",
+        principal: Some("test"),
         database: "xtdb",
         search_path: &[],
         server_version: "test",

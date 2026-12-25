@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 fn context(query: &CancellationToken, owner: &CancellationToken, effects: &rtdb_effects::Effects) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::hosted(catalog, rtdb_query::QueryHost::of_effects(effects), rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), MemoryBudget::new(1 << 24), QueryOptions::default(), query, owner).unwrap()
+    QueryContext::hosted(catalog, rtdb_query::QueryHost::of_effects(effects), rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC", rtdb_query::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), MemoryBudget::new(1 << 24), QueryOptions::default(), query, owner).unwrap()
 }
 fn field(data_type: LogicalType) -> Field {
     Field { id: ColumnId(0), name: "value".into(), qualifier: None, qualified_only: false, unnamed: false, data_type }

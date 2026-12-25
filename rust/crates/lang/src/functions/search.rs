@@ -441,7 +441,7 @@ mod tests {
             names: &EmptyCatalogNames,
             text_scores: None,
             snapshot_token: None,
-            principal: "test",
+            principal: Some("test"),
             database: "xtdb",
             search_path: &[],
             server_version: "test",

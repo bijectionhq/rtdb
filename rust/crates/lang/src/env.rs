@@ -56,15 +56,37 @@ pub struct ServerIdentity {
     pub raw_version: String,
 }
 
+/// Who a statement runs for, and where it looks up a name without a schema. Whoever builds a read states it: there is no
+/// default, because a made-up user or path would be a wrong answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asker {
+    user: Option<String>,
+    search_path: Vec<String>,
+}
+
+impl Asker {
+    /// `user` is the account that the connection was admitted as, and never a name that its client merely sent.
+    pub fn new(user: Option<&str>, search_path: &[String]) -> Self {
+        Self { user: user.map(str::to_owned), search_path: search_path.to_vec() }
+    }
+
+    /// A request that has no search path of its own, so its names are looked up in `public`.
+    pub fn in_public(user: Option<&str>) -> Self {
+        Self { user: user.map(str::to_owned), search_path: vec!["public".to_owned()] }
+    }
+
+    /// The node's own work. A statement that asks for its user or its search path is refused there.
+    pub fn nobody() -> Self { Self { user: None, search_path: Vec::new() } }
+}
+
 /// Immutable per-session evaluation environment held behind an `Arc` and replaced whole on `SET`.
 /// All fields are typed; there is no general settings map and no host OS lookup.
 pub struct SessionEnv {
     timezone: ZoneId,
     timezone_name: String,
     locale: DeclaredLocale,
-    principal: String,
+    asker: Asker,
     database: String,
-    search_path: Vec<String>,
     server_identity: ServerIdentity,
 }
 
@@ -72,9 +94,8 @@ impl SessionEnv {
     pub fn new(
         timezone: ZoneId,
         locale: DeclaredLocale,
-        principal: impl Into<String>,
+        asker: Asker,
         database: impl Into<String>,
-        search_path: Vec<String>,
         server_identity: ServerIdentity,
         _memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
@@ -83,9 +104,8 @@ impl SessionEnv {
             timezone,
             timezone_name,
             locale,
-            principal: principal.into(),
+            asker,
             database: database.into(),
-            search_path,
             server_identity,
         }))
     }
@@ -98,9 +118,8 @@ impl SessionEnv {
         Self::new(
             timezone,
             self.locale.clone(),
-            self.principal.clone(),
+            self.asker.clone(),
             self.database.clone(),
-            self.search_path.clone(),
             self.server_identity.clone(),
             memory,
         )
@@ -118,20 +137,8 @@ impl SessionEnv {
         &self.locale
     }
 
-    pub fn principal(&self) -> &str {
-        &self.principal
-    }
-
     pub fn database(&self) -> &str {
         &self.database
-    }
-
-    pub fn search_path(&self) -> &[String] {
-        &self.search_path
-    }
-
-    pub fn current_schema(&self) -> &str {
-        self.search_path.first().map_or("", String::as_str)
     }
 
     pub fn server_identity(&self) -> &ServerIdentity {
@@ -158,9 +165,9 @@ impl SessionEnv {
             names,
             text_scores: None,
             snapshot_token: None,
-            principal: &self.principal,
+            principal: self.asker.user.as_deref(),
             database: &self.database,
-            search_path: &self.search_path,
+            search_path: &self.asker.search_path,
             server_version: &self.server_identity.version,
         }
     }

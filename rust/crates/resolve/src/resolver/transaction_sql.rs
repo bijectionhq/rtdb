@@ -100,7 +100,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         // A statement whose plan reads and names no table can't see the transaction's own writes, so it skips extending the snapshot with them.
         let own = (!planned.as_ref().is_some_and(|planned| !planned.reads && !planned.lookups.names_tables())).then_some(&*self.writes);
         let BoundSql { text: sql, binding } = sql;
-        let context = self.reads.context_with(own, self.decision_time, &binding.timezone, Arc::clone(&self.reads.context.side_indexes)).await?;
+        let asker = rtdb_query::Asker::new(self.reads.options.user.as_deref(), &binding.search_path);
+        let context = self.reads.context_with(own, self.decision_time, &binding.timezone, asker, Arc::clone(&self.reads.context.side_indexes)).await?;
         // The names are looked up before the first row is applied, and hold for the rows that follow.
         if !names.applied() && !rtdb_plan::reaches_the_same(&binding.tables, &context.catalog)? {
             return Err(Anomaly::from_code(crate::errors::NAMES_MOVED,
@@ -427,7 +428,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, iids: BTreeSet<Iid>, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
         use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-        let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time, &self.reads.options.default_tz, Arc::clone(&self.reads.context.side_indexes)).await?;
+        let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time, &self.reads.options.default_tz, self.reads.asker_in_public(), Arc::clone(&self.reads.context.side_indexes)).await?;
         if let Some(reads) = &self.reads.claim_reads { reads.record_iids(table, &iids); }
         let temporal = TemporalFilter::FromTo {
             from: Expr::Literal(time_value(valid.lower())),

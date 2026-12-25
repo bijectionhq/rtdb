@@ -220,7 +220,7 @@ pub fn cast_target(value: &Value, target: &CastTarget, timezone: &str) -> Result
         allocation: &scope,
         cancellation: &NeverCancelled,
         names: &EmptyCatalogNames,
-        principal: "",
+        principal: None,
         database: "",
         search_path: &path,
         server_version: "",

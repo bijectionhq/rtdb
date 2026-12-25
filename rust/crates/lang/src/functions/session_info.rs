@@ -13,6 +13,7 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::context::EvalContext;
 use crate::kernel::Kernel;
 use crate::privilege_words::{Asked, Object, Privilege, any_held};
+use crate::told::told;
 use crate::volatility::Volatility;
 
 fn is_null(v: &Value) -> bool {
@@ -20,7 +21,15 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn eval_current_user(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Utf8(ctx.principal.to_owned()))
+    let user = told(ctx.principal).map_err(|_| Anomaly::from_code(crate::errors::NO_SESSION_VALUE,
+        "This connection has proved a key and no account, so it has no current user"))?;
+    Ok(Value::Utf8(user.to_owned()))
+}
+
+/// The search path of the statement's session.
+fn session_path<'a>(ctx: &EvalContext<'a>) -> Result<&'a [String]> {
+    told((!ctx.search_path.is_empty()).then_some(ctx.search_path)).map_err(|_| Anomaly::from_code(crate::errors::NO_SESSION_VALUE,
+        "This statement runs for no session, so it has no search path"))
 }
 
 fn eval_current_database(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -28,7 +37,7 @@ fn eval_current_database(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value
 }
 
 fn eval_current_schema(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Utf8(ctx.current_schema().to_owned()))
+    Ok(session_path(ctx)?.first().map_or(Value::Null, |schema| Value::Utf8(schema.clone())))
 }
 
 fn eval_current_schemas(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -40,7 +49,7 @@ fn eval_current_schemas(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
     if include_implicit {
         schemas.push(Value::Utf8("pg_catalog".into()));
     }
-    for s in ctx.search_path {
+    for s in session_path(ctx)? {
         schemas.push(Value::Utf8(s.clone()));
     }
     Ok(Value::list(schemas))
@@ -61,7 +70,7 @@ fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
         "server_version_num" => Some(crate::ServerIdentity::current().version_num),
         crate::env::version::XTDB_VERSION_SETTING => Some(crate::env::version::runtime_version().to_owned()),
         "timezone" | "time zone" => Some(ctx.timezone.to_string()),
-        "search_path" => Some(ctx.search_path.join(", ")),
+        "search_path" => Some(session_path(ctx)?.join(", ")),
         "server_version" => Some(ctx.server_version.to_owned()),
         "server_encoding" | "client_encoding" => Some("UTF8".to_owned()),
         "standard_conforming_strings" => Some("on".to_owned()),
@@ -149,11 +158,10 @@ fn has_privilege(
         _ => return Err(Anomaly::from_code(crate::errors::ARITY, "A privilege is asked of an object, with or without a user")),
     };
     if let Some(user) = user {
-        let own = [ctx.principal, "rtdb"];
-        let known = match user {
-            Value::Utf8(name) => own.contains(&name.as_str()),
-            _ => object_id(user).is_some_and(|oid| own.iter().any(|name| crate::pg_catalog::name_oid(name) == oid)),
-        };
+        let known = ctx.principal.is_some_and(|own| match user {
+            Value::Utf8(name) => name == own,
+            _ => object_id(user) == Some(crate::pg_catalog::name_oid(own)),
+        });
         if !known { return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "Privileges are known for the user of this connection alone")); }
     }
     let writes = writes(object)?;
@@ -208,11 +216,12 @@ fn eval_pg_table_is_visible(args: &[Value], ctx: &EvalContext<'_>) -> Result<Val
     Ok(ctx.names.writes_relation(oid)?.map_or(Value::Null, |_| Value::Bool(true)))
 }
 
-fn eval_pg_get_userbyid(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+/// The owner of every object that the catalogs list.
+fn eval_pg_get_userbyid(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if args.first().is_none_or(is_null) {
         return Ok(Value::Null);
     }
-    Ok(Value::Utf8(ctx.principal.to_owned()))
+    Ok(Value::Utf8("rtdb".to_owned()))
 }
 
 fn utf8() -> ResultRule {

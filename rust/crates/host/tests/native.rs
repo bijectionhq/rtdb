@@ -282,6 +282,37 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
     placed.stop().await;
 }
 
+/// Two sessions of one node share the plan of a statement, and neither its user nor its search path.
+#[tokio::test]
+async fn a_statement_answers_the_user_and_the_search_path_of_its_own_session() {
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
+
+    let placed = placed().await;
+    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let parse = |sql: &str| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
+    let text = |value: &str| Value::Utf8(value.into());
+    let mut sessions = Vec::new();
+    for (id, user, schema) in [(1, "alice", "hers"), (2, "bob", "his")] {
+        let principal = authz::configured_principal(user, [("*".into(), PolicyGrant::rights(rights))].into(), placed.node.memory()).await;
+        let mut session = placed.node.session("rtdb", principal).unwrap();
+        let token = session.state().cancellation().child_token();
+        let write = TxOp::sql(format!("INSERT INTO public.notes (_id, owner) SELECT {id}, current_user"), None);
+        session.state_mut().submit_tx(vec![write], AutonomousTxOptions::default()).await.unwrap();
+        session.execute_control(&parse(&format!("SET search_path = '{schema}, public'")), &[], &token).await.unwrap();
+        sessions.push((session, id, user, schema));
+    }
+    for _ in 0..2 {
+        for (session, id, user, schema) in &mut sessions {
+            let told = session.query_sql("SELECT current_user, current_schema(), current_setting('search_path')", vec![]).await.unwrap();
+            assert_eq!(rows(told).await, [vec![text(user), text(schema), text(&format!("{schema}, public"))]]);
+            let own = session.query_sql("SELECT _id FROM public.notes WHERE owner = current_user", vec![]).await.unwrap();
+            assert_eq!(rows(own).await, [vec![Value::I64(*id)]], "{user} reads the rows that they own");
+        }
+    }
+    drop(sessions);
+    placed.stop().await;
+}
+
 #[tokio::test]
 async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     let placed = placed().await;
@@ -803,7 +834,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
             let request = {
                 let node = node.clone(); let principal = Arc::clone(&principal); let cancellation = cancellation.clone();
                 tokio::spawn(async move {
-                    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+                    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into(), search_path: vec!["public".into()] };
                     node.query_context("rtdb", &basis, &principal, &cancellation).await
                 })
             };
@@ -846,7 +877,7 @@ async fn retained_prepared_statements_charge_only_their_own_bytes_after_their_qu
     let before = keeper.used_bytes();
     let mut retained = Vec::new();
     for index in 0..200 {
-        let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+        let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into(), search_path: vec!["public".into()] };
         let context = node.query_context("rtdb", &basis, &placed::principal().await, &cancellation).await.unwrap();
         assert!(Arc::ptr_eq(&context.memory, &keeper), "a direct query context reserves from the node's query budget");
         let prepared = PreparedSql::prepare(&format!("SELECT {index} AS n"), &context, Default::default()).unwrap();
@@ -865,7 +896,7 @@ async fn node_shutdown_cancels_direct_query_contexts_with_independent_caller_tok
     let placed = placed().await;
     let node = &placed.node;
     let cancellation = CancellationToken::new();
-    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into(), search_path: vec!["public".into()] };
     let context = node.query_context("rtdb", &basis, &placed::principal().await, &cancellation).await.unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default()).unwrap();
     let mut cursor = prepared.open_query(context, Vec::new()).await.unwrap();
@@ -913,7 +944,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants_in_conte
         capture: None,
         resume_token: None,
         await_floor: None,
-        snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+        snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into(), search_path: vec!["public".into()] };
     let error = node.query_context("rtdb", &basis_at(1_577_836_800_000_000), &placed::principal().await, &cancellation).await.err().unwrap();
     let message = Some("The requested system time is after the latest completed transaction");
     assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", message));

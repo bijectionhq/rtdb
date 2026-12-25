@@ -17,9 +17,8 @@ async fn retained_control_cast_uses_each_execution_timezone() {
         let session = rtdb_lang::SessionEnv::new(
             rtdb_value::zone::ZoneId::parse(zone).unwrap(),
             rtdb_lang::DeclaredLocale::root(),
+            rtdb_lang::Asker::in_public(Some("rtdb")),
             "rtdb",
-            "rtdb",
-            vec!["public".into()],
             rtdb_lang::ServerIdentity {
                 version: String::new(),
                 version_num: String::new(),

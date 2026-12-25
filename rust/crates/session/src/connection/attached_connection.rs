@@ -153,7 +153,7 @@ impl Node {
         let basis = QueryBasis {
             snapshot: TimeBasis::default(), capture, resume_token: None,
             await_floor: None, snapshot_time: None, current_time,
-            timezone: self.default_timezone().to_owned(),
+            timezone: self.default_timezone().to_owned(), search_path: vec!["public".into()],
         };
         self.query_admission_in_placement(database, &basis, QueryCaller::Wire(principal), Some(&placement), None, None, cancellation).await
             .map(crate::StatementAdmission::over)
@@ -168,7 +168,7 @@ impl Node {
         let (held, authority) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }
         let snapshot = crate::admitted_snapshot(read, held.storage()).await?;
-        let settings = ReadSettings::at(current_time, self.default_timezone(), authority.reader_scope().clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Transport));
+        let settings = ReadSettings::at(current_time, self.default_timezone(), rtdb_query::Asker::in_public(principal.user_id()), authority.reader_scope().clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Transport));
         self.build_query_admission(database, &held, snapshot, settings, principal, None, None, cancellation).map(crate::StatementAdmission::over)
     }
 
@@ -212,11 +212,11 @@ impl Node {
                 _ => None,
             };
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
-                let settings = basis.read_settings(principal.decision_visibility(database), guard);
+                let settings = basis.read_settings(principal.user_id(), principal.decision_visibility(database), guard);
                 self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
                     .map(QueryAdmission::for_decisions)
             } else {
-                let settings = basis.read_settings(authority.reader_scope().clone(), guard);
+                let settings = basis.read_settings(principal.user_id(), authority.reader_scope().clone(), guard);
                 let settings = ReadSettings { snapshot_token, ..settings };
                 self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
             }

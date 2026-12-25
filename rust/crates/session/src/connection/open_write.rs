@@ -43,12 +43,12 @@ impl OpenWrite {
     }
 
     /// What a read inside the transaction reads; the transaction's first resolution then knows its client read from it.
-    pub fn read_basis(&mut self, timezone: String, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {
+    pub fn read_basis(&mut self, timezone: String, search_path: Vec<String>, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.read = true;
-        self.staged.capture(timezone, floor)
+        self.staged.capture(timezone, search_path, floor)
     }
 
-    pub fn prepare_basis(&self, timezone: String, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {
-        self.staged.capture(timezone, floor)
+    pub fn prepare_basis(&self, timezone: String, search_path: Vec<String>, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {
+        self.staged.capture(timezone, search_path, floor)
     }
 }

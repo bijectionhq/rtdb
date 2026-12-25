@@ -91,7 +91,7 @@ mod tests {
             allocation,
             cancellation: &NeverCancelled,
             names: &EmptyCatalogNames,
-            principal: "test",
+            principal: Some("test"),
             database: "rtdb",
             search_path,
             server_version: "rtdb-test",

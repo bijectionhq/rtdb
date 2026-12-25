@@ -16,8 +16,8 @@ fn context() -> Arc<QueryContext> {
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
-async fn query(source: &str) -> Result<Vec<Vec<V>>> {
-    let context = context();
+async fn query(source: &str) -> Result<Vec<Vec<V>>> { query_in(context(), source).await }
+async fn query_in(context: Arc<QueryContext>, source: &str) -> Result<Vec<Vec<V>>> {
     let Statement::Query(relation) = prepare(source, &context.catalog, &PrepareOptions::default())?.statement else { panic!("query") };
     let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
     let mut rows = Vec::new();
@@ -61,6 +61,22 @@ async fn session_information_keywords_aliases_and_scalar_calls_share_reference_v
         None => format!("XTDB @ {}",rtdb_lang::env::version::runtime_version()),
     };
     assert_eq!(query("SELECT xt.VERSION()").await.unwrap(), [vec![text(&expected)]]);
+}
+
+#[tokio::test]
+async fn a_statement_without_an_account_or_a_session_makes_up_neither() {
+    let of = |asker| {
+        let settings = rtdb_query::ReadSettings::at(Timestamp(0), "UTC", asker, rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
+        QueryContext::hosted(context().catalog.clone(), rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, MemoryBudget::new(1 << 27), QueryOptions::default(), &CancellationToken::new(), &CancellationToken::new()).unwrap()
+    };
+    let refused = |error: rtdb_value::error::Anomaly| assert_eq!(error.code.name, "rtdb.lang/no-session-value");
+    for source in ["SELECT current_user", "SELECT 1 FROM (VALUES ('rtdb')) t(owner) WHERE owner = current_user"] {
+        refused(query_in(of(rtdb_query::Asker::in_public(None)), source).await.unwrap_err());
+    }
+    assert_eq!(query_in(of(rtdb_query::Asker::in_public(None)), "SELECT current_schema()").await.unwrap(), [vec![text("public")]]);
+    for source in ["SELECT current_schema()", "SELECT current_schemas(false)", "SELECT current_setting('search_path')"] {
+        refused(query_in(of(rtdb_query::Asker::nobody()), source).await.unwrap_err());
+    }
 }
 
 #[tokio::test]

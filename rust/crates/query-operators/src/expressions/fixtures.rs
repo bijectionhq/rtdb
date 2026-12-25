@@ -13,9 +13,8 @@ pub(crate) fn test_session_env(timezone: &str) -> Arc<rtdb_lang::SessionEnv> {
     rtdb_lang::SessionEnv::new(
         zone,
         rtdb_lang::DeclaredLocale::root(),
-        "test-user",
+        rtdb_lang::Asker::in_public(Some("test-user")),
         "test-db",
-        vec!["public".into()],
         rtdb_lang::ServerIdentity {
             version: "RTDB".into(),
             version_num: "160000".into(),

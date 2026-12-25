@@ -31,7 +31,7 @@ fn context(effects: &Effects) -> Arc<QueryContext> {
         catalog,
         QueryHost::of_effects(effects),
         Observation::unobserved(),
-        ReadSettings::at(Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)),
+        ReadSettings::at(Timestamp(0), "UTC", rtdb_query::Asker::in_public(Some("xtdb")), rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)),
         MemoryBudget::new(1 << 26),
         QueryOptions::default(),
         &cancel,

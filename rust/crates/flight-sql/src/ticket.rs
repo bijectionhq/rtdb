@@ -158,7 +158,8 @@ impl TicketBasis {
     }
 
     /// `databases` are those the node now holds, so that one attached after the cut was captured stays empty.
-    pub fn query_basis<C>(&self, databases: BTreeSet<String>) -> QueryBasis<C> {
+    /// `search_path` is that of the session when it described the query.
+    pub fn query_basis<C>(&self, databases: BTreeSet<String>, search_path: Vec<String>) -> QueryBasis<C> {
         let (snapshot, resume_token) = match &self.cut {
             Cut::Snapshot(token) => (TimeBasis::default(), Some(token.clone())),
             Cut::Exact(_) => (TimeBasis::default(), None),
@@ -188,6 +189,7 @@ impl TicketBasis {
             snapshot_time: self.snapshot_time,
             current_time: self.current_time,
             timezone: self.timezone.clone(),
+            search_path,
         }
     }
 }

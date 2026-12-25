@@ -148,8 +148,11 @@ pub struct EvalContext<'a> {
     pub names: &'a dyn CatalogNamePort,
     pub text_scores: Option<&'a dyn TextScores>,
     pub snapshot_token: Option<&'a str>,
-    pub principal: &'a str,
+    /// The account that the statement runs for. `None` where it runs for none: for a caller who proved a key alone, or for
+    /// the node itself.
+    pub principal: Option<&'a str>,
     pub database: &'a str,
+    /// The search path of the session. Empty where the statement runs for no session: a session's own is never empty.
     pub search_path: &'a [String],
     pub server_version: &'a str,
 }
@@ -161,9 +164,5 @@ impl<'a> EvalContext<'a> {
 
     pub fn reserve(&self, bytes: usize) -> Result<()> {
         self.allocation.reserve(bytes)
-    }
-
-    pub fn current_schema(&self) -> &str {
-        self.search_path.first().map_or("public", String::as_str)
     }
 }

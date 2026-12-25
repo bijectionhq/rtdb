@@ -155,6 +155,11 @@ pub const UNKNOWN_SCALAR: Code = Code::new(
     "rtdb.lang/unknown-scalar",
     Kind::Fault(FaultKind::Internal),
 );
+/// `current_user` or a function of the search path, in a statement that runs for no account or for no session.
+pub const NO_SESSION_VALUE: Code = Code::new(
+    "rtdb.lang/no-session-value",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 pub const UNSUPPORTED_SETTING: Code = Code::new(
     "rtdb.lang/unsupported-setting",
     Kind::Incorrect(IncorrectKind::Invalid),

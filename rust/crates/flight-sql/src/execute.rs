@@ -276,6 +276,7 @@ impl Service {
                 hints.exact_cut,
                 self.0.node.query_instant(),
                 self.0.node.default_timezone().to_owned(),
+                options.search_path().to_vec(),
                 None,
                 hints.valid_at,
                 hints.valid_range,
@@ -314,6 +315,7 @@ impl Service {
         exact_cut: Option<LogCut>,
         current_time: Instant,
         timezone: String,
+        search_path: Vec<String>,
         snapshot_time: Option<Timestamp>,
         valid_at: Option<Timestamp>,
         valid_range: Option<Interval>,
@@ -347,6 +349,8 @@ impl Service {
         let settings = AnalyticalStatementSettings {
             current_time,
             timezone,
+            user: call.session.caller.principal.user_id().map(str::to_owned),
+            search_path,
             snapshot_time,
             default_valid_time: valid_at,
             default_valid_time_range: valid_range,
@@ -541,6 +545,7 @@ impl Service {
                 hints.exact_cut,
                 current_time,
                 timezone.clone(),
+                options.search_path().to_vec(),
                 None,
                 hints.valid_at,
                 hints.valid_range,
@@ -761,6 +766,7 @@ impl Service {
                 exact_cut,
                 run.basis.current_time,
                 run.basis.timezone.clone(),
+                run.search_path.clone(),
                 run.basis.snapshot_time,
                 run.basis.valid_at,
                 run.basis.valid_range,
@@ -893,7 +899,7 @@ impl Service {
                 let exact_cut = run.basis.exact_cut().ok_or_else(invalid_ticket)?;
                 let databases = self.0.node.catalog().database_names();
                 let context = Box::pin(native.readmission_for_statement(
-                    &run.basis.query_basis(databases), Some(exact_cut), &token,
+                    &run.basis.query_basis(databases, run.search_path.clone()), Some(exact_cut), &token,
                 )).await.map_err(status)?
                     .with_default_valid_time(run.basis.valid_at).map_err(status)?
                     .with_default_valid_time_range(run.basis.valid_range).map_err(status)?
@@ -939,7 +945,7 @@ impl Service {
                 };
                 let databases = self.0.node.catalog().database_names();
                 let context = Box::pin(native.readmission_for_statement(
-                    &run.basis.query_basis(databases), run.basis.exact_cut(), &token,
+                    &run.basis.query_basis(databases, run.search_path.clone()), run.basis.exact_cut(), &token,
                 )).await.map_err(status)?
                     .with_default_valid_time(run.basis.valid_at).map_err(status)?
                     .with_default_valid_time_range(run.basis.valid_range).map_err(status)?

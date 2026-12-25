@@ -12,7 +12,7 @@ async fn query_with(source: &str, effects: Option<&rtdb_effects::Effects>) -> Re
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
     let host = effects.map_or_else(rtdb_query::QueryHost::detached, rtdb_query::QueryHost::of_effects);
     let cancellation = CancellationToken::new();
-    let context = QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), MemoryBudget::new(1 << 25), QueryOptions::default(), &cancellation, &cancellation)?;
+    let context = QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC", rtdb_query::Asker::in_public(Some("xtdb")), rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), MemoryBudget::new(1 << 25), QueryOptions::default(), &cancellation, &cancellation)?;
     let prepared = PreparedQuery::from_prepared(prepare(source, &context.catalog, &PrepareOptions::default())?, &context.memory)?;
     let mut cursor = prepared.execute(context, vec![]).await?;
     let mut rows = Vec::new();

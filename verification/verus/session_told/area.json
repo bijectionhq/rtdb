@@ -1,0 +1,49 @@
+{
+  "summary": "What current_user and the functions of the search path answer is what the session of the statement holds, and where it holds nothing they are refused. That each read and write is built with the account of its principal and the path of its session, and that no shared plan holds the value, is read.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/session_info.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::told::told": "rust/crates/lang/src/told.rs",
+    "proof::laws::the_same_answer_is_the_same_account": "verification/verus/session_told/laws.rs"
+  },
+  "controls": {
+    "a_known_user_is_not_told": {
+      "defect": "A statement of a session with a user is refused as if it had none.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/told.rs",
+          "find": "Some(value) => Ok(value),",
+          "replace": "Some(_) => Err(Unknown),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/told.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_session_is_told_one_user": {
+      "defect": "Every session gets the same user, as when the name was a constant.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_told/laws.rs",
+          "find": "(told(first), told(second))",
+          "replace": "(told(Some(1)), told(Some(1)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_told/laws.rs",
+          "function": "the_same_answer_is_the_same_account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

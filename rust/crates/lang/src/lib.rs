@@ -57,6 +57,7 @@ mod row_failure;
 pub mod series;
 mod series_members;
 pub mod text_kernel;
+mod told;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;
@@ -77,7 +78,7 @@ pub use declared_integers::{has_short_integer, with_declared_integers};
 pub use context::{
     Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled, SchemaName,
     StatementInstant, };
-pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
+pub use env::{Asker, DeclaredLocale, ServerIdentity, SessionEnv};
 pub use functions::search::analyzer_index;
 pub use functions::string::str_values;
 pub use functions::temporal::{
@@ -131,7 +132,7 @@ mod tests {
             allocation,
             cancellation: &NeverCancelled,
             names: &EmptyCatalogNames,
-            principal: "test",
+            principal: Some("test"),
             database: "rtdb",
             search_path,
             server_version: "rtdb-test",

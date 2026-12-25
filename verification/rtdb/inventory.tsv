@@ -15249,3 +15249,11 @@ rust/crates/unit-store/src/publication/ending.rs	unit_publication	verus	keep	r-w
 rust/crates/unit-store/src/retirement.rs	unit_publication	verus	keep	r-w3-reclaim	An answer of the store that is no answer decides nothing, only the same bytes count as the unit, and each stored name is announced	design	active
 rust/crates/unit-store/src/unit_store.rs	unit_publication	verus	keep	r-w3-reclaim	An answer of the store that is no answer decides nothing, only the same bytes count as the unit, and each stored name is announced	design	active
 rust/crates/unit-store/src/passthrough.rs	unit_publication	verus	keep	r-w3-reclaim	An answer of the store that is no answer decides nothing, only the same bytes count as the unit, and each stored name is announced	design	active
+rust/crates/lang/src/told.rs	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active
+rust/crates/lang/src/functions/session_info.rs	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active
+verification/verus/session_told/area.json	-	verus	keep	r-w4-query	SESSION-TOLD	design	active
+verification/verus/session_told/area.json	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active
+verification/verus/session_told/laws.rs	-	verus	keep	r-w4-query	SESSION-TOLD	design	active
+verification/verus/session_told/laws.rs	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active
+verification/verus/session_told/proof.rs	-	verus	keep	r-w4-query	SESSION-TOLD	design	active
+verification/verus/session_told/proof.rs	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active

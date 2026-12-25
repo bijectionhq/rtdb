@@ -88,12 +88,14 @@ pub struct ScanFragment {
     pub timezone: String,
 }
 
-/// Whether `predicate` evaluates alike on any node: it names no parameter or outer row, and calls nothing that reads the clock, the session or chance.
+/// Whether `predicate` evaluates alike on any node: it names no parameter or outer row, calls nothing that reads the
+/// clock, the session or chance, and casts no text to a table or a function, whose name is looked up on the session's path.
 fn portable(predicate: &rtdb_plan::Expr) -> bool {
     let mut portable = true;
     predicate.visit(&mut |expr| match expr {
         rtdb_plan::Expr::Parameter { .. } | rtdb_plan::Expr::Correlated { .. } => portable = false,
         rtdb_plan::Expr::Call { dispatch, .. } if dispatch.volatility() != rtdb_plan::Volatility::Immutable => portable = false,
+        rtdb_plan::Expr::Cast { plan, .. } if plan.reads_names() => portable = false,
         _ => {}
     });
     portable
@@ -276,6 +278,18 @@ mod tests {
         assert_eq!(decoded.scan.predicates[6], original.scan.predicates[6]);
         drop(bytes);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_name_that_is_looked_up_for_the_session_stays_at_the_node_that_holds_it() {
+        use rtdb_plan::{BinaryOp, Expr, ScalarId};
+        let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
+        let table = Expr::cast(text("orders"), rtdb_plan::CastTarget::RegClass).unwrap();
+        let user = Expr::call(ScalarId::CurrentUser, vec![]).unwrap();
+        for predicate in [Expr::binary(BinaryOp::Eq, table, Expr::Literal(Value::I64(1))), Expr::binary(BinaryOp::Eq, text("alice"), user)] {
+            assert!(!portable(&predicate));
+            assert!(fragment(vec![predicate]).scan.predicates.is_empty());
+        }
     }
 
     #[test]

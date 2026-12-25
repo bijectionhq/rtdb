@@ -135,6 +135,9 @@ impl CastPlan {
         self.volatility
     }
 
+    /// Whether the cast looks a name up, on the search path of the session.
+    pub fn reads_names(&self) -> bool { matches!(self.target, CastTarget::RegClass | CastTarget::RegProc) }
+
     pub fn result_type(&self) -> &LogicalType {
         &self.result_type
     }

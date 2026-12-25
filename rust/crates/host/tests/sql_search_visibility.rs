@@ -130,7 +130,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
         "rtdb",
         BTreeMap::from([("rtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
     let cancellation = CancellationToken::new();
-    let settings = ReadSettings::at(SYSTEM, "UTC", ReaderScope::scoped(scope), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
+    let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ReaderScope::scoped(scope), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
     let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
@@ -257,7 +257,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let cancellation = CancellationToken::new();
-            let settings = ReadSettings::at(SYSTEM, "UTC", ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
+            let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
             let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
             let mut ids = Vec::new();

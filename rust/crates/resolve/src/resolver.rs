@@ -56,15 +56,15 @@ impl ResolveContext {
     #[cfg(test)]
     async fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
         let capture = OverlaidCapture::single(self.database.clone(), read, Arc::clone(&self.storage))?;
-        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.side_indexes), &DecisionVisibility::unrestricted()).await
+        self.query_context_over(&capture, time, timezone, rtdb_query::Asker::in_public(None), parent, Arc::clone(&self.side_indexes), &DecisionVisibility::unrestricted()).await
     }
     /// [`Self::query_context`] of the overlaid read `capture`, its scans consulting `side_indexes`: across shards
     /// (SHARD-v1 §4), every shard's part.
-    async fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>, visibility: &DecisionVisibility) -> Result<Arc<QueryContext>> {
+    async fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, asker: rtdb_query::Asker, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>, visibility: &DecisionVisibility) -> Result<Arc<QueryContext>> {
         let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source).with_definitions().await?.with_writes(true);
         let host = QueryHost { side_indexes, ..QueryHost::detached() };
         let observation = rtdb_query::Observation { tracer: self.tracer.clone(), parent, ..rtdb_query::Observation::unobserved() };
-        QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone, visibility.clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)
+        QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone, asker, visibility.clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)
     }
     fn transaction_span(&self, parent: Option<rtdb_observe::SpanContext>, name: &str, attributes: &[(&str, rtdb_observe::TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracer.as_ref().filter(|tracer| tracer.transaction_enabled()).and_then(|tracer| tracer.start(parent, name, attributes))

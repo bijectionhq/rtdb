@@ -280,16 +280,16 @@ impl Node {
     }
 
     /// Opens a statement over a cell-admitted read with its existing row authority, the wire
-    /// request's budget and the node's execution services.
+    /// request's budget and the node's execution services. `user` is the account that the request was admitted as.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_cell_statement(
         &self, database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>,
-        clock: Timestamp, reader_scope: ReaderScope, cpu: Option<&ReadCpuAllowance>,
+        clock: Timestamp, user: Option<&str>, reader_scope: ReaderScope, cpu: Option<&ReadCpuAllowance>,
         cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
         let snapshot = crate::admitted_snapshot(read, storage).await?;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
-        let settings = ReadSettings::at(clock, "UTC", reader_scope, DeliveryGuard::Unguarded(Unguarded::Transport));
+        let settings = ReadSettings::at(clock, "UTC", rtdb_query::Asker::in_public(user), reader_scope, DeliveryGuard::Unguarded(Unguarded::Transport));
         QueryAdmission::new(
             catalog, self.query_host(), self.wire_observation(cpu), settings, memory,
             Default::default(), cancellation, self.run.query_owner(),
@@ -315,6 +315,7 @@ impl Node {
         let mut read_settings = ReadSettings::at(
             settings.current_time,
             settings.timezone,
+            rtdb_query::Asker::new(settings.user.as_deref(), &settings.search_path),
             reader.reader_scope().clone(),
             DeliveryGuard::Judged(delivery),
         );
@@ -403,7 +404,7 @@ impl Node {
         let mut host = self.query_host();
         host.side_indexes = Arc::new(host.side_indexes.without_acceleration());
         // A fragment is part of a statement its origin node observes.
-        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), rtdb_query::Asker::nobody(), ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment(context, fragment).await
     }
 

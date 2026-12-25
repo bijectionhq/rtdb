@@ -357,6 +357,7 @@ impl Session {
             snapshot_time: None,
             current_time: self.state.clock_time().unwrap_or_else(|| self.state.service.query_instant()),
             timezone: self.state.effective_timezone().to_owned(),
+            search_path: self.state.settings().search_path().to_vec(),
         };
         let selector = Some(rtdb_database::read_selector::ReadSelector::exact(cut));
         let read = self
@@ -387,7 +388,7 @@ impl StatementRead {
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
-        let settings = ReadSettings::at(clock, "UTC", reader_scope, DeliveryGuard::Judged(delivery_guard));
+        let settings = ReadSettings::at(clock, "UTC", rtdb_query::Asker::nobody(), reader_scope, DeliveryGuard::Judged(delivery_guard));
         detached_admission(database, snapshot, memory, settings, observation, cancellation)?
             .open(Default::default()).map(Self::new)
     }

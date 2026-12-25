@@ -204,7 +204,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut() {
     assert_eq!(scope.cut().basis, first.basis);
     let context = |snapshot: DatabaseSnapshot| {
         let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
-        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };
+        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_query::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };
         QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
     };
     let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
@@ -864,7 +864,7 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
     ])).unwrap();
     let cancellation = CancellationToken::new();
     let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), ReadSettings::at(
-        first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted,
+        first.system_time, "UTC", rtdb_query::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted,
         rtdb_query::DeliveryGuard::Judged(Arc::new(WriterRelease(Arc::clone(&database)))),
     ), Arc::clone(&cell.memory), QueryOptions::default(), &cancellation, &cancellation).unwrap();
     clock.advance_to(2_000_000);
