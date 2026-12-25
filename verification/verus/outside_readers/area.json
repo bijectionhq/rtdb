@@ -84,7 +84,7 @@
       "mutate": [
         {
           "file": "verification/verus/outside_readers/laws.rs",
-          "find": "        listed(f, members, readings@, found@),\n        told(",
+          "find": "        !reached ==> listed(f, members, readings@, found@),\n        told(",
           "replace": "        told("
         }
       ],

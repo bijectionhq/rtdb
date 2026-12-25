@@ -6,6 +6,8 @@ mod upload_claim;
 mod retained;
 #[path = "../../../rust/crates/erase-ledger/src/settled/roots.rs"]
 mod roots;
+#[path = "../../../rust/crates/fold-core/src/publish_step.rs"]
+mod publish_step;
 
 mod laws;
 

@@ -8,6 +8,14 @@
 //! The review decides by the steps of production: [`Retained::of`] over the kept roots, [`proves`] over each claim, and
 //! [`NoOlderUploads::of`] over what is left.
 //!
+//! A job that was planned before the erase can store its file after the review. [`erase_standing`] refuses its publication, so no
+//! root names the file ([`a_file_planned_before_the_erase_is_in_no_root`]). A job over other files than a table's is refused in the
+//! same way by the marks of the ledgers (`admit_publication`), which the writer reads before the append.
+//!
+//! Two kinds of database have no review here, and need none. One whose disposal settled has no file left, and nothing is born or
+//! written under its id again. One that ended without a root has nobody who could register one, so its files stay unread until its
+//! disposal takes them.
+//!
 //! Read and not proved:
 //! - A claim comes before its file, and it names the version that the content was taken from (shell `shared-reach`).
 //! - Content taken at or past `resolved` was taken without the rows of the erase, because the history of the database has the erase by
@@ -15,6 +23,7 @@
 //! - A writer cuts from the newest published root on. One that lost its epoch publishes no root, so no root can name what it stores later.
 //! - A passed audit found no row of the erase in the roots that it judged, nor in those that reflect the erase.
 
+use crate::publish_step::{EraseStanding, erase_standing};
 use crate::retained::{Retained, Root};
 use crate::roots::NoOlderUploads;
 use crate::upload_claim::{Holder, named, proves};
@@ -128,6 +137,26 @@ proof fn a_file_from_other_files_keeps_it(w: World, n: nat, dirty: bool)
         dirty ==> exists|m: nat| #[trigger] (w.rooted)(m) && (w.dirty)(m),
     ensures sound(stored(w, n, dirty)),
 {
+}
+
+/// A job was `planned` at a version of the database and stores its file at any later time, also after the review. The answer is
+/// whether a root can come to name the file. `erase` is the latest one of the table, `witness` the one that the job masked.
+fn a_file_planned_before_the_erase_is_in_no_root(
+    Ghost(w): Ghost<World>, Ghost(n): Ghost<nat>, Ghost(dirty): Ghost<bool>,
+    planned: u64, erase: u64, at: u64, witness: Option<u64>, admitted: &[u64],
+) -> (open: bool)
+    requires
+        sound(w),
+        !(w.rooted)(n),
+        w.resolved <= erase,
+        // The job read its input at `planned` and masked the erases through `witness`.
+        dirty ==> planned < w.resolved && (witness matches Some(covered) ==> covered < w.resolved),
+    ensures sound(World { open: put(w.open, n, open), dirty: put(w.dirty, n, dirty), ..w }),
+{
+    match erase_standing(planned, erase, at, witness, admitted) {
+        EraseStanding::FollowsPlan => false,
+        _ => true,
+    }
 }
 
 /// **After the review a root names no row of the erase, also one that is owed after the receipt is out.**

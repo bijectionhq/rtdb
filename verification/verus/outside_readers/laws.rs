@@ -50,7 +50,8 @@ pub open spec fn path(f: Family, members: Seq<nat>, way: Seq<nat>) -> bool {
     &&& forall|k: int| 0 <= k && k + 1 < way.len() ==> linked(f, #[trigger] way[k], way[k + 1])
 }
 
-/// The walk knows everyone that a birth links with a database that it read.
+/// The walk knows everyone that a birth links with a database that it read. It follows the births of an object only until it finds
+/// a reader outside, so this holds while none is found.
 pub open spec fn listed(f: Family, members: Seq<nat>, readings: Seq<Option<Reading>>, found: Seq<Found>) -> bool {
     forall|i: int, other: nat| 0 <= i < members.len() && readings[i] is Some && !is_open(found[i]) && #[trigger] linked(f, members[i], other)
         ==> known(members, other)
@@ -62,7 +63,9 @@ pub open spec fn told(f: Family, members: Seq<nat>, found: Seq<Found>, reached: 
         Found::Covered { .. } => (f.inside)(members[i]),
         Found::Reads => (f.reads)(members[i]) ==> reached,
         Found::Unborn => true,
-        Found::Ended | Found::ReadsNothing => !(f.reads)(members[i]),
+        Found::Ended => !(f.reads)(members[i]),
+        // A database that a covered one can still bear counts as reading nothing, and the erase reaches it through that one.
+        Found::ReadsNothing => (f.inside)(members[i]) || !(f.reads)(members[i]),
     }
 }
 
@@ -100,7 +103,7 @@ fn a_finished_walk_takes_nothing_that_is_read(
         found@.len() == members.len(),
         forall|n: int| 0 <= n < named@.len() ==>
             (#[trigger] named@[n]).owner < readings@.len() && named@[n].child < readings@.len(),
-        listed(f, members, readings@, found@),
+        !reached ==> listed(f, members, readings@, found@),
         told(f, members, found@, reached),
     ensures
         out is Some ==> in_order(as_read(readings@), named@),

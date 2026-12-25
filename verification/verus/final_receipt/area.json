@@ -1,8 +1,9 @@
 {
-  "summary": "No database of a family publishes a root over a file with a row of an erase once the receipt of that erase is out. The receipt waits for one finished review of each database. A review that passed leaves no such file that a root can still name, and each later step keeps that: a cut takes its content at or past the newest published root, and a compaction reads clean files. That a claim names the version of its content, that content past the resolution has no such row, that a writer without its epoch publishes no root, and what an audit read, stays with the callers.",
+  "summary": "No database of a family publishes a root over a file with a row of an erase once the receipt of that erase is out. The receipt waits for one finished review of each database. A review that passed leaves no such file that a root can still name, and each later step keeps that: a cut takes its content at or past the newest published root, a compaction reads clean files, and one that was planned before the erase is refused. That a claim names the version of its content, that content past the resolution has no such row, that a writer without its epoch publishes no root, and what an audit read, stays with the callers.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure/images.rs",
-    "rust/crates/erasure/src/settlement/member_log.rs"
+    "rust/crates/erasure/src/settlement/member_log.rs",
+    "rust/crates/catalog/src/publish.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -16,7 +17,9 @@
     "proof::laws::a_file_from_other_files_keeps_it": "verification/verus/final_receipt/laws.rs",
     "proof::laws::a_root_after_the_review_is_clean": "verification/verus/final_receipt/laws.rs",
     "proof::laws::a_published_root_and_an_audit_keep_it": "verification/verus/final_receipt/laws.rs",
-    "proof::laws::an_open_upload_can_be_rooted_without_a_review": "verification/verus/final_receipt/laws.rs"
+    "proof::laws::an_open_upload_can_be_rooted_without_a_review": "verification/verus/final_receipt/laws.rs",
+    "proof::publish_step::erase_standing": "rust/crates/fold-core/src/publish_step.rs",
+    "proof::laws::a_file_planned_before_the_erase_is_in_no_root": "verification/verus/final_receipt/laws.rs"
   },
   "controls": {
     "a_review_passes_over_an_unmasked_upload": {
@@ -103,6 +106,33 @@
         {
           "file": "verification/verus/final_receipt/laws.rs",
           "function": "a_file_from_the_log_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_job_from_before_the_erase_is_published": {
+      "defect": "A compaction that was planned before the erase is published after the review, so a root names the row again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "out is FollowsPlan <==> erase_follows_plan(base as nat, erase as nat, at as nat, named(witness)),",
+          "replace": "out is FollowsPlan <==> at <= erase,"
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "if at <= erase || erase_since_plan(base, erase, at, witness) {",
+          "replace": "if at <= erase {"
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "            !erase_follows_plan(base as nat, erase as nat, at as nat, named(witness)),\n",
+          "replace": "            erase < at,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_file_planned_before_the_erase_is_in_no_root",
           "category": "postcondition not satisfied"
         }
       ]

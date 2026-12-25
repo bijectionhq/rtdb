@@ -13376,6 +13376,8 @@ rust/crates/erasure/src/passes/erasure/retained.rs	final_receipt	verus	keep	r-w1
 rust/crates/erase-ledger/src/settled/roots.rs	final_receipt	verus	keep	r-w1-core	No database publishes a root over a file with a row of an erase once the receipt of the erase is out (final_receipt)	inferred	active
 rust/crates/erasure/src/passes/erasure/images.rs	final_receipt	verus	keep	r-w1-core	No database publishes a root over a file with a row of an erase once the receipt of the erase is out (final_receipt)	inferred	active
 rust/crates/erasure/src/settlement/member_log.rs	final_receipt	verus	keep	r-w1-core	No database publishes a root over a file with a row of an erase once the receipt of the erase is out (final_receipt)	inferred	active
+rust/crates/fold-core/src/publish_step.rs	final_receipt	verus	keep	r-w1-core	No database publishes a root over a file with a row of an erase once the receipt of the erase is out (final_receipt)	inferred	active
+rust/crates/catalog/src/publish.rs	final_receipt	verus	keep	r-w1-core	No database publishes a root over a file with a row of an erase once the receipt of the erase is out (final_receipt)	inferred	active
 rust/crates/tx/src/family/column_types.rs	stored_column_types	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
 rust/crates/typed/src/model/decimal_type.rs	stored_column_types	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
 verification/verus/stored_column_types/area.json	-	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
