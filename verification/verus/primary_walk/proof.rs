@@ -43,6 +43,18 @@ pub mod near_list;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/waiting.rs"]
 pub mod waiting;
 
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs"]
+pub mod live_runs;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/nomination.rs"]
+pub mod nomination;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/nominee.rs"]
+pub mod nominee;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/walk.rs"]
+pub mod walk;
+
 mod page_statement;
 
 mod laws;

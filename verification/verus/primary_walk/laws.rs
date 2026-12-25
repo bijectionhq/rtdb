@@ -5,7 +5,9 @@ use crate::lex;
 use crate::page_statement::{reports_every, reports_only};
 use crate::primary_order::{Coordinate, precedes_in};
 use crate::near_list;
-use crate::waiting::{ahead, body_of, Named};
+use crate::live_runs::LiveKey;
+use crate::waiting::{ahead, body_of, comes, waits, Named};
+use crate::walk::{gave, keyed, RangeWalk, Stored};
 use vstd::prelude::*;
 
 verus! {
@@ -473,6 +475,73 @@ pub proof fn the_next_settled_keys_resolve(
         implies seek.waiting.contains(key) && settles(reverse, key, bounds(seek.pages), seek.live) by {
         let i = choose|i: int| waiting.len() - count <= i < waiting.len() && body_of((#[trigger] waiting[i]).0@) == key;
         assert(body_of(waiting[i].0@) == key);
+    }
+}
+
+// LAW PRIMARY-WALK-26. The walk that production runs leaves no row out at a stop: a stored row that comes no later than one it
+// gave was given too. `stands` holds after `RangeWalk::new` and is kept by every method.
+pub proof fn a_stopped_walk_left_no_row_out<'k, I: Iterator<Item = LiveKey<'k>>>(
+    walk: RangeWalk<'k, I>, t: Stored, last: [u8; 16], iid: [u8; 16],
+)
+    requires
+        walk.stands(t), walk.given().contains(last), (t.stored)(iid),
+        !comes(walk.reverse(), (t.key)(last), (t.key)(iid)),
+    ensures walk.given().contains(iid),
+{
+    walk.a_stop_leaves_nothing_out(t, last, iid);
+}
+
+/// `out` are all rows that a walk gave, in the order in which it gave them: that of the walk, and each once.
+pub open spec fn gave_in_all(t: Stored, reverse: bool, given: Set<[u8; 16]>, out: Seq<Named>) -> bool {
+    &&& keyed(t, out)
+    &&& forall|iid: [u8; 16]| #[trigger] given.contains(iid) <==> waits(out, iid)
+    &&& forall|j: int, k: int| 0 <= j < k < out.len()
+        ==> comes(reverse, (#[trigger] out[j]).0@, (#[trigger] out[k]).0@) && out[j].1 != out[k].1
+}
+
+// LAW PRIMARY-WALK-27. The batches of a walk, one after the other, are its rows in order, each once. Every method that gives
+// rows out says `gave` of them, and the others leave `given` as it was.
+pub proof fn the_batches_of_a_walk_are_one_answer(
+    t: Stored, reverse: bool, before: Set<[u8; 16]>, after: Set<[u8; 16]>, out: Seq<Named>, more: Seq<Named>,
+)
+    requires gave_in_all(t, reverse, before, out), gave(t, reverse, before, after, more),
+    ensures gave_in_all(t, reverse, after, out + more),
+{
+    let all = out + more;
+    let n = out.len() as int;
+    assert forall|i: int| 0 <= i < all.len() implies (t.key)((#[trigger] all[i]).1) == all[i].0@ by {
+        if i < n { assert(all[i] == out[i]); } else { assert(all[i] == more[i - n]); }
+    }
+    assert forall|iid: [u8; 16]| #[trigger] after.contains(iid) <==> waits(all, iid) by {
+        if waits(out, iid) {
+            let i = choose|i: int| 0 <= i < out.len() && (#[trigger] out[i]).1 == iid;
+            assert(all[i].1 == iid);
+        }
+        if waits(more, iid) {
+            let i = choose|i: int| 0 <= i < more.len() && (#[trigger] more[i]).1 == iid;
+            assert(all[n + i].1 == iid);
+        }
+        if waits(all, iid) {
+            let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).1 == iid;
+            if i < n { assert(out[i].1 == iid); } else { assert(more[i - n].1 == iid); }
+        }
+    }
+    assert forall|j: int, k: int| 0 <= j < k < all.len()
+        implies comes(reverse, (#[trigger] all[j]).0@, (#[trigger] all[k]).0@) && all[j].1 != all[k].1 by {
+        if k < n {
+            assert(all[j] == out[j] && all[k] == out[k]);
+        } else {
+            assert(all[k] == more[k - n]);
+            if j < n {
+                assert(all[j] == out[j]);
+                assert(waits(out, out[j].1));
+                assert(before.contains(out[j].1));
+            } else {
+                assert(all[j] == more[j - n]);
+            }
+        }
+        lex::order(all[j].0@, all[j].0@);
+        assert((t.key)(all[j].1) == all[j].0@ && (t.key)(all[k].1) == all[k].0@);
     }
 }
 

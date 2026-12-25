@@ -453,24 +453,6 @@ pub fn is_point(lo: &[u8], hi: &[u8]) -> bool {
     matches!(lex_native::compare(head, lo), Ordering::Equal)
 }
 
-/// Pages in the order a walk reads them: those without bounds first, then by the bound the walk approaches from.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out != Ordering::Greater && left.is_some() ==> right.is_some(),
-        out != Ordering::Greater ==> (left matches Some(l) ==> (right matches Some(r) ==>
-            if reverse { !lex::before(l.1@, r.1@) } else { !lex::before(r.0@, l.0@) })),
-))]
-pub fn page_order(reverse: bool, left: Option<(&[u8], &[u8])>, right: Option<(&[u8], &[u8])>) -> Ordering {
-    match (left, right) {
-        (None, None) => Ordering::Equal,
-        (None, Some(_)) => Ordering::Less,
-        (Some(_), None) => Ordering::Greater,
-        (Some((left_min, left_max)), Some((right_min, right_max))) => {
-            if reverse { lex_native::compare(right_max, left_max) } else { lex_native::compare(left_min, right_min) }
-        }
-    }
-}
-
 /// Whether a walk in the direction of `reverse` meets `key` strictly before `other`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (if reverse { lex::before(other@, key@) } else { lex::before(key@, other@) }),
@@ -504,12 +486,10 @@ pub fn settles(reverse: bool, key: &[u8], following: Option<Option<(&[u8], &[u8]
     }
 }
 
-/// What a walk does once it has taken the live keys it may take.
+/// What a walk does once it can take no live key.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub enum WalkStep {
-    /// Live keys joined the candidates: count the settled ones again.
-    Recount,
     /// Nominate the keys of the first unread page.
     ReadPage,
     /// Resolve the settled candidates.
@@ -518,19 +498,16 @@ pub enum WalkStep {
     Drained,
 }
 
-/// The next step with `settled` of at most `room` candidates settled, `took` when the last live keys were just taken,
-/// and `unread` while a page is left.
+/// The next step with `settled` of at most `room` candidates settled, and `unread` while a page is left.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires settled <= room, 0 < room,
     ensures match out {
-        WalkStep::Recount => took,
-        WalkStep::ReadPage => !took && unread,
-        WalkStep::Resolve => !took && 0 < settled,
-        WalkStep::Drained => !took && !unread && settled == 0,
+        WalkStep::ReadPage => unread,
+        WalkStep::Resolve => 0 < settled,
+        WalkStep::Drained => !unread && settled == 0,
     },
 ))]
-pub fn walk_step(took: bool, settled: usize, room: usize, unread: bool) -> WalkStep {
-    if took { return WalkStep::Recount; }
+pub fn walk_step(settled: usize, room: usize, unread: bool) -> WalkStep {
     if settled < room && unread { return WalkStep::ReadPage; }
     if settled == 0 { WalkStep::Drained } else { WalkStep::Resolve }
 }
@@ -579,11 +556,10 @@ mod tests {
 
     #[test]
     fn a_walk_reads_on_until_its_room_is_settled() {
-        assert_eq!(walk_step(true, 0, 1, true), WalkStep::Recount);
-        assert_eq!(walk_step(false, 1, 2, true), WalkStep::ReadPage);
-        assert_eq!(walk_step(false, 2, 2, true), WalkStep::Resolve);
-        assert_eq!(walk_step(false, 1, 2, false), WalkStep::Resolve);
-        assert_eq!(walk_step(false, 0, 2, false), WalkStep::Drained);
+        assert_eq!(walk_step(1, 2, true), WalkStep::ReadPage);
+        assert_eq!(walk_step(2, 2, true), WalkStep::Resolve);
+        assert_eq!(walk_step(1, 2, false), WalkStep::Resolve);
+        assert_eq!(walk_step(0, 2, false), WalkStep::Drained);
     }
 
     #[test]

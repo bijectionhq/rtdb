@@ -80,6 +80,42 @@ proof fn ties_chain<T>(ahead: Ahead<T>, a: T, b: T, c: T)
     a_tie_leads_as_its_twin(ahead, a, b, c);
 }
 
+/// By `first`, and by `then` where that ties.
+pub open spec fn one_then<T>(first: Ahead<T>, then: Ahead<T>) -> Ahead<T> {
+    |a: T, b: T| leads(first, a, b) || (tie(first, a, b) && leads(then, a, b))
+}
+
+pub proof fn one_order_then_another<T>(first: Ahead<T>, then: Ahead<T>)
+    requires orders(first), orders(then),
+    ensures orders(one_then(first, then)),
+{
+    let both = one_then(first, then);
+    assert forall|a: T, b: T| #[trigger] leads(both, a, b) implies !leads(both, b, a) by {
+        if leads(first, a, b) { assert(!leads(first, b, a)); } else { assert(leads(then, a, b) && !leads(then, b, a)); }
+    }
+    assert forall|a: T, b: T, c: T| #[trigger] leads(both, a, b) && !#[trigger] leads(both, c, b) implies leads(both, a, c) by {
+        assert(!leads(first, c, b));
+        if leads(first, a, b) {
+            assert(leads(first, a, c));
+        } else if leads(first, b, c) {
+            a_tie_leads_as_its_twin(first, a, b, c);
+        } else {
+            ties_chain(first, a, b, c);
+            assert(leads(then, a, b) && !leads(then, c, b));
+            assert(leads(then, a, c));
+        }
+    }
+}
+
+/// A list holds its own items.
+pub proof fn an_item_is_held<T>(items: Seq<T>, ahead: Ahead<T>, i: int)
+    requires orders(ahead), 0 <= i < items.len(),
+    ensures held(items, ahead, items[i]),
+{
+    assert(leads(ahead, items[i], items[i]) ==> !leads(ahead, items[i], items[i]));
+    assert(tie(ahead, items[i], items[i]));
+}
+
 proof fn held_but_the_last<T>(items: Seq<T>, ahead: Ahead<T>, item: T)
     requires items.len() > 0, held(items, ahead, item),
     ensures held(items.drop_last(), ahead, item) || tie(ahead, items.last(), item),
@@ -107,7 +143,6 @@ proof fn held_with_one_more<T>(items: Seq<T>, more: T, ahead: Ahead<T>, item: T)
     with Ghost(ahead): Ghost<Ahead<T>>
     requires
         orders(ahead), tells(test, ahead), is_near(old(list)@, ahead), is_near(other@, ahead),
-        old(list)@.len() + other@.len() <= usize::MAX,
     ensures
         is_near(final(list)@, ahead),
         come_from(final(list)@, old(list)@, other@),
@@ -129,7 +164,7 @@ pub fn join<T, F: Fn(&T, &T) -> bool + Copy>(list: &mut Vec<T>, other: Vec<T>, t
             orders(ahead), tells(test, ahead), is_near(list@, ahead), is_near(other@, ahead), walks(near@, ahead),
             all_lead(near@, list@, ahead), all_lead(near@, other@, ahead),
             come_from(list@, first, second), come_from(other@, first, second), come_from(near@, first, second),
-            list@.len() + other@.len() + near@.len() <= first.len() + second.len() <= usize::MAX,
+            list@.len() + other@.len() + near@.len() <= first.len() + second.len(),
             forall|item: T| #![trigger held(first, ahead, item)] #![trigger held(second, ahead, item)]
                 held(first, ahead, item) || held(second, ahead, item)
                     ==> held(list@, ahead, item) || held(other@, ahead, item) || held(near@, ahead, item),
@@ -202,7 +237,7 @@ pub fn join<T, F: Fn(&T, &T) -> bool + Copy>(list: &mut Vec<T>, other: Vec<T>, t
         invariant
             orders(ahead), is_near(list@, ahead), walks(near@, ahead), all_lead(near@, list@, ahead),
             come_from(list@, first, second), come_from(near@, first, second),
-            list@.len() + near@.len() <= first.len() + second.len() <= usize::MAX,
+            list@.len() + near@.len() <= first.len() + second.len(),
             forall|item: T| #![trigger held(first, ahead, item)] #![trigger held(second, ahead, item)]
                 held(first, ahead, item) || held(second, ahead, item) ==> held(list@, ahead, item) || held(near@, ahead, item),
         decreases near@.len(),

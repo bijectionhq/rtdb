@@ -294,7 +294,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`pool-feed`](shells/pool-feed.json) | 46 | 5 | - | `adapter-server`, `host`, `pool-feed` |
 | [`predicate-erasure`](shells/predicate-erasure.json) | 47 | 0 | - | `database`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `history`, `host`, `log`, `value`, `writer` |
 | [`prepared-execution`](shells/prepared-execution.json) | 2 | 0 | - | `session` |
-| [`primary-row-page`](shells/primary-row-page.json) | 19 | 0 | - | `database`, `fold-persisted`, `typed-memory`, `typed` |
+| [`primary-row-page`](shells/primary-row-page.json) | 16 | 0 | - | `database`, `fold-persisted`, `typed-memory`, `typed` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
 | [`publication-pages`](shells/publication-pages.json) | 6 | 0 | - | `adapter-api`, `adapter-server` |
 | [`purge-receipt`](shells/purge-receipt.json) | 36 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `writer` |

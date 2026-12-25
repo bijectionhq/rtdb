@@ -5132,33 +5132,24 @@ class TransactionShellTests(ShellCase):
     def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
         window = "a Rows window cannot materialize beyond the limit plus one block"
         reader = "a Rows window's reader charges every row, retained version and history header to its allowance"
-        moves = ("a seek moves only as its law steps: a live key joins the waiting ones, a page leaves after each of its "
-                 "rows was asked, and the settled keys leave together")
-        named = "a page leaves unread only where the one row it holds was named"
+        asked = "a walk asks every row of a page, and charges each live key that it takes"
         spent = ("a spent window reads another page only while it gave no key out, and ends at the first key that says "
                  "where to go on")
-        shed = "a walk that gave keys up gives out none from the first of them on, and is not exhausted"
         for law, original, replacement in (
             (spent, "if allowance.as_deref().is_some_and(RowWindowAllowance::ended) { break; }\n                        if spent", "if spent"),
             (spent, "let mut batch = if spent { walk.ready(room) }", "let mut batch = if false { walk.ready(room) }"),
             (spent, "hold.remove(walk.shed(SPENT_WINDOW_KEYS));", ""),
-            ("a walk that gave keys up settles no live key from the first of them on",
-             "next_live, self.end.as_deref());\n            // Fill", "next_live, None);\n            // Fill"),
-            (shed, "self.end.is_none() && self.read", "self.read"),
-            (moves, "if !self.seek.settled(&handle, following, None, None) { break; }", ""),
-            (moves, "                *numbered_mut(&mut self.heads, run)? = numbered_mut(&mut self.live, run)?.next();\n", ""),
-            (moves, "        self.waiting.join(found);\n", ""),
-            (moves, "self.waiting.take(settled)", "self.waiting.take(usize::MAX)"),
+            (asked, "work: &mut work, allowance: allowance.as_deref_mut() }", "work: &mut work, allowance: None }"),
+            (asked, "walk.read_page(events.len(), &mut (None, &mut gone, &mut hold)", "walk.read_page(0, &mut (None, &mut gone, &mut hold)"),
             (window, "live_rows: Budget::new(rows as u64),", "live_rows: Budget::new(u64::MAX),"),
             (window, "persisted_rows: Budget::new(persisted_rows as u64),", "persisted_rows: Budget::new(u64::MAX),"),
             (window, "history: Budget::new(rows as u64),", "history: Budget::new(u64::MAX),"),
             (window, "self.over |= !self.live_rows.spend(rows as u64);", "self.live_rows.spend(rows as u64);"),
-            (reader, "{ allowance.read(1); }", "{ let _ = allowance; }"),
+            (asked, "{ allowance.read(1); }", "{ let _ = allowance; }"),
             (reader, "                                    allowance.read_persisted(events.len());\n", ""),
             (reader, "{\n                allowance.read_persisted(events.len());\n", "{\n"),
             (reader, "{ allowance.read_persisted(events.len()); }", "{}"),
             (reader, "if allowance.ended() && counted > 0 { break; }", ""),
-            (named, "page.row.is_some_and(|row| self.named.contains(&row))", "page.row.is_some()"),
             (reader, "if let Some(allowance) = allowance.as_deref_mut() { allowance.retain(); }\n            charge(event)",
              "if let Some(allowance) = allowance.as_deref_mut() { let _ = allowance; }\n            charge(event)"),
             (reader, "{ allowance.examine_history_header(); }", "{ let _ = allowance; }"),

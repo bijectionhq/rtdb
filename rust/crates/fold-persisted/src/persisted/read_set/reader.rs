@@ -789,7 +789,7 @@ impl<'a> Reader<'a> {
                 entries.push(found);
                 continue;
             }
-            let mut waiting = Vec::<(Vec<u8>, Iid)>::new();
+            let mut waiting = Vec::<Named>::new();
             let mut live_runs = Vec::new();
             if ordered_live {
                 let (lo, hi) = seek.payload().ok_or_else(miss)?;
@@ -797,14 +797,15 @@ impl<'a> Reader<'a> {
                     let mut keys = segment.binary_ids(lo, hi);
                     let reverse = seek.reverse;
                     live_runs.push(std::iter::from_fn(move || {
-                        if reverse { keys.next_back() } else { keys.next() }
+                        let next = if reverse { keys.next_back() } else { keys.next() };
+                        next.map(|(key, iid)| (key, iid.0))
                     }));
                 }
             }
             for (id, iid) in &live {
                 if let Some(nominee) = seek.nominee(table, id, *iid)? {
                     hold.add(nominee.0.len())?;
-                    waiting.push(nominee);
+                    waiting.push((nominee.0, nominee.1.0));
                 }
             }
             let mut pages = Vec::new();
@@ -830,11 +831,13 @@ impl<'a> Reader<'a> {
                     {
                         s.record_decision(rtdb_format::zone_map::ZoneMapDecision::MayMatch);
                     }
-                    pages.push(NominationPage { trie, page: page.page, keys: page.keys.clone(), row: page.only_row() });
+                    // The bounds of a page hold payloads, which order no range across types.
+                    let keys = if seek.payload().is_some() { page.keys.clone() } else { None };
+                    pages.push(NominationPage { trie, page: page.page, keys, row: page.only_row().map(|row| row.0) });
                 }
             }
-            let mut walk = RangeWalk::new(*seek, binary_tag, live_runs, waiting, pages);
-            let raw = ordered_live && identity.len() == 1;
+            let mut walk = RangeWalk::new(seek.reverse, binary_tag, live_runs, waiting, pages);
+            let raw = HeaderRange::of(unit_mask_columns(erased, table), seek.binary_payload());
             let lookahead = self.prefetch.normalized_lookahead();
             let use_prefetch = allowance.is_none() && lookahead > 1 && walk.pages().len() > 1;
             if use_prefetch {
@@ -856,10 +859,8 @@ impl<'a> Reader<'a> {
                 let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);
                 while seek.wanted.is_none_or(|wanted| counted < wanted) {
                     let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
-                    let turn = walk.turn(room, &mut || {
-                        work.versions = work.versions.saturating_add(1);
-                        Ok(())
-                    }, &mut |key| hold.add(key))?;
+                    let mut cost = LiveKeys { hold: &mut hold, work: &mut work, allowance: None };
+                    let turn = walk.turn(room, &mut cost, LiveKeys::take)?;
                     let batch = match turn {
                         Turn::Drained => break,
                         Turn::Keys(batch) => batch,
@@ -907,15 +908,14 @@ impl<'a> Reader<'a> {
                             let (events, _, _charge) = events_res?;
                             decoded.insert((trie, page), events.len() as u64);
                             let source = numbered(&tries, trie, miss)?;
-                            let mut delete = None;
-                            walk.read_page(events.len(), |seek, row, resolved| {
-                                if self.standing && self.is_deleted_on_page(source, &events, row, &mut delete)? { return Ok(None); }
-                                self.nominee_of_row(table, source, &events, row, seek, raw, None, resolved)
-                            }, &mut |key| hold.add(key))?;
+                            walk.read_page(events.len(), &mut (None, &mut hold), |(delete, hold), row, given| {
+                                if self.standing && self.is_deleted_on_page(source, &events, row, delete)? { return Ok(None); }
+                                hold.admit(self.nominee_of_row(table, source, &events, row, seek, raw.as_ref(), None, given)?)
+                            })?;
                             continue;
                         }
                     };
-                    let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
+                    let mut iids = batch.iter().map(|(_, iid)| Iid(*iid)).collect::<Vec<_>>();
                     iids.sort();
                     iids.dedup();
                     let (mut histories, _) = self.seek_histories_opened(
@@ -923,8 +923,7 @@ impl<'a> Reader<'a> {
                         history_query.as_ref(), stats.as_deref_mut(),
                     ).await?;
                     for (key, iid) in batch {
-                        if !walk.resolve(iid) { continue; }
-                        let events = std::mem::take(history_of(&iids, &mut histories, &iid)?);
+                        let events = std::mem::take(history_of(&iids, &mut histories, &Iid(iid))?);
                         if counts(events.as_slice()) { counted += 1; }
                         found.push((EntityId::from_handle_bytes(&key)?, events));
                     }
@@ -947,11 +946,8 @@ impl<'a> Reader<'a> {
                             if let Some(allowance) = allowance.as_deref_mut() { allowance.gave(); }
                             break;
                         }
-                        let turn = walk.turn(room, &mut || {
-                            if let Some(allowance) = allowance.as_deref_mut() { allowance.read(1); }
-                            work.versions = work.versions.saturating_add(1);
-                            Ok(())
-                        }, &mut |key| hold.add(key))?;
+                        let mut cost = LiveKeys { hold: &mut hold, work: &mut work, allowance: allowance.as_deref_mut() };
+                        let turn = walk.turn(room, &mut cost, LiveKeys::take)?;
                         match turn {
                             Turn::Drained => break,
                             Turn::Keys(keys) => batch = keys,
@@ -965,15 +961,17 @@ impl<'a> Reader<'a> {
                                 }
                                 decoded.insert((trie, page), events.len() as u64);
                                 let source = numbered(&tries, trie, miss)?;
-                                let (mut delete, mut gone) = (None, Vec::new());
-                                walk.read_page(events.len(), |seek, row, resolved| {
-                                    let deleted = self.standing && self.is_deleted_on_page(source, &events, row, &mut delete)?;
+                                let mut gone = Vec::new();
+                                walk.read_page(events.len(), &mut (None, &mut gone, &mut hold), |(delete, gone, hold), row, given| {
+                                    let deleted = self.standing && self.is_deleted_on_page(source, &events, row, delete)?;
                                     if deleted && !spent { return Ok(None); }
-                                    let nominee = self.nominee_of_row(table, source, &events, row, seek, raw, allowance.as_deref(), resolved)?;
-                                    if !deleted { return Ok(nominee); }
+                                    let nominee = self.nominee_of_row(
+                                        table, source, &events, row, seek, raw.as_ref(), allowance.as_deref(), given,
+                                    )?;
+                                    if !deleted { return hold.admit(nominee); }
                                     gone.extend(nominee.map(|(key, _)| key));
                                     Ok(None)
-                                }, &mut |key| hold.add(key))?;
+                                })?;
                                 if spent {
                                     // Nothing says yet where the next window starts, so this one reads on until a key does.
                                     walk.pass_over(gone);
@@ -984,7 +982,7 @@ impl<'a> Reader<'a> {
                             }
                         }
                     }
-                    let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
+                    let mut iids = batch.iter().map(|(_, iid)| Iid(*iid)).collect::<Vec<_>>();
                     iids.sort();
                     iids.dedup();
                     let mut histories = self.seek_histories_with_zone_map(
@@ -997,8 +995,7 @@ impl<'a> Reader<'a> {
                             exhausted = false;
                             break;
                         }
-                        if !walk.resolve(iid) { continue; }
-                        let events = std::mem::take(history_of(&iids, &mut histories, &iid)?);
+                        let events = std::mem::take(history_of(&iids, &mut histories, &Iid(iid))?);
                         if counts(events.as_slice()) { counted += 1; }
                         found.push((EntityId::from_handle_bytes(&key)?, events));
                     }
@@ -1039,30 +1036,21 @@ impl<'a> Reader<'a> {
     }
 
     /// The key that row `row` of a page nominates in the range of `seek`: that of a put the read admits, which its
-    /// header tells. `raw` reads the id as bytes where the range lies within binary ids, without decoding the row.
+    /// header tells. With `raw` the header and the bytes of the id tell the rest, and the row is not decoded.
     #[allow(clippy::too_many_arguments)]
     fn nominee_of_row(
-        &self, table: &TableRef, trie: &CatalogTrie, events: &EventBatch, row: usize, seek: &KeySeek<'_>, raw: bool,
-        window: Option<&RowWindowAllowance>, resolved: &BTreeSet<Iid>,
-    ) -> Result<Option<(Vec<u8>, Iid)>> {
+        &self, table: &TableRef, trie: &CatalogTrie, events: &EventBatch, row: usize, seek: &KeySeek<'_>, raw: Option<&HeaderRange<'_>>,
+        window: Option<&RowWindowAllowance>, given: &BTreeSet<[u8; 16]>,
+    ) -> Result<Option<Named>> {
         let erased = self.snapshot.lineage_erasures();
         let Some(header) = trie.clip_header(events.header(row)?) else { return Ok(None); };
         if header.op != EventOp::Put || !self.admits_header(header) { return Ok(None); }
-        if raw
-            && let Some((lo, hi)) = seek.binary_payload()
-            && let Some(id_bytes) = events.put_binary_cell(row, "_id")?
+        if let Some(range) = raw
+            && let Some(id) = events.put_binary_cell(row, "_id")?
         {
-            // No unit masks the table's rows here (`raw`), so the header tells whether an erase hides this one.
-            if crate::erasure::hides_put_header(erased, table, header)
-                || resolved.contains(&header.iid)
-                || !rtdb_format::key_bound::in_payload(lo, hi, id_bytes)
-            {
-                return Ok(None);
-            }
-            let mut handle = Vec::with_capacity(id_bytes.len() + 1);
-            handle.push(EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0);
-            handle.extend_from_slice(id_bytes);
-            return Ok(Some((handle, header.iid)));
+            let tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
+            let hidden = crate::erasure::hides_put_header(erased, table, header, range);
+            return Ok(range.key(tag, id, hidden, given.contains(&header.iid.0)).map(|key| (key, header.iid.0)));
         }
         let event = events.read_event(row)?;
         if hides_stored_event(erased, table, &event) { return Ok(None); }
@@ -1074,8 +1062,8 @@ impl<'a> Reader<'a> {
                 None => return Ok(None),
             },
         };
-        if resolved.contains(&event.iid) { return Ok(None); }
-        seek.nominee(table, id, event.iid)
+        if given.contains(&event.iid.0) { return Ok(None); }
+        Ok(seek.nominee(table, id, event.iid)?.map(|(key, iid)| (key, iid.0)))
     }
 
     /// Resolves visible or retained histories directly for sorted, deduplicated physical [`Iid`]s
@@ -1785,9 +1773,31 @@ impl WaitingKeys {
         grow(&mut self.scratch, self.bytes)
     }
 
+    /// Takes the memory of a key that a row of a page named.
+    fn admit(&mut self, named: Option<Named>) -> Result<Option<Named>> {
+        if let Some((key, _)) = &named { self.add(key.len())?; }
+        Ok(named)
+    }
+
     /// Frees the room of keys that the walk gave up, for the next ones.
     fn remove(&mut self, Shed { keys, bytes }: Shed) {
         self.bytes = self.bytes.saturating_sub(bytes.saturating_add(keys.saturating_mul(Self::EACH)));
+    }
+}
+
+/// What the live keys that a walk takes cost the read.
+struct LiveKeys<'a> {
+    hold: &'a mut WaitingKeys,
+    work: &'a mut OrderedWork,
+    allowance: Option<&'a mut RowWindowAllowance>,
+}
+
+impl LiveKeys<'_> {
+    /// Admits one live key, with its bytes where it waits from now on.
+    fn take(&mut self, waits: Option<usize>) -> Result<()> {
+        if let Some(allowance) = self.allowance.as_deref_mut() { allowance.read(1); }
+        self.work.versions = self.work.versions.saturating_add(1);
+        waits.map_or(Ok(()), |bytes| self.hold.add(bytes))
     }
 }
 

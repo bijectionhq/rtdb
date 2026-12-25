@@ -59,29 +59,7 @@ impl KeySeek<'_> {
             _ => Err(unordered_id(table)),
         }
     }
-
-    /// Whether no page from `following` on and no live key from `next_live` on can hold a key at or before the typed
-    /// `key` in the walk's direction. A range across types settles nothing before its last page: page bounds hold
-    /// payloads, which do not order it. Nor is a key settled from `end` on, the first that a walk gave up.
-    pub(super) fn settled(
-        &self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>, end: Option<&[u8]>,
-    ) -> bool {
-        super::waiting::may_give(self.reverse, key, self.ends(following), next_live, end)
-    }
-
-    /// The bounds of the first unread page, where they order the keys of this range.
-    pub(super) fn ends<'p>(&self, following: Option<Option<&'p (Vec<u8>, Vec<u8>)>>) -> Option<Option<(&'p [u8], &'p [u8])>> {
-        let ordered = self.payload().is_some();
-        following.map(|page| page.filter(|_| ordered).map(slices))
-    }
 }
-
-/// Whether `key` comes before `other` in a walk's direction.
-pub(super) fn leads(reverse: bool, key: &[u8], other: &[u8]) -> bool {
-    rtdb_format::key_bound::precedes(reverse, key, other)
-}
-
-pub(super) fn slices((min, max): &(Vec<u8>, Vec<u8>)) -> (&[u8], &[u8]) { (min.as_slice(), max.as_slice()) }
 
 pub(super) const SEEK_HISTORY_BATCH: usize = 256;
 

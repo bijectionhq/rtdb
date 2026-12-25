@@ -5,10 +5,10 @@
     "rust/crates/typed/src/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
     "rust/crates/format/src/statistics.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/fold-persisted/src/erasure.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -30,7 +30,6 @@
     "proof::key_bound::cuts_order": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::is_point": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::joined": "rust/crates/format/src/key_bound.rs",
-    "proof::key_bound::page_order": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::settles": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::trailing_page_holds_later_keys": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::walk_step": "rust/crates/format/src/key_bound.rs",
@@ -118,7 +117,61 @@
     "proof::waiting::Waiting::settled": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
     "proof::waiting::Waiting::take": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
     "proof::waiting::Waiting::give_up": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
-    "proof::laws::the_next_settled_keys_resolve": "verification/verus/primary_walk/laws.rs"
+    "proof::laws::the_next_settled_keys_resolve": "verification/verus/primary_walk/laws.rs",
+    "proof::near_list::one_order_then_another": "rust/crates/value/src/near_list.rs",
+    "proof::near_list::an_item_is_held": "rust/crates/value/src/near_list.rs",
+    "proof::waiting::the_rows_of_a_join": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
+    "proof::nomination::sooner_is_an_order": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::nomination::pages_are_ordered": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::nomination::pages_that_tie_are_one": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::nomination::is_sooner": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::nomination::bound": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::nomination::row": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::nomination::reads_before": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::nomination::arranged": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+    "proof::live_runs::one_part_changes_a_total": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+    "proof::live_runs::LiveRuns::new": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+    "proof::live_runs::LiveRuns::next": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+    "proof::live_runs::LiveRuns::advance": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+    "proof::nominee::HeaderRange::of": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+    "proof::nominee::HeaderRange::key": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+    "proof::nominee::typed_key": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+    "proof::walk::payloads_order_their_keys": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::no_later_than_what_comes": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::no_key_leads_itself": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::the_nearer_key_comes_first": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::following": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::end_of": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::add_names": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::new_ones": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::nominated": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::a_stop_leaves_nothing_out": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::the_least_live_key_speaks_for_all": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::a_settled_key_comes_first": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::a_key_up_to_a_settled_one_is_settled": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::a_walk_stands_without_the_keys_it_gave": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::the_next_keys_are_new_and_in_order": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::a_walk_stands_with_the_keys_that_joined": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::a_walk_stands_with_a_live_key_aside": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::a_walk_without_settled_keys_is_done": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::new": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::is_named": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::pass": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::may_give": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::settled": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::give": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::turn": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::ready": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::read_page": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::pass_over": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::take_passed": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::shed": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::exhausted": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::laws::a_stopped_walk_left_no_row_out": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::the_batches_of_a_walk_are_one_answer": "verification/verus/primary_walk/laws.rs",
+    "proof::walk::RangeWalk::pages": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::untouched": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::RangeWalk::at": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs"
   },
   "controls": {
     "point_end_skips_ids": {
@@ -270,23 +323,6 @@
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "settles",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reverse_pages_ascend": {
-      "defect": "Read the pages of a reverse walk from the lowest.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/key_bound.rs",
-          "find": "lex_native::compare(right_max, left_max)",
-          "replace": "lex_native::compare(left_max, right_max)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/key_bound.rs",
-          "function": "page_order",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1069,6 +1105,601 @@
         {
           "file": "verification/verus/primary_walk/laws.rs",
           "function": "the_next_settled_keys_resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_without_a_bound_is_not_first": {
+      "defect": "A page without bounds does not come before one with bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "        (None, Some(_)) => true,\n        (Some(left)",
+          "replace": "        (None, Some(_)) => false,\n        (Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "function": "is_sooner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reverse_walk_asks_for_the_least_bound": {
+      "defect": "A reverse walk approaches a page from its least key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "if reverse { ends.1.as_slice() } else { ends.0.as_slice() }",
+          "replace": "ends.0.as_slice()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_one_row_of_a_page_is_forgotten": {
+      "defect": "A page of one row is ordered as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "Some(row) => Some(row.as_slice()),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "function": "row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_with_a_later_bound_is_read_first": {
+      "defect": "Of two pages the row decides although their bounds differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "    if is_sooner(reverse, b, a) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "function": "reads_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_pages_are_read_from_the_last": {
+      "defect": "The pages come in the opposite order.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "let out = near_list::take(&mut list, count);",
+          "replace": "let out = list;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "function": "arranged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_key_of_a_run_is_dropped": {
+      "defect": "The first key of each live run is thrown away.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "let head = run.next();",
+          "replace": "run.next();\n            let head: Option<LiveKey<'k>> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "function": "new",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_live_key_is_not_seen": {
+      "defect": "The next live key is said to be none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "Some(head) => Some((run, head.0, head.1)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_taken_live_key_stays": {
+      "defect": "A live key that was taken is still the next of its run.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "        self.heads[run] = next;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "function": "advance",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_header_tells_of_unit_masks": {
+      "defect": "The header alone decides although a mask reads unit columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "find": "        if unit_columns.len() > 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_row_names_its_key": {
+      "defect": "A row that an erase hides names a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "find": "if hidden || given ||",
+          "replace": "if given ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_loses_its_tag": {
+      "defect": "A payload stands without the tag of its type.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "find": "    key.push(tag);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nominee.rs",
+          "function": "typed_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_bounds_of_the_next_page_change_places": {
+      "defect": "The least and the greatest bound of the first unread page change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "Some(ends) => Some(Some((ends.0.as_slice(), ends.1.as_slice()))),",
+          "replace": "Some(ends) => Some(Some((ends.1.as_slice(), ends.0.as_slice()))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_is_not_seen": {
+      "defect": "The first key that was given up is said to be none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "Some(end) => Some(end.as_slice()),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "end_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_waiting_row_is_not_noted": {
+      "defect": "The rows whose keys wait are not noted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "        names.insert(listed[at].1);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "add_names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_row_is_left_out_of_the_answer": {
+      "defect": "A row is given out only if it was before.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if given.insert(named.1) {",
+          "replace": "if !given.insert(named.1) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "new_ones",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_key_of_a_row_is_dropped": {
+      "defect": "A key that a row of a page names is thrown away.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "        if let Some(named) = answer { found.push(named); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "nominated",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_pages_are_read_as_they_came": {
+      "defect": "The pages are not brought into the order of the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "        let pages = arranged(reverse, pages);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_many_rows_is_named": {
+      "defect": "A page without one known row is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "            None => false,\n        }\n    }\n\n    /// Leaves the first",
+          "replace": "            None => true,\n        }\n    }\n\n    /// Leaves the first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "is_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_passed_over_unread": {
+      "defect": "Every page is passed over, also one whose rows are not named.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "            if !again { return; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "pass",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_walk_starts_after_a_key_that_was_given_up": {
+      "defect": "A key after the first that was given up can end a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "may_give(self.reverse, key, following, live, end)",
+          "replace": "may_give(self.reverse, key, following, live, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "may_give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_after_the_end_are_settled": {
+      "defect": "The walk counts keys after the first that was given up as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "self.waiting.settled(room, following, live, end)",
+          "replace": "self.waiting.settled(room, following, live, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_key_of_a_batch_is_dropped": {
+      "defect": "A batch loses its last key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "let out = new_ones(&mut self.resolved, taken);",
+          "replace": "let mut out = new_ones(&mut self.resolved, taken);\n        out.pop();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_page_is_asked_for": {
+      "defect": "The walk names a page that is not its first unread one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "trie: next.trie, page: next.page, again",
+          "replace": "trie: next.page, page: next.trie, again"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_keys_than_there_is_room_for": {
+      "defect": "A walk that reads no more gives all settled keys at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "let count = self.settled(room);",
+          "replace": "let count = self.settled(usize::MAX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_row_of_a_page_is_asked": {
+      "defect": "A page is left without a question to its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "nominated(rows, &self.resolved, state, nominee)",
+          "replace": "nominated(0, &self.resolved, state, nominee)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "read_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_before_an_unread_page_is_passed_over": {
+      "defect": "A key that an unread page can come before can end a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if settled && further { self.passed",
+          "replace": "if further { self.passed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "pass_over",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_ends_behind_a_settled_key": {
+      "defect": "A page of rows ends at a key that shows nothing although an earlier key waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "        if self.settled(1) > 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "take_passed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_walk_forgets_where_it_gave_keys_up": {
+      "defect": "The walk does not remember the first key that it gave up.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "            if nearer { self.end = Some(key); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "shed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_walk_that_gave_keys_up_is_exhausted": {
+      "defect": "A walk that gave keys up says that it gave every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "if self.end.is_some() || self.read",
+          "replace": "if self.read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_after_the_last_one_was_given": {
+      "defect": "A stop is said to have given also the rows after its last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "self.stands(t), self.given().contains(last), (t.stored)(iid),\n            !comes(self.reverse(), (t.key)(last), (t.key)(iid)),",
+          "replace": "self.stands(t), self.given().contains(last), (t.stored)(iid),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "a_stop_leaves_nothing_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_stopped_walk_gave_only_its_last_row": {
+      "defect": "A stopped walk gave no row but its last one.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "    ensures walk.given().contains(iid),\n",
+          "replace": "    ensures walk.given().contains(iid), iid == last,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "a_stopped_walk_left_no_row_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_batch_stands_first": {
+      "defect": "A later batch stands before the earlier ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "    ensures gave_in_all(t, reverse, after, out + more),",
+          "replace": "    ensures gave_in_all(t, reverse, after, more + out),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "the_batches_of_a_walk_are_one_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_shows_no_page": {
+      "defect": "A reader that reads ahead sees no page of the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "{ self.pages.as_slice() }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_that_read_a_page_is_untouched": {
+      "defect": "A walk that read a page says that it read none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "-> bool { self.read == 0 }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "untouched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_stands_past_its_last_page": {
+      "defect": "The first unread page is said to stand after the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "-> usize { self.read }",
+          "replace": "-> usize { self.pages.len() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "at",
           "category": "postcondition not satisfied"
         }
       ]

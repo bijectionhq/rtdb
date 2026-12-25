@@ -78,7 +78,6 @@ fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_o
     assert_eq!(whole.payload(), None, "a range across types");
     assert!(opens(&whole, b"x", b"y"));
     assert!(whole.nominee(&table, &Value::I64(3), Iid::MIN).unwrap().is_some(), "an id the range holds, whatever its type");
-    assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec()))), None), "settles only past the last page");
 }
 
 #[test]
@@ -90,18 +89,16 @@ fn missing_identity_cannot_drain_a_bounded_nomination() {
 #[test]
 fn settlement_waits_for_both_live_and_page_ties_in_each_direction() {
     let binary = |key| EntityId::Binary(vec![key]);
-    let range = TypedRange::between(&binary(1), Some(&binary(9))).unwrap();
     let pending = [2, 4, 6].map(|key| (binary(key).handle_bytes(), Iid::MIN.0));
-    let overlap = (vec![4], vec![4]);
+    let overlap = (&[4u8][..], &[4u8][..]);
     for reverse in [false, true] {
-        let seek = KeySeek { range: &range, reverse, wanted: Some(3) };
         let mut waiting = super::waiting::Waiting::new(reverse);
         waiting.join(pending.to_vec());
-        let settled = |room, following: Option<Option<&(Vec<u8>, Vec<u8>)>>, live: Option<&[u8]>| waiting.settled(room, seek.ends(following), live, None);
+        let settled = |room, following, live: Option<&[u8]>| waiting.settled(room, following, live, None);
         let first = [if reverse { 6 } else { 2 }];
         assert_eq!(settled(3, Some(None), None), 0);
-        assert_eq!(settled(3, Some(Some(&overlap)), Some(&first)), 0);
-        assert_eq!(settled(3, Some(Some(&overlap)), None), 1);
+        assert_eq!(settled(3, Some(Some(overlap)), Some(&first)), 0);
+        assert_eq!(settled(3, Some(Some(overlap)), None), 1);
         assert_eq!(settled(3, None, Some(&[4])), 1);
         assert_eq!(settled(2, None, None), 2);
         assert_eq!(settled(3, None, None), 3);

@@ -1,3 +1,4 @@
+use crate::persisted::HeaderRange;
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::{erasure::{EventMask, LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;
@@ -119,10 +120,9 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
     stored_event_slot(masks, table, event).is_some()
 }
 
-/// Applies lineage erasure masks to a put header when the table has no active unit-mask columns.
-pub(crate) fn hides_put_header(masks: &LineageErasures, table: &TableRef, header: EventHeader) -> bool {
+/// Applies lineage erasure masks to a put header of a `table` whose rows no unit column masks, as `_unmasked` shows.
+pub(crate) fn hides_put_header(masks: &LineageErasures, table: &TableRef, header: EventHeader, _unmasked: &HeaderRange<'_>) -> bool {
     debug_assert_eq!(header.op, EventOp::Put);
-    debug_assert!(unit_mask_columns(masks, table).is_empty());
     let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, header, |_| Ok(false));
     !matches!(mask, EventMask::Retain)
 }
