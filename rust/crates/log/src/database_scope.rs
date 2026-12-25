@@ -2298,7 +2298,8 @@ impl DatabaseLog {
 
     fn require_same_control(decided: &Versioned<Head>, current: &Versioned<Head>) -> ReadResult<()> {
         let annex = |head: &Versioned<Head>| HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted);
-        if annex(decided)?.same_control(&annex(current)?) {
+        let (over, now) = (annex(decided)?, annex(current)?);
+        if change_step::decision_stands(over.control == now.control, over.control_digest == now.control_digest) {
             return Ok(());
         }
         Err(Refusal::HeadMoved { current: Box::new(current.clone()) })

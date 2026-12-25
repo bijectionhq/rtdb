@@ -95,3 +95,7 @@ pub(super) fn swept(pass: Pass) -> Swept {
         Swept::Done
     }
 }
+
+/// Whether a head still selects the control that a decision was made over: the same bytes and the same record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_bytes && same_record)))]
+pub(super) fn decision_stands(same_bytes: bool, same_record: bool) -> bool { same_bytes && same_record }

@@ -71,3 +71,9 @@ pub(super) fn may_ask(erased: bool, members: bool, own_keepers: bool) -> Ask {
 pub(super) fn ends_after_base(base: u64, through: u64) -> bool {
     through < u64::MAX && base <= through + 1
 }
+
+/// Whether two names of a segment's keepers ask the same members to let go of the same bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_segment && same_members)))]
+pub(super) fn same_duty(same_database: bool, same_segment: bool, same_members: bool) -> bool {
+    same_database && same_segment && same_members
+}

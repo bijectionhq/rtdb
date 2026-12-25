@@ -9,7 +9,7 @@ use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-mod drop_read;
+pub(crate) mod drop_read;
 mod tail_step;
 
 pub use drop_read::EndKind;
@@ -202,7 +202,8 @@ fn names_no_other(db: Uuid, head: &Head) -> bool {
         RootBasis::Checkpoint(checkpoint) => Some(&checkpoint.db),
         _ => None,
     };
-    last.into_iter().chain(checkpoint).all(|named| crate::log_address::database(named) == db)
+    let named = |db| crate::log_address::database(db).as_u128();
+    drop_read::names_only(db.as_u128(), last.map(named), checkpoint.map(named))
 }
 
 fn not_ended(db: Uuid) -> Anomaly {

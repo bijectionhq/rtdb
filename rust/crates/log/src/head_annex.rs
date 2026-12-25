@@ -189,11 +189,6 @@ impl HeadAnnex {
         self.control_digest.filter(|control| control.kind == kind)
     }
 
-    /// Whether both annexes hold the same control section, inline or by its record's digest.
-    pub(crate) fn same_control(&self, other: &Self) -> bool {
-        self.control == other.control && self.control_digest == other.control_digest
-    }
-
     /// The annex's bytes. `TooLarge` when the inline control section or the lineage stamps exceed the `u16` their
     /// lengths are written in: an annex that cannot be read back is never written.
     pub fn encode(&self) -> Result<Bytes, logkeeper_contract::Refusal> {

@@ -46,7 +46,7 @@ pub struct SegmentKeepers {
 impl SegmentKeepers {
     /// Whether both name the same segment with the same keepers. What named them can bound the issue time differently.
     pub fn names_the_same(&self, other: &Self) -> bool {
-        self.db == other.db && self.segment == other.segment && self.members == other.members
+        release_step::same_duty(self.db == other.db, self.segment == other.segment, self.members == other.members)
     }
 }
 

@@ -180,3 +180,24 @@ impl<T> Plan<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> 
         Next::Done(judged(self.head, answer))
     }
 }
+
+/// Whether every database that an ended head names as its own is `db`: that of its last segment and that of the checkpoint
+/// it stands on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last matches Some(named) ==> named == db) && (checkpoint matches Some(named) ==> named == db)),
+))]
+pub(super) fn names_only(db: u128, last: Option<u128>, checkpoint: Option<u128>) -> bool {
+    let own_last = match last { Some(named) => named == db, None => true };
+    let own_checkpoint = match checkpoint { Some(named) => named == db, None => true };
+    own_last && own_checkpoint
+}
+
+/// Whether a terminal record keeps a deadline exactly where its sealed decision asked for one. `retain_for` is the time that
+/// the decision keeps the database, if the record has a sealed one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (has_deadline <==> (retain_for matches Some(time) && time > 0)),
+))]
+pub(crate) fn keeps_its_deadline(retain_for: Option<u64>, has_deadline: bool) -> bool {
+    let asked = match retain_for { Some(time) => time > 0, None => false };
+    asked == has_deadline
+}

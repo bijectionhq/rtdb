@@ -17,7 +17,8 @@
     "proof::change_step::authority": "rust/crates/log/src/database_scope/change_step.rs",
     "proof::change_step::swept": "rust/crates/log/src/database_scope/change_step.rs",
     "proof::laws::a_seal_prepared_again_follows_the_same_seal": "verification/verus/moved_head/laws.rs",
-    "proof::laws::a_swept_database_has_no_key_left": "verification/verus/moved_head/laws.rs"
+    "proof::laws::a_swept_database_has_no_key_left": "verification/verus/moved_head/laws.rs",
+    "proof::change_step::decision_stands": "rust/crates/log/src/database_scope/change_step.rs"
   },
   "controls": {
     "a_seal_follows_a_later_one": {
@@ -169,6 +170,23 @@
         {
           "file": "verification/verus/moved_head/laws.rs",
           "function": "a_swept_database_has_no_key_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_record_is_the_same_decision": {
+      "defect": "A decision goes over a head that selects another record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "-> bool { same_bytes && same_record }",
+          "replace": "-> bool { same_bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "decision_stands",
           "category": "postcondition not satisfied"
         }
       ]

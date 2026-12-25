@@ -140,8 +140,8 @@ pub struct ScopedTerminalRecord {
 
 impl ScopedTerminalRecord {
     fn check_retention(&self) -> Result<()> {
-        let held = self.record.replay().is_some_and(|decision| decision.retain_for > 0);
-        if held != self.retain_until.is_some() {
+        let retain_for = self.record.replay().map(|decision| decision.retain_for);
+        if !crate::ended::drop_read::keeps_its_deadline(retain_for, self.retain_until.is_some()) {
             return Err(Anomaly::from_code(crate::errors::TERMINAL_REGISTER, "The terminal decision and retention deadline disagree"));
         }
         Ok(())

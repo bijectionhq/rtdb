@@ -16,7 +16,8 @@
     "proof::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::release_step::may_ask": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::release_step::ends_after_base": "rust/crates/log/src/database_scope/release_step.rs",
-    "proof::laws::a_live_key_of_the_pool_is_found": "verification/verus/release_walk/laws.rs"
+    "proof::laws::a_live_key_of_the_pool_is_found": "verification/verus/release_walk/laws.rs",
+    "proof::release_step::same_duty": "rust/crates/log/src/database_scope/release_step.rs"
   },
   "controls": {
     "a_live_key_ends_the_walk_as_gone": {
@@ -100,6 +101,23 @@
         {
           "file": "verification/verus/release_walk/laws.rs",
           "function": "a_live_key_of_the_pool_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_members_owe_the_same": {
+      "defect": "The members of another placement count as the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "    same_database && same_segment && same_members\n",
+          "replace": "    same_database && same_segment\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "same_duty",
           "category": "postcondition not satisfied"
         }
       ]
