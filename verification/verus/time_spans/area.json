@@ -1,0 +1,236 @@
+{
+  "summary": "Which starts of a series staged edits displace, which version of a key is in force at an instant, which versions share one with a window, and how a left version is shared out with the right ones. Read, not proved: the maps that hold the displaced ranges, and the order in which a merge moves to the next left version.",
+  "caller_sources": [
+    "rust/crates/typed/src/instant.rs",
+    "rust/crates/typed/src/read/series/range.rs",
+    "rust/crates/typed/src/temporal_join.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::displaced::extent": "rust/crates/typed/src/instant/displaced.rs",
+    "proof::displaced::joined": "rust/crates/typed/src/instant/displaced.rs",
+    "proof::displaced::past": "rust/crates/typed/src/instant/displaced.rs",
+    "proof::spans::ordered": "rust/crates/typed/src/temporal_join/spans.rs",
+    "proof::spans::begun": "rust/crates/typed/src/temporal_join/spans.rs",
+    "proof::spans::over": "rust/crates/typed/src/temporal_join/spans.rs",
+    "proof::spans::predecessor": "rust/crates/typed/src/temporal_join/spans.rs",
+    "proof::spans::as_of": "rust/crates/typed/src/temporal_join/spans.rs",
+    "proof::spans::overlap": "rust/crates/typed/src/temporal_join/spans.rs",
+    "proof::spans::meet": "rust/crates/typed/src/temporal_join/spans.rs",
+    "proof::laws::a_displaced_range_cuts_a_window": "verification/verus/time_spans/laws.rs",
+    "proof::laws::the_next_version_fits": "verification/verus/time_spans/laws.rs",
+    "proof::laws::the_version_in_force_is_in_the_window": "verification/verus/time_spans/laws.rs"
+  },
+  "controls": {
+    "a_removal_takes_the_sample_at_its_end": {
+      "defect": "A removal of [from, to) displaces the start at its end too.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "find": "Some((from, end - 1))",
+          "replace": "Some((from, end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wider_old_range_is_cut_to_the_new_one": {
+      "defect": "Two ranges are joined to the end of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "find": "if a.1 > b.1 { a.1 } else { b.1 }",
+          "replace": "b.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_start_behind_a_displaced_range_is_skipped": {
+      "defect": "A walk goes on one instant too late.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "find": "else { Some((mask.1 + 1, hi)) }",
+          "replace": "else if mask.1 + 1 < hi { Some((mask.1 + 2, hi)) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "function": "past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_ends_at_a_range_before_it": {
+      "defect": "A reverse walk finds nothing where the displaced range starts inside its window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "find": "if mask.0 <= lo { None } else if mask.0 > hi",
+          "replace": "if mask.0 <= hi { None } else if mask.0 > hi"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/displaced.rs",
+          "function": "past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlapping_versions_are_a_timeline": {
+      "defect": "A version that still holds at the start of the next is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "Some(end) => end <= span.from, None => false };\n            if !follows",
+          "replace": "Some(end) => end <= span.from, None => true };\n            if !follows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "ordered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_that_starts_at_the_instant_is_missed": {
+      "defect": "A version is not in force at its first instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "if from < at || (inclusive && from == at) {",
+          "replace": "if from < at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "begun",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_version_that_ends_at_the_start_counts": {
+      "defect": "A version counts as still there at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "let gone = match spans[mid].to { Some(end) => end <= at,",
+          "replace": "let gone = match spans[mid].to { Some(end) => end < at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "over",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_version_behind_is_the_predecessor": {
+      "defect": "The predecessor is named one place too late.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "{ Some(count - 1) }",
+          "replace": "{ Some(count) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_version_fills_a_gap": {
+      "defect": "A version that has ended is still in force.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "Some(end) => at < end, None => true };\n    if stands",
+          "replace": "Some(end) => at <= end, None => true };\n    if stands"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "as_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_version_at_the_end_of_a_window_is_in_it": {
+      "defect": "A version that starts where the window ends is in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "Some(to) => begun(spans, to, false),",
+          "replace": "Some(to) => begun(spans, to, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_instants_before_a_partner_are_dropped": {
+      "defect": "A left version has no slice before its first partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "alone: if late {",
+          "replace": "alone: if late && false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_instants_behind_a_partner_are_dropped": {
+      "defect": "A left version ends with its first partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "find": "if gone < end { (Some(gone), Some(gone)) }",
+          "replace": "if gone < end { (Some(gone), None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/spans.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

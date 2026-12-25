@@ -7,7 +7,7 @@ use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Ti
 use sha2::{Digest, Sha256};
 
 use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample};
-use crate::instant::Op;
+use crate::instant::{Op, past};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
@@ -231,11 +231,11 @@ impl Index {
         for (first, last) in overlay.displaced() {
             if last < lo { continue; }
             if first > window.hi { break; }
-            if lo < first {
-                root.visit(window, Span { lo, hi: first - 1 }, time, &mut visit)?;
+            if let Some((lo, hi)) = past(lo, window.hi, (first, last), true) {
+                root.visit(window, Span { lo, hi }, time, &mut visit)?;
             }
-            if last >= window.hi { return Ok(()); }
-            lo = last + 1;
+            let Some((next, _)) = past(lo, window.hi, (first, last), false) else { return Ok(()) };
+            lo = next;
         }
         root.visit(window, Span { lo, hi: window.hi }, time, &mut visit)
     }

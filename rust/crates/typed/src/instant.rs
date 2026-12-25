@@ -3,6 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod displaced;
+pub(crate) use displaced::past;
+use displaced::{extent, joined};
+
 use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 
@@ -73,8 +78,7 @@ impl Op {
         match self {
             Self::Put(sample) => Some((sample.at_micros, sample.at_micros)),
             Self::Point(t) => Some((*t, *t)),
-            Self::Span { from, to } if to.is_none_or(|end| *from < end) => Some((*from, to.map_or(i64::MAX, |end| end - 1))),
-            Self::Span { .. } => None,
+            Self::Span { from, to } => extent(*from, *to),
         }
     }
 
@@ -202,22 +206,23 @@ impl Reduction {
     }
 
     pub fn push(&mut self, op: &Op) {
-        let Some((mut first, mut last)) = op.extent() else { return; };
+        let Some(edit) = op.extent() else { return; };
         // Remove staged rows only in this operation's extent, before coalescing old masks.
-        while let Some((&at, _)) = self.append.range(first..=last).next() {
+        while let Some((&at, _)) = self.append.range(edit.0..=edit.1).next() {
             self.append.remove(&at);
         }
-        if let Op::Put(row) = op { self.append.insert(first, row.clone()); }
-        if let Some((&start, &end)) = self.removed.range(..=first).next_back()
-            && end >= first
+        if let Op::Put(row) = op { self.append.insert(edit.0, row.clone()); }
+        let mut all = edit;
+        if let Some((&start, &end)) = self.removed.range(..=edit.0).next_back()
+            && end >= edit.0
         {
-            first = start;
+            all = joined((start, end), all);
         }
-        while let Some((&start, &end)) = self.removed.range(first..=last).next() {
-            last = last.max(end);
+        while let Some((&start, &end)) = self.removed.range(all.0..=all.1).next() {
+            all = joined((start, end), all);
             self.removed.remove(&start);
         }
-        self.removed.insert(first, last);
+        self.removed.insert(all.0, all.1);
     }
 
     /// Inclusive committed intervals displaced before staged survivors are installed.
@@ -239,13 +244,7 @@ impl Reduction {
             let (&at, value) = if reverse { range.next_back() } else { range.next() }?;
             let Some((&first, &last)) = self.removed.range(..=at).next_back().filter(|(_, last)| at <= **last)
                 else { return Some((at, value)); };
-            if reverse {
-                if first <= lo { return None; }
-                hi = first - 1;
-            } else {
-                if last >= hi { return None; }
-                lo = last + 1;
-            }
+            (lo, hi) = past(lo, hi, (first, last), reverse)?;
             range = starts.range(lo..=hi);
         })
     }

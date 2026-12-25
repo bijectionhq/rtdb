@@ -6,8 +6,13 @@
 //! filtered version history. Offsets are local to those inputs, not cursors.
 
 use crate::{model::ValidTime, query::equijoin::{Mode, left_alone, shows_right}, read::Admission};
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, tighter_limit::tighter_limit};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use std::ops::Range;
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spans;
+use spans::{Met, meet};
 
 /// Ordered, disjoint effective slices. Payloads stay with their owner.
 pub struct Timeline {
@@ -29,11 +34,7 @@ fn invalid() -> Anomaly {
 
 impl Timeline {
     pub fn new(spans: Vec<ValidTime>) -> Result<Self> {
-        if spans.iter().any(|span| span.to.is_some_and(|end| end <= span.from))
-            || !spans.is_sorted_by(|earlier, later| earlier.to.is_some_and(|end| end <= later.from))
-        {
-            return Err(invalid());
-        }
+        if !spans::ordered(&spans) { return Err(invalid()); }
         Ok(Self { spans })
     }
 
@@ -43,12 +44,12 @@ impl Timeline {
 
     /// Last start at or before the probe, even in a gap.
     pub fn predecessor(&self, at: i64) -> Option<usize> {
-        self.spans.partition_point(|span| span.from <= at).checked_sub(1)
+        spans::predecessor(&self.spans, at)
     }
 
     /// A predecessor that has ended cannot fill a withdrawal.
     pub fn as_of(&self, at: i64) -> Option<usize> {
-        self.predecessor(at).filter(|&index| self.spans.get(index).is_some_and(|span| span.contains(at)))
+        spans::as_of(&self.spans, at)
     }
 
     /// One right offset or gap per left row. Preserve ties and input order.
@@ -62,8 +63,7 @@ impl Timeline {
         if window.to.is_some_and(|end| end <= window.from) {
             return Err(invalid());
         }
-        let first = self.spans.partition_point(|span| span.to.is_some_and(|end| end <= window.from));
-        let end = window.to.map_or(self.spans.len(), |to| self.spans.partition_point(|span| span.from < to));
+        let (first, end) = spans::overlap(&self.spans, window);
         Ok(first..end)
     }
 
@@ -103,65 +103,18 @@ impl Timeline {
             while right.spans.get(r).and_then(|span| span.to).is_some_and(|end| end <= left_span.from) {
                 r += 1;
             }
-            let mut cursor = left_span.from;
-            let mut covered_to_open_end = false;
+            let mut cursor = Some(left_span.from);
             let mut j = r;
-            while let Some(&right_span) = right.spans.get(j) {
-                if left_span.to.is_some_and(|end| right_span.from >= end) {
-                    break;
+            while let Some(from) = cursor {
+                let Met { alone, both, rest } = meet(from, left_span.to, right.spans.get(j).copied());
+                if let Some(valid) = alone.filter(|_| left_alone(mode, false)) {
+                    emit(AlignedSlice { valid, left: l, right: None }, budget)?;
                 }
-                if right_span.from > cursor {
-                    if left_alone(mode, false) {
-                        emit(
-                            AlignedSlice {
-                                valid: ValidTime { from: cursor, to: Some(right_span.from) },
-                                left: l,
-                                right: None,
-                            },
-                            budget,
-                        )?;
-                    }
-                    cursor = right_span.from;
+                if let Some(valid) = both.filter(|_| shows_right(mode) || left_alone(mode, true)) {
+                    emit(AlignedSlice { valid, left: l, right: shows_right(mode).then_some(j) }, budget)?;
                 }
-                let end = tighter_limit(left_span.to, right_span.to);
-                if shows_right(mode) || left_alone(mode, true) {
-                    let right_idx = shows_right(mode).then_some(j);
-                    emit(
-                        AlignedSlice {
-                            valid: ValidTime { from: cursor, to: end },
-                            left: l,
-                            right: right_idx,
-                        },
-                        budget,
-                    )?;
-                }
-                match end {
-                    None => {
-                        covered_to_open_end = true;
-                        break;
-                    }
-                    Some(e) if left_span.to == Some(e) => {
-                        cursor = e;
-                        break;
-                    }
-                    Some(e) => {
-                        cursor = e;
-                        j += 1;
-                    }
-                }
-            }
-            if !covered_to_open_end
-                && left_span.to.is_none_or(|end| cursor < end)
-                && left_alone(mode, false)
-            {
-                emit(
-                    AlignedSlice {
-                        valid: ValidTime { from: cursor, to: left_span.to },
-                        left: l,
-                        right: None,
-                    },
-                    budget,
-                )?;
+                cursor = rest;
+                j += 1;
             }
         }
         Ok(out)
