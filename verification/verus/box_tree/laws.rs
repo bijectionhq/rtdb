@@ -1,5 +1,5 @@
 use crate::boxes::{Bounds, HALF_TURN, a_turn_on, all_round, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
-use crate::float::{in_order, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers};
+use crate::float::{in_order, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
 use crate::nodes::{Arranges, Visits, VisitsPairs, leads, pair_passed_over, pair_seen, packed, passed_over};
 use vstd::prelude::*;
 
@@ -95,9 +95,9 @@ proof fn one_that_holds_it_meets(p: Seq<Bounds>, q: Seq<Bounds>, x: f64, y: f64)
 }
 
 /// Two boxes that hold one place meet, whichever of them is written a turn on, and whichever is named first. So two shapes
-/// that differ by a whole turn are candidates for each other wherever boxes are compared.
+/// that differ by a whole turn are candidates for each other wherever boxes are compared. Premise: rounding keeps the order.
 fn a_whole_turn_hides_no_box(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(far): Ghost<f64>, Ghost(y): Ghost<f64>)
-    requires placed(a), placed(b), within(a, x, y), within(b, far, y), a_turn_on(x, far),
+    requires rounds_in_order(), placed(a), placed(b), within(a, x, y), within(b, far, y), a_turn_on(x, far),
 {
     let p = turns(true, a);
     let q = turns(true, b);
@@ -123,9 +123,9 @@ fn a_whole_turn_hides_no_box(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(f
     assert(one && other);
 }
 
-/// Boxes that hold one place in the same turn still meet.
+/// Boxes that hold one place in the same turn still meet, by the same premise.
 fn in_one_turn_nothing_is_lost(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(y): Ghost<f64>)
-    requires placed(a), placed(b), within(a, x, y), within(b, x, y),
+    requires rounds_in_order(), placed(a), placed(b), within(a, x, y), within(b, x, y),
 {
     let p = turns(true, a);
     let q = turns(true, b);

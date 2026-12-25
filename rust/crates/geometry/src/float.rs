@@ -1,8 +1,8 @@
 //! The operations on binary64 that decisions rest on. Each has one promise, and everything above is proved from these.
 //!
-//! What is TRUSTED stands in the three axioms: the machine compares as IEEE 754 says, a sum or difference is rounded to the
-//! side on which it lies, and a margin keeps two numbers in order. `verification/rtdb/TRACE.md` lists them, and the tests
-//! below try them. That comparisons compose is computed from the bits.
+//! What is TRUSTED stands in the two axioms: the machine compares as IEEE 754 says, and a sum or difference is rounded to
+//! the side on which it lies. `verification/rtdb/TRACE.md` lists both. `rounds_in_order` is a premise that a law has to name.
+//! The tests below try all three. That comparisons compose is computed from the bits.
 
 #![allow(unexpected_cfgs)]
 
@@ -38,14 +38,17 @@ pub axiom fn margins_round_to_their_side()
         forall|x: f64, m: f64, o: f64| #[trigger] add_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> x.ieee_le(o),
 ;
 
-/// TRUSTED: two numbers from which one margin is taken stay in order, and so do two to which one margin is added. IEEE 754
-/// rounds in order, so equal numbers have equal results.
-pub axiom fn a_margin_keeps_the_order(x: f64, y: f64, m: f64)
-    requires x.ieee_le(y), margin(m),
-    ensures
-        forall|p: f64, q: f64| #[trigger] sub_ensures::<f64>(x, m, p) && #[trigger] sub_ensures::<f64>(y, m, q) ==> p.ieee_le(q),
-        forall|p: f64, q: f64| #[trigger] add_ensures::<f64>(x, m, p) && #[trigger] add_ensures::<f64>(y, m, q) ==> p.ieee_le(q),
-;
+/// Two numbers from which one margin is taken stay in order, and so do two to which one margin is added.
+pub open spec fn order_kept(x: f64, y: f64, m: f64) -> bool {
+    x.ieee_le(y) && margin(m) ==> {
+        &&& forall|p: f64, q: f64| #[trigger] sub_ensures::<f64>(x, m, p) && #[trigger] sub_ensures::<f64>(y, m, q) ==> p.ieee_le(q)
+        &&& forall|p: f64, q: f64| #[trigger] add_ensures::<f64>(x, m, p) && #[trigger] add_ensures::<f64>(y, m, q) ==> p.ieee_le(q)
+    }
+}
+
+/// PREMISE, neither proved nor trusted here: rounding keeps two numbers in order. IEEE 754 says so, but neither Verus nor
+/// vstd does. What rests on it names it.
+pub open spec fn rounds_in_order() -> bool { forall|x: f64, y: f64, m: f64| #[trigger] order_kept(x, y, m) }
 
 /// `out` is what `x - y` gives.
 pub open spec fn less(x: f64, y: f64, out: f64) -> bool { sub_ensures::<f64>(x, y, out) }

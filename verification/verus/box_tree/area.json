@@ -1,5 +1,5 @@
 {
-  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/encounters.rs",

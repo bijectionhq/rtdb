@@ -9,7 +9,7 @@
 use crate::{TOLERANCE, float::{at_most, greatest, least, lowered, raised}};
 
 #[cfg(verus_keep_ghost)]
-use crate::float::{a_margin_keeps_the_order, in_order, less, margin, more, number, ordered_are_numbers};
+use crate::float::{in_order, less, margin, more, number, order_kept, ordered_are_numbers, rounds_in_order};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -128,8 +128,10 @@ pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {
 
 /// A box and, round the earth, its images one turn away where it passes 180 or -180: every box that a search must try. Two
 /// boxes that hold one place meet at one of them, whichever turn each is written in. A box of a whole turn has every
-/// longitude, wherever it starts.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !geographic ==> out@ == seq![bounds], geographic ==> tried(bounds, out@)))]
+/// longitude, wherever it starts. The promise rests on the premise that rounding keeps the order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !geographic ==> out@ == seq![bounds], geographic && rounds_in_order() ==> tried(bounds, out@),
+))]
 pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
     let mut boxes = Vec::new();
     if !geographic {
@@ -156,10 +158,12 @@ pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
         boxes.push(round);
         #[cfg(verus_keep_ghost)]
         proof! {
-            a_margin_keeps_the_order(0.0f64, 0.0f64, HALF_TURN);
-            assert(less(0.0f64, HALF_TURN, first) && first.ieee_le(first));
-            assert(western_end(first) && round@[0].ieee_le(first));
-            assert(boxes@[0] == round);
+            if rounds_in_order() {
+                assert(order_kept(0.0f64, 0.0f64, HALF_TURN));
+                assert(less(0.0f64, HALF_TURN, first) && first.ieee_le(first));
+                assert(western_end(first) && round@[0].ieee_le(first));
+                assert(boxes@[0] == round && all_round(boxes@[0], bounds));
+            }
         }
         return boxes;
     }
@@ -175,19 +179,17 @@ pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(boxes@[0] == bounds);
-        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, x, y) && far.ieee_le(HALF_TURN)
+        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, x, y) && far.ieee_le(HALF_TURN) && rounds_in_order()
             implies one_holds(boxes@, far, y) by {
-            a_margin_keeps_the_order(west, x, TURN);
-            a_margin_keeps_the_order(x, east, TURN);
+            assert(order_kept(west, x, TURN) && order_kept(x, east, TURN));
             assert(more(west, TURN, onward@[0]) && more(x, TURN, far) && more(east, TURN, onward@[2]));
             in_order(onward@[0], far, HALF_TURN);
             in_order(onward@[0], HALF_TURN, past_east);
             assert(boxes@[1] == onward && within(boxes@[1], far, y));
         }
-        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, far, y) && HALF_TURN.ieee_le(far)
+        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, far, y) && HALF_TURN.ieee_le(far) && rounds_in_order()
             implies one_holds(boxes@, x, y) by {
-            a_margin_keeps_the_order(west, far, TURN);
-            a_margin_keeps_the_order(far, east, TURN);
+            assert(order_kept(west, far, TURN) && order_kept(far, east, TURN));
             assert(less(west, TURN, back@[0]) && less(far, TURN, x) && less(east, TURN, back@[2]));
             in_order(near_east, HALF_TURN, far);
             in_order(near_east, far, east);
