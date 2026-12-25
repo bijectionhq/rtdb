@@ -4,7 +4,7 @@ use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids, page_walk::{Bounds, Selection}};
 use rtdb_value::coord::Version;
-use super::file_choice::{Placed, Wanted, Written, kept};
+use super::file_choice::{Placed, Wanted, Written, kept, reaches};
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
 /// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
@@ -1055,8 +1055,7 @@ impl<'a> Reader<'a> {
                 || !self.admits_header(header)
                 || crate::erasure::hides_put_header(erased, table, header)
                 || resolved.contains(&header.iid)
-                || id_bytes < lo
-                || (!hi.is_empty() && id_bytes >= hi)
+                || !rtdb_format::key_bound::in_payload(lo, hi, id_bytes)
             {
                 return Ok(None);
             }
@@ -1431,7 +1430,7 @@ impl<'a> Reader<'a> {
                 let cap = self.snapshot.inherited_cold_cap(table, entry.trie_key.through());
                 Ok(!cold_manifests::entry_matches_window(entry, opened, cap)
                     && undecided.iter().any(|(_, iid, _, shown)| {
-                        shown.version().transaction_version() <= entry.trie_key.through() && entry.matches_iid(*iid)
+                        reaches(entry.trie_key.through().0, shown.version().transaction_version().0) && entry.matches_iid(*iid)
                     }))
             },
             None,
@@ -1874,9 +1873,7 @@ pub(super) fn collect_matching_page_rows(
         }
     }
 
-    for row in 0..events.len() {
-        let iid = page_iids.get(row)?;
-        let Ok(rel_idx) = targets.binary_search(&iid) else { continue; };
+    for (rel_idx, row) in page_ids::matching_rows(events.len(), |row| page_iids.get(row), targets)? {
         let Some(header) = trie.clip_header(events.header(row)?) else { continue; };
         if !admitted(header) { continue; }
         held.push((start + rel_idx, row, header));

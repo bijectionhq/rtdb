@@ -23,17 +23,9 @@ impl KeySeek<'_> {
     /// unbounded within it: the bounds the pages' raw `_id` byte bounds are compared with. `None` for a range across
     /// types, which those bounds cannot order.
     pub(super) fn payload(&self) -> Option<(&[u8], &[u8])> {
-        let (&tag, lo) = self.range.start().split_first()?;
         let tag_of = |id: EntityId| id.handle_parts(&mut [0; 8]).0;
         let (string, binary) = (tag_of(EntityId::String(String::new())), tag_of(EntityId::Binary(Vec::new())));
-        if tag != string && tag != binary { return None; }
-        let hi: &[u8] = match self.range.end().map(<[u8]>::split_first) {
-            None if tag == binary => &[],
-            Some(Some((&end, hi))) if end == tag && !hi.is_empty() => hi,
-            Some(Some((&end, []))) if end == tag + 1 => &[],
-            _ => return None,
-        };
-        Some((lo, hi))
+        rtdb_format::key_bound::payload(self.range.start(), self.range.end(), string, binary)
     }
 
     /// Binary payload bounds `[lo, hi)` when the seek lies strictly within [`EntityId::Binary`];

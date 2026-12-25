@@ -67,6 +67,8 @@ impl<'r, F: Versions + Stores, R: Selects> Needs<F> for Wanted<'r, R> {
     }
 }
 
+pub open spec fn at_or_before(at: u64, last: u64) -> bool { at <= last }
+
 /// What a read relies on of the files that it opens: each one that it needs, and no file besides the given ones.
 // lean-link: dated_file = RTDB.Read.CatalogHistory.Kept
 pub open spec fn kept_of<F>(files: Seq<F>, out: Seq<F>, needs: spec_fn(F) -> bool) -> bool {
@@ -75,6 +77,14 @@ pub open spec fn kept_of<F>(files: Seq<F>, out: Seq<F>, needs: spec_fn(F) -> boo
 }
 
 }
+
+/// Whether a file or an archived run whose last commit is `last` may hold a version of the commit `written` or of a later
+/// one. One that ends before it is not opened for such a version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out ==> forall|at: u64| written <= at ==> !#[trigger] at_or_before(at, last),
+    out ==> at_or_before(written, last),
+))]
+pub fn reaches(last: u64, written: u64) -> bool { last >= written }
 
 /// Where a file stands: in time by its date, and among the ids by its partition.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

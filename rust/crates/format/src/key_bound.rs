@@ -329,6 +329,113 @@ pub fn byte_bounds_admit(bounds: (&[u8], &[u8]), relation: Relation, named: &[u8
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The handle of an id: the tag of its type, then its payload.
+pub open spec fn tagged(tag: u8, body: Seq<u8>) -> Seq<u8> { seq![tag] + body }
+
+/// `handle` lies in the range from `start` to before `end`, or without an end.
+pub open spec fn ranged(start: Seq<u8>, end: Option<Seq<u8>>, handle: Seq<u8>) -> bool {
+    !lex::before(handle, start) && (end matches Some(last) ==> lex::before(handle, last))
+}
+
+/// `body` lies in `[lo, hi)`. An empty `hi` leaves it unbounded.
+pub open spec fn within(lo: Seq<u8>, hi: Seq<u8>, body: Seq<u8>) -> bool {
+    !lex::before(body, lo) && (hi.len() == 0 || lex::before(body, hi))
+}
+
+pub open spec fn end_of(end: Option<&[u8]>) -> Option<Seq<u8>> { match end { Some(last) => Some(last@), None => None } }
+
+/// What holds of the payloads `[lo, hi)` of a range of handles: a payload lies in them exactly where its handle lies in the
+/// range, and the range has no handle of another type.
+pub open spec fn is_payload(start: Seq<u8>, end: Option<Seq<u8>>, binary: u8, lo: Seq<u8>, hi: Seq<u8>) -> bool {
+    &&& start.len() > 0
+    &&& forall|body: Seq<u8>| #[trigger] within(lo, hi, body) == ranged(start, end, tagged(start[0], body))
+    &&& forall|handle: Seq<u8>| #[trigger] ranged(start, end, handle) && handle.len() > 0 && handle[0] <= binary
+        ==> handle[0] == start[0]
+}
+
+/// A range that starts in a type and ends in it, or where the next type begins, is the range of its payloads.
+proof fn a_range_of_one_type(start: Seq<u8>, end: Option<Seq<u8>>, binary: u8, lo: Seq<u8>, hi: Seq<u8>)
+    requires
+        start.len() > 0, start == tagged(start[0], lo),
+        match end {
+            None => start[0] == binary && hi.len() == 0,
+            Some(last) => last.len() > 0 && (
+                (hi.len() > 0 && last == tagged(start[0], hi)) || (hi.len() == 0 && last.len() == 1 && last[0] == start[0] + 1)),
+        },
+    ensures is_payload(start, end, binary, lo, hi),
+{
+    let tag = start[0];
+    assert forall|body: Seq<u8>| #[trigger] within(lo, hi, body) == ranged(start, end, tagged(tag, body)) by {
+        lex::shifted(seq![tag], body, lo);
+        if let Some(last) = end {
+            if hi.len() > 0 {
+                lex::shifted(seq![tag], body, hi);
+            } else {
+                assert(tagged(tag, body)[0] == tag);
+                lex::first_difference(tagged(tag, body), last, 0);
+            }
+        }
+    }
+    assert forall|handle: Seq<u8>| #[trigger] ranged(start, end, handle) && handle.len() > 0 && handle[0] <= binary
+        implies handle[0] == tag by {
+        if handle[0] != tag { lex::first_difference(handle, start, 0); }
+        if let Some(last) = end {
+            if handle[0] != last[0] {
+                lex::first_difference(handle, last, 0);
+            } else if handle[0] != tag {
+                assert(lex::shared(handle, last, 1));
+                lex::first_difference(handle, last, 1);
+            }
+        }
+    }
+}
+
+}
+
+/// The payloads `[lo, hi)` that a range of handles selects, where it selects ids of one type that are bytes. `string` and
+/// `binary` are the tags of the two such types, and no type has a tag above `binary`. The ends of a page's `_id` are
+/// payloads, so they can be compared with no other range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(ends) ==> is_payload(start@, end_of(end), binary, ends.0@, ends.1@)
+        && (start@[0] == string || start@[0] == binary),
+))]
+pub fn payload<'r>(start: &'r [u8], end: Option<&'r [u8]>, string: u8, binary: u8) -> Option<(&'r [u8], &'r [u8])> {
+    if start.len() == 0 { return None; }
+    let tag = start[0];
+    if tag != string && tag != binary { return None; }
+    let lo = &start[1..start.len()];
+    let hi = match end {
+        None => if tag == binary { &start[0..0] } else { return None; },
+        Some(last) => {
+            if last.len() == 0 { return None; }
+            if last[0] == tag && last.len() > 1 {
+                &last[1..last.len()]
+            } else if last.len() == 1 && last[0] > tag && last[0] - tag == 1 {
+                &last[0..0]
+            } else {
+                return None;
+            }
+        }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(start@ =~= tagged(tag, lo@));
+        if let Some(last) = end { if last@[0] == tag { assert(last@ =~= tagged(tag, hi@)); } }
+        a_range_of_one_type(start@, end_of(end), binary, lo@, hi@);
+    }
+    Some((lo, hi))
+}
+
+/// Whether the payload `body` lies in `[lo, hi)`, an empty `hi` leaving it unbounded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within(lo@, hi@, body@)))]
+pub fn in_payload(lo: &[u8], hi: &[u8], body: &[u8]) -> bool {
+    !matches!(lex_native::compare(body, lo), Ordering::Less)
+        && (hi.is_empty() || matches!(lex_native::compare(body, hi), Ordering::Less))
+}
+
 /// Whether `[lo, hi)` is the range of the one key `lo`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (hi@ == lo@.push(0u8)),

@@ -101,6 +101,109 @@ pub fn joined(here: Option<(Iid, Iid)>, there: Option<(Iid, Iid)>) -> Option<(Ii
     out
 }
 
+/// The place of `id` among the selected ids.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires selected(targets@),
+    ensures match out {
+        Some(at) => at < targets@.len() && targets@[at as int].0@ == id.0@,
+        None => forall|i: int| 0 <= i < targets@.len() ==> (#[trigger] targets@[i]).0@ != id.0@,
+    },
+))]
+fn place_of(targets: &[Iid], id: &Iid) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < j < targets@.len() && lex::before(#[trigger] targets@[j].0@, id.0@)
+            implies lex::before(#[trigger] targets@[i].0@, id.0@) by {
+            lex::trails(targets@[i].0@, targets@[j].0@, id.0@);
+        }
+    }
+    let below = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == lex::before(item.0@, id.0@)))]
+        |item: &Iid| -> bool { iid_native::before(&item.0, &id.0) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|item: Iid| lex::before(item.0@, id.0@)) }
+    let at = cut::partition_point(targets, below);
+    let found = at < targets.len() && !iid_native::before(&id.0, &targets[at].0);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if found {
+            lex::order(targets@[at as int].0@, id.0@);
+        } else {
+            assert forall|i: int| 0 <= i < targets@.len() implies (#[trigger] targets@[i]).0@ != id.0@ by {
+                lex::order(targets@[i].0@, id.0@);
+                if at <= i { assert(!lex::before(targets@[i].0@, targets@[at as int].0@)); }
+            }
+        }
+    }
+    if found { Some(at) } else { None }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn gives(found: Seq<(usize, usize)>, row: int) -> bool {
+    exists|k: int| 0 <= k < found.len() && (#[trigger] found[k]).1 == row
+}
+
+/// `found` pairs each of the first `rows` rows of a page that has a selected id with that id's place, once and in the order of
+/// the rows, and holds nothing else.
+pub open spec fn matched(page: Seq<Seq<u8>>, targets: Seq<Iid>, rows: int, found: Seq<(usize, usize)>) -> bool {
+    &&& forall|k: int| 0 <= k < found.len() ==> (#[trigger] found[k]).0 < targets.len() && found[k].1 < rows
+        && targets[found[k].0 as int].0@ == page[found[k].1 as int]
+    &&& forall|j: int, k: int| 0 <= j < k < found.len() ==> (#[trigger] found[j]).1 < (#[trigger] found[k]).1
+    &&& forall|row: int, t: int| 0 <= row < rows && 0 <= t < targets.len() && (#[trigger] targets[t]).0@ == #[trigger] page[row]
+        ==> gives(found, row)
+}
+
+}
+
+/// The rows of a page that have one of the selected ids, each with the place of its id among them. The rows can stand in any
+/// order. `id_at` reads the id of a row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(page): Ghost<Seq<Seq<u8>>>
+    requires
+        selected(targets@), page.len() == rows,
+        forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
+        forall|row: usize, id: Result<Iid, E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
+            ==> (id->Ok_0).0@ == page[row as int],
+    ensures out matches Ok(found) ==> matched(page, targets@, rows as int, found@),
+))]
+pub fn matching_rows<E, F: Fn(usize) -> Result<Iid, E>>(rows: usize, id_at: F, targets: &[Iid]) -> Result<Vec<(usize, usize)>, E> {
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    let mut row = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row <= rows, page.len() == rows, selected(targets@),
+            forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
+            forall|row: usize, id: Result<Iid, E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
+                ==> (id->Ok_0).0@ == page[row as int],
+            matched(page, targets@, row as int, found@),
+        decreases rows - row,
+    ))]
+    while row < rows {
+        let id = match id_at(row) { Ok(id) => id, Err(error) => return Err(error) };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = found@; }
+        if let Some(at) = place_of(targets, &id) { found.push((at, row)); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|seen: int, t: int| 0 <= seen < row + 1 && 0 <= t < targets@.len()
+                && (#[trigger] targets@[t]).0@ == #[trigger] page[seen] implies gives(found@, seen) by {
+                if seen < row {
+                    assert(gives(before, seen));
+                    let k = choose|k: int| 0 <= k < before.len() && (#[trigger] before[k]).1 == seen;
+                    assert(found@[k] == before[k]);
+                } else {
+                    assert(found@[before.len() as int].1 == row);
+                }
+            }
+        }
+        row += 1;
+    }
+    Ok(found)
+}
+
 /// Which of the selected ids may stand on a page of `bounds`: those from the first place up to the second, or none where
 /// the first is not below the second.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -162,5 +265,7 @@ mod tests {
         assert_eq!(joined(Some((id(3), id(5))), Some((id(1), id(4)))), Some((id(1), id(5))));
         assert_eq!(joined(Some((id(3), id(5))), None), None);
         assert!(may_stand(None, &id(9)));
+        let page = [id(7), id(1), id(4), id(7), id(9)];
+        assert_eq!(matching_rows(page.len(), |row| Ok::<_, ()>(page[row]), &[id(2), id(4), id(7)]), Ok(vec![(2, 0), (1, 2), (2, 3)]));
     }
 }

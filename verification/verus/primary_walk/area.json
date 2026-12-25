@@ -93,7 +93,10 @@
     "proof::laws::a_unit_walk_reports_every_entry": "verification/verus/primary_walk/laws.rs",
     "proof::laws::last_entries_ascend": "verification/verus/primary_walk/laws.rs",
     "proof::laws::no_two_windows_report_an_entry": "verification/verus/primary_walk/laws.rs",
-    "proof::laws::an_entry_names_one_unit_and_its_row": "verification/verus/primary_walk/laws.rs"
+    "proof::laws::an_entry_names_one_unit_and_its_row": "verification/verus/primary_walk/laws.rs",
+    "proof::key_bound::payload": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::in_payload": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::a_range_of_one_type": "rust/crates/format/src/key_bound.rs"
   },
   "controls": {
     "point_end_skips_ids": {
@@ -704,6 +707,57 @@
         {
           "file": "verification/verus/primary_walk/laws.rs",
           "function": "a_point_range_holds_its_key_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_that_ends_in_another_type_is_one_of_payloads": {
+      "defect": "A range that ends in a later type is compared with the ends of a page as if it had no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "last[0] > tag && last[0] - tag == 1",
+          "replace": "last[0] > tag"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "payload",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_range_of_strings_without_an_end_is_one_of_payloads": {
+      "defect": "A range from a string on, over every later type, is taken for the strings alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "None => if tag == binary { &start[0..0] } else { return None; },",
+          "replace": "None => &start[0..0],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "payload",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_a_payload_range_belongs_to_it": {
+      "defect": "The key at which the range ends is nominated by the raw path and not by the typed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "hi.is_empty() || matches!(lex_native::compare(body, hi), Ordering::Less))",
+          "replace": "hi.is_empty() || !matches!(lex_native::compare(body, hi), Ordering::Greater))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "in_payload",
           "category": "postcondition not satisfied"
         }
       ]

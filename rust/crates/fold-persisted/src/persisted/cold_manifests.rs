@@ -20,6 +20,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+use super::read_set::file_choice::reaches;
 use crate::snapshot::Snapshot;
 
 /// Counters tracking in-memory cold-manifest summary pruning and `BufferPool` manifest loads.
@@ -117,7 +118,7 @@ pub(super) async fn matching_cold_tries(
     }
     let mut tries = Vec::new();
     for (summary, _) in selected {
-        if summary.max_through < written { continue; }
+        if !reaches(summary.max_through.0, written.0) { continue; }
         let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
         if manifest.summary(summary.manifest_key.clone())? != *summary {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
@@ -131,7 +132,7 @@ pub(super) async fn matching_cold_tries(
             if !entry_matches_window(entry, window, entry_cap) {
                 continue;
             }
-            if entry.trie_key.through() < written || !matches(entry)? {
+            if !reaches(entry.trie_key.through().0, written.0) || !matches(entry)? {
                 continue;
             }
             tries.push(cold_run_trie(snapshot, table, entry).await?);

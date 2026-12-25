@@ -6,7 +6,8 @@
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
-    "rust/crates/fold-persisted/src/persisted/point_routes.rs"
+    "rust/crates/fold-persisted/src/persisted/point_routes.rs",
+    "rust/crates/fold-persisted/src/persisted/cold_manifests.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -69,7 +70,12 @@
     "proof::iid_bounds::branch_ends": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::between_equal_bytes": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::the_ends_enclose_their_path_alone": "rust/crates/format/src/iid_bounds.rs",
-    "proof::laws::the_pages_of_an_id_are_those_of_its_branch": "verification/verus/iid_bounds/laws.rs"
+    "proof::laws::the_pages_of_an_id_are_those_of_its_branch": "verification/verus/iid_bounds/laws.rs",
+    "proof::page_ids::place_of": "rust/crates/format/src/page_ids.rs",
+    "proof::page_ids::matching_rows": "rust/crates/format/src/page_ids.rs",
+    "proof::page_ids::id_of": "rust/crates/format/src/page_ids.rs",
+    "proof::page_ids::of_column": "rust/crates/format/src/page_ids.rs",
+    "proof::file_choice::reaches": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs"
   },
   "controls": {
     "a_highest_row_is_not_counted": {
@@ -630,6 +636,57 @@
           "file": "verification/verus/iid_bounds/laws.rs",
           "function": "a_page_of_two_leaves_hides_no_row",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_run_that_ends_at_the_wanted_commit_is_passed_over": {
+      "defect": "An archived run whose last commit is the wanted one is not opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "find": "{ last >= written }",
+          "replace": "{ last > written }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_matching_row_is_given_only_where_it_is_the_first": {
+      "defect": "Only the first row with a selected id is given.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "if let Some(at) = place_of(targets, &id) { found.push((at, row)); }",
+          "replace": "if let Some(at) = place_of(targets, &id) { if found.len() == 0 { found.push((at, row)); } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "matching_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_place_after_an_id_is_taken_for_its_own": {
+      "defect": "The first selected id that is not below the row's is taken for it without a comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "let found = at < targets.len() && !iid_native::before(&id.0, &targets[at].0);",
+          "replace": "let found = at < targets.len();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
         }
       ]
     }
