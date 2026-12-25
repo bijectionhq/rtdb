@@ -12,6 +12,8 @@ use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, Hel
 
 mod feed;
 pub(crate) mod appender;
+mod phase_step;
+use phase_step::Phase;
 mod transition;
 
 /// The newest route changes each pool keeps.
@@ -344,6 +346,18 @@ impl RouteState {
                 => Some(&placed.route),
             Self::Moving { source, .. } => Some(&source.route),
             Self::Vacant | Self::BirthReserved(_) | Self::Replacing { .. } => None,
+        }
+    }
+
+    fn phase(&self) -> Phase {
+        match self {
+            Self::Vacant => Phase::Vacant,
+            Self::BirthReserved(_) => Phase::BirthReserved,
+            Self::Routed(_) => Phase::Routed,
+            Self::Replacing { .. } => Phase::Replacing,
+            Self::Moving { admission: Admission::SourceReserved, .. } => Phase::MoveAsked,
+            Self::Moving { admission: Admission::DestinationAdmitted { .. }, .. } => Phase::MoveAdmitted,
+            Self::Moving { admission: Admission::Published { .. }, .. } => Phase::MovePublished,
         }
     }
 

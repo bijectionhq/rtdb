@@ -1394,9 +1394,8 @@ class ControlPlaneShellTests(ShellCase):
             ("destination admission refuses a closure seen after settlement",
              "match self.require_open_route_pool(cell, pool).await {", ("match Ok(()) {",)),
             ("destination admission refuses a closure seen after settlement",
-             "Self::Claim { .. } | Self::Replace { .. } | Self::Admit | Self::ReserveBirth",
-             ("Self::Claim { .. } | Self::Replace { .. } | Self::ReserveBirth",
-              "Self::Claim { .. } | Self::Replace { .. } | Self::Admit")),
+             "if !pool_takes(intent.write.act(&slot.value.state), closed, retired) {",
+             ("if false {", "if !pool_takes(intent.write.act(&slot.value.state), false, retired) {")),
             ("starting a drain fences incoming admission in the same bounds",
              "if self.append_route_page(cell, pool, observed, page, tenure).await? {\n            return Ok(Some(appender::JournalReply::Draining(position)));",
              ("if self.append_route_page(cell, pool, None, page, tenure).await? {\n            return Ok(Some(appender::JournalReply::Draining(position)));",)),
@@ -4022,7 +4021,7 @@ class ControlPlaneShellTests(ShellCase):
              "FinishReceiptStep::Recorded(recorded) | FinishReceiptStep::ReplayWinner(recorded) => {\n                Ok(recorded)\n            }",
              "FinishReceiptStep::Recorded(_) | FinishReceiptStep::ReplayWinner(_) => Ok(outcome)"),
             ("a key at or below the watermark or beyond the skew is refused",
-             "if key.issued_at_millis <= expired_through {", "if key.issued_at_millis < expired_through {"),
+             "KeyTime::Expired => Err(crate::errors::receipt_expired()),", "KeyTime::Expired => Ok(()),"),
             ("the watermark only advances",
              "Some(held) if *held >= at => Ruling::Keep,", "Some(held) if *held == at => Ruling::Keep,"),
             ("the receipt watermark of a pool changes only by the raising step",
@@ -4123,8 +4122,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an expired pending move can only resume its exact selected route",
              "if record.value.request_fingerprint != fingerprint {", "if false {"),
             ("cancel and abort consume the reserved source generation without moving its placement",
-             "let generation = source.route.generation.next();\n        let route = RouteRecord { generation, ..source.route.clone() };",
-             "let generation = source.route.generation;\n        let route = RouteRecord { generation, ..source.route.clone() };"),
+             "Count::Next => held.next(),", "Count::Next => held,"),
         ):
             self.check_rejected_replacements("route-journal", law, original, (replacement,))
 

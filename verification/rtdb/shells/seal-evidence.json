@@ -112,7 +112,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "terminal evidence is written at the predecessor head version and read from the committed End": "(?s)fn terminal_predecessor\\(end_version: u64\\).*?end_version\\.checked_sub\\(1\\)\\.filter\\(\\|predecessor\\| \\*predecessor != 0\\).*?pub fn terminal_evidence_key\\(.*?ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\), &predecessor\\.to_string\\(\\)\\]\\)\\s*\\}.*?pub async fn read_terminal_evidence\\(.*?let predecessor = terminal_predecessor\\(end_version\\)\\?;\\s*let key = self\\.terminal_evidence_key\\(cell, db, predecessor\\)\\?;\\s*self\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?"
+        "terminal evidence is written at the predecessor head version and read from the committed End": "(?s)fn terminal_predecessor\\(end_version: u64\\).*?before_end\\(end_version\\).*?pub fn terminal_evidence_key\\(.*?ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\), &predecessor\\.to_string\\(\\)\\]\\)\\s*\\}.*?pub async fn read_terminal_evidence\\(.*?let predecessor = terminal_predecessor\\(end_version\\)\\?;\\s*let key = self\\.terminal_evidence_key\\(cell, db, predecessor\\)\\?;\\s*self\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?"
       }
     },
     {

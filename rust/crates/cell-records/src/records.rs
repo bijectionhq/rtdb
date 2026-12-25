@@ -51,6 +51,8 @@ pub use damaged::{Undecoded, undecoded};
 mod kek_order_step;
 mod member_end_step;
 mod receipt_write_step;
+mod replace_step;
+use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_follow, parking};
 mod roster_step;
 use receipt_write_step::{HeldReceipt, finishing, reserving};
 pub use authority_cut::AuthorityEpoch;
@@ -355,6 +357,17 @@ impl NameRecord {
             Self::Bound { db, .. } | Self::Dropped { db } | Self::Moved { db, .. } | Self::Retiring { db, .. } => *db,
         }
     }
+
+    /// What the record says as a name of `pool`.
+    fn state_in(&self, pool: &Pool) -> NameState {
+        let db = self.database().0.as_u128();
+        match self {
+            Self::Bound { .. } => NameState::Bound(db),
+            Self::Dropped { .. } => NameState::Dropped(db),
+            Self::Moved { pool: to, .. } => NameState::Moved { db, here: to == pool },
+            Self::Retiring { .. } => NameState::Retiring(db),
+        }
+    }
 }
 
 /// Monotone keeper-witnessed census read fence per database (`ControlFamily::CensusFence`).
@@ -572,7 +585,7 @@ impl ParkedSeal {
 fn is_zero_u64(v: &u64) -> bool { *v == 0 }
 
 pub fn terminal_predecessor(end_version: u64) -> Result<u64> {
-    end_version.checked_sub(1).filter(|predecessor| *predecessor != 0).ok_or_else(|| {
+    before_end(end_version).ok_or_else(|| {
         Anomaly::from_code(crate::errors::TERMINAL_SEAL, "The terminal End has no predecessor version")
     })
 }
@@ -742,13 +755,11 @@ pub use members::{
 
 /// Admission skew check (T37): rejects keys too far in the future or already below the watermark.
 pub fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_future_skew_millis: i64, expired_through: i64) -> Result<()> {
-    if key.issued_at_millis <= expired_through {
-        return Err(crate::errors::receipt_expired());
+    match key_time(key.issued_at_millis, now_millis, max_future_skew_millis, expired_through) {
+        KeyTime::Admitted => Ok(()),
+        KeyTime::Expired => Err(crate::errors::receipt_expired()),
+        KeyTime::Ahead => Err(crate::errors::receipt_skew()),
     }
-    if key.issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
-        return Err(crate::errors::receipt_skew());
-    }
-    Ok(())
 }
 
 mod receipts;
@@ -969,15 +980,13 @@ impl ControlRecords {
         let key = self.parked_seal_key(cell, db)?;
         let reg = self.parked_seals();
         let observed = reg.read(&key).await?;
-        if let Some(kept) = &observed {
-            if kept.value == *seal {
-                return Ok(CasOutcome::Applied(kept.tag.clone()));
-            }
-            if kept.value.writer_epoch() >= seal.writer_epoch() {
-                return Ok(CasOutcome::Conflict);
-            }
+        let held = observed.as_ref().map(|kept| kept.value.writer_epoch());
+        let same = observed.as_ref().is_some_and(|kept| kept.value == *seal);
+        match (parking(held, same, seal.writer_epoch()), observed) {
+            (Ruling::Keep, Some(kept)) => Ok(CasOutcome::Applied(kept.tag)),
+            (Ruling::Keep, None) | (Ruling::Refuse(NewerPark), _) => Ok(CasOutcome::Conflict),
+            (Ruling::Write(_), observed) => reg.cas(&key, observed.as_ref().map(|kept| &kept.tag), seal).await,
         }
-        reg.cas(&key, observed.as_ref().map(|kept| &kept.tag), seal).await
     }
 
     pub async fn forget_parked_seal(&self, cell: &Cell, db: Db) -> Result<()> {
@@ -1221,18 +1230,7 @@ impl ControlRecords {
         observed: Option<&Tagged<NameRecord>>,
         record: &NameRecord,
     ) -> Result<CasOutcome> {
-        use NameRecord::*;
-        let legal = match (observed.map(|observed| &observed.value), record) {
-            (None, Bound { .. }) => true,
-            (Some(Dropped { db: was }), Bound { db, .. }) => was != db,
-            (Some(Moved { .. }), Bound { .. }) => true,
-            (Some(Bound { db: was, .. }), Dropped { db }) => was == db,
-            (Some(Bound { db: was, .. }), Moved { db, pool: to }) => was == db && to != pool,
-            (Some(Bound { db: was, .. }), Bound { db, .. }) => was != db,
-            (Some(prior), Retiring { db, .. }) => !matches!(prior, Retiring { .. }) && prior.database() == *db,
-            _ => false,
-        };
-        if !legal {
+        if !may_follow(observed.map(|observed| observed.value.state_in(pool)), record.state_in(pool)) {
             return Err(Anomaly::from_code(crate::errors::NAME_TRANSITION, format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value))));
         }
         let key = self.name_key(pool, name)?;

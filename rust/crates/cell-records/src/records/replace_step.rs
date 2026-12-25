@@ -1,0 +1,134 @@
+//! Which record may stand after the one that a register holds, and which receipt key is still admitted.
+//! Verus area `record_replace`.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_store::register::Ruling;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a pool's name says, with each database by its number.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum NameState {
+    Bound(u128),
+    Dropped(u128),
+    /// `here` says that the record names the pool that keeps it.
+    Moved { db: u128, here: bool },
+    Retiring(u128),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl NameState {
+    pub open spec fn names(self) -> u128 {
+        match self {
+            Self::Bound(db) | Self::Dropped(db) | Self::Moved { db, .. } | Self::Retiring(db) => db,
+        }
+    }
+}
+
+/// What may stand after `held`.
+pub open spec fn follows(held: Option<NameState>, next: NameState) -> bool {
+    match held {
+        None => next is Bound,
+        Some(NameState::Bound(db)) => match next {
+            NameState::Bound(other) => other != db,
+            NameState::Dropped(same) | NameState::Retiring(same) => same == db,
+            NameState::Moved { db: same, here } => same == db && !here,
+        },
+        Some(NameState::Dropped(db)) => match next {
+            NameState::Bound(other) => other != db,
+            NameState::Retiring(same) => same == db,
+            _ => false,
+        },
+        Some(NameState::Moved { db, .. }) => match next {
+            NameState::Bound(_) => true,
+            NameState::Retiring(same) => same == db,
+            _ => false,
+        },
+        Some(NameState::Retiring(_)) => false,
+    }
+}
+
+/// Whether a receipt of this time is neither forgotten nor too far ahead.
+pub open spec fn admitted(issued: i64, now: i64, skew: i64, expired_through: i64) -> bool {
+    expired_through < issued && issued <= now + skew
+}
+
+}
+
+/// Whether `next` may replace `held` on a name of a pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == follows(held, next)))]
+pub(crate) fn may_follow(held: Option<NameState>, next: NameState) -> bool {
+    match (held, next) {
+        (None, NameState::Bound(_)) => true,
+        (Some(NameState::Bound(was)), NameState::Bound(db)) => was != db,
+        (Some(NameState::Dropped(was)), NameState::Bound(db)) => was != db,
+        (Some(NameState::Moved { .. }), NameState::Bound(_)) => true,
+        (Some(NameState::Bound(was)), NameState::Dropped(db)) => was == db,
+        (Some(NameState::Bound(was)), NameState::Moved { db, here }) => was == db && !here,
+        (Some(NameState::Bound(was)), NameState::Retiring(db)) => was == db,
+        (Some(NameState::Dropped(was)), NameState::Retiring(db)) => was == db,
+        (Some(NameState::Moved { db: was, .. }), NameState::Retiring(db)) => was == db,
+        _ => false,
+    }
+}
+
+/// The kept seal of a park differs from the new one and is of its writer epoch or a later one.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) struct NewerPark;
+
+/// Rules over the seal of a park, by the writer epochs. `same` says that the kept seal is the new one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    held is None ==> out == Ruling::<u64, NewerPark>::Write(epoch),
+    out is Keep <==> held is Some && same,
+    out matches Ruling::Write(written) ==> written == epoch && (held matches Some(held) ==> held < epoch),
+    out is Refuse ==> held matches Some(held) && !same && held >= epoch,
+))]
+pub(crate) fn parking(held: Option<u64>, same: bool, epoch: u64) -> Ruling<u64, NewerPark> {
+    match held {
+        None => Ruling::Write(epoch),
+        Some(held) => if same {
+            Ruling::Keep
+        } else if held >= epoch {
+            Ruling::Refuse(NewerPark)
+        } else {
+            Ruling::Write(epoch)
+        },
+    }
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum KeyTime {
+    Admitted,
+    /// Its receipt may be forgotten, so nothing tells whether the order ran.
+    Expired,
+    /// It lies further ahead of the clock than a clock may differ.
+    Ahead,
+}
+
+/// Judges the time in a receipt key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Admitted <==> admitted(issued, now, skew, expired_through),
+    out is Expired <==> issued <= expired_through,
+))]
+pub(crate) fn key_time(issued: i64, now: i64, skew: i64, expired_through: i64) -> KeyTime {
+    if issued <= expired_through {
+        KeyTime::Expired
+    } else if issued as i128 > now as i128 + skew as i128 {
+        KeyTime::Ahead
+    } else {
+        KeyTime::Admitted
+    }
+}
+
+/// The head version that an End follows. No End is the first version, and none follows version zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> end_version > 1,
+    out matches Some(predecessor) ==> predecessor + 1 == end_version && predecessor > 0,
+))]
+pub(crate) fn before_end(end_version: u64) -> Option<u64> {
+    if end_version > 1 { Some(end_version - 1) } else { None }
+}

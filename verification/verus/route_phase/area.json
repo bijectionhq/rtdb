@@ -1,0 +1,144 @@
+{
+  "summary": "What one journalled change makes of the route of a database, and which change a pool that closed or retired still takes.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/routes/transition.rs",
+    "rust/crates/cell-records/src/records/routes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "phase_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::counted": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::pool_takes": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::laws::only_a_vacancy_is_claimed": "verification/verus/route_phase/laws.rs",
+    "proof::laws::a_move_is_published_after_its_admission": "verification/verus/route_phase/laws.rs",
+    "proof::laws::a_moving_database_is_never_vacant": "verification/verus/route_phase/laws.rs",
+    "proof::laws::a_closed_pool_lets_out": "verification/verus/route_phase/laws.rs"
+  },
+  "controls": {
+    "a_move_ends_without_an_admission": {
+      "defect": "A move is published that its destination never admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "(Phase::MoveAdmitted, Act::Finish { settled: false }) =>",
+          "replace": "(Phase::MoveAdmitted | Phase::MoveAsked, Act::Finish { settled: false }) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "phase_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moving_route_is_vacated": {
+      "defect": "The route of a moving database is given up, and a second pool can claim the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "(Phase::BirthReserved | Phase::Routed, Act::Vacate)",
+          "replace": "(Phase::BirthReserved | Phase::Routed | Phase::MoveAsked, Act::Vacate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "phase_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placed_database_is_claimed": {
+      "defect": "A pool claims a database that another pool holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "(Phase::Vacant, Act::Claim) =>",
+          "replace": "(Phase::Vacant | Phase::Routed, Act::Claim) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "phase_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_move_is_told_as_settled": {
+      "defect": "A move whose order still waits for its outcome leaves no trace in the route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "(Phase::MoveAdmitted, Act::Finish { settled: false }) => Some(Phase::MovePublished),",
+          "replace": "(Phase::MoveAdmitted, Act::Finish { settled: false }) => Some(Phase::Routed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "phase_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cancelled_move_keeps_its_generation": {
+      "defect": "The route after a cancelled move has the generation from before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "Act::Finish { .. } | Act::Cancel | Act::AbortAdmitted => Count::Next,",
+          "replace": "Act::Finish { .. } | Act::AbortAdmitted => Count::Next,\n        Act::Cancel => Count::Same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_pool_admits_a_move": {
+      "defect": "A pool that closed admits a move and can retire with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "Act::Claim | Act::ReserveBirth | Act::Replace | Act::Admit => !closed,",
+          "replace": "Act::Claim | Act::ReserveBirth | Act::Replace => !closed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "pool_takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_pool_keeps_a_birth": {
+      "defect": "A pool that retired still reserves a birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "Act::KeepBirth => !retired,",
+          "replace": "Act::KeepBirth => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "pool_takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

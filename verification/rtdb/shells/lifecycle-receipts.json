@@ -72,7 +72,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a key at or below the watermark or beyond the skew is refused": "if\\s*key\\.issued_at_millis\\s*<=\\s*expired_through\\s*\\{\\s*return\\s*Err\\(crate::errors::receipt_expired\\(\\)\\);\\s*\\}\\s*if\\s*key\\.issued_at_millis\\s*>\\s*now_millis\\.saturating_add\\(max_future_skew_millis\\)\\s*\\{\\s*return\\s*Err\\("
+        "a key at or below the watermark or beyond the skew is refused": "match key_time\\(key\\.issued_at_millis, now_millis, max_future_skew_millis, expired_through\\) \\{\\s*KeyTime::Admitted => Ok\\(\\(\\)\\),\\s*KeyTime::Expired => Err\\(crate::errors::receipt_expired\\(\\)\\),\\s*KeyTime::Ahead => Err\\(crate::errors::receipt_skew\\(\\)\\),\\s*\\}"
       }
     },
     {
