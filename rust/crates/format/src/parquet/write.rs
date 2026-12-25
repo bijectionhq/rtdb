@@ -367,7 +367,8 @@ impl<W: Write + Send> ParquetEventWriter<W> {
             |bytes, column| allocation_add(bytes, allocation_mul(column.get_array_memory_size(), 4)?),
         )?;
         let _encoding = memory.reserve(bound)?;
-        self.write_page_unfunded(page)
+        let clear = rtdb_columnar::rows_only_within(page, memory)?;
+        self.write_page_unfunded(clear.as_ref().map_or(page, |(clear, _)| clear))
     }
 
     fn write_page_unfunded(&mut self, page: &RecordBatch) -> Result<()> {

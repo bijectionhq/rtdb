@@ -33,7 +33,8 @@
     "proof::laws::a_message_is_read_as_it_was_written": "verification/verus/message_place/laws.rs",
     "proof::laws::two_prefixes_that_state_the_same_are_the_same": "verification/verus/message_place/laws.rs",
     "proof::laws::a_fetched_prefix_is_whole": "verification/verus/message_place/laws.rs",
-    "proof::laws::a_placed_buffer_is_found": "verification/verus/message_place/laws.rs"
+    "proof::laws::a_placed_buffer_is_found": "verification/verus/message_place/laws.rs",
+    "proof::message_place::may_decode_to": "rust/crates/columnar/src/ipc/message_place.rs"
   },
   "controls": {
     "a_negative_length_is_written_as_none": {
@@ -304,6 +305,23 @@
         {
           "file": "rust/crates/columnar/src/ipc/message_place.rs",
           "function": "next_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_decoded_length_is_believed": {
+      "defect": "A compressed buffer may state a decoded length that its bytes cannot give.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "Some(most) => stated <= most, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "may_decode_to",
           "category": "postcondition not satisfied"
         }
       ]

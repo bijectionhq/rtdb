@@ -9201,3 +9201,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **The product under a decimal sum, and the forms of a held unit and a held source, are under contract (value, 2026-12-25, by reading).** `exact_sum/product.rs` and `unit_digest/held_form.rs`.
   Owes the whole-crate proof of `rtdb-value` with their four controls, and the tests of `exact_sum` and `unit_digest`.
   Plain code still: `DecimalSum` itself (its alignment to scale 38, its texts and its narrowing), and the SHA-256 inside each unit.
+- **Parquet writers clear pages, and a zstd length that its bytes cannot give is refused (format, columnar, 2026-12-25, by reading).** Owes a run of `message_place` with one more function and control, two more rules in `rows-only` with their planted errors, and the build and tests of `rtdb-format`.
+  Read, not proved: that a zstd block with content takes four bytes and gives at most 128 KiB (RFC 8878). No test shows the clearing in Parquet, because Arrow's Parquet writes no value under a null by itself; the rule on the text holds it.

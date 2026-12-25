@@ -118,6 +118,22 @@
       "require": {
         "a page of a point read is judged": "refuse_uncleared\\(rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?,\\s+memory\\)\\?;\\s+Ok\\(batch\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/parquet/schema.rs"
+      ],
+      "require": {
+        "a Parquet file takes only the rows of a page": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(batch\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/parquet/write.rs"
+      ],
+      "require": {
+        "the copy for a Parquet page is paid from its budget": "let\\s+clear\\s+=\\s+rtdb_columnar::rows_only_within\\(page,\\s+memory\\)\\?;"
+      }
     }
   ]
 }

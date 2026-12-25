@@ -14,7 +14,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{
     FundedAllocation, FundedBatch, frame_digest::FRAME_DIGEST_LEN,
-    ipc::message_place::{MessageFault, block_cut, lead, metadata_place, next_room},
+    ipc::message_place::{MessageFault, block_cut, lead, may_decode_to, metadata_place, next_room},
 };
 use rtdb_value::error::{Anomaly, Result};
 
@@ -970,13 +970,20 @@ fn read_stated(reader: &mut (impl Read + ?Sized), length: usize) -> Result<Vec<u
     Ok(bytes)
 }
 
-/// Each buffer that a record or a dictionary states lies inside the body that came with it.
+/// Each buffer that a record or a dictionary states lies inside the body that came with it, and a compressed one states no
+/// more bytes than its own can give. LZ4 is measured by decoding it (`validate_lz4_batch`).
 fn check_stated_buffers(metadata: &[u8], body: &[u8]) -> Result<()> {
     let message = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
     let Some(batch) = stream_batch_header(&message) else { return Ok(()); };
-    let compressed = batch.compression().is_some();
+    let compression = batch.compression();
+    let zstd = compression.is_some_and(|compression| compression.codec() == arrow_ipc::CompressionType::ZSTD);
     for buffer in batch.buffers().into_iter().flatten() {
-        decoded_buffer_span(buffer, body.len(), compressed, |start| compressed_buffer_length(body, start))?;
+        let (span, decoded, decompresses) =
+            decoded_buffer_span(buffer, body.len(), compression.is_some(), |start| compressed_buffer_length(body, start))?;
+        // The decoded length stands in the first eight bytes of the buffer.
+        if zstd && decompresses && !may_decode_to(span.len().saturating_sub(8), decoded) {
+            return Err(invalid("A compressed Arrow buffer states more bytes than it can hold"));
+        }
     }
     Ok(())
 }

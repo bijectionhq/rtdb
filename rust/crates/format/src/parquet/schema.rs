@@ -198,6 +198,7 @@ impl EventParquetSchema {
     /// Encodes a validated logical `EventBatch` `RecordBatch` into its physical Parquet `RecordBatch`.
     pub(crate) fn encode_batch(&self, batch: &RecordBatch) -> Result<RecordBatch> {
         EventBatch::new(batch.clone())?;
+        let batch = rtdb_columnar::rows_only(batch)?;
         let input_schema = batch.schema_ref();
         if input_schema.fields().len() != self.logical_schema.fields().len() {
             return Err(invalid("Event batch column count disagrees with Parquet writer schema"));

@@ -730,6 +730,12 @@ class StorageShellTests(ShellCase):
 
     def test_no_writer_copies_a_slot_as_it_lies(self):
         for law, original, mutant in (
+            ("a Parquet file takes only the rows of a page",
+             "let batch = rtdb_columnar::rows_only(batch)?;",
+             ""),
+            ("the copy for a Parquet page is paid from its budget",
+             "let clear = rtdb_columnar::rows_only_within(page, memory)?;",
+             "let clear: Option<(RecordBatch, Vec<Arc<rtdb_budget::memory::MemoryReservation>>)> = None;"),
             ("files, streams and patched pages take only the rows of a page",
              "let page = rtdb_columnar::rows_only(page)?;",
              ""),

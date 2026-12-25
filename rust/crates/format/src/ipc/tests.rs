@@ -148,6 +148,24 @@ fn an_arrow_stream_with_a_false_length_is_refused_before_its_memory_is_taken() {
 }
 
 #[test]
+fn a_decoded_length_that_zstd_cannot_give_is_refused_before_its_memory_is_taken() {
+    use arrow_array::Int64Array;
+
+    let page = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![7; 100_000])) as ArrayRef)]).unwrap();
+    let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::ZSTD)).unwrap();
+    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options).unwrap();
+    assert!(bytes.len() < 100_000, "the values are compressed");
+    assert_eq!(ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap(), page);
+
+    let mut large = bytes.clone();
+    let place = large.windows(8).position(|window| window == 800_000i64.to_le_bytes()).unwrap();
+    // An allocation of this size would end the process.
+    large[place..place + 8].copy_from_slice(&(1i64 << 60).to_le_bytes());
+    let error = ArrowStream::from_reader(large.as_slice(), None).unwrap().next().unwrap().unwrap_err();
+    assert!(error.to_string().contains("more bytes than it can hold"), "{error}");
+}
+
+#[test]
 fn native_stream_normalization_rebases_sliced_list_runs_without_copying_values() {
     use arrow_array::{Array, Int16Array, Int64Array, ListArray, RunArray, TimestampMicrosecondArray, cast::AsArray, types::Int16Type};
     use arrow_buffer::{NullBuffer, OffsetBuffer};

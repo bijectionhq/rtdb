@@ -255,6 +255,14 @@ pub fn next_room(held: usize, stated: usize, first: usize) -> usize {
     if room < stated - held { room } else { stated - held }
 }
 
+/// Whether `packed` bytes of Zstandard can decode to `stated` bytes. A block decodes to at most 128 KiB, and one with any
+/// content takes at least four bytes: three of its header and the one that it repeats (RFC 8878). So a stream that states
+/// more is refused before memory is taken for it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (stated <= packed as int / 4 * 131072)))]
+pub fn may_decode_to(packed: usize, stated: usize) -> bool {
+    match (packed / 4).checked_mul(131072) { Some(most) => stated <= most, None => true }
+}
+
 /// Where the body begins in a block of `held` bytes, once the footer's two lengths are all of the block.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> 0 <= metadata && 0 <= body && metadata + body == held,
