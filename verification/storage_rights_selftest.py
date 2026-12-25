@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Plants errors in a copy of the text and asks that `storage_rights.py` names each one."""
+
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "verification"))
+import storage_rights  # noqa: E402
+
+CELL, POOL = "aws/terraform/rtdb-cell", "aws/terraform/rtdb-pool"
+STORE = "rust/crates/s3/src/blob_store.rs"
+SESSION = '"${home}/session-state/v1/${local.cell}/${var.pool}/*"]\n      },\n      {\n        Sid       = "StagePoolSessionStateKey"'
+# (file, text, replacement, a part of the fault that must follow)
+PLANTED = [
+    (f"{CELL}/grants.tf", '"s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"]', '"s3:GetBucketObjectLockConfiguration"]',
+     "Node GetBucketLifecycleConfiguration Data"),
+    (f"{CELL}/grants.tf", 'Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]\n        Resource = local.data_objects',
+     'Action   = ["s3:DeleteObject"]\n        Resource = local.data_objects', "Node DeleteObjectVersion Data"),
+    (f"{CELL}/grants.tf", 'Resource = local.key_paths.lineage, Condition = local.key_if_match', 'Resource = local.key_paths.lineage, Condition = local.key_create_only',
+     "Node ReplaceObject LineageKeys"),
+    (f"{CELL}/grants.tf", 'Action = ["kms:Encrypt", "kms:Decrypt"]', 'Action = ["kms:Decrypt"]', "Node Encrypt DomainKey"),
+    (f"{CELL}/grants.tf", 'Action   = "s3:ListBucket"\n    Resource = local.key_buckets',
+     'Action   = ["s3:ListBucket", "s3:GetBucketLocation"]\n    Resource = local.key_buckets', "Worker s3:GetBucketLocation KeyBucketList"),
+    (f"{CELL}/recovery_node.tf", 'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Allow"',
+     'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Deny"', "Node CreateObject ServingRecovery"),
+    (f"{CELL}/recovery_partners.tf", 'NotAction = ["s3:GetObject", "s3:GetBucketVersioning"]', 'NotAction = ["s3:GetObject"]',
+     "RecoveryNode GetBucketVersioning SourceKeyBucket"),
+    (f"{POOL}/iam.tf", SESSION, SESSION.replace("session-state", "sessions"), "Node GetObject SessionStateKeys"),
+    (storage_rights.TABLE, "    (Role::Node, Place::Data, ERASE_STORE),\n", "", "Node s3:DeleteObjectVersion DisposalAndDestroy"),
+    (storage_rights.TABLE, "Place::DueSigningKeys, CREATE),", "Place::DueSigningKeys, REPLACE),", "Control ReplaceObject DueSigningKeys"),
+    (storage_rights.ACTS, "pub fn list_parts(", "pub fn list_all_parts(", "ListParts has no function"),
+    (STORE, "acts::list_parts(", "list_parts(", "nothing sends ListParts"),
+    (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.get_object(); }\nuse ", "`get_object` is sent outside"),
+    ("rust/crates/log/src/recovery_history.rs", "self.bucket.versioning()", "self.bucket.posture()", "`.versioning` stands 0 times"),
+    (f"{CELL}/grants.tf", 'Action   = ["s3:GetBucketVersioning", "s3:ListBucket"]', 'Action   = "s3:ListBucket"', "Node GetBucketVersioning History"),
+]
+
+
+def copy(target):
+    paths = [ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
+    for directory in (CELL, POOL):
+        paths += [path for path in (ROOT / directory).iterdir() if path.is_file()]
+    paths += [path for path in (ROOT / "rust/crates").glob("*/src/**/*.rs") if "acts::" in path.read_text()]
+    paths += [ROOT / name for name, _ in storage_rights.WRAPPED]
+    for path in paths:
+        place = target / path.relative_to(ROOT)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, place)
+
+
+def main():
+    missed = []
+    with tempfile.TemporaryDirectory(prefix="rtdb-storage-rights-") as directory:
+        tree = Path(directory)
+        copy(tree)
+        if faults := storage_rights.check(tree):
+            raise SystemExit("the copy has differences already:\n" + "\n".join(faults))
+        for name, text, planted, expected in PLANTED:
+            path = tree / name
+            original = path.read_text()
+            if text not in original:
+                missed.append(f"{name}: the text to change is gone: {text[:80]}")
+                continue
+            path.write_text(original.replace(text, planted, 1))
+            storage_rights.pool_registers.cache_clear()
+            if not any(expected in fault for fault in storage_rights.check(tree)):
+                missed.append(f"{name}: no fault says `{expected}`")
+            path.write_text(original)
+    if missed:
+        raise SystemExit("\n".join(missed))
+    print(f"{len(PLANTED)} planted errors are found.")
+
+
+if __name__ == "__main__":
+    main()

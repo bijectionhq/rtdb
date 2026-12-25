@@ -73,6 +73,8 @@ class StaticChecks(unittest.TestCase):
         cls.write("rust/crates/format/src/lib.rs", "mod errors;\n")
         cls.write("rust/crates/format/src/errors.rs", 'const SCOPE: &str = "rtdb.format/invalid-artefact-scope";\n')
         cls.write("tools/crate-graph/root-entrypoints.allow", "")
+        # It reads the whole Terraform text, and its own planted errors are in verification/storage_rights_selftest.py.
+        cls.write("verification/storage_rights.py", "")
         cls.write("tools/crate-graph/persisted-names.json", json.dumps({
             "names": {"error.code": ["rtdb.format/invalid-artefact-scope"]},
         }))

@@ -15,3 +15,4 @@ pub mod deployment;
 pub mod iam;
 pub mod providers;
 pub mod secret;
+pub mod storage_rights;
