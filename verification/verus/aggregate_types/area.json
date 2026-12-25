@@ -1,0 +1,103 @@
+{
+  "summary": "An aggregate over flat cells reads cells of the type of its argument, and an exact integer sum becomes an answer of the declared type once, or is refused where the type does not hold it.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query-operators/src/vectorized_agg.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::aggregate_types::kind_of": "rust/crates/query-operators/src/aggregate_types.rs",
+    "proof::aggregate_types::input_of": "rust/crates/query-operators/src/aggregate_types.rs",
+    "proof::aggregate_types::integer_result": "rust/crates/query-operators/src/aggregate_types.rs",
+    "proof::laws::an_aggregate_has_one_kind": "verification/verus/aggregate_types/laws.rs"
+  },
+  "controls": {
+    "a_sum_is_checked_against_the_wider_range": {
+      "defect": "SUM over INTEGER with an INTEGER answer wraps 2147483648 to a negative number.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "match sum_total::narrow(sum, i32::MIN as i128, i32::MAX as i128) {",
+          "replace": "match sum_total::narrow(sum, i64::MIN as i128, i64::MAX as i128) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "function": "integer_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_real_sum_is_a_double": {
+      "defect": "A sum with the answer type REAL comes back as a double.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "ScalarType::F32 => Some(IntegerResult::Float { wide: false }),",
+          "replace": "ScalarType::F32 => Some(IntegerResult::Float { wide: true }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "function": "integer_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_max_is_a_min": {
+      "defect": "MAX over DOUBLE answers the least value.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "Fold::Max => VectorizedKind::MaxF64,",
+          "replace": "Fold::Max => VectorizedKind::MinF64,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_average_of_integers_reads_doubles": {
+      "defect": "AVG over BIGINT reads the bits of each integer as a double.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "VectorizedKind::SumI64 | VectorizedKind::AvgI64 | VectorizedKind::MinI64 | VectorizedKind::MaxI64 => ScalarType::I64,\n        VectorizedKind::SumF64",
+          "replace": "VectorizedKind::SumI64 | VectorizedKind::MinI64 | VectorizedKind::MaxI64 => ScalarType::I64,\n        VectorizedKind::AvgI64 | VectorizedKind::SumF64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "function": "input_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sql_sum_lets_an_infinity_pass": {
+      "defect": "SUM over DOUBLE answers infinity for a finite sum that no double holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "find": "Fold::SqlSum => VectorizedKind::SqlSumF64,",
+          "replace": "Fold::SqlSum => VectorizedKind::SumF64,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_types.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

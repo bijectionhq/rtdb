@@ -25,6 +25,7 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
+use crate::aggregate_types::{IntegerResult, integer_result};
 use crate::variance_places;
 
 pub struct AggregateTypes { input: LogicalType, declared_output: LogicalType, output: LogicalType }
@@ -163,18 +164,18 @@ fn overflow() -> rtdb_value::error::Anomaly {
 /// reports overflow when the exact sum is out of its range, and a floating
 /// one rounds the exact sum once to binary64 (then to binary32 for REAL).
 fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
-    // The verified once-narrowing (`sum_total::narrow`, Lean `Aggregates.sumNarrowed`): a value in range, else overflow.
-    let narrowed = |sum: i128, low: i128, high: i128| sum_total::narrow(sum, low, high).ok_or_else(overflow);
-    Ok(match (without_nullability(output), sum.total()) {
-        (_, Total::Empty) => Value::Null,
-        (LogicalType::Scalar(ScalarType::I64), Total::Integer(sum)) =>
-            Value::I64(narrowed(sum, i64::MIN.into(), i64::MAX.into())? as i64),
-        (LogicalType::Scalar(ScalarType::I32), Total::Integer(sum)) =>
-            Value::I32(narrowed(sum, i32::MIN.into(), i32::MAX.into())? as i32),
-        (LogicalType::Scalar(ScalarType::F64), Total::Integer(sum)) => Value::F64(sum as f64),
-        (LogicalType::Scalar(ScalarType::F64), Total::Float(sum)) => Value::F64(sum),
-        (LogicalType::Scalar(ScalarType::F32), Total::Integer(sum)) => Value::F32(sum as f32),
-        (LogicalType::Scalar(ScalarType::F32), Total::Float(sum)) => Value::F32(sum as f32),
+    // The verified once-narrowing (`integer_result`, Lean `Aggregates.sumNarrowed`): a value in range, else overflow.
+    Ok(match (sum.total(), without_nullability(output)) {
+        (Total::Empty, _) => Value::Null,
+        (Total::Integer(sum), LogicalType::Scalar(output)) => match integer_result(output, sum).ok_or_else(sum_state)? {
+            IntegerResult::I64(sum) => Value::I64(sum),
+            IntegerResult::I32(sum) => Value::I32(sum),
+            IntegerResult::Float { wide: true } => Value::F64(sum as f64),
+            IntegerResult::Float { wide: false } => Value::F32(sum as f32),
+            IntegerResult::Overflow => return Err(overflow()),
+        },
+        (Total::Float(sum), LogicalType::Scalar(ScalarType::F64)) => Value::F64(sum),
+        (Total::Float(sum), LogicalType::Scalar(ScalarType::F32)) => Value::F32(sum as f32),
         _ => return Err(sum_state()),
     })
 }

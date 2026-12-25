@@ -38,6 +38,7 @@ use rtdb_value::{
 };
 
 use crate::aggregate::AggregateWork;
+use crate::aggregate_types::{Fold, VectorizedKind, input_of, kind_of};
 use crate::flat_keys::flat;
 use crate::group_order::{Merge, Step};
 use crate::group_table::GroupTable;
@@ -222,49 +223,17 @@ pub(crate) fn try_accumulate_counts(
 // Part 2: Flat MemoryBudget-accounted Vectorized Accumulators
 // ============================================================================
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum VectorizedKind {
-    SumI64,
-    AvgI64,
-    SumF64,
-    /// Refuses a finite sum that no double holds.
-    SqlSumF64,
-    AvgF64,
-    MinI64,
-    MaxI64,
-    MinF64,
-    MaxF64,
-    MinUtf8,
-    MaxUtf8,
-}
-
 impl VectorizedKind {
     fn of(function: &AggregateFunction, input: &LogicalType, output: &LogicalType) -> Option<Self> {
-        use ScalarType as S;
         let (LogicalType::Scalar(input), LogicalType::Scalar(output)) = (input, output) else { return None };
-        Some(match (function, input, output) {
-            (AggregateFunction::Sum | AggregateFunction::SqlSum, S::I64, S::I64) => Self::SumI64,
-            (AggregateFunction::Average, S::I64, S::F64) => Self::AvgI64,
-            (AggregateFunction::Sum, S::F64, S::F64) => Self::SumF64,
-            (AggregateFunction::SqlSum, S::F64, S::F64) => Self::SqlSumF64,
-            (AggregateFunction::Average, S::F64, S::F64) => Self::AvgF64,
-            (AggregateFunction::Min, S::I64, S::I64) => Self::MinI64,
-            (AggregateFunction::Max, S::I64, S::I64) => Self::MaxI64,
-            (AggregateFunction::Min, S::F64, S::F64) => Self::MinF64,
-            (AggregateFunction::Max, S::F64, S::F64) => Self::MaxF64,
-            (AggregateFunction::Min, S::Utf8, S::Utf8) => Self::MinUtf8,
-            (AggregateFunction::Max, S::Utf8, S::Utf8) => Self::MaxUtf8,
+        kind_of(match function {
+            AggregateFunction::Sum => Fold::Sum,
+            AggregateFunction::SqlSum => Fold::SqlSum,
+            AggregateFunction::Average => Fold::Average,
+            AggregateFunction::Min => Fold::Min,
+            AggregateFunction::Max => Fold::Max,
             _ => return None,
-        })
-    }
-
-    /// The type of the input cells, and the layout they are read in.
-    fn input(self) -> (ScalarType, DataType) {
-        match self {
-            Self::SumI64 | Self::AvgI64 | Self::MinI64 | Self::MaxI64 => (ScalarType::I64, DataType::Int64),
-            Self::SumF64 | Self::SqlSumF64 | Self::AvgF64 | Self::MinF64 | Self::MaxF64 => (ScalarType::F64, DataType::Float64),
-            Self::MinUtf8 | Self::MaxUtf8 => (ScalarType::Utf8, DataType::Utf8),
-        }
+        }, input, output)
     }
 
     fn is_min(self) -> bool { matches!(self, Self::MinI64 | Self::MinF64 | Self::MinUtf8) }
@@ -329,9 +298,11 @@ impl VectorizedAccumulator {
     fn input<'a>(&self, batch: &'a ColumnBatch, argument: Option<usize>) -> Option<&'a dyn Array> {
         let (array, logical) = flat(batch.columns.get(argument?)?, batch.len)?;
         if array.data_type() == &DataType::Null { return Some(array); }
-        let (scalar, layout) = self.kind.input();
+        let scalar = input_of(self.kind);
+        let laid_out = matches!((&scalar, array.data_type()),
+            (ScalarType::I64, DataType::Int64) | (ScalarType::F64, DataType::Float64) | (ScalarType::Utf8, DataType::Utf8));
         let declared = logical.is_none_or(|logical| without_nullability(logical) == &LogicalType::Scalar(scalar));
-        (declared && array.data_type() == &layout).then_some(array)
+        (declared && laid_out).then_some(array)
     }
 
     pub(crate) fn ensure(&mut self, count: usize) -> Result<()> {
