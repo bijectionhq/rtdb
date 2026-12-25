@@ -2713,13 +2713,16 @@ impl Reclamation<'_> {
         Ok(kept)
     }
 
-    /// Whether a root, a fork or a recovery point of the family of `db` needs `object`, which the store does not hold. A look that
-    /// fails is an error, so the keyring stays and the next pass asks again.
+    /// Whether a root, a fork or a recovery point of the family of `db` needs `object`, which the store does not hold. An operator
+    /// is told of it where one does. A look that fails is an error, so the keyring stays and the next pass asks again.
     async fn needs_lost(&self, family: &mut Reachability<'_>, db: Uuid, object: &ObjectKey) -> Result<Look> {
-        Ok(match family.erase_reader(db, object).await? {
-            Reader::Found(_) => Look::Found,
-            Reader::Absent(_) => if self.outlives_points(family, db, object).await? { Look::Absent } else { Look::Found },
-        })
+        let recovery_point = match family.erase_reader(db, object).await? {
+            Reader::Found(_) => false,
+            Reader::Absent(_) => if self.outlives_points(family, db, object).await? { return Ok(Look::Absent) } else { true },
+        };
+        super::erasure::ErasureIncident::LostObjectNeeded { database: db, object: object.clone(), recovery_point }
+            .raise(self.storage.incidents());
+        Ok(Look::Found)
     }
 
     /// The only exit to destructive claim release. A live tag alone cannot keep renewing a lease.
@@ -2802,9 +2805,6 @@ impl Reclamation<'_> {
                 let closed = needed == Look::Absent && self.storage.units().name_is_closed(&object).await?;
                 let evidence = NameEvidence::judge(stored, opens, needed, closed);
                 shown.insert(name.clone(), evidence);
-                if evidence == NameEvidence::Needed {
-                    super::erasure::ErasureIncident::LostObjectNeeded { database: db, object }.raise(self.storage.incidents());
-                }
                 if evidence != NameEvidence::Missing { break; }
             }
             match inventory.condemn(RingClaims::read(has_other_claims, claims_answered), &shown) {

@@ -599,7 +599,7 @@ A name under `roots/` is a superseded root of the index of row deadlines. It nam
 
 |`rtdb_erasure_lost_object_needed_total`
 |The store has lost an object that a root, a fork or a recovery point still needs, so reads of it fail. A collection pass found it when it came to end the object's keyring. The keyring stays for it, and every other object under the keyring still goes. A pass that comes to the keyring again counts it again.
-The error log names the database and the object. Restore its bytes from a version that the provider keeps, or from the recovery history: the key that opens them is still there.
+The error log names the database and the object. Restore its bytes from a version that the provider keeps, or from the recovery history: the key that opens them is still there. If the line says that only a recovery point needs the object, the key stays until the database completes a newer point. If none arrives, repair the shipping to the recovery region.
 |`RtdbErasureLostObjectNeeded`
 
 |`rtdb_erasure_birth_record_lost_total`

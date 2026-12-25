@@ -10555,3 +10555,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - `follow` and `reader` hand on the followed handle. `followers.rs` and `cut_views.rs` belong to the reader below and are not covered here.
   - `FamilyRoster::encode` and `decode` are a serialization. A roster of another root is refused by one comparison.
   Owes the new area `pool_reach` (2 functions, 2 laws, 4 controls), the build and tests of `rtdb-cell` and the shell tests of `authz-deny-by-default`.
+- **A held root whose object is missing stays held (2026-12-25, erasure, unverified).** The collection took a missing root object for one that nobody holds, so it closed the name and a copy that was put back was refused. A published root now keeps its name open, and the incident `LostObjectNeeded` names the object. No incident is raised where another object holds the same root, where the root is not published yet, or where it left the register meanwhile.
+  Owes the build and tests of `rtdb-erasure` (extended: `a_listed_root_the_register_does_not_publish_discharges_no_log_tail`).

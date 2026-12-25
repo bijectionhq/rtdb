@@ -71,7 +71,7 @@ impl Reclamation<'_> {
         }
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),
+            Err(rtdb_blob::error::Error::MissingObject(_)) => return self.missing_root_custody(family, db, key).await,
             Err(error) => return Err(error.into()),
         };
         let opened = durable_roots::RootObject::stored(db, key, &bytes).and_then(|image| Ok((image.decode()?, image)));
@@ -104,5 +104,31 @@ impl Reclamation<'_> {
             rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
             | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => RootCustody::Covered(Rooted(key.clone())),
         })
+    }
+
+    /// The custody of a root object that the store does not have. That it is absent says nothing about who needs it, so the name
+    /// of a root that is held stays open and a copy can be put back. One name goes: that of an upload that never arrived, or
+    /// was beaten, where another object holds the same root.
+    async fn missing_root_custody(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<RootCustody> {
+        let store = self.storage.store().as_ref();
+        let Some(root) = durable_roots::root_key_identity(db, key) else {
+            // A birth root is needed until the database publishes one of its own.
+            return Ok(if family.root_set.published.is_empty() { RootCustody::Held } else { RootCustody::Unheld });
+        };
+        // The register is read after the object was found missing. A root that is not published can still wait for its upload.
+        let published = async || -> Result<Option<RootRegister>> {
+            let register = CollectionRecords::new(store).read_root_register(db).await?;
+            Ok(register.filter(|register| register.epoch == family.root_set.registered_epoch
+                && register.root_published().any(|published| published == root)))
+        };
+        let Some(register) = published().await? else { return Ok(RootCustody::Held) };
+        let inventory = RootInventory::at(store, db, &register, Some(root)).await?;
+        if inventory.selected().is_some() { return Ok(RootCustody::Unheld); }
+        // A root leaves the register before its object goes, so one that still stands there has lost its object. A damaged copy
+        // is told where it is read.
+        if inventory.unopened(db, Some(root)).is_none() && published().await?.is_some() {
+            super::erasure::ErasureIncident::LostObjectNeeded { database: db, object: key.clone(), recovery_point: false }.raise(self.storage.incidents());
+        }
+        Ok(RootCustody::Held)
     }
 }

@@ -1008,6 +1008,8 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert!(paid.missing.is_empty() && paid.selected().is_none());
     assert!(!store.unsettled_admissions(&directory).await.unwrap().contains(&key));
     assert!(super::covered_image(&store, CHILD, &family.root_set).await.is_err());
+    // The published root has lost its only object. That object does not count as unneeded, and neither does its name.
+    assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Held));
     records.withdraw_root_register(CHILD).await.unwrap();
     family.refresh(CHILD).await.unwrap();
     assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Unheld));

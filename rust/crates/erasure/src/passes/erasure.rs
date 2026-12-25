@@ -721,8 +721,9 @@ pub enum ErasureIncident {
     /// Its replacements are therefore unknown. The object and what leads to it stay, and every other object goes.
     ObjectUnsettled { database: Uuid, object: ObjectKey },
     /// The store has lost `object`, and a root, a fork or a recovery point of the family of `database` needs it. Its keyring
-    /// stays, so that a copy that is put back opens. Every other object under the keyring still goes.
-    LostObjectNeeded { database: Uuid, object: ObjectKey },
+    /// stays, so that a copy that is put back opens. Every other object under the keyring still goes. `recovery_point` says that
+    /// no root and no fork needs it. A point ends only when its database completes a newer one.
+    LostObjectNeeded { database: Uuid, object: ObjectKey, recovery_point: bool },
     /// A record of the birth of `database` is gone although the others say that it has to stand. `owner` is the database whose walk
     /// or catalog missed it. Nothing goes for want of it alone.
     BirthRecordLost { database: Uuid, owner: Option<Uuid>, record: rtdb_lineage::lineage::LostRecord },
@@ -878,9 +879,14 @@ impl ErasureIncident {
                     "Collection cannot delete an object because its stored bytes do not decode, or because it is gone without a removal. Restore its bytes from a version that the provider keeps");
                 (IncidentKind::ObjectUnsettled, Some(*database))
             }
-            Self::LostObjectNeeded { database, object } => {
+            Self::LostObjectNeeded { database, object, recovery_point: true } => {
                 tracing::error!(metric = IncidentKind::LostObjectNeeded.metric(), %database, %object,
-                    "The store has lost an object that a root, a fork or a recovery point still needs, so reads of it fail. Its key is kept. Restore its bytes from a version that the provider keeps, or from the recovery history");
+                    "The store has lost an object that only a recovery point still needs. Its key is kept until the database completes a newer point. If no newer point arrives, repair the shipping to the recovery region");
+                (IncidentKind::LostObjectNeeded, Some(*database))
+            }
+            Self::LostObjectNeeded { database, object, recovery_point: false } => {
+                tracing::error!(metric = IncidentKind::LostObjectNeeded.metric(), %database, %object,
+                    "The store has lost an object that a root or a fork still needs, so reads of it fail. Its key is kept. Restore its bytes from a version that the provider keeps, or from the recovery history");
                 (IncidentKind::LostObjectNeeded, Some(*database))
             }
             Self::BirthRecordLost { database, owner, record } => {
