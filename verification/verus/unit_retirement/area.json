@@ -1,0 +1,497 @@
+{
+  "summary": "The retirement of one unit. A name closes only on evidence that is about it and was read after its register was sampled, and an unanswered send holds a readable name open. A closed name is paid for in one order: the copy in the recovery bucket, the object, a read that finds nothing, and last the register. A refused or lost answer of the store is told as neither gone nor closed.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/retirement.rs"
+  ],
+  "required_functions": {
+    "proof::gate::admits": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::gate::late_send": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::gate::is_over": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::gate::listed_settled": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::admission::Admission::state": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::admission::Admission::ships_to": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::admission::Admission::is_local": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::admission::Admission::admitted": "rust/crates/unit-store/src/retirement/gate.rs",
+    "proof::pay_run::begin": "rust/crates/unit-store/src/retirement/pay_run.rs",
+    "proof::pay_run::PayRun::step": "rust/crates/unit-store/src/retirement/pay_run.rs",
+    "proof::close_run::judged": "rust/crates/unit-store/src/retirement/close_run.rs",
+    "proof::close_run::begin": "rust/crates/unit-store/src/retirement/close_run.rs",
+    "proof::close_run::CloseRun::step": "rust/crates/unit-store/src/retirement/close_run.rs",
+    "proof::laws::a_family_has_one_way_out": "verification/verus/unit_retirement/laws.rs",
+    "proof::laws::a_paid_name_is_empty": "verification/verus/unit_retirement/laws.rs",
+    "proof::laws::the_register_is_settled_last": "verification/verus/unit_retirement/laws.rs",
+    "proof::laws::a_held_name_loses_nothing": "verification/verus/unit_retirement/laws.rs",
+    "proof::laws::no_name_closes_on_early_evidence": "verification/verus/unit_retirement/laws.rs",
+    "proof::laws::an_unanswered_send_holds_a_readable_name": "verification/verus/unit_retirement/laws.rs",
+    "proof::laws::a_closed_name_has_a_closed_register": "verification/verus/unit_retirement/laws.rs"
+  },
+  "controls": {
+    "a_store_that_the_right_does_not_cover_is_deleted_from": {
+      "defect": "A right to delete over one mount deletes from another.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "    covers && match job {",
+          "replace": "    match job {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_that_opens_counts_as_unreadable": {
+      "defect": "A sealed answer that any reader opens is told as one that no reader takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "            | KeyFamily::RootOfPositions => LateSend::Unreadable,\n        KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey | KeyFamily::HeldAnswer",
+          "replace": "            | KeyFamily::RootOfPositions | KeyFamily::HeldAnswer => LateSend::Unreadable,\n        KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "late_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_send_is_counted_as_answered": {
+      "defect": "A send whose fate nobody knows no longer holds the name open.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "{ !matches!(unknown, Some(true)) }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_format_tag_counts_as_the_record": {
+      "defect": "The length of a listed register is judged with its format tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "Admission::settled_length(record)",
+          "replace": "Admission::settled_length(size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "listed_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_name_reads_as_settled": {
+      "defect": "A name whose object is still owed is told as paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "Self::Closed { .. } => RetirementState::Owed,",
+          "replace": "Self::Closed { .. } => RetirementState::Settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_transfer_to_any_bucket_is_taken_for_this_one": {
+      "defect": "A name whose transfer goes to another bucket is told as registered for this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "=> held.as_str() == bucket,",
+          "replace": "=> true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "ships_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_name_counts_as_local": {
+      "defect": "A closed name passes for an open one without a transfer.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "matches!(sample, None | Some((Self::Open { target: RecoveryTarget::Local, .. }, _)))",
+          "replace": "matches!(sample, None | Some((Self::Open { target: RecoveryTarget::Local, .. } | Self::Settled, _)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "is_local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_name_reads_as_a_conflict": {
+      "defect": "A writer whose name was given up is told to try the same name again.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "{ return Err(Barred::Closed); }",
+          "replace": "{ return Err(Barred::Conflict); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_name_is_paid_for": {
+      "defect": "A name that nobody closed is told as paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Payment::Held => Next::Done(Err(Refusal::NotClosed)),\n        Payment::Skip => Next",
+          "replace": "Payment::Held => Next::Done(Ok(())),\n        Payment::Skip => Next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_object_goes_before_its_copy": {
+      "defect": "The object is erased while the recovery bucket can still give it back.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Next::Ask(Ask::Copy(bucket), PayRun { stage: Stage::Copying, payment })",
+          "replace": "Next::Ask(Ask::Erase, PayRun { stage: Stage::Erasing, payment })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_counts_as_proof_of_absence": {
+      "defect": "A name is told as paid for before any read showed that nothing is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "(Stage::Erasing, Told::Done) => Next::Ask(Ask::Prove, PayRun { stage: Stage::Proving, payment }),",
+          "replace": "(Stage::Erasing, Told::Done) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_object_that_remains_is_paid_for": {
+      "defect": "The read after the erase finds the object, and the name is told as paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Next::Done(Err(Refusal::Remains))",
+          "replace": "Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_register_counts_as_settled": {
+      "defect": "Another payer changed the register, and this one says that it settled it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "(Stage::Settling, Told::Changed) => Next::Done(Err(Refusal::Changed)),",
+          "replace": "(Stage::Settling, Told::Changed) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_act_counts_as_done": {
+      "defect": "A refusal, a hold or a lost answer of the store ends the payment as paid.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "(_, Told::Failed(error)) => Next::Done(Err(Refusal::Failed(error))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_about_another_object_closes_a_name": {
+      "defect": "Whether the evidence names this object is not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "    if !names { return Evidence::Foreign; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_evidence_reads_as_a_closed_name": {
+      "defect": "A name that stayed open is told as closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "Evidence::Early => return Next::Done(Ok(false)),",
+          "replace": "Evidence::Early => return Next::Done(Ok(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_swap_counts_as_a_close": {
+      "defect": "The swap failed or has no answer, and the name is told as closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "Told::Failed(error) => Err(Refusal::Failed(error)),",
+          "replace": "Told::Failed(_) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_register_counts_as_closed": {
+      "defect": "An admission came between, and the name is told as closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "Told::Changed => Ok(false),",
+          "replace": "Told::Changed => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_registered_family_is_deleted_without_its_register": {
+      "defect": "Code and contract let the deletion without a register take every family.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "Job::Unfenced => !gated(family),",
+          "replace": "Job::Unfenced => true,"
+        },
+        {
+          "file": "rust/crates/unit-store/src/retirement/gate.rs",
+          "find": "Job::Unfenced => !family.requires_close(),",
+          "replace": "Job::Unfenced => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "a_family_has_one_way_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_payment_owes_no_empty_name": {
+      "defect": "A payment promises its caller nothing about the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Payment::Erase(target, tag) => no_copy(target) && erased() && absent() && settled(tag),",
+          "replace": "Payment::Erase(target, tag) => no_copy(target) && settled(tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "a_paid_name_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_register_is_settled_before_the_read": {
+      "defect": "Code and contract settle the register right after the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "(Stage::Erasing, Told::Done) => Next::Ask(Ask::Prove, PayRun { stage: Stage::Proving, payment }),",
+          "replace": "(Stage::Erasing, Told::Done) => match payment {\n                Payment::Erase(_, tag) => Next::Ask(Ask::Settle(tag), PayRun { stage: Stage::Settling, payment }),\n                _ => Next::Ask(Ask::Prove, PayRun { stage: Stage::Proving, payment }),\n            },"
+        },
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "token == *tag && no_copy(target) && erased() && absent(),",
+          "replace": "token == *tag && no_copy(target) && erased(),"
+        },
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "no_copy(target) && erased() && absent() && settled(tag),",
+          "replace": "no_copy(target) && erased() && settled(tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "a_paid_name_is_empty",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "the_register_is_settled_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_name_is_paid_for": {
+      "defect": "Code and contract tell a name that somebody holds as paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Payment::Held => out matches Next::Done(Err(Refusal::NotClosed)),",
+          "replace": "Payment::Held => out matches Next::Done(Ok(_)),"
+        },
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Payment::Held => Next::Done(Err(Refusal::NotClosed)),\n        Payment::Skip => Next",
+          "replace": "Payment::Held => Next::Done(Ok(())),\n        Payment::Skip => Next"
+        },
+        {
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Payment::Missing | Payment::Held => false,",
+          "replace": "Payment::Missing => false,\n        Payment::Held => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "a_held_name_loses_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "evidence_from_before_the_sample_closes_a_name": {
+      "defect": "Code and contract do not ask when the evidence was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "(out is Enough) == (names && follows && ended != Some(false)),",
+          "replace": "(out is Enough) == (names && ended != Some(false)),"
+        },
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "    if !follows { return Evidence::Early; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "no_name_closes_on_early_evidence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_close_forgets_the_sends": {
+      "defect": "The contract of a close no longer speaks of the sends without an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "            &&& ((evidence matches Evidence::Enough(late) && late is Unreadable) || sendless(state))\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "an_unanswered_send_holds_a_readable_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_close_owes_no_closed_register": {
+      "defect": "A close promises its caller nothing about the register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/close_run.rs",
+          "find": "Ok(shut) => shut ==> closed(),",
+          "replace": "Ok(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_retirement/laws.rs",
+          "function": "a_closed_name_has_a_closed_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -7,16 +7,22 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
 
 mod admission;
+mod close_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod codec;
+mod gate;
+mod pay_run;
 mod permanent;
 pub(crate) use permanent::FLOOR;
-use admission::{Admission, Change, Closing, LateSend, Payment, RecoveryTarget, Request};
+pub use gate::RetirementState;
+use admission::{Admission, Change, Request};
+use gate::{Barred, Job};
 
 use crate::unit_store::UnitStore;
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc};
 
 use rtdb_blob::{Dated, EraseOutcome, RetirementHandle, key::ObjectKey};
+use rtdb_effects::plan::drive;
 use rtdb_reclaim::{Abandoned, Unneeded, decide_abandoned};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
@@ -55,12 +61,9 @@ impl ObjectRetirement {
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<Retired> {
         let family = mutation_family(key)?;
-        if !self.0.covers_registers(store.admission_mount()) {
-            return Err(Error::InvalidKey(key.to_string()).into());
-        }
         // Never sample a new revision here. The collector must close the
         // revision it observed before checking reachability and claims.
-        if !family.requires_close() { return Err(Error::InvalidKey(key.to_string()).into()); }
+        self.require(Job::Retire, store, key, family)?;
         self.pay(store, key, family, Request::Retire).await?;
         Ok(Retired(key.clone()))
     }
@@ -70,9 +73,7 @@ impl ObjectRetirement {
     pub async fn retire_ungated(&self, store: &UnitStore, abandoned: Abandoned) -> Result<Retired> {
         let key = abandoned.object();
         let family = mutation_family(key)?;
-        if family.requires_close() || !self.0.covers_registers(store.admission_mount()) {
-            return Err(Error::InvalidKey(key.to_string()).into());
-        }
+        self.require(Job::Unfenced, store, key, family)?;
         if family.custody() == Custody::Ephemeral {
             self.retire_lease(&store.ephemeral_custody(), key).await?;
             return Ok(Retired(key.clone()));
@@ -87,43 +88,60 @@ impl ObjectRetirement {
     /// Use the target and comparison tag from the very read that selects the debt.
     pub async fn resume_if_owed(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
         let family = KeyFamily::of(key)?;
-        if family != KeyFamily::RootOfPositions || !self.0.covers_registers(store.admission_mount()) {
-            return Err(Error::InvalidKey(key.to_string()).into());
-        }
+        self.require(Job::Resume, store, key, family)?;
         self.pay(store, key, family, Request::Resume).await
     }
 
+    /// Refuses a name that `job` does not take, and a store whose registers this right does not cover.
+    fn require(&self, job: Job, store: &UnitStore, key: &ObjectKey, family: KeyFamily) -> StorageResult<()> {
+        if gate::admits(job, family, self.0.covers_registers(store.admission_mount())) { return Ok(()); }
+        Err(Error::InvalidKey(key.to_string()))
+    }
+
     async fn pay(&self, store: &UnitStore, key: &ObjectKey, family: KeyFamily, request: Request) -> Result<()> {
-        let register = admission_key(key)?;
-        let sample = Admission::read(store, &register).await?;
-        let (target, tag) = match Admission::payment(sample, request) {
-            Payment::Erase(target, tag) => (target, tag),
-            Payment::Verify => {
-                store.forget(key).await?;
-                // A send that outlived the close can store its bytes at a free name. No reader takes them.
-                if matches!(store.head_fresh(key).await, Err(Error::MissingObject(_))) { return Ok(()); }
-                self.erase(key, family).await?;
-                return require_absence(store, key).await;
-            }
-            Payment::Skip => return Ok(()),
-            Payment::Missing => return Err(Error::MissingObject(register.to_string()).into()),
-            Payment::Held => return Err(Anomaly::from_code(
-                OBJECT_HELD, format!("Unit {key} has no closed retirement reservation"),
-            )),
+        use pay_run::Refusal;
+        let register = &admission_key(key)?;
+        let payment = &Admission::payment(Admission::read(store, register).await?, request);
+        let port = |ask| async move {
+            let told = self.payment_act(store, key, family, register, ask).await;
+            Ok::<_, Infallible>(told.unwrap_or_else(pay_run::Told::Failed))
         };
-        store.forget(key).await?;
-        if let RecoveryTarget::Bucket(bucket) = &target {
-            if !family.ships_to_recovery() || bucket.is_empty() { return Err(Error::InvalidKey(key.to_string()).into()); }
-            store.retire_recovery_copy(key, bucket).await?;
+        let Ok(end) = drive(pay_run::begin(payment, family.ships_to_recovery()), port).await;
+        end.map_err(|refusal| match refusal {
+            Refusal::Unrecorded => Error::MissingObject(register.to_string()).into(),
+            Refusal::NotClosed => Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation")),
+            Refusal::NoCopy => Error::InvalidKey(key.to_string()).into(),
+            Refusal::Remains => remains(key),
+            Refusal::Changed => Error::ConflictingObject(key.to_string()).into(),
+            Refusal::Failed(error) => error,
+            Refusal::Stray => Anomaly::from_code(OBJECT_HELD, format!("The retirement of {key} lost its place; repeat it")),
+        })
+    }
+
+    /// Carries out one act of a payment. This node's sealed copy of `key` is dropped before the erase, and again before each
+    /// read that looks for the object.
+    async fn payment_act(
+        &self, store: &UnitStore, key: &ObjectKey, family: KeyFamily, register: &ObjectKey, ask: pay_run::Ask<'_, Tag>,
+    ) -> Result<pay_run::Told<Anomaly>> {
+        use pay_run::{Ask, Told};
+        match ask {
+            Ask::Copy(bucket) => store.retire_recovery_copy(key, bucket).await?,
+            Ask::Erase => {
+                store.forget(key).await?;
+                self.erase(key, family).await?;
+            }
+            Ask::Look | Ask::Prove => {
+                store.forget(key).await?;
+                return Ok(if is_absent(store.head_fresh(key).await)? { Told::Missing } else { Told::Present });
+            }
+            Ask::Settle(tag) => {
+                let settled = Admission::Settled.encode(register)?;
+                if store.admission_mount().replace(register, tag, settled).await? == ReplaceOutcome::Conflict {
+                    return Ok(Told::Changed);
+                }
+            }
         }
-        self.erase(key, family).await?;
-        store.forget(key).await?;
-        require_absence(store, key).await?;
-        let bytes = Admission::Settled.encode(&register)?;
-        if store.admission_mount().replace(&register, &tag, bytes).await? == ReplaceOutcome::Conflict {
-            return Err(Error::ConflictingObject(key.to_string()).into());
-        }
-        Ok(())
+        Ok(Told::Done)
     }
 
     /// Check the mount even when a purge will enumerate no entries.
@@ -136,14 +154,10 @@ impl ObjectRetirement {
     /// retired lease never reappears. A key in durable custody is refused: it is retired with its store.
     pub async fn retire_lease(&self, custody: &EphemeralCustody, key: &ObjectKey) -> Result<()> {
         let family = KeyFamily::of(key)?;
-        if !custody.covered_by(&self.0) || family.custody() != Custody::Ephemeral { return Err(rtdb_blob::error::Error::InvalidKey(key.to_string()).into()); }
+        if !gate::admits(Job::Lease, family, custody.covered_by(&self.0)) { return Err(Error::InvalidKey(key.to_string()).into()); }
         self.erase(key, family).await?;
         // An all-versions scan can race a conditional fill between listing and deleting the marker.
-        match custody.head_fresh(key).await {
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(()),
-            Ok(_) => Err(Anomaly::from_code(OBJECT_HELD, format!("Lease {key} remains after retirement"))),
-            Err(error) => Err(error.into()),
-        }
+        if is_absent(custody.head_fresh(key).await)? { Ok(()) } else { Err(remains(key)) }
     }
 
     /// Erases `key` in its family's space, refusing an active hold as `Unavailable`.
@@ -158,12 +172,17 @@ impl ObjectRetirement {
     }
 }
 
-async fn require_absence(store: &UnitStore, key: &ObjectKey) -> Result<()> {
-    match store.head_fresh(key).await {
-        Err(Error::MissingObject(_)) => Ok(()),
-        Ok(_) => Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} remains after retirement"))),
-        Err(error) => Err(error.into()),
+/// Whether a fresh read found no object. A read that failed says neither.
+fn is_absent<T>(read: StorageResult<T>) -> StorageResult<bool> {
+    match read {
+        Ok(_) => Ok(false),
+        Err(Error::MissingObject(_)) => Ok(true),
+        Err(error) => Err(error),
     }
+}
+
+fn remains(key: &ObjectKey) -> Anomaly {
+    Anomaly::from_code(OBJECT_HELD, format!("Object {key} remains after retirement"))
 }
 
 /// Ordinary operations must leave both permanent registers to their dedicated writers.
@@ -194,22 +213,14 @@ const ADMISSION_REGISTER: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-ad
 /// How many registers a pass reads at once.
 const ADMISSION_READS: usize = 16;
 
-/// Whether the listing shows a settled register. No edit leaves that state, so an older listing is right about it too.
-fn listed_settled(row: &rtdb_blob::BlobMeta) -> bool {
-    row.size.checked_sub(ADMISSION_REGISTER.len() as u64).is_some_and(Admission::settled_length)
-}
-
 /// The register that holds the admission encoded as `record`.
 fn stored(record: Vec<u8>) -> Bytes { [ADMISSION_REGISTER, &record].concat().into() }
 
-impl Admission {
-    fn require_open(object: &ObjectKey, sample: &Option<(Self, Tag)>) -> StorageResult<()> {
-        if Self::retired(sample) {
-            return Err(Anomaly::from_code(ADMISSION_CLOSED, format!("Admission has closed for {object}")).into());
-        }
-        Ok(())
-    }
+fn closed_name(object: &ObjectKey) -> Error {
+    Anomaly::from_code(ADMISSION_CLOSED, format!("Admission has closed for {object}")).into()
+}
 
+impl Admission {
     fn encode(&self, key: &ObjectKey) -> StorageResult<Bytes> {
         self.payload().map(stored).ok_or_else(|| Error::ConflictingObject(key.to_string()))
     }
@@ -220,20 +231,6 @@ impl Admission {
         let state = Self::restore(bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))
             .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
         Ok(Some((state, tag)))
-    }
-}
-
-/// What an unanswered send to a name of `family` can still do after the close. A writer claims each upload of the four
-/// sealed families under the keyring that seals it before it sends, and collection gives up a claim only once that keyring
-/// opens the object no more. A root opens without a key, but no reader of a listed root takes one whose name is closed
-/// ([`UnitStore::name_is_closed`]), and the writer publishes a root only after its answer. The bytes of every other family
-/// open, or have no claim that names their keyring.
-fn late_send(family: KeyFamily) -> LateSend {
-    match family {
-        KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence
-            | KeyFamily::RootOfPositions => LateSend::Unreadable,
-        KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey | KeyFamily::HeldAnswer
-            | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => LateSend::Readable,
     }
 }
 
@@ -270,40 +267,51 @@ impl RetirementProbe {
     /// about another object is refused. A reading that began before this probe answered may miss a protection taken in
     /// between, so the name stays open and a later pass reads again.
     pub async fn close_after(self, store: &UnitStore, unneeded: Unneeded) -> StorageResult<bool> {
-        if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
-        if !unneeded.follows(self.at) { return Ok(false); }
-        let late = late_send(KeyFamily::of(&self.object)?);
-        self.close_name(store, late).await
+        let family = KeyFamily::of(&self.object)?;
+        let evidence = close_run::judged(self.is_named(store, &unneeded), unneeded.follows(self.at), None, family);
+        self.close_name(store, evidence).await
     }
 
     /// [`Self::close_after`] for a name of a database that `ended` shows to be disposed. Nothing reads what an unanswered
     /// send stores there later, so it holds no name.
     pub async fn close_ended(self, store: &UnitStore, unneeded: Unneeded, ended: &Dated<bool>) -> StorageResult<bool> {
-        if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
-        if !unneeded.follows(self.at) || decide_abandoned(unneeded, ended).is_none() { return Ok(false); }
-        self.close_name(store, LateSend::Unreadable).await
+        let family = KeyFamily::of(&self.object)?;
+        let (names, follows) = (self.is_named(store, &unneeded), unneeded.follows(self.at));
+        let evidence = close_run::judged(names, follows, Some(decide_abandoned(unneeded, ended).is_some()), family);
+        self.close_name(store, evidence).await
+    }
+
+    /// The evidence is about this object, and this probe sampled a register of `store`.
+    fn is_named(&self, store: &UnitStore, unneeded: &Unneeded) -> bool {
+        unneeded.names(&self.object) && store.shares_admission_mount(&self.mount)
     }
 
     /// Closes the name with no evidence, for a test that needs a closed name and decides nothing. Production has no such
     /// call.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
-        let late = late_send(KeyFamily::of(&self.object)?);
-        self.close_name(store, late).await
+        let family = KeyFamily::of(&self.object)?;
+        let evidence = close_run::judged(store.shares_admission_mount(&self.mount), true, None, family);
+        self.close_name(store, evidence).await
     }
 
-    async fn close_name(self, store: &UnitStore, late: LateSend) -> StorageResult<bool> {
-        let mount = store.admission_mount();
-        if !store.shares_admission_mount(&self.mount) {
-            return Err(Error::InvalidKey(self.object.to_string()));
-        }
+    async fn close_name(self, store: &UnitStore, evidence: close_run::Evidence) -> StorageResult<bool> {
+        use close_run::{Compare, Refusal, Told};
+        let (mount, register) = (store.admission_mount(), &self.register);
         let (state, tag) = self.observed;
-        match state.closing(tag, late).ok_or_else(|| Error::ConflictingObject(self.register.to_string()))? {
-            Closing::AlreadyClosed => Ok(true),
-            Closing::Pending => Ok(false),
-            Closing::Compare(tag, bytes) =>
-                Ok(matches!(mount.replace(&self.register, &tag, stored(bytes)).await?, ReplaceOutcome::Replaced(_))),
-        }
+        let port = |Compare { tag, bytes }| async move {
+            Ok::<_, Infallible>(match mount.replace(register, &tag, stored(bytes)).await {
+                Ok(ReplaceOutcome::Replaced(_)) => Told::Replaced,
+                Ok(ReplaceOutcome::Conflict) => Told::Changed,
+                Err(error) => Told::Failed(error),
+            })
+        };
+        let Ok(end) = drive(close_run::begin(evidence, state, tag), port).await;
+        end.map_err(|refusal| match refusal {
+            Refusal::Foreign => Error::InvalidKey(self.object.to_string()),
+            Refusal::Unencoded => Error::ConflictingObject(register.to_string()),
+            Refusal::Failed(error) => error,
+        })
     }
 }
 
@@ -317,20 +325,9 @@ pub(crate) struct PendingCreate<'a> {
 
 impl PendingCreate<'_> {
     pub(crate) async fn answer(self, error: Option<&Error>) -> StorageResult<()> {
-        if error.is_some_and(Error::is_unknown_write) {
-            return Ok(());
-        }
+        if !gate::is_over(error.map(Error::is_unknown_write)) { return Ok(()); }
         self.store.change_admission(self.object, Change::Answer).await
     }
-}
-
-/// Read-only projection of a permanent admission. No observation here
-/// authorizes closing an open name or recreating a missing register.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RetirementState {
-    Open,
-    Owed,
-    Settled,
 }
 
 impl UnitStore {
@@ -338,11 +335,7 @@ impl UnitStore {
         let register = admission_key(object)?;
         let (state, _) = Admission::read(self, &register).await?
             .ok_or_else(|| Error::MissingObject(register.to_string()))?;
-        Ok(match state {
-            Admission::Open { .. } => RetirementState::Open,
-            Admission::Closed { .. } => RetirementState::Owed,
-            Admission::Settled => RetirementState::Settled,
-        })
+        Ok(state.state())
     }
 
     /// Whether `object` was given up for good. What lies under such a name is on its way out, or a send that outlived the
@@ -374,7 +367,7 @@ impl UnitStore {
                 let object = permanent::project(&row.key, &root, directory)
                     .map_err(|key| Error::UnsealedKeyFamily { key: key.to_string() })?
                     .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
-                state = step(state, object, listed_settled(&row));
+                state = step(state, object, gate::listed_settled(row.size, ADMISSION_REGISTER.len() as u64));
             }
         }
         Ok(state)
@@ -436,28 +429,24 @@ impl UnitStore {
     /// bucket holds no copy.
     pub(crate) async fn transfer_registered(&self, object: &ObjectKey, bucket: &str) -> StorageResult<bool> {
         let sample = Admission::read(self, &admission_key(object)?).await?;
-        Ok(matches!(sample, Some((Admission::Open { target: RecoveryTarget::Bucket(held), .. }, _)) if held == bucket))
+        Ok(Admission::ships_to(&sample, bucket))
     }
 
     pub(crate) async fn require_local_history(&self, object: &ObjectKey) -> StorageResult<()> {
-        match Admission::read(self, &admission_key(object)?).await? {
-            None | Some((Admission::Open { target: RecoveryTarget::Local, .. }, _)) => Ok(()),
-            _ => Err(Error::ConflictingObject(object.to_string())),
-        }
+        if Admission::is_local(&Admission::read(self, &admission_key(object)?).await?) { return Ok(()); }
+        Err(Error::ConflictingObject(object.to_string()))
     }
 
     async fn change_admission(&self, object: &ObjectKey, change: Change<'_>) -> StorageResult<()> {
         let key = admission_key(object)?;
-        let conflict = || Error::ConflictingObject(object.to_string());
         let mut backoff = self.cas_backoff();
         loop {
             backoff.wait().await;
             let sample = Admission::read(self, &key).await?;
-            // An answer to a closed name refuses the upload, so nothing publishes it.
-            if matches!(change, Change::Admit | Change::Send | Change::Answer) {
-                Admission::require_open(object, &sample)?;
-            }
-            let (tag, bytes) = Admission::edit(sample, change).ok_or_else(conflict)?;
+            let (tag, bytes) = Admission::admitted(sample, change).map_err(|barred| match barred {
+                Barred::Closed => closed_name(object),
+                Barred::Conflict => Error::ConflictingObject(object.to_string()),
+            })?;
             let bytes = stored(bytes);
             let mount = self.admission_mount();
             let installed = match tag {
@@ -470,13 +459,14 @@ impl UnitStore {
 
     pub(crate) async fn require_open_name(&self, object: &ObjectKey) -> StorageResult<()> {
         let key = admission_key(object)?;
-        Admission::require_open(object, &Admission::read(self, &key).await?)
+        if Admission::retired(&Admission::read(self, &key).await?) { return Err(closed_name(object)); }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{*, admission::{Payment, RecoveryTarget}};
     use crate::ephemeral::{WitnessChange, WitnessFence};
     use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
 

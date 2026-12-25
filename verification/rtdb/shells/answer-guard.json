@@ -43,7 +43,7 @@
         "rust/crates/unit-store/src/retirement.rs"
       ],
       "require": {
-        "lease retirement confirms absence at the same mount": "(?s)!custody\\.covered_by\\(&self\\.0\\).*?self\\.erase\\(key, family\\)\\.await\\?;.*?match custody\\.head_fresh\\(key\\)\\.await.*?Err\\(rtdb_blob::error::Error::MissingObject\\(_\\)\\) => Ok\\(\\(\\)\\).*?Ok\\(_\\) => Err\\("
+        "lease retirement confirms absence at the same mount": "(?s)gate::admits\\(Job::Lease, family, custody\\.covered_by\\(&self\\.0\\)\\).*?self\\.erase\\(key, family\\)\\.await\\?;.*?if is_absent\\(custody\\.head_fresh\\(key\\)\\.await\\)\\? \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(remains\\(key\\)\\) \\}"
       }
     },
     {
