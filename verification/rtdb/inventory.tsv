@@ -15747,3 +15747,11 @@ verification/verus/vector_direction/area.json	-	verus	keep	r-w4-query	A vector i
 verification/verus/vector_direction/area.json	vector_direction	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
 verification/verus/vector_direction/proof.rs	-	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
 verification/verus/vector_direction/proof.rs	vector_direction	verus	keep	r-w4-query	A vector is refused as not finite, or as zero, exactly where it is (vector_direction)	design	active
+rust/crates/session/src/restart/told_step.rs	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active
+rust/crates/session/src/restart.rs	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active
+verification/verus/loss_told/area.json	-	verus	keep	r-w4-query	LOSS-TOLD	design	active
+verification/verus/loss_told/area.json	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active
+verification/verus/loss_told/laws.rs	-	verus	keep	r-w4-query	LOSS-TOLD	design	active
+verification/verus/loss_told/laws.rs	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active
+verification/verus/loss_told/proof.rs	-	verus	keep	r-w4-query	LOSS-TOLD	design	active
+verification/verus/loss_told/proof.rs	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active

@@ -1,0 +1,66 @@
+{
+  "summary": "A read that lost a file after part of its answer was delivered is told a final loss only where the newest root reads the same file, or where the error names no file to ask for. That the head is confirmed, and that the kind of an error says what was lost, is read.",
+  "caller_sources": [
+    "rust/crates/session/src/restart.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::told_step::told": "rust/crates/session/src/restart/told_step.rs",
+    "proof::laws::an_unanswered_question_is_never_a_final_loss": "verification/verus/loss_told/laws.rs"
+  },
+  "controls": {
+    "an_unknown_root_makes_the_loss_final": {
+      "defect": "No confirmed head answers, and the client is told that the file is lost for every read.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "Newest::Unknown => Told::Unsettled",
+          "replace": "Newest::Unknown => Told::Loss"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_file_is_told_as_lost": {
+      "defect": "A newer root reads another file, and the client is told a final loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "Newest::Replaced => Told::Replaced",
+          "replace": "Newest::Replaced => Told::Loss"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_nobody": {
+      "defect": "The law is stated for an error that names no file, for which it does not hold.",
+      "mutate": [
+        {
+          "file": "verification/verus/loss_told/laws.rs",
+          "find": "told(false, Newest::Unknown)",
+          "replace": "told(false, Newest::NotAsked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/loss_told/laws.rs",
+          "function": "an_unanswered_question_is_never_a_final_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -17,9 +17,11 @@ use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, Kind, NotFoundKi
 use crate::StatementRead;
 
 mod step;
+mod told_step;
 
 pub use step::Snapshot;
 use step::{Loss, Next, Restarted, next};
+use told_step::{Newest, Told, told};
 
 const RESTARTS_EXHAUSTED: Code = Code::new(
     "rtdb.session/read-restarts-exhausted",
@@ -78,24 +80,31 @@ pub fn restarts_exhausted() -> Anomaly {
 /// The error of `read` that lost a file once part of its answer has been delivered. It cannot finish from another
 /// root, so it fails, and retryably where a new read answers: the file is gone, or the newest root reads another one in
 /// its place. A file that the newest root still reads is lost for every read, and the error says so.
-/// `still_reads` asks the newest root. A question that fails leaves the error as it is, and so does an erase that outran the
-/// masks of the read: its error already tells the caller to open the read again.
+/// `still_reads` asks the newest root. A question that fails says nothing of the loss, so the client is asked to read again: a
+/// file that is lost for every read fails that one before a row is delivered, and it is told so. An erase that outran the
+/// masks of the read leaves the error as it is, which already tells the caller to open the read again.
 pub async fn after_delivery<F: Future<Output = Result<bool>>>(
     error: Anomaly, read: &StatementRead, still_reads: impl FnOnce(LostFile) -> F,
 ) -> Anomaly {
-    let replaced = match loss(&error) {
-        Loss::Missing => true,
-        Loss::Erased | Loss::Damaged => match read.0.lost_file(&error) {
-            Some(lost) => still_reads(lost).await.is_ok_and(|reads| !reads),
-            None => false,
-        },
-        Loss::Other => false,
+    let loss = loss(&error);
+    let lost = match loss {
+        Loss::Erased | Loss::Damaged => read.0.lost_file(&error),
+        Loss::Missing | Loss::Other => None,
     };
-    if !replaced { return error; }
-    Anomaly::from_code(
-        ROOT_COLLECTED,
-        "A newer root replaced the one this read was built on after part of its answer was delivered; retry",
-    )
+    let newest = match lost {
+        None => Newest::NotAsked,
+        Some(lost) => match still_reads(lost).await {
+            Ok(true) => Newest::Reads,
+            Ok(false) => Newest::Replaced,
+            Err(_) => Newest::Unknown,
+        },
+    };
+    let why = match told(loss == Loss::Missing, newest) {
+        Told::Loss => return error,
+        Told::Replaced => "A newer root replaced the one this read was built on after part of its answer was delivered; retry",
+        Told::Unsettled => "The read lost a file after part of its answer was delivered, and this node cannot confirm whether a newer root replaced it; retry",
+    };
+    Anomaly::from_code(ROOT_COLLECTED, why).with_context("cause", error.diagnostic_code().into())
 }
 
 /// [`after_delivery`] of a statement that asks the newest root through its own delivery guard.
@@ -104,10 +113,13 @@ pub async fn after_guarded_delivery(error: Anomaly, read: &StatementRead) -> Ano
     after_delivery(error, read, |lost| async move { guard.still_reads(&lost).await }).await
 }
 
-/// Whether the head that `database` serves now reads the file that a read lost.
+/// Whether the newest root of `database` reads the file that a read lost. The head is confirmed, because a writer that lost the
+/// database to another node still serves the root that its successor replaced.
 pub async fn still_reads(database: &DatabaseHandle, lost: &LostFile) -> Result<bool> {
-    let head = database.applied_head().await?;
-    if head.cut().basis.database_id() != lost.database { return Ok(true); }
+    let head = database.linearizable_head().await?.into_head();
+    if head.cut().basis.database_id() != lost.database {
+        return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "The lost file belongs to another database than this one"));
+    }
     head.reads_file(&lost.table, &lost.file).await
 }
 

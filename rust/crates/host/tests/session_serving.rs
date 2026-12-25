@@ -1835,6 +1835,11 @@ async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_a
     let (lost, told) = told_after_delivery(&mut cursor, &writer).await;
     assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
     assert_eq!(told.kind, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
+    // A node that lost the database cannot say whether the damage is one for every read.
+    let unknown = rtdb_session::restart::after_delivery(told, &cursor.statement_read(), |_| async {
+        Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another node holds the database"))
+    }).await;
+    assert_eq!(unknown.code.name, "rtdb.session/root-collected");
 }
 
 #[tokio::test]
