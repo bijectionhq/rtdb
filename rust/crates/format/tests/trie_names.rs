@@ -1,4 +1,4 @@
-use rtdb_format::table_keys::{PartGroup, TrieKey};
+use rtdb_format::table_keys::{ArtefactId, ArtefactOwner, PartGroup, TableSlug, TrieKey};
 
 #[test]
 fn a_naming_epoch_is_part_of_the_name_and_round_trips() {
@@ -49,4 +49,18 @@ fn files_of_one_date_differ_in_an_ordinal_that_is_part_of_their_position() {
 fn an_explicit_zero_epoch_is_not_a_canonical_name() {
     assert!("l01-rc-b00-e00".parse::<TrieKey>().is_err());
     assert!("l01-rc-b00-e".parse::<TrieKey>().is_err());
+}
+
+#[test]
+fn a_pack_has_one_name_that_keeps_the_order_of_its_members() {
+    let pack: ArtefactOwner = "pack~l02-rc-p0-b05~l02-rc-p1-b06-s01".parse().unwrap();
+    assert_eq!(pack.to_string(), "pack~l02-rc-p0-b05~l02-rc-p1-b06-s01");
+    let (slug, id) = (TableSlug::for_oid(16_384), ArtefactId::new(16_390, "f3"));
+    let key = slug.owner_artefact_key(&pack, "search", &id, 2).unwrap();
+    assert_eq!(key, "tables/16384/artefacts/packs/pack~l02-rc-p0-b05~l02-rc-p1-b06-s01/search/16390~f3-v2.bin");
+    assert_eq!(slug.parse_artefact_key(&key), Some((pack, "search".into(), id, 2)));
+    assert_eq!(slug.parse_artefact_key(&key.replace("packs/", "")), None, "a pack stands in the directory of packs");
+    for bad in ["pack", "pack~", "pack~l02-rc-p0-b05", "pack~l02-rc-p1-b06~l02-rc-p0-b05", "pack~l02-rc-p0-b05~", "pack~l02-rc-b05~l02-rc-p0-b05"] {
+        assert!(bad.parse::<ArtefactOwner>().is_err(), "{bad}");
+    }
 }

@@ -6832,6 +6832,17 @@ verification/verus/trie_place/laws.rs	-	verus	keep	r-w2-fold	The place of a trie
 verification/verus/trie_place/laws.rs	trie_place	verus	keep	r-w2-fold	The place of a trie file (no Lean rule): a merge holds the last commit of its inputs, a group has its four siblings, and no row has two members of a pack	design	active
 verification/verus/trie_place/proof.rs	-	verus	keep	r-w2-fold	The place of a trie file (no Lean rule): a merge holds the last commit of its inputs, a group has its four siblings, and no row has two members of a pack	design	active
 verification/verus/trie_place/proof.rs	trie_place	verus	keep	r-w2-fold	The place of a trie file (no Lean rule): a merge holds the last commit of its inputs, a group has its four siblings, and no row has two members of a pack	design	active
+verification/verus/table_name/area.json	-	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	design	active
+verification/verus/table_name/area.json	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	design	active
+verification/verus/table_name/laws.rs	-	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	design	active
+verification/verus/table_name/laws.rs	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	design	active
+verification/verus/table_name/proof.rs	-	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	design	active
+verification/verus/table_name/proof.rs	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	design	active
+rust/crates/format/src/key_number.rs	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	inferred	active
+rust/crates/format/src/lib.rs	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	inferred	active
+rust/crates/format/src/table_keys.rs	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	inferred	active
+rust/crates/format/src/table_name.rs	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	inferred	active
+rust/crates/format/src/trie_place.rs	table_name	verus	keep	r-w2-fold	The names of table files (no Lean rule): a name reads back, and two places never share one	inferred	active
 rust/crates/format/src/lib.rs	trie_place	verus	keep	r-w2-fold	The place of a trie file (no Lean rule): a merge holds the last commit of its inputs, a group has its four siblings, and no row has two members of a pack	inferred	active
 rust/crates/format/src/table_keys.rs	trie_place	verus	keep	r-w2-fold	The place of a trie file (no Lean rule): a merge holds the last commit of its inputs, a group has its four siblings, and no row has two members of a pack	inferred	active
 rust/crates/format/src/trie/memory.rs	trie_place	verus	keep	r-w2-fold	The place of a trie file (no Lean rule): a merge holds the last commit of its inputs, a group has its four siblings, and no row has two members of a pack	inferred	active

@@ -6,20 +6,16 @@ use rtdb_value::{
     calendar::CivilDate,
     coord::Version,
     error::{Anomaly, Result},
-    ordered_hex::{invalid_storage_key, lex_hex, parse_lex_hex},
+    ordered_hex::invalid_storage_key,
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView}, trie_place};
+use crate::{derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView}, table_name::{self, Owner, Place}, trie_place};
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
     u64::try_from(value).map_err(|_| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))
-}
-
-fn signed_position(value: &str) -> Result<i64> {
-    i64::try_from(parse_lex_hex(value)?).map_err(|_| invalid_storage_key(value))
 }
 
 /// The physical file format of a persisted table data file.
@@ -88,10 +84,15 @@ impl FromStr for ArtefactId {
     }
 }
 
+/// Whether `text` names one directory or file of a path.
+fn path_component(text: &str) -> bool {
+    !(text.is_empty() || matches!(text, "." | "..") || text.contains(['/', '\\', '\0']))
+}
+
 impl TableSlug {
     pub fn recorded(slug: impl Into<String>) -> Result<Self> {
         let slug = slug.into();
-        if slug.is_empty() || matches!(slug.as_str(), "." | "..") || slug.contains(['/', '\\', '\0']) {
+        if !path_component(&slug) {
             return Err(invalid_storage_key(&slug));
         }
         Ok(Self(slug))
@@ -129,12 +130,13 @@ impl TableSlug {
     /// The owner, kind, artefact id and version an artefact key was made from, or `None` for a key `owner_artefact_key` does not make.
     pub fn parse_artefact_key(&self, key: &str) -> Option<(ArtefactOwner, String, ArtefactId, i64)> {
         let rest = key.strip_prefix(&self.artefacts_prefix())?.strip_prefix('/')?;
-        let rest = rest.strip_prefix("packs/").unwrap_or(rest);
-        let mut parts = rest.split('/');
-        let (owner, kind, file, None) = (parts.next()?, parts.next()?, parts.next()?, parts.next()) else { return None };
-        let (id, version) = file.strip_suffix(".bin")?.rsplit_once("-v")?;
-        let (owner, id, version) = (owner.parse::<ArtefactOwner>().ok()?, id.parse::<ArtefactId>().ok()?, version.parse::<i64>().ok()?);
-        (self.owner_artefact_key(&owner, kind, &id, version).ok()? == key).then(|| (owner, kind.to_string(), id, version))
+        let (packed, name) = rest.strip_prefix("packs/").map_or((false, rest), |name| (true, name));
+        let read = table_name::read_artefact(name.as_bytes())?;
+        let owner = ArtefactOwner::of_named(read.owner)?;
+        if packed != matches!(owner, ArtefactOwner::Pack(_)) { return None; }
+        let (kind, encoding) = (name.get(read.kind.0..read.kind.1)?, name.get(read.encoding.0..read.encoding.1)?);
+        if !path_component(kind) || !path_component(encoding) { return None; }
+        Some((owner, kind.to_owned(), ArtefactId::new(read.ordinal, encoding), read.version))
     }
 
     pub fn artefact_key(&self, trie: &TrieKey, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
@@ -143,9 +145,16 @@ impl TableSlug {
 
     pub fn owner_artefact_key(&self, owner: &ArtefactOwner, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
         for component in [kind, id.encoding.as_str()] {
-            if component.is_empty() || matches!(component, "." | "..") || component.contains(['/', '\\', '\0']) { return Err(invalid_storage_key(component)); }
+            if !path_component(component) { return Err(invalid_storage_key(component)); }
         }
-        Ok(format!("{}/{kind}/{id}-v{definition_version}.bin", self.owner_prefix(owner)))
+        let name = table_name::write_artefact(
+            &owner.named(), kind.as_bytes(), id.ordinal, id.encoding.as_bytes(), definition_version,
+        );
+        let name = spelled(name).map_err(|_| invalid_storage_key(kind))?;
+        Ok(match owner {
+            ArtefactOwner::Pack(_) => format!("{}/{name}", self.packs_prefix()),
+            _ => format!("{}/{name}", self.artefacts_prefix()),
+        })
     }
 
 }
@@ -214,6 +223,35 @@ impl TrieKey {
     /// The key of a level-0 file all of whose rows fall in the trie partition `part`: a shard flushing placed rows names
     /// its places' common prefix (SHARD-v1 §11 F7), and every other flush the empty partition, as [`TrieKey::l0`] does.
     pub fn l0_in(part: Vec<u8>, through: Version) -> Result<Self> { Self::new(0, None, part, through) }
+    /// What the name of this key says.
+    fn place(&self) -> Place {
+        Place {
+            level: self.level as u64,
+            date: self.recency.map(|date| (date.year() as u32, date.month(), date.day())),
+            part: self.part.clone(), through: self.through.0, ordinal: self.ordinal, epoch: self.epoch,
+        }
+    }
+
+    /// The key at a place, `None` for a date that no calendar has and for a number that no key takes.
+    fn at_place(place: Place) -> Option<Self> {
+        let recency = match place.date {
+            Some((year, month, day)) => Some(CivilDate::from_ymd(i32::try_from(year).ok()?, month, day).ok()?),
+            None => None,
+        };
+        i64::try_from(place.epoch).ok()?;
+        let key = Self::new(i64::try_from(place.level).ok()?, recency, place.part, Version(place.through)).ok()?;
+        Some(Self { ordinal: place.ordinal, epoch: place.epoch, ..key })
+    }
+
+    /// The key that the whole of `name` says behind `lead`.
+    fn read(name: &str, lead: u8) -> Option<Self> {
+        let plain = name.replacen("-r+", "-r", 1);
+        let (place, end) = table_name::read_place(plain.as_bytes(), 0, lead)?;
+        if end != plain.len() { return None; }
+        let key = Self::at_place(place)?;
+        (plain.len() == name.len() || key.recency.is_some_and(|date| date.year() > 9999)).then_some(key)
+    }
+
     pub fn level(&self) -> i64 { self.level }
     pub fn recency(&self) -> Option<CivilDate> { self.recency }
     /// Whether a version in this file can be current at a valid and a system time both at or after `floor`: a version's
@@ -252,6 +290,13 @@ pub const BRANCH_FACTOR: u8 = trie_place::BUCKETS;
 pub struct PartGroup { parent: TrieKey }
 
 impl PartGroup {
+    /// The group of the siblings under `parent`, `None` where no merge writes such siblings.
+    fn under(parent: TrieKey) -> Option<Self> {
+        let mut member = parent.clone();
+        member.part.push(0);
+        member.part_group().filter(|group| group.parent == parent)
+    }
+
     pub fn level(&self) -> i64 { self.parent.level }
     pub fn recency(&self) -> Option<CivilDate> { self.parent.recency }
     pub fn through(&self) -> Version { self.parent.through }
@@ -263,8 +308,9 @@ impl PartGroup {
 
 impl fmt::Display for PartGroup {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let parent = self.parent.to_string();
-        write!(output, "g{}", parent.strip_prefix('l').ok_or(fmt::Error)?)
+        let mut text = Vec::new();
+        table_name::push_place(&mut text, table_name::GROUP, &self.parent.place());
+        output.write_str(&spelled(text)?)
     }
 }
 
@@ -272,10 +318,7 @@ impl FromStr for PartGroup {
     type Err = Anomaly;
 
     fn from_str(key: &str) -> Result<Self> {
-        let parent: TrieKey = format!("l{}", key.strip_prefix('g').ok_or_else(|| invalid_storage_key(key))?).parse()?;
-        let mut member = parent.clone();
-        member.part.push(0);
-        member.part_group().filter(|group| group.parent == parent).ok_or_else(|| invalid_storage_key(key))
+        TrieKey::read(key, table_name::GROUP).and_then(Self::under).ok_or_else(|| invalid_storage_key(key))
     }
 }
 
@@ -306,6 +349,28 @@ impl ArtefactPack {
 }
 
 impl ArtefactOwner {
+    /// What the name of this owner says.
+    fn named(&self) -> Owner {
+        match self {
+            Self::Trie(trie) => Owner::Trie(trie.place()),
+            Self::Group(group) => Owner::Group(group.parent.place()),
+            Self::Pack(pack) => Owner::Pack(pack.members().iter().map(TrieKey::place).collect()),
+        }
+    }
+
+    /// The owner that a name says. A pack names its members in their order.
+    fn of_named(owner: Owner) -> Option<Self> {
+        match owner {
+            Owner::Trie(place) => TrieKey::at_place(place).map(Self::Trie),
+            Owner::Group(place) => TrieKey::at_place(place).and_then(PartGroup::under).map(Self::Group),
+            Owner::Pack(places) => {
+                let members = places.into_iter().map(TrieKey::at_place).collect::<Option<Vec<_>>>()?;
+                let pack = ArtefactPack::new(members.clone()).ok()?;
+                (pack.members() == members).then_some(Self::Pack(pack))
+            }
+        }
+    }
+
     /// The tries whose data files the artefact is derived from.
     pub fn tries(&self) -> Vec<TrieKey> {
         match self { Self::Trie(trie) => vec![trie.clone()], Self::Group(group) => group.members(), Self::Pack(pack) => pack.members().to_vec() }
@@ -314,14 +379,9 @@ impl ArtefactOwner {
 
 impl fmt::Display for ArtefactOwner {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Trie(trie) => trie.fmt(output), Self::Group(group) => group.fmt(output),
-            Self::Pack(pack) => {
-                output.write_str("pack")?;
-                for key in pack.members() { write!(output, "~{key}")?; }
-                Ok(())
-            }
-        }
+        let mut text = Vec::new();
+        table_name::push_owner(&mut text, &self.named());
+        output.write_str(&spelled(text)?)
     }
 }
 
@@ -329,31 +389,21 @@ impl FromStr for ArtefactOwner {
     type Err = Anomaly;
 
     fn from_str(key: &str) -> Result<Self> {
-        if let Some(members) = key.strip_prefix("pack~") {
-            if members.len() > 512 || members.split('~').count() > ArtefactPack::MAX_MEMBERS { return Err(invalid_storage_key(key)); }
-            let pack = ArtefactPack::new(members.split('~').map(str::parse).collect::<Result<Vec<_>>>()?)?;
-            let owner = Self::Pack(pack);
-            if owner.to_string() != key { return Err(invalid_storage_key(key)); }
-            Ok(owner)
+        if key.starts_with("pack") {
+            let owner = table_name::read_owner(key.as_bytes(), 0).filter(|(_, end)| *end == key.len());
+            owner.and_then(|(owner, _)| Self::of_named(owner)).ok_or_else(|| invalid_storage_key(key))
         } else if key.starts_with('g') { key.parse().map(Self::Group) } else { key.parse().map(Self::Trie) }
     }
 }
 
+/// The text that a writer of names gave.
+fn spelled(text: Vec<u8>) -> std::result::Result<String, fmt::Error> { String::from_utf8(text).map_err(|_| fmt::Error) }
+
 impl fmt::Display for TrieKey {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(output, "l{}-r", lex_hex(self.level as u64))?;
-        match self.recency {
-            None => output.write_str("c")?,
-            Some(date) => write!(output, "{:04}{:02}{:02}", date.year(), date.month(), date.day())?,
-        }
-        if !self.part.is_empty() {
-            output.write_str("-p")?;
-            for bucket in &self.part { write!(output, "{bucket}")?; }
-        }
-        write!(output, "-b{}", lex_hex(self.through.0))?;
-        if self.ordinal != 0 { write!(output, "-s{}", lex_hex(self.ordinal))?; }
-        if self.epoch != 0 { write!(output, "-e{}", lex_hex(self.epoch))?; }
-        Ok(())
+        let mut text = Vec::new();
+        table_name::push_place(&mut text, table_name::TRIE, &self.place());
+        output.write_str(&spelled(text)?)
     }
 }
 
@@ -362,58 +412,13 @@ impl fmt::Display for TrieKey {
 impl FromStr for TrieKey {
     type Err = Anomaly;
 
-    fn from_str(key: &str) -> Result<Self> {
-        let mut parts: Vec<_> = key.split('-').collect();
-        let epoch = match parts.last().and_then(|last| last.strip_prefix('e')) {
-            Some(epoch) => {
-                let epoch = signed_position(epoch)?;
-                if epoch <= 0 { return Err(invalid_storage_key(key)); }
-                parts.pop();
-                epoch as u64
-            }
-            None => 0,
-        };
-        let ordinal = match parts.last().and_then(|last| last.strip_prefix('s')) {
-            Some(ordinal) => {
-                let ordinal = parse_lex_hex(ordinal)?;
-                parts.pop();
-                ordinal
-            }
-            None => 0,
-        };
-        let (level, recency, part, through) = match parts.as_slice() {
-            [level, recency, through] => (level, recency, None, through),
-            [level, recency, part, through] => (level, recency, Some(part), through),
-            _ => return Err(invalid_storage_key(key)),
-        };
-        let level = signed_position(level.strip_prefix('l').ok_or_else(|| invalid_storage_key(key))?)?;
-        let recency = recency.strip_prefix('r').ok_or_else(|| invalid_storage_key(key))?;
-        let recency = if recency == "c" {
-            None
-        } else {
-            let recency = recency.strip_prefix('+').filter(|digits| digits.len() > 8).unwrap_or(recency);
-            if !(8..=13).contains(&recency.len()) || !recency.bytes().all(|c| c.is_ascii_digit()) { return Err(invalid_storage_key(key)); }
-            let (year, day) = recency.split_at(recency.len() - 4);
-            let (month, day) = day.split_at(2);
-            let year = year.parse::<i32>().map_err(|_| invalid_storage_key(key))?;
-            let month = month.parse::<u32>().map_err(|_| invalid_storage_key(key))?;
-            let day = day.parse::<u32>().map_err(|_| invalid_storage_key(key))?;
-            Some(CivilDate::from_ymd(year, month, day).map_err(|_| invalid_storage_key(key))?)
-        };
-        let part = if let Some(part) = part {
-            let digits = part.strip_prefix('p').ok_or_else(|| invalid_storage_key(key))?;
-            if digits.is_empty() || !digits.bytes().all(|c| (b'0'..=b'3').contains(&c)) { return Err(invalid_storage_key(key)); }
-            digits.bytes().map(|c| c - b'0').collect()
-        } else { Vec::new() };
-        let through = parse_lex_hex(through.strip_prefix('b').ok_or_else(|| invalid_storage_key(key))?)?;
-        let parsed = Self { epoch, ordinal, ..Self::new(level, recency, part, Version(through))? };
-        if parsed.to_string() != key.replacen("-r+", "-r", 1) { return Err(invalid_storage_key(key)); }
-        Ok(parsed)
-    }
+    fn from_str(key: &str) -> Result<Self> { Self::read(key, table_name::TRIE).ok_or_else(|| invalid_storage_key(key)) }
 }
 
 #[cfg(test)]
 mod catalog_retirement_tests {
+    use rtdb_value::ordered_hex::lex_hex;
+
     use super::*;
 
     #[test]

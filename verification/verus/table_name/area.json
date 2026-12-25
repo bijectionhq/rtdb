@@ -1,0 +1,592 @@
+{
+  "summary": "The names of trie files, of their groups and packs, and of artefacts, over bytes. What is written reads back, and two places never share one name. A reader takes only what the writer gives. Read, not proved: that a key has the parts of the place that it is spelled from, the calendar, the directory before a name, and the plus sign that an old name may have before a year past 9999.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/table_keys.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key_number::a_numeral_is_plain": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::a_plain_text_is_the_numeral": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::no_numeral": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::a_longer_text_counts_no_less": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::a_numeral_is_short": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::a_count_is_a_digit": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::digits_are_below": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::padded_digits_count": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::small_powers": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::digit_of": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::count_of": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::push_numeral": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::digit_count": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::push_counted": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::push_padded": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::digits_end": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::digits_start": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::read_numeral": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::read_padded": "rust/crates/format/src/key_number.rs",
+    "proof::key_number::read_counted": "rust/crates/format/src/key_number.rs",
+    "proof::table_name::behind": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::in_front": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::a_year_has_four_digits": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::a_date_stands": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::a_place_goes_on": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::one_more_member": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::members_go_on": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::an_owner_goes_on": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::members_stop": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::a_version_stands": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::push_date": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::push_part": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::push_optional": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::push_place": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::push_owner": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::write_artefact": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_pair": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_optional": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_date": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_part": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_place": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_members": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_owner": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::component_end": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_version": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::read_artefact": "rust/crates/format/src/table_name.rs",
+    "proof::table_name::the_pieces_stand": "rust/crates/format/src/table_name.rs",
+    "proof::laws::an_owner_reads_back": "verification/verus/table_name/laws.rs",
+    "proof::laws::two_owners_have_two_names": "verification/verus/table_name/laws.rs",
+    "proof::laws::an_artefact_reads_back": "verification/verus/table_name/laws.rs",
+    "proof::laws::two_artefacts_have_two_names": "verification/verus/table_name/laws.rs"
+  },
+  "controls": {
+    "a_letter_digit_is_written_one_too_high": {
+      "defect": "The digit after nine is written as b.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "b'a' - 10 + value",
+          "replace": "b'a' - 9 + value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "digit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_letter_past_f_counts": {
+      "defect": "A byte that is no digit counts as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "byte <= b'f'",
+          "replace": "byte <= b'h'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "count_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_is_written_without_its_first_digit": {
+      "defect": "A number of two digits is written with the last alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "if before > 0 { push",
+          "replace": "if before > 9 { push"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "push_numeral",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_digits_are_counted_one_short": {
+      "defect": "The count of the digits leaves out the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "digit_count(value / 16) + 1",
+          "replace": "digit_count(value / 16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "digit_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_before_a_number_is_one_too_high": {
+      "defect": "A number stands behind the count of its digits and not one less.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "digit_of(digit_count(value) - 1)",
+          "replace": "digit_of(digit_count(value) % 16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "push_counted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_day_is_written_from_its_end": {
+      "defect": "The digits of a fixed width are not divided on.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "push_padded(out, value / 10, size - 1);",
+          "replace": "push_padded(out, value, size - 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "push_padded",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_digits_end_after_the_first": {
+      "defect": "One digit counts for all.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "while at < text.len() && count_of(text[at]) < 10 { at += 1; }\n    at",
+          "replace": "while at < text.len() && count_of(text[at]) < 10 { at += 1; }\n    if at > from { from + 1 } else { at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "digits_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_digits_start_one_late": {
+      "defect": "The first digit of a version is taken for its mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "{ at -= 1; }\n    at",
+          "replace": "{ at -= 1; }\n    if at < to { at + 1 } else { at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "digits_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_needless_zero_is_read": {
+      "defect": "01 is read as 1, so one number has two names.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "if from == to || (to - from > 1 && text[from] == b'0') {",
+          "replace": "if from == to {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "read_numeral",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_number_past_the_range_is_cut": {
+      "defect": "A number that no 64 bits hold is read as another.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "if sum > u64::MAX as u128 {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "read_numeral",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_day_is_read_backwards": {
+      "defect": "Each digit replaces those before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "value = value * 10 + count_of(text[at]) as u32;",
+          "replace": "value = count_of(text[at]) as u32;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "read_padded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_count_is_not_followed": {
+      "defect": "A number takes one digit fewer than its count says, where it has more than one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "find": "let end = at + 1 + count + 1;",
+          "replace": "let end = if count > 0 { at + 1 + count } else { at + 2 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "read_counted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_year_before_ten_thousand_is_short": {
+      "defect": "The year 999 is written with three digits, and its month reads as part of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "if year < 10_000 { push_padded(out, year, 4); }",
+          "replace": "if 1_000 <= year && year < 10_000 { push_padded(out, year, 4); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "push_date",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bucket_is_written_one_too_high": {
+      "defect": "Bucket 0 is written as 1, so four siblings have the names of others.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "out.push(b'0' + part[at]);",
+          "replace": "out.push(b'1' + part[at]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "push_part",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_epoch_of_one_is_left_out": {
+      "defect": "A name of the first epoch is that of the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "    if value != 0 {\n",
+          "replace": "    if value > 1 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "push_optional",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_ordinal_is_left_out": {
+      "defect": "Two files of one date have one name, and the second replaces the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "    push_optional(out, b's', place.ordinal);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "push_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_group_is_named_as_a_trie": {
+      "defect": "A group has the name of a trie, so its artefacts count as those of one file.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "push_place(out, GROUP, place); return;",
+          "replace": "push_place(out, TRIE, place); return;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "push_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_member_is_named_for_each": {
+      "defect": "A pack names its first member again for each one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "push_place(out, TRIE, &places[at]);",
+          "replace": "push_place(out, TRIE, &places[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "push_owner",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_below_zero_loses_its_sign": {
+      "defect": "The versions -1 and 1 have one name.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "    let size = if version < 0 {\n        out.push(b'-');",
+          "replace": "    let size = if version < 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "write_artefact",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_second_byte_will_do": {
+      "defect": "A pair is found where its first byte stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "text[at] != first || text[at + 1] != second",
+          "replace": "text[at] != first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_pair",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_zero_that_is_written_out_is_read": {
+      "defect": "A name with an epoch of zero is read, so one file has two names.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "    if value == 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_optional",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_far_year_is_read_with_four_digits_too_few": {
+      "defect": "A year of five digits with a zero before it is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "if year < 10_000 || year > 999_999_999 {",
+          "replace": "if year > 999_999_999 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_date",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_name_may_have_an_empty_part": {
+      "defect": "A dash and p without buckets are read as no part.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "    if part.is_empty() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_part",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_epoch_is_read_before_the_ordinal": {
+      "defect": "The marks of the ordinal and the epoch change places when a name is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "let (ordinal, end) = match read_optional(text, end, b's')",
+          "replace": "let (ordinal, end) = match read_optional(text, end, b'e')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_date_of_a_name_is_forgotten": {
+      "defect": "Every trie reads as a current one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "Some((Place { level, date, part,",
+          "replace": "Some((Place { level, date: None, part,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pack_ends_after_its_first_member": {
+      "defect": "Only the first member of a pack is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "while end < text.len() && text[end] == b'~' {",
+          "replace": "while end < text.len() && text[end] == b'~' && places.len() == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_members",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_group_is_read_as_a_trie": {
+      "defect": "What a group owns is taken for what one trie owns.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "Some((Owner::Group(place), end))",
+          "replace": "Some((Owner::Trie(place), end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_component_goes_past_its_slash": {
+      "defect": "The end of a component is the end of the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "while end < text.len() && text[end] != b'/' { end += 1; }",
+          "replace": "while end < text.len() { end += 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "component_end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_version_below_zero_reads_as_above": {
+      "defect": "The version -2 is read as 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "{ i64::MIN } else { -(size as i64) }",
+          "replace": "{ i64::MIN } else { size as i64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_mark_of_a_version_is_not_seen": {
+      "defect": "A name without -v before its version is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "if sign - at < 2 || text[sign - 2] != b'-' || text[sign - 1] != b'v' {",
+          "replace": "if sign - at < 2 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_encoding_may_hold_a_slash": {
+      "defect": "A name with one directory more is read as an artefact.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "find": "if encoding.0 == encoding.1 || slash < stop {",
+          "replace": "if encoding.0 == encoding.1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/table_name.rs",
+          "function": "read_artefact",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
