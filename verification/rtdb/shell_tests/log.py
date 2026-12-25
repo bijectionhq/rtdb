@@ -484,7 +484,7 @@ class LogShellTests(ShellCase):
             ("a loss whose start nobody can read is told by each pass",
              "self.read_loss(log.database(), log.surviving(head, lost).await) {", "log.surviving(head, lost).await {"),
             ("a loss whose start nobody can read is told by each pass",
-             "if super::owed_erase::lost_for_good(&error) { self.settle_lost_issuer(lost).await?; }", ""),
+             "if super::owed_erase::start_is_lost(&error) { self.settle_lost_issuer(lost).await?; }", ""),
             ("the last segment of a lost log goes only once its loss is settled",
              "\n            && !super::owed_erase::holds_wait(self.storage.store().as_ref(), lost.db()).await?", ""),
             ("a loss whose start nobody can read is told by each pass",
@@ -728,6 +728,10 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 "error-as-answer", "a failed read says nothing of the thing unless the error is listed", original, mutants)
+
+        self.check_rejected_replacements(
+            "error-as-answer", "an owed erase is stored without its names only if no later read can find them",
+            "{ FailedRead::of(error).is_final() }", ("{ matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_)) }", "{ true }"))
 
     def test_loss_release_cannot_sweep_a_databases_prefix(self):
         manifest = RULES / "lost-roots.json"

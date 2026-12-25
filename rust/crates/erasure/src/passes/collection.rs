@@ -1803,7 +1803,7 @@ impl Reclamation<'_> {
                 Err(error) => {
                     // Nothing of the loss is released without the start of its successor. The family's slot depends on the End
                     // alone, and its other members must not wait for a record that is damaged for good.
-                    if super::owed_erase::lost_for_good(&error) { self.settle_lost_issuer(lost).await?; }
+                    if super::owed_erase::start_is_lost(&error) { self.settle_lost_issuer(lost).await?; }
                     return Err(error);
                 }
             };

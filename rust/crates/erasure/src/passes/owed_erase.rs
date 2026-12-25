@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::BoxFuture;
-use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, masking_mark::{ClosedMark, MarkStanding}};
+use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, failed_read::FailedRead, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_lineage::lineage_secrets;
 use rtdb_lineage::lineage::{self, hold_fence::HoldFence, lost_holds::LostHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
@@ -14,7 +14,7 @@ use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unrea
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, ordered_hex::hex_bytes, outcome::Turn};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, ordered_hex::hex_bytes, outcome::Turn};
 use uuid::Uuid;
 
 use super::{
@@ -82,8 +82,12 @@ async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published
 }
 
 /// Whether no later read of a ledger entry can end otherwise.
-pub(super) fn lost_for_good(error: &Anomaly) -> bool {
-    matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_))
+fn lost_for_good(error: &Anomaly) -> bool { FailedRead::of(error).is_final() }
+
+/// Whether the record of a declared loss was read and does not say where the successor starts. Its End was checked before, so a
+/// CA that is missing here is not the cause. The relatives are then flagged from position zero, which is more than was lost.
+pub(super) fn start_is_lost(error: &Anomaly) -> bool {
+    lost_for_good(error) || error.code.is_one_of(&[rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::FENCE_CERTIFICATE])
 }
 
 /// What of a damaged entry still opens: nothing, once it is lost for good.
@@ -319,8 +323,15 @@ impl Collector {
 #[test]
 fn an_owed_erase_is_recorded_without_its_names_only_if_they_are_lost_for_good() {
     let refused = |code| Err::<Option<u8>, _>(Anomaly::from_code(code, "refused"));
-    assert_eq!(still_opens(refused(crate::errors::ERASE_JOB)).unwrap(), None);
-    assert_eq!(still_opens(refused(crate::errors::SEAL_UNAVAILABLE)).unwrap_err().code, crate::errors::SEAL_UNAVAILABLE);
+    for lost in [rtdb_erase_ledger::errors::ERASE_LEDGER, rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::MISSING_OBJECT] {
+        assert_eq!(still_opens(refused(lost)).unwrap(), None);
+    }
+    // A stopped task and a key home that an operator can repair are faults too.
+    for passes in [crate::errors::SEAL_UNAVAILABLE, rtdb_blob::error::TASK, rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::PERMISSION_DENIED] {
+        assert_eq!(still_opens(refused(passes.clone())).unwrap_err().code, passes);
+        assert!(!start_is_lost(&Anomaly::from_code(passes, "refused")));
+    }
+    assert!(start_is_lost(&Anomaly::from_code(rtdb_log::errors::REFUSED_FAULT, "the control record does not decode")));
     assert_eq!(still_opens(Ok(Some(5))).unwrap(), Some(5));
 }
 
