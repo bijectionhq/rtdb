@@ -219,6 +219,15 @@ async fn a_cast_of_a_computed_integer_is_asked_only_for_a_pair_that_joins() {
 
 /// (Unrun.)
 #[tokio::test]
+async fn an_extremum_of_a_computed_integer_is_asked_only_for_the_groups_of_the_row() {
+    let largest = |id: i32| format!("SELECT (SELECT MAX(s.c) FROM (SELECT k, CAST(x AS INTEGER) + CAST(x AS INTEGER) AS c FROM (VALUES (1, 2000000000), (2, 5)) AS t (k, x)) AS s \
+        WHERE s.k = o.id GROUP BY s.k) AS v FROM (VALUES ({id})) AS o (id)");
+    assert_eq!(first(&largest(2), vec![]).await.unwrap(), Value::I32(10));
+    assert_eq!(first(&largest(1), vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
+}
+
+/// (Unrun.)
+#[tokio::test]
 async fn greatest_and_least_give_the_common_type_whichever_argument_wins() {
     for (function, a, b, expected) in [
         ("GREATEST", "CAST(5 AS INTEGER)", "CAST(3 AS BIGINT)", Value::I64(5)),

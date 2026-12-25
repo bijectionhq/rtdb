@@ -34,7 +34,8 @@ pub fn infallible(expression: &Expr) -> bool {
     })
 }
 
-/// Whether `aggregate` has a value for every group. False where that is not known: a sum can leave the range of its type.
+/// Whether `aggregate` has a value for every group. False where that is not known: a sum can leave the range of its type, and
+/// so can an extremum of integers shorter than BIGINT, because a row can hold a wider one than its planned type.
 pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
     use AggregateFunction as A;
     let mut operands = aggregate.argument.iter().chain(&aggregate.filter).chain(aggregate.order_by.iter().map(|order| &order.expr));
@@ -45,8 +46,8 @@ pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
     });
     !aggregate.distinct && operands.all(infallible) && match aggregate.function {
         A::Count | A::CountStar | A::ArrayAgg => true,
-        A::Min | A::Max => holds(|scalar| matches!(scalar, ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32
-            | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)),
+        A::Min | A::Max => holds(|scalar| matches!(scalar, ScalarType::Bool | ScalarType::I64 | ScalarType::F32 | ScalarType::F64
+            | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)),
         A::Every | A::Any => holds(|scalar| *scalar == ScalarType::Bool),
         _ => false,
     }
@@ -295,6 +296,25 @@ mod tests {
             cast(ScalarType::I64, ScalarType::I32), cast(ScalarType::U64, ScalarType::I64), cast(ScalarType::Utf8, ScalarType::I64),
             call(rtdb_lang::ScalarId::Substring, vec![name(), one(), one()]),
         ] { assert!(!infallible(&partial), "{partial:?}"); }
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn an_extremum_of_integers_shorter_than_bigint_can_fail() {
+        for function in [AggregateFunction::Min, AggregateFunction::Max] {
+            for (scalar, total) in [(ScalarType::I8, false), (ScalarType::I16, false), (ScalarType::I32, false), (ScalarType::I64, true),
+                (ScalarType::F32, true), (ScalarType::Utf8, true)] {
+                let aggregate = AggregateExpr {
+                    field: crate::Field {
+                        id: ColumnId(1), name: "m".into(), qualifier: None, qualified_only: false, unnamed: false,
+                        data_type: LogicalType::Scalar(scalar.clone()).maybe(),
+                    },
+                    function: function.clone(),
+                    argument: Some(column(0, scalar.clone())), distinct: false, filter: None, order_by: Vec::new(),
+                };
+                assert_eq!(aggregates_infallibly(&aggregate), total, "{function:?} {scalar:?}");
+            }
+        }
     }
 
     #[test]
