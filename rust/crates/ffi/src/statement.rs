@@ -7,7 +7,7 @@ use rtdb_columnar::{DeclaredBatch, DeclaredSchema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{
     AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
-    connection::{ControlExecutionOptions, ControlKind, ControlResult}, restart::Snapshot, session::Session,
+    connection::{ControlExecutionOptions, ControlKind, ControlResult}, restart::{ReadRestarts, Snapshot, judged_loss}, session::Session,
 };
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
 use tokio_util::sync::CancellationToken;
@@ -215,13 +215,23 @@ impl StatementHandle {
                     if prepared.is_none() && args.is_some() {
                         return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments"));
                     }
-                    let read = session.admit_statement_read_for(&statement.creation_database, &token).await?;
-                    if prepared.is_none() {
-                        *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
+                    // The query opens again on the newest root while a file that it needs has gone.
+                    let mut restarts = ReadRestarts::default();
+                    loop {
+                        let attempt = async {
+                            let read = session.admit_statement_read_for(&statement.creation_database, &token).await?;
+                            if prepared.is_none() {
+                                *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
+                            }
+                            let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
+                            let row = args.map(|arguments| arguments.single_row().ok_or_else(incorrect_arg_count)).transpose()?;
+                            read.execute_columns(prepared, row.as_ref()).await
+                        }.await;
+                        match attempt {
+                            Err(error) => restarts.retry(error, session.state().snapshot())?,
+                            opened => return opened,
+                        }
                     }
-                    let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
-                    let row = args.map(|arguments| arguments.single_row().ok_or_else(incorrect_arg_count)).transpose()?;
-                    read.execute_columns(prepared, row.as_ref()).await
                 }
                 Source::Show { statement: control, prepared } => {
                     if !*prepared && args.is_some() { return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments")); }
@@ -370,7 +380,13 @@ impl CursorHandle {
         let Some(mut cursor) = positioned else { return Err(self.ended()); };
         let cursor_handle = Arc::clone(self);
         let (batch, positioned) = self.region.run(move || async move {
-            let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(|| cursor_handle.ended())??;
+            let pulled = cursor_handle.token.run_until_cancelled(async {
+                match cursor.next_batch().await {
+                    Err(lost) => Err(judged_loss(lost, &cursor.statement_read()).await),
+                    pulled => pulled,
+                }
+            }).await.ok_or_else(|| cursor_handle.ended())?;
+            let batch = pulled?;
             let batch = batch.map(|batch| cursor_handle.schema.conform(batch, cursor_handle.region.memory()))
                 .transpose().inspect_err(|_| cursor.record_consumer_error())?;
             Ok((batch, cursor))

@@ -104,7 +104,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
             }
             None => match cursor.encode_next_batch(encode).await {
                 Ok(encoded) => encoded,
-                Err(lost) => return Err(rtdb_session::restart::after_guarded_delivery(lost, &cursor.statement_read()).await.into()),
+                Err(lost) => return Err(rtdb_session::restart::judged_loss(lost, &cursor.statement_read()).await.into()),
             },
         };
         let Some(encoded) = encoded else { break };

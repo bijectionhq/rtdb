@@ -1797,11 +1797,11 @@ async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::Result
 
 /// What the caller of `cursor` is told when the rest of its answer cannot be read.
 async fn told_after_delivery(cursor: &mut rtdb_session::ResultCursor, writer: &Attachment) -> (Kind, Anomaly) {
-    use rtdb_session::restart::{after_delivery, still_reads};
+    use rtdb_session::restart::{loss_judged_by, still_reads};
     let lost = cursor.encode_next_batch(|_| ()).await.unwrap_err();
     let kind = lost.kind.clone();
     let handle = writer.placed().handle();
-    (kind, after_delivery(lost, &cursor.statement_read(), |lost| async move { still_reads(handle, &lost).await }).await)
+    (kind, loss_judged_by(lost, &cursor.statement_read(), |lost| async move { still_reads(handle, &lost).await }).await)
 }
 
 #[tokio::test]
@@ -1818,7 +1818,7 @@ async fn a_read_whose_masks_miss_an_erase_after_part_of_its_answer_is_told_to_op
     use rtdb_database::read_progress::{ERASED_SINCE_BASIS, erased_since_basis};
     let (_cell, _writer, _seat, cursor, _) = half_delivered().await;
     let outran = Anomaly::from_code(ERASED_SINCE_BASIS, "An erase outran the read");
-    let told = rtdb_session::restart::after_delivery(outran, &cursor.statement_read(), |_| async { Ok(false) }).await;
+    let told = rtdb_session::restart::loss_judged_by(outran, &cursor.statement_read(), |_| async { Ok(false) }).await;
     assert!(erased_since_basis(&told));
 }
 
@@ -1836,7 +1836,7 @@ async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_a
     assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
     assert_eq!(told.kind, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
     // A node that lost the database cannot say whether the damage is one for every read.
-    let unknown = rtdb_session::restart::after_delivery(told, &cursor.statement_read(), |_| async {
+    let unknown = rtdb_session::restart::loss_judged_by(told, &cursor.statement_read(), |_| async {
         Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another node holds the database"))
     }).await;
     assert_eq!(unknown.code.name, "rtdb.session/root-collected");

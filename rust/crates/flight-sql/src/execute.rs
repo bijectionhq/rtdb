@@ -10,7 +10,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
 use rtdb_session::{HeldWatch, ResultCursor, StatementAdmission, StatementRead};
 use rtdb_session::UploadedSqlArguments;
-use rtdb_session::restart::{ReadRestarts, Snapshot, after_guarded_delivery};
+use rtdb_session::restart::{ReadRestarts, Snapshot, judged_loss};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::{coord::{Cut as LogCut, DatabaseId}, error::Anomaly, instant_text::Instant, logical::LogicalType, time::Interval, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -977,7 +977,10 @@ impl Service {
             let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket)).await? else { return Ok(None) };
             drop(read.admit(self, call).await?);
             let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
-            let first = cursor.next_batch().await.map_err(status)?;
+            let first = match cursor.next_batch().await {
+                Ok(first) => first,
+                Err(lost) => return Err(status(judged_loss(lost, &cursor.statement_read()).await)),
+            };
             Ok(Some(FirstBatch { cursor, read, schema, first }))
         })).await
     }
@@ -1032,7 +1035,7 @@ impl Service {
                     None => _call.cancellation.run_until_cancelled(async {
                         match cursor.encode_next_batch(encode).await {
                             Ok(encoded) => Ok(encoded),
-                            Err(lost) => Err(read.told(after_guarded_delivery(lost, &cursor.statement_read()).await)),
+                            Err(lost) => Err(read.told(judged_loss(lost, &cursor.statement_read()).await)),
                         }
                     }).await.ok_or_else(cancelled)??,
                 };

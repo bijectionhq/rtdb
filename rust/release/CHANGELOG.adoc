@@ -860,6 +860,8 @@ Ask for a later snapshot, or read it on a session that did not make the later co
 A query that lost a file after part of its answer was sent could end with `rtdb/unit-unreadable` or a damaged unit, although the node that holds the database now would have answered it.
 The newest root is confirmed before such an error is final.
 Where no node confirms it, the query ends with `rtdb.session/root-collected`, which asks for the same query again, and the detail `cause` has the code of the loss.
+The same holds before the first row, where the query starts again by itself up to three times.
+The native library did neither: a file that was replaced while a query ran ended it as lost. It now opens such a query again, and a query that has begun ends with `rtdb.session/root-collected`.
 
 === An await token above the snapshot of an open transaction is a serialization failure
 

@@ -41,17 +41,19 @@ fn loss(error: &Anomaly) -> Loss {
         Kind::Fault(FaultKind::CorruptObject) => Loss::Damaged,
         // The masks of the read miss an erase that its files show. A fresh basis reads the masks again.
         _ if erased_since_basis(error) => Loss::Erased,
+        // What [`loss_judged_by`] made of a loss that a newer root may cure.
+        _ if error.code.is(&ROOT_COLLECTED) => Loss::Missing,
         _ => Loss::Other,
     }
 }
 
 /// Whether `error` says that the snapshot of a read is not to be read any more. A lost key says so only before part of the
-/// answer was delivered: [`after_delivery`] leaves it where the newest root needs the key too.
+/// answer was delivered: [`loss_judged_by`] leaves it where the newest root needs the key too.
 pub(crate) fn overtaken(error: &Anomaly) -> bool {
     match loss(error) {
         Loss::Missing => true,
         Loss::Erased => !matches!(error.kind, Kind::Fault(FaultKind::KeyLost)),
-        Loss::Damaged | Loss::Other => error.code.is(&ROOT_COLLECTED),
+        Loss::Damaged | Loss::Other => false,
     }
 }
 
@@ -77,13 +79,13 @@ pub fn restarts_exhausted() -> Anomaly {
     )
 }
 
-/// The error of `read` that lost a file once part of its answer has been delivered. It cannot finish from another
-/// root, so it fails, and retryably where a new read answers: the file is gone, or the newest root reads another one in
+/// The error of `read` that lost a file, as it is told or given to [`ReadRestarts::retry`]. The read cannot finish from
+/// another root, so it fails, and retryably where a new read answers: the file is gone, or the newest root reads another one in
 /// its place. A file that the newest root still reads is lost for every read, and the error says so.
 /// `still_reads` asks the newest root. A question that fails says nothing of the loss, so the client is asked to read again: a
 /// file that is lost for every read fails that one before a row is delivered, and it is told so. An erase that outran the
 /// masks of the read leaves the error as it is, which already tells the caller to open the read again.
-pub async fn after_delivery<F: Future<Output = Result<bool>>>(
+pub async fn loss_judged_by<F: Future<Output = Result<bool>>>(
     error: Anomaly, read: &StatementRead, still_reads: impl FnOnce(LostFile) -> F,
 ) -> Anomaly {
     let loss = loss(&error);
@@ -101,16 +103,16 @@ pub async fn after_delivery<F: Future<Output = Result<bool>>>(
     };
     let why = match told(loss == Loss::Missing, newest) {
         Told::Loss => return error,
-        Told::Replaced => "A newer root replaced the one this read was built on after part of its answer was delivered; retry",
-        Told::Unsettled => "The read lost a file after part of its answer was delivered, and this node cannot confirm whether a newer root replaced it; retry",
+        Told::Replaced => "A newer root replaced the one this read was built on; retry",
+        Told::Unsettled => "The read lost a file, and this node cannot confirm whether a newer root replaced it; retry",
     };
     Anomaly::from_code(ROOT_COLLECTED, why).with_context("cause", error.diagnostic_code().into())
 }
 
-/// [`after_delivery`] of a statement that asks the newest root through its own delivery guard.
-pub async fn after_guarded_delivery(error: Anomaly, read: &StatementRead) -> Anomaly {
-    let DeliveryGuard::Judged(guard) = read.0.delivery_guard() else { return after_delivery(error, read, |_| async { Ok(true) }).await };
-    after_delivery(error, read, |lost| async move { guard.still_reads(&lost).await }).await
+/// [`loss_judged_by`] of a statement that asks the newest root through its own delivery guard.
+pub async fn judged_loss(error: Anomaly, read: &StatementRead) -> Anomaly {
+    let DeliveryGuard::Judged(guard) = read.0.delivery_guard() else { return loss_judged_by(error, read, |_| async { Ok(true) }).await };
+    loss_judged_by(error, read, |lost| async move { guard.still_reads(&lost).await }).await
 }
 
 /// Whether the newest root of `database` reads the file that a read lost. The head is confirmed, because a writer that lost the
@@ -124,7 +126,7 @@ pub async fn still_reads(database: &DatabaseHandle, lost: &LostFile) -> Result<b
 }
 
 /// Passive: one read's restarts so far. Each attempt selects its own root, so a restart reads the newest one. A read
-/// restarts only while none of its answer has been delivered, and [`after_delivery`] tells a later loss.
+/// restarts only while none of its answer has been delivered, and [`loss_judged_by`] judges each loss.
 #[derive(Debug, Default)]
 pub struct ReadRestarts(Restarted);
 
@@ -159,6 +161,15 @@ mod tests {
     fn missing() -> Anomaly { failed("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject)) }
     fn punctured() -> Anomaly { failed("rtdb/unit-unreadable", Kind::Fault(FaultKind::KeyLost)) }
     fn damaged() -> Anomaly { failed("rtdb.storage/corrupt-unit", Kind::Fault(FaultKind::CorruptObject)) }
+
+    #[test]
+    fn a_loss_that_a_newer_root_may_cure_is_never_told_as_final() {
+        let judged = || Anomaly::from_code(ROOT_COLLECTED, "retry").with_context("cause", punctured().diagnostic_code().into());
+        let mut restarts = ReadRestarts::default();
+        for _ in 0..READ_RESTARTS { restarts.retry(judged(), Snapshot::Renewed).unwrap(); }
+        assert_eq!(restarts.retry(judged(), Snapshot::Renewed).unwrap_err().code, RESTARTS_EXHAUSTED);
+        assert_eq!(ReadRestarts::default().retry(judged(), Snapshot::Kept).unwrap_err().code, crate::errors::SERIALIZATION_FAILURE);
+    }
 
     #[test]
     fn a_read_that_keeps_losing_files_refuses_after_the_bound() {

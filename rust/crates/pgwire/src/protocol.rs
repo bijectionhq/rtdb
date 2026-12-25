@@ -8,7 +8,7 @@ use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session
 use rtdb_session::session::TransactionStatus;
 use rtdb_session::settings::ToldSettings;
 use rtdb_session::txn::Lone;
-use rtdb_session::restart::{ReadRestarts, after_guarded_delivery};
+use rtdb_session::restart::{ReadRestarts, judged_loss};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
 
@@ -986,7 +986,9 @@ impl ProtocolSession {
                         crate::signature::PgSignature::admits_logical(expected, cursor.runtime_schema())?;
                     }
                     let mut primed = QueryPortal::new(cursor);
-                    primed.advance(&memory).await?;
+                    if let Err(lost) = primed.advance(&memory).await {
+                        return Err(judged_loss(lost, &primed.cursor.statement_read()).await);
+                    }
                     Ok(primed)
                 })).await.ok_or_else(cancelled)?
             }.await;
@@ -1179,7 +1181,7 @@ impl ProtocolSession {
         while limit == 0 || emitted < limit {
             if query.batch.as_ref().is_none_or(|batch| query.row == batch.num_rows()) {
                 if let Err(lost) = query.advance(self.host.memory()).await {
-                    return Err(after_guarded_delivery(lost, &query.cursor.statement_read()).await.into());
+                    return Err(judged_loss(lost, &query.cursor.statement_read()).await.into());
                 }
             }
             let Some(batch) = &query.batch else { break; };

@@ -16,7 +16,7 @@ use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, HeldJudgement, ResultCursor,
     node_runtime::Database,
-    restart::{LostFile, ReadRestarts, Snapshot, after_delivery},
+    restart::{LostFile, ReadRestarts, Snapshot, loss_judged_by},
 };
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
@@ -210,7 +210,7 @@ impl NativeService {
                     }
                     None => match held.while_served(cursor.encode_next_batch(encode), || target.check_erased_since(&inflight, &call.cancellation)).await {
                         Ok(encoded) => encoded.transpose()?,
-                        Err(lost) => Err(rtdb_wire::grpc::anomaly(after_delivery(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await))?,
+                        Err(lost) => Err(rtdb_wire::grpc::anomaly(loss_judged_by(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await))?,
                     },
                 };
                 let Some((data, more)) = encoded else { break; };
@@ -257,8 +257,10 @@ impl NativeService {
                 let mut opened = self.open_v1_query(call, request.clone()).await?;
                 let OpenedQuery { cursor, target, inflight, held, .. } = &mut opened;
                 let (target, inflight) = (&*target, &*inflight);
-                let first = held.while_served(cursor.next_batch(), || target.check_erased_since(inflight, &call.cancellation))
-                    .await.map_err(rtdb_wire::grpc::anomaly)?;
+                let first = match held.while_served(cursor.next_batch(), || target.check_erased_since(inflight, &call.cancellation)).await {
+                    Ok(first) => first,
+                    Err(lost) => return Err(rtdb_wire::grpc::anomaly(loss_judged_by(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await)),
+                };
                 Ok::<_, Status>((opened, first))
             }.await;
             match attempt {
