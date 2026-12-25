@@ -1756,6 +1756,16 @@ The table says what is registered. A run record says what passed.
 | [`system_time`](../verus/system_time/area.json) | 146 | 121 | `rust/crates/erase-ledger/src/operations.rs`, `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/live/event_revision.rs`, `rust/crates/fold-persisted/src/meta/clock.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/tx/src/model/granted.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/tx/src/system_time.rs`, `rust/crates/tx/src/time_window/fit.rs`, `rust/crates/tx/src/transact/erasure_ids.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/submit/erasure.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/writer/src/pipeline/sequencer.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`table_commit`](../verus/table_commit/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/commit_step.rs` |
 | [`table_name`](../verus/table_name/area.json) | 51 | 31 | `rust/crates/format/src/key_number.rs`, `rust/crates/format/src/table_name.rs` |
+<<<<<<< HEAD
+=======
+| [`time_spans`](../verus/time_spans/area.json) | 13 | 12 | `rust/crates/typed/src/instant/displaced.rs`, `rust/crates/typed/src/temporal_join/spans.rs` |
+| [`whole_answer`](../verus/whole_answer/area.json) | 8 | 5 | `rust/crates/typed/src/query/whole_answer.rs` |
+| [`quiet_values`](../verus/quiet_values/area.json) | 4 | 4 | `rust/crates/typed/src/summary_witness/quiet.rs` |
+| [`lane_split`](../verus/lane_split/area.json) | 2 | 4 | `rust/crates/typed/src/changes/lane_split.rs` |
+| [`registry_scan`](../verus/registry_scan/area.json) | 3 | 3 | `rust/crates/typed/src/interest/scan.rs` |
+| [`run_order`](../verus/run_order/area.json) | 4 | 4 | `rust/crates/typed/src/query/join_chain/run_order.rs` |
+| [`key_reach`](../verus/key_reach/area.json) | 2 | 3 | `rust/crates/typed/src/query/equijoin/key_reach.rs` |
+>>>>>>> 1366111450 (refactor(typed,verification): the reach of a page of composite keys, and the reasons for what has no contract (unverified))
 | [`table_names`](../verus/table_names/area.json) | 2 | 3 | `rust/crates/typed/src/model/table_names.rs` |
 | [`table_walk`](../verus/table_walk/area.json) | 6 | 6 | `rust/crates/maintenance/src/walk.rs` |
 | [`tag_marks`](../verus/tag_marks/area.json) | 7 | 4 | `rust/crates/format/src/tag_marks.rs` |

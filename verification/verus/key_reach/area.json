@@ -1,0 +1,70 @@
+{
+  "summary": "How far a page of an index run belongs to the keys that were asked for: the rows before the bound are used, and none behind it. Read, not proved: the order of two composite keys, and which key is the bound of a batch.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/equijoin.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::key_reach::reach": "rust/crates/typed/src/query/equijoin/key_reach.rs",
+    "proof::laws::a_page_goes_on_until_a_row_is_behind": "verification/verus/key_reach/laws.rs"
+  },
+  "controls": {
+    "the_first_row_behind_the_bound_is_used": {
+      "defect": "The first row behind the bound is used.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/key_reach.rs",
+          "find": "    Some(end)\n}",
+          "replace": "    Some(if end < behind.len() { end + 1 } else { end })\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/key_reach.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_out_of_order_is_used": {
+      "defect": "A page with a row before the bound behind one past it is not refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/key_reach.rs",
+          "find": "while row < behind.len() {",
+          "replace": "while row < end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/key_reach.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_row_is_used": {
+      "defect": "Rows before the bound are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/key_reach.rs",
+          "find": "while end < behind.len() && !behind[end] { end += 1; }",
+          "replace": "while end < behind.len() && !behind[end] && end < 1 { end += 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/key_reach.rs",
+          "function": "reach",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

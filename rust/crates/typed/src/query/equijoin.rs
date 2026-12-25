@@ -7,6 +7,9 @@ pub use super::join_mode::{Mode, left_alone, shows_right};
 pub(super) use super::join_mode::{alone_on_page, reads_on};
 pub use super::pair_page::{Pair, Resume, emissions};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_reach;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod join_key;
 pub use join_key::{JoinKey, KeyEquality, MAX_JOIN_KEYS};
 use join_key::{KeyFault, has_order};
@@ -1076,10 +1079,12 @@ pub fn composite_batch<T>(
         let last = keys.last().and_then(Option::as_ref).unwrap_or(least);
         Some(probes.iter().copied().find(|p| p.cmp_prefix(last, width).is_ge()).ok_or_else(bad)?.clone())
     };
+    let behind: Vec<bool> = keys.iter().flatten()
+        .map(|key| below.as_ref().is_some_and(|below| key.cmp_prefix(below, width).is_ge())).collect();
+    let end = key_reach::reach(&behind).ok_or_else(bad)?;
     let mut matched = Vec::new();
-    for (key, row) in keys.into_iter().zip(rows) {
+    for (key, row) in keys.into_iter().zip(rows).take(end) {
         let key = key.ok_or_else(bad)?;
-        if below.as_ref().is_some_and(|b| key.cmp_prefix(b, width).is_ge()) { break; }
         if probes.binary_search(&&key).is_ok() {
             matched.push((Some(key), row));
         } else if width == least.values().len() {
@@ -1100,20 +1105,12 @@ pub fn composite_run<T>(
         return Err(bad());
     }
     let exact = width == probe.values().len() && !probe.values().iter().any(Value::is_null);
-    let mut kept = Vec::new();
-    let mut past = false;
-    for (key, row) in keys.into_iter().zip(rows) {
-        let key = key.ok_or_else(bad)?;
-        if key.values().len() != probe.values().len() || (exact && &key != probe) { return Err(bad()); }
-        if key.cmp_prefix(probe, width).is_gt() {
-            past = true;
-        } else if past {
-            return Err(bad());
-        } else if &key == probe {
-            kept.push(row);
-        }
-    }
-    Ok((kept, done || past))
+    let keys: Vec<JoinKey> = keys.into_iter().collect::<Option<_>>().ok_or_else(bad)?;
+    if keys.iter().any(|key| key.values().len() != probe.values().len() || (exact && key != probe)) { return Err(bad()); }
+    let behind: Vec<bool> = keys.iter().map(|key| key.cmp_prefix(probe, width).is_gt()).collect();
+    let end = key_reach::reach(&behind).ok_or_else(bad)?;
+    let kept = keys.iter().zip(rows).take(end).filter(|(key, _)| *key == probe).map(|(_, row)| row).collect();
+    Ok((kept, done || end < keys.len()))
 }
 
 #[cfg(test)]

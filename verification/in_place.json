@@ -1208,9 +1208,6 @@
         "rtdb_value::order::number::compare": "rust/crates/value/src/order/number.rs",
         "rtdb_value::time::row_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
         "rtdb_value::time::row_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
-        "rtdb_value::calendar::civil_date::CivilDate::day_of_year": "rust/crates/value/src/calendar/civil_date.rs",
-        "rtdb_value::calendar::civil_date::CivilDate::iso_week": "rust/crates/value/src/calendar/civil_date.rs",
-        "rtdb_value::calendar::civil_date::year_length": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::row_fate::row_fate": "rust/crates/value/src/row_fate.rs"
       },
       "controls": {
@@ -4951,6 +4948,7 @@
         "rtdb_typed::query::binding::ranking": "rust/crates/typed/src/query/binding.rs",
         "rtdb_typed::query::binding::row_named": "rust/crates/typed/src/query/binding.rs",
         "rtdb_typed::query::binding::same_digest": "rust/crates/typed/src/query/binding.rs",
+        "rtdb_typed::query::equijoin::key_reach::reach": "rust/crates/typed/src/query/equijoin/key_reach.rs",
         "rtdb_typed::query::join_chain::run_order::holds": "rust/crates/typed/src/query/join_chain/run_order.rs",
         "rtdb_typed::query::join_chain::run_order::next": "rust/crates/typed/src/query/join_chain/run_order.rs",
         "rtdb_typed::query::join_chain::run_order::ready": "rust/crates/typed/src/query/join_chain/run_order.rs",
