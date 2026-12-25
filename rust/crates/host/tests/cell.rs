@@ -386,6 +386,33 @@ async fn a_parked_parents_cut_time_is_its_batch_time_there() {
     node.kill().await;
 }
 
+// 1. A quiet database P, awake and then parked, tells the cut as of a time after its last commit.
+// 2. The next commit of P has a time after the one that was asked for, also in the writer that wakes it.
+// Must NOT happen: a commit with a time up to the one asked for that the cut lacks.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_commit_after_a_restore_time_was_told_is_timed_up_to_it() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("parent", &node).await.unwrap();
+    let (mut last, _) = node.put_recorded(db, &[(1, "kept")]).await.unwrap();
+    for parked in [false, true] {
+        if parked { node.checkpoint(db).await.unwrap(); }
+        let at = cut().await;
+        let mut told = node.seats().resolve_restore_time(db, at).await;
+        for _ in 0..100 {
+            // The writer marks the time only after a quiet second.
+            if !matches!(&told, Err(ahead) if ahead.code == rtdb_fold_persisted::errors::BASIS_AHEAD) { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            told = node.seats().resolve_restore_time(db, at).await;
+        }
+        assert!(told.unwrap().1.position >= last, "the cut holds the last commit before the time");
+        let (next, time) = node.put_recorded(db, &[(2, "later")]).await.unwrap();
+        assert!(time > at);
+        last = next;
+    }
+    node.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_name() {
     let cell = Cell::new();

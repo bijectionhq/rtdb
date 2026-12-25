@@ -1264,7 +1264,8 @@ impl ControlRecords {
     /// Advances `db`'s census read fence to at least `at` by bounded monotone CAS and returns the resulting fence.
     ///
     /// Only a parked head needs it: nothing in its log carries the keeper time that its census promised, and keepers that lost
-    /// their media can witness an earlier one to the next writer, which reads the fence once, after the head names it.
+    /// their media can witness an earlier one to the next writer, which reads the fence once, after the head names it. A restore
+    /// time that is read from a parked head raises it as well.
     pub async fn advance_census_fence(&self, cell: &Cell, db: Db, at: i64) -> Result<i64> {
         let key = self.census_fence_key(cell, db)?;
         let raised = self.census_fences().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {

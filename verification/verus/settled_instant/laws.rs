@@ -2,20 +2,19 @@
 
 use vstd::prelude::*;
 
-use crate::instant_step::instant_settled;
+use crate::instant_step::{instant_settled, settling_floor};
 
 verus! {
 
-// LAW: a commit that the reader does not hold has a later time, or was acknowledged after the time had passed. The premises:
-// commit times grow, so it is later than the last held one, and it was acknowledged after the end was read, which was after
-// `began` had passed.
-fn no_missed_commit_was_acknowledged_by_the_time(last: Option<i64>, asked: i64, began: i64, time: i64, acknowledged: i64)
+// LAW: every commit that the reader does not hold has a time after the one asked for, whenever it is acknowledged. The premises
+// are the writer's: a later commit has a later time than the last one, and none below the floor of the head it follows.
+fn no_later_commit_has_a_time_up_to_the_one_asked(last: Option<i64>, asked: i64, floor: i64, later: i64)
     requires
-        last matches Some(last) ==> time > last,
-        acknowledged >= began,
+        last matches Some(last) ==> later > last,
+        later >= floor,
 {
-    if instant_settled(last, asked, began) {
-        assert(time > asked || acknowledged > asked);
+    if instant_settled(last, asked, floor) {
+        assert(later > asked);
     }
 }
 
@@ -25,6 +24,22 @@ fn a_short_history_settles_no_time(last: i64, asked: i64)
 {
     let settled = instant_settled(Some(last), asked, asked);
     assert(!settled);
+}
+
+// LAW: a parked database settles each time that has passed, by a fence that is raised as far as `raised`, and no fence lies in
+// the future.
+fn a_fence_settles_a_time_that_has_passed(last: Option<i64>, asked: i64, now: i64, raised: i64)
+    requires asked < now,
+{
+    if let Some(floor) = settling_floor(asked, now) {
+        assert(floor <= now);
+        if raised >= floor {
+            let settled = instant_settled(last, asked, raised);
+            assert(settled);
+        }
+    } else {
+        assert(false);
+    }
 }
 
 }

@@ -430,19 +430,51 @@ impl Seats {
     /// else from the head, with that head's writer epoch. Only a head this node may seal answers: an ended one
     /// has nothing to restore, and one another node writes is its writer's to restore.
     ///
-    /// The cut leaves out no commit up to that time that was acknowledged before the call: the end of the history that it was
-    /// found in was seen to lie past the time ([`instant_step::instant_settled`]). Otherwise it refuses `rtdb/basis-ahead`, as
-    /// it does for a time that has not certainly passed.
+    /// The cut holds every commit whose time is up to `as_of_micros`, whenever it is acknowledged: no later one can be granted such
+    /// a time ([`instant_step`]). Where the history does not say so yet, the writer of a quiet database marks the time, and a parked
+    /// head gets the fence that its next writer reads. It refuses `rtdb/basis-ahead` for a time that has not certainly passed, and
+    /// where a writer has just written or none is seated to be asked. The caller asks again a moment later.
     pub async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
         let log = self.log(db);
-        // Asked before the head is read, so the end that is read below holds every commit acknowledged up to then.
-        let began = rtdb_log::KeeperTime::new(&log).witness().await?.lower();
+        let mut marked = false;
+        loop {
+            let (observed, database) = self.open_restore_head(db, &log).await?;
+            let head = database.applied_head().await?;
+            let last = head.cut().predecessor_time().map(|time| time.0);
+            let mut settled = instant_step::instant_settled(last, as_of_micros, head.meta.census_floor().0);
+            if !settled {
+                let now = rtdb_log::KeeperTime::new(&log).witness().await?.lower();
+                let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(rtdb_fold_persisted::persisted::basis_ahead)?;
+                if matches!(observed.head.value, Head::Hot { .. }) {
+                    if !marked && let Some(seat) = self.held(db)
+                        && seat.advance_idle_owner_time(Version(0), Version(u64::MAX)).await?.is_some()
+                    {
+                        // The mark is a record of the log, so the head is read again and says itself what it promises.
+                        marked = true;
+                        continue;
+                    }
+                } else {
+                    // The fence is durable before the head is looked at again, so whoever wakes the database reads it.
+                    let fence = self.records.advance_census_fence(&self.cell, db, floor).await?;
+                    if self.observe(db).await?.is_none_or(|current| current.head.version != observed.head.version) {
+                        return Err(head_moved(db, "it was woken while its restore time was read"));
+                    }
+                    settled = instant_step::instant_settled(last, as_of_micros, fence);
+                }
+            }
+            if !settled { return Err(rtdb_fold_persisted::persisted::basis_ahead()); }
+            return Ok((observed.writer_epoch.0, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?));
+        }
+    }
+
+    /// The head that a restore of `db` starts from, and a reader of it.
+    async fn open_restore_head(&self, db: Db, log: &DatabaseLog) -> Result<(HeadObservation, rtdb_writer::WriterHandle)> {
         let observed = match &log.scoped_heads {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
         }.map_err(log_error)?;
         let head = &observed.head;
-        rtdb_log::checked_head(&log, &head.value)?;
+        rtdb_log::checked_head(log, &head.value)?;
         match decide::place(head, self.me, &self.pool) {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
@@ -458,11 +490,7 @@ impl Seats {
         } else {
             storage.recorded_reader_at_head(log.clone(), head.clone()).await?
         };
-        let last = database.applied_head().await?.cut().predecessor_time().map(|time| time.0);
-        if !instant_step::instant_settled(last, as_of_micros, began.0) {
-            return Err(rtdb_fold_persisted::persisted::basis_ahead());
-        }
-        Ok((observed.writer_epoch.0, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?))
+        Ok((observed, database))
     }
 
     /// The readable floor and restorable range, read on the writer this node holds.

@@ -1,5 +1,5 @@
 {
-  "summary": "When a restore or a fork may go back to a time: only if the end of the history that its cut was found in was seen to lie past that time, by a commit at the time or after it, or by a clock that had passed it before the end was read. Otherwise the caller is refused and asks again. That commit times grow, and that the end of the log holds every commit acknowledged before it was read, are the premises. A commit acknowledged later can take a time a little behind the clock, and is no part of the claim.",
+  "summary": "When a restore or a fork may go back to a time: only if no commit that its reader does not hold can have a time up to it. A commit at the time or after it says so, or the floor under the times that later commits are granted. A time that the history does not settle yet gets a floor right after it, by a mark of the writer or a fence for the next one, and never one in the future. The premises are the writer: times grow from commit to commit, and no batch is timed below the floor of the head it follows or the fence that its writer read when it was seated, over a roll and a takeover alike.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/restore.rs"
   ],
@@ -10,8 +10,10 @@
   ],
   "required_functions": {
     "proof::instant_step::instant_settled": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+    "proof::instant_step::settling_floor": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+    "proof::laws::no_later_commit_has_a_time_up_to_the_one_asked": "verification/verus/settled_instant/laws.rs",
     "proof::laws::a_short_history_settles_no_time": "verification/verus/settled_instant/laws.rs",
-    "proof::laws::no_missed_commit_was_acknowledged_by_the_time": "verification/verus/settled_instant/laws.rs"
+    "proof::laws::a_fence_settles_a_time_that_has_passed": "verification/verus/settled_instant/laws.rs"
   },
   "controls": {
     "a_short_history_settles_a_time": {
@@ -48,19 +50,53 @@
         }
       ]
     },
-    "a_time_to_come_is_settled": {
-      "defect": "A time that the clock has only reached is settled, though a commit can still be granted it.",
+    "a_floor_at_the_time_settles_it": {
+      "defect": "The floor is the time itself, and a later commit is granted exactly that time.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
-          "find": "    if began > asked {",
-          "replace": "    if began >= asked {"
+          "find": "    if floor > asked {",
+          "replace": "    if floor >= asked {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
           "function": "instant_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_lies_at_the_time": {
+      "defect": "The fence is raised to the time itself, and the next writer grants a commit that time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "find": "{ Some(asked + 1) }",
+          "replace": "{ Some(asked) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "function": "settling_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_lies_in_the_future": {
+      "defect": "A time that has not passed is fenced, and the next commits are timed in the future.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "find": "if asked < now {",
+          "replace": "if asked <= now {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "function": "settling_floor",
           "category": "postcondition not satisfied"
         }
       ]

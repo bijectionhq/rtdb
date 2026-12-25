@@ -310,7 +310,7 @@ impl SeatPhase {
     }
 }
 
-/// The time that the last census of the parked database promised to the batches after it.
+/// The time that the last census of the parked database, or the last restore time read from it, promised to the batches after it.
 ///
 /// One read holds for the whole tenure, but only a read after the head names this writer. A census makes its fence durable and
 /// answers from a parked head only if it sees that head again afterwards. So the fence of every such answer precedes the write
