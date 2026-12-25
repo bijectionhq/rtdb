@@ -514,6 +514,7 @@ impl ReadSet {
                         let standing = visible::believed(whole, held.from);
                         for event in standing { charge.event(event)?; }
                         held.events = standing.to_vec();
+                        held.unread.clear();
                         continue;
                     }
                     let rows = written.of(*iid);

@@ -54,6 +54,10 @@ pub trait RowHistories {
     /// that settle that time, or to its newest erase. A put or a delete at or after `from` changes the entries of these alone.
     fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]>;
 
+    /// As [`Self::believed`] for a row that the write erases. A cell that no reader decodes is left out of its put, so it
+    /// keeps no row from its erase.
+    fn standing(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> { self.believed(table, iid, from) }
+
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
 
@@ -73,6 +77,10 @@ pub trait RowHistories {
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
         self.believed(table, iid, crate::transact::db_writer::least_read(table, from))
+    }
+
+    fn standing(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+        self.standing(table, iid, crate::transact::db_writer::least_read(table, from))
     }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
@@ -896,7 +904,7 @@ fn place_after_erase<'a>(
     }
     if let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) {
         for ordinal in 0..batch.len() {
-            let (event, _) = batch.view().read_event_set_aside(ordinal)?;
+            let event = batch.view().read_event(ordinal)?;
             let inserted_here = matches!(&event.operation, StoredOperation::Put(cells)
                 if matches!(cells.get(ID), Some(Stored::Binary(key))
                     if split_key(key).is_some_and(|(here, _)| here == place)));

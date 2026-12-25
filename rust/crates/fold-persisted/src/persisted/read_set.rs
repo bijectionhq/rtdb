@@ -109,6 +109,8 @@ pub struct ReadSet {
 struct Standing {
     from: Timestamp,
     events: Vec<StoredEvent>,
+    /// The columns of the cells that the puts lack, because no reader decodes them.
+    unread: Vec<String>,
 }
 
 impl From<Cut> for ReadSet {
@@ -267,7 +269,20 @@ impl ReadSet {
 
     /// The versions of the entity `iid` in `table` that stand at the cut from `from` on, newest first ([`ReadKey::Believed`]).
     /// A set that holds more of the row answers from it. Then older versions may follow, which show nothing from `from` on.
+    /// A row with a cell that no reader decodes is refused here and stops no other row. Only an erase may go on without it
+    /// ([`Self::standing`]).
     pub fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+        let row = (table.clone(), iid);
+        if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from && !held.unread.is_empty()) {
+            return Err(Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW,
+                format!("The row {iid} of {table} holds cells that cannot be decoded, in {}", held.unread.join(", "))));
+        }
+        self.standing(table, iid, from)
+    }
+
+    /// As [`Self::believed`], with a cell that no reader decodes left out of its put. An erase takes the row whatever it
+    /// holds, so it reads the row this way.
+    pub fn standing(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
         let row = (table.clone(), iid);
         if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from) { return Ok(&held.events); }
         self.points.get(&row).map(|history| visible::believed(history, from)).ok_or_else(miss)

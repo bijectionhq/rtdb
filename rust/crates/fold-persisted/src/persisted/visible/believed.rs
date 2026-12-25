@@ -102,11 +102,13 @@ pub(in crate::persisted) struct BelievedHistory {
     newer_put: bool,
     /// A source held older versions than those read of it.
     left_older: bool,
+    /// The columns of the cells that were left out of the puts read, because no reader decodes them.
+    unread: Vec<String>,
 }
 
 impl BelievedHistory {
     pub(in crate::persisted) fn over(window: Window) -> Self {
-        Self { window, events: Vec::new(), settled: false, erased: None, newer_put: false, left_older: false }
+        Self { window, events: Vec::new(), settled: false, erased: None, newer_put: false, left_older: false, unread: Vec::new() }
     }
 
     /// Whether the versions come as they are stored.
@@ -183,7 +185,13 @@ impl BelievedHistory {
         if self.erased.is_none_or(|erased| header.precedence() > erased.precedence()) { self.erased = Some(header); }
     }
 
+    /// Notes the columns of the cells that were left out of a put.
+    pub(in crate::persisted) fn leave_unread(&mut self, mut columns: Vec<String>) { self.unread.append(&mut columns); }
+
     pub(in crate::persisted) fn into_events(self) -> Vec<StoredEvent> { self.events }
+
+    /// The versions, and the columns of the cells that they lack.
+    pub(in crate::persisted) fn into_parts(self) -> (Vec<StoredEvent>, Vec<String>) { (self.events, self.unread) }
 }
 
 #[cfg(test)]

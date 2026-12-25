@@ -64,29 +64,6 @@ pub const fn settles(evidence: Evidence) -> bool { matches!(evidence, Evidence::
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(evidence is Aside)))]
 pub const fn holds_writes(evidence: Evidence) -> bool { !matches!(evidence, Evidence::Aside) }
 
-/// What a holder of a row does with a cell of it that no reader decodes.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CellStep {
-    Read,
-    /// The cell counts as absent and is told by name. The rest of the row, and everything beside it, goes on.
-    Aside,
-    Refuse,
-}
-
-/// A row that the log acknowledged is taken with such a cell set aside, since no refusal would undo it and a start would end at
-/// it each time. A row that is only being written is refused, so no such cell is acknowledged.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Read <==> decodes,
-        out is Aside <==> !decodes && acknowledged,
-        out is Refuse <==> !decodes && !acknowledged,
-))]
-pub const fn of_cell(decodes: bool, acknowledged: bool) -> CellStep {
-    if decodes { CellStep::Read } else if acknowledged { CellStep::Aside } else { CellStep::Refuse }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -97,11 +74,5 @@ mod tests {
         assert_eq!([0, 1, 7].map(of_rows), [Evidence::Judged, Evidence::Aside, Evidence::Aside]);
         assert_eq!([Evidence::Judged, Evidence::Aside, Evidence::Again].map(settles), [true, false, false]);
         assert_eq!([Evidence::Judged, Evidence::Aside, Evidence::Again].map(holds_writes), [true, false, true]);
-    }
-
-    #[test]
-    fn a_replay_sets_a_cell_aside_that_an_author_is_refused() {
-        assert_eq!([of_cell(false, true), of_cell(false, false)], [CellStep::Aside, CellStep::Refuse]);
-        assert_eq!([of_cell(true, true), of_cell(true, false)], [CellStep::Read; 2]);
     }
 }

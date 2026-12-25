@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeSet, sync::{Mutex, PoisonError}};
 
-use rtdb_value::{coord::DatabaseId, id::Iid, timestamp::Timestamp};
+use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 
 /// The kinds that a replay can report. The others are refused at every occasion (`transact/adapter_resolve/licence.rs`).
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -51,10 +51,6 @@ impl Reported {
 
 static REPORTED: Mutex<Reported> = Mutex::new(Reported::new());
 static EARLY: Mutex<Records> = Mutex::new(Records(BTreeSet::new()));
-static UNREAD: Mutex<Records> = Mutex::new(Records(BTreeSet::new()));
-
-/// A row of a recorded batch with cells that no reader decodes: its table, its id and the columns of these cells.
-pub(crate) type UnreadRow = (String, Iid, Vec<String>);
 
 /// Tells the incident of one record of the log, with each change and the table it is of.
 pub(crate) fn report(database: [u8; 16], position: u64, changes: &BTreeSet<(String, Kind)>) {
@@ -71,13 +67,6 @@ pub(crate) fn report_early(database: [u8; 16], position: u64, committed: Timesta
     tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, committed_micros = committed.0,
         census_micros = census.0, code = crate::errors::invalid_record().code.name,
         "The commit time of a recorded batch lies before its census moment. A census that answered with a moment between the two does not hold the batch, so take it again before you bill by it. The record replays");
-}
-
-/// Tells the incident of a recorded batch that holds cells which no reader decodes, with each row and its columns.
-pub(crate) fn report_unread(database: [u8; 16], position: u64, rows: &[UnreadRow]) {
-    if rows.is_empty() || !UNREAD.lock().unwrap_or_else(PoisonError::into_inner).first(database, position) { return; }
-    tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, ?rows, code = crate::errors::invalid_record().code.name,
-        "A recorded batch holds cells that cannot be decoded. They count as absent and everything else replays. Write these rows again or erase them");
 }
 
 /// How many records held an unexplained change, by the kind of the change. No row names a database.

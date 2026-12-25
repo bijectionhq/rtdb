@@ -75,9 +75,9 @@ pub async fn prefetch_from(
                     if rows.last().is_none_or(|(last, _)| last != iid) { rows.push((*iid, *from)); }
                     keys.next();
                 }
-                let histories = reader.believed_histories(table, &rows, &mut |event| charge.event(event)).await?;
-                for ((iid, from), events) in rows.into_iter().zip(histories) {
-                    set.hold_standing((table.clone(), iid), Standing { from, events });
+                let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
+                for ((iid, from), (events, unread)) in rows.into_iter().zip(histories) {
+                    set.hold_standing((table.clone(), iid), Standing { from, events, unread });
                 }
             }
             ReadKey::Since { table, iid, since } => {

@@ -24,6 +24,22 @@ fn changing_the_read_cut_discards_predecessor_reaction_keys() {
     assert_eq!(newer.reaction_layout(enrollment.id), None);
 }
 
+/// Such a row refuses the decision that needs it, and no other. An erase goes on without the cell.
+#[test]
+fn a_row_with_an_unread_cell_is_refused_to_all_but_an_erase() {
+    let table = TableRef::new("public", "docs");
+    let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(1) };
+    let mut reads = ReadSet::new(cut);
+    for (iid, unread) in [(1, vec!["during".to_owned()]), (2, Vec::new())] {
+        let events = vec![put(iid, 1, (0, 9), StructFields::from([("_id".into(), Value::I64(1))]))];
+        reads.hold_standing((table.clone(), Iid([iid; 16])), Standing { from: Timestamp::MIN, events, unread });
+    }
+    let refused = reads.believed(&table, Iid([1; 16]), Timestamp::MIN).unwrap_err();
+    assert_eq!(refused.code, rtdb_catalog::errors::INVALID_ROW);
+    assert_eq!(reads.standing(&table, Iid([1; 16]), Timestamp::MIN).unwrap().len(), 1);
+    assert_eq!(reads.believed(&table, Iid([2; 16]), Timestamp::MIN).unwrap().len(), 1);
+}
+
 fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {
     StoredEvent {
         admission: None,

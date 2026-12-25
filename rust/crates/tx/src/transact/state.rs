@@ -1589,7 +1589,7 @@ impl TransactState {
         for key in keys {
             let (table, events) = match key {
                 ReadKey::Point { table, iid } => (table, reads.point(table, *iid)?),
-                ReadKey::Believed { table, iid, from } => (table, reads.believed(table, *iid, *from)?),
+                ReadKey::Believed { table, iid, from } => (table, reads.standing(table, *iid, *from)?),
                 _ => continue,
             };
             let Some(definition) = text(table) else { continue; };

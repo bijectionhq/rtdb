@@ -1182,7 +1182,6 @@
         "rtdb_value::id::row_address::is_stated": "rust/crates/value/src/id/row_address.rs",
         "rtdb_value::id::row_address::of_row": "rust/crates/value/src/id/row_address.rs",
         "rtdb_value::place::range::place_key_range": "rust/crates/value/src/place/range.rs",
-        "rtdb_value::unit_evidence::of_cell": "rust/crates/value/src/unit_evidence.rs",
         "rtdb_value::unit_evidence::evidence": "rust/crates/value/src/unit_evidence.rs",
         "rtdb_value::unit_evidence::holds_writes": "rust/crates/value/src/unit_evidence.rs",
         "rtdb_value::unit_evidence::of_rows": "rust/crates/value/src/unit_evidence.rs",
@@ -2509,18 +2508,6 @@
           "file": "rust/crates/value/src/id/row_address.rs",
           "find": "            same\n        }",
           "replace": "            same || addresses(None, home, stated)\n        }"
-        },
-        "an_author_is_let_write_a_cell_that_no_reader_decodes": {
-          "function": "rtdb_value::unit_evidence::of_cell",
-          "file": "rust/crates/value/src/unit_evidence.rs",
-          "find": "else if acknowledged { CellStep::Aside }",
-          "replace": "else if acknowledged || !decodes { CellStep::Aside }"
-        },
-        "a_replay_takes_a_cell_that_no_reader_decodes_as_read": {
-          "function": "rtdb_value::unit_evidence::of_cell",
-          "file": "rust/crates/value/src/unit_evidence.rs",
-          "find": "if decodes { CellStep::Read } else",
-          "replace": "if decodes || acknowledged { CellStep::Read } else"
         },
         "damaged_units_are_told_as_clean": {
           "function": "rtdb_value::unit_evidence::evidence",

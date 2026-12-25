@@ -142,8 +142,7 @@ pub(crate) fn derive_write<'a>(
             }
         }
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
-        // The census read each row before: it refused an author a cell that no reader decodes, and told a replay's by name.
-        let events = (0..batch.len()).map(|row| Ok(batch.view().read_event_set_aside(row)?.0)).collect::<Result<Vec<_>>>()?;
+        let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
         // A write changes what stood from its least valid time on, and the counts take in what stands at its commit.
         let mut read_from = BTreeMap::new();
         for event in &events {
@@ -152,7 +151,11 @@ pub(crate) fn derive_write<'a>(
             *from = lower.min(*from);
         }
         let iids: BTreeSet<_> = read_from.keys().copied().collect();
-        let before = read_from.iter().map(|(&iid, &from)| histories.believed(table, iid, from).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
+        let erased: BTreeSet<_> = events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)).map(|event| event.iid).collect();
+        let before = read_from.iter().map(|(&iid, &from)| {
+            let held = if erased.contains(&iid) { histories.standing(table, iid, from) } else { histories.believed(table, iid, from) };
+            held.map(<[_]>::to_vec)
+        }).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
