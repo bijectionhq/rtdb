@@ -5302,6 +5302,35 @@ async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
     assert!(!families.holds(FOUNDER).await.unwrap(), "the last import takes the key along");
 }
 
+/// Unrun. The sibling lost its birth record and lives on. Its root says that it was born, so the key that opens its files stays.
+#[tokio::test]
+async fn the_adopted_lineage_key_stays_for_a_sibling_that_lost_its_birth_record() {
+    use rtdb_keys::keyrings::{Key32, LineageKey};
+    use rtdb_lineage::{lineage, lineage_secrets};
+    const FOUNDER: Uuid = Uuid::from_u128(0xf0);
+
+    let cell = Cell::new();
+    cell.set_keeper_interval(10, 10);
+    let erasure = cell.erasure();
+    let families = erasure.families();
+    let store = cell.store.as_ref();
+    families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
+    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
+    let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+    for import in [CHILD, SIBLING] {
+        cell.create(import).await;
+        lineage_secrets::forget_birth(store, import).await.unwrap();
+        lineage_secrets::inherit_birth(store, import, FOUNDER, &region).await.unwrap();
+    }
+    lineage_secrets::forget_birth(store, SIBLING).await.unwrap();
+    let seen = lineage::member_seen(store, SIBLING).await.unwrap();
+    assert!(!seen.spent && !seen.recorded && seen.rooted, "{seen:?}");
+    let ended = cell.end(CHILD).await;
+    // The pass may stop at the missing record. It may not take the key.
+    let _ = Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await;
+    assert!(families.holds(FOUNDER).await.unwrap(), "the sibling still reads under the key");
+}
+
 /// Unrun. A family has two databases in the lost region. The first import is dropped before the second one arrives, and the
 /// adopted key waits for it until the images have ended.
 #[tokio::test]

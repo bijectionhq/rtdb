@@ -95,8 +95,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/family_end.rs",
-          "find": "                else if others { Some(FamilyKept::Members) }\n",
-          "replace": ""
+          "find": "OtherMember::Stands => Some(FamilyKept::Members),",
+          "replace": "OtherMember::Stands => None,"
         }
       ],
       "expect": [

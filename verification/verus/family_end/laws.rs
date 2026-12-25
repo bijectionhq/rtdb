@@ -1,9 +1,9 @@
-// FAMILY-END-1..3: the lineage key of a family goes only after everything that could still need it.
+// FAMILY-END-1..5: the lineage key of a family goes only after everything that could still need it.
 //
 // The times are true times. A keeper round that began at `asked` and had answered at `answered` gives bounds with
 // `asked <= upper` and `lower <= answered` (`rtdb_log::Witnessed`). That premise is Logkeeper's law about its rounds.
 use crate::{Observed, ReadSince, coord::DatabaseId, family_end::*, timestamp::Timestamp};
-use vstd::prelude::*;
+use vstd::{array::array_as_slice, prelude::*};
 
 /// FAMILY-END-1. An import that went on had recorded its birth before the disposal began the list that condemns the key.
 /// So a list that names no other member proves that no import went on. That the clock was asked after the record is no
@@ -44,4 +44,32 @@ fn a_condemned_family_has_no_member_and_no_import_left(last: DatabaseId, evidenc
         assert(family_kept(evidence) is None);
         assert(evidence is FoundedHere ==> condemned.of_founder() == last);
     }
+}
+
+/// FAMILY-END-4. A member that was born here and has not ended keeps the key, and so does one of which nobody can tell.
+#[verus_spec(gone =>
+    requires
+        0 <= at@ < members@.len(), needs_key(members@[at@]) || unjudged(members@[at@]),
+    ensures !gone,
+)]
+fn a_member_that_stands_or_cannot_be_judged_keeps_the_key(
+    last: DatabaseId, founder: DatabaseId, window: ImportWindow, lower: Timestamp, upper: Timestamp, judged: Observed,
+    members: &[MemberSeen], whole: bool, listed: ReadSince, at: Ghost<int>,
+) -> bool {
+    let others = OtherMember::judge(members, whole, listed);
+    CondemnedFamily::decide(last, FamilyEvidence::Imported { founder, window, lower, upper, judged, others }).is_ok()
+}
+
+/// FAMILY-END-5. X and Y were imported from a lost region. The birth record of Y is lost, and Y lives on. X is dropped, spends its id
+/// and lists the family after every image has ended. The key stays, because Y has a root.
+#[verus_spec(gone => ensures !gone)]
+fn the_key_stays_for_a_sibling_that_lost_its_birth_record(
+    x: DatabaseId, founder: DatabaseId, window: ImportWindow, lower: Timestamp, upper: Timestamp, judged: Observed, listed: ReadSince,
+) -> bool {
+    let y = MemberSeen { spent: false, recorded: false, rooted: true, begun: true };
+    let members = [y];
+    proof! { assert(members@[0] == y); }
+    a_member_that_stands_or_cannot_be_judged_keeps_the_key(
+        x, founder, window, lower, upper, judged, array_as_slice(&members), true, listed, Ghost(0),
+    )
 }

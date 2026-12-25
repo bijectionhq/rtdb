@@ -49,7 +49,7 @@ pub use evidence::{
     BirthReference, CatalogRoot, CheckedEnding, ClaimEvidence, ClaimantKind,
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness, admitted_drop_coverage,
 };
-pub use family_end::{CondemnedFamily, FamilyEvidence, FamilyKept, ImportWindow};
+pub use family_end::{CondemnedFamily, FamilyEvidence, FamilyKept, ImportWindow, MemberSeen, NobodyElse, OtherMember};
 pub use history::{Refusal, check_history_floor};
 pub use kernel_step::{DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, HoldRuling, LaterHolds, OwedFacts, RootDecision, later_holds_step};
 pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};

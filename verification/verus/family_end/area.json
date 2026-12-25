@@ -1,5 +1,5 @@
 {
-  "summary": "The lineage key of a fork family is destroyed only by a permission that one decision makes. For a family imported from a lost region it needs a keeper round by which every image has certainly ended, and a list of the members, begun after that round answered, that names no other. An import goes on only by a round that it shows to have begun after its birth was recorded, and by which the images have certainly not ended. So an import that went on is on the list (FAMILY-END-1), no repeat goes on once they have ended (FAMILY-END-2), and the permission names one family and one last member (FAMILY-END-3). That a round's bounds enclose the true time is a premise, and so is that the list is complete.",
+  "summary": "The lineage key of a fork family is destroyed only by a permission that one decision makes. For a family imported from a lost region it needs a keeper round by which every image has certainly ended, and a list of the members, begun after that round answered, that names no other. An import goes on only by a round that it shows to have begun after its birth was recorded, and by which the images have certainly not ended. So an import that went on is on the list (FAMILY-END-1), no repeat goes on once they have ended (FAMILY-END-2), and the permission names one family and one last member (FAMILY-END-3). Whether another member needs the key has three answers, and only the step that judged each listed member makes the one that lets the key go. A member that was born here and has not ended keeps it, also without its birth record, and so does one that cannot be judged (FAMILY-END-4, FAMILY-END-5). That a round's bounds enclose the true time is a premise, and so is that the list is complete.",
   "flags": [
     "--edition",
     "2024",
@@ -26,7 +26,10 @@
     "proof::family_end::CondemnedFamily::last": "rust/crates/reclaim/src/family_end.rs",
     "proof::laws::an_import_that_went_on_is_on_the_list": "verification/verus/family_end/laws.rs",
     "proof::laws::an_ended_window_admits_no_repeat": "verification/verus/family_end/laws.rs",
-    "proof::laws::a_condemned_family_has_no_member_and_no_import_left": "verification/verus/family_end/laws.rs"
+    "proof::laws::a_condemned_family_has_no_member_and_no_import_left": "verification/verus/family_end/laws.rs",
+    "proof::family_end::OtherMember::judge": "rust/crates/reclaim/src/family_end.rs",
+    "proof::laws::a_member_that_stands_or_cannot_be_judged_keeps_the_key": "verification/verus/family_end/laws.rs",
+    "proof::laws::the_key_stays_for_a_sibling_that_lost_its_birth_record": "verification/verus/family_end/laws.rs"
   },
   "controls": {
     "an_import_window_ends_at_once": {
@@ -136,7 +139,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/family_end.rs",
-          "find": "                if !listed.follows(judged) { return Err(FamilyKept::ListedEarly); }\n",
+          "find": "                    OtherMember::Nobody(list) if !list.listed.follows(judged) => Err(FamilyKept::ListedEarly),\n",
           "replace": ""
         }
       ],
@@ -170,8 +173,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/family_end.rs",
-          "find": "                if others { return Err(FamilyKept::Members); }\n",
-          "replace": ""
+          "find": "OtherMember::Stands => Err(FamilyKept::Members),",
+          "replace": "OtherMember::Stands => Ok(Self { founder, last }),"
         }
       ],
       "expect": [
@@ -187,14 +190,99 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/family_end.rs",
-          "find": "                Ok(Self { founder, last })\n",
-          "replace": "                Ok(Self { founder: last, last })\n"
+          "find": "OtherMember::Nobody(_) => Ok(Self { founder, last }),",
+          "replace": "OtherMember::Nobody(_) => Ok(Self { founder: last, last }),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim/src/family_end.rs",
           "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_that_nobody_can_judge_is_nobody": {
+      "defect": "The key goes while nobody can tell whether another member needs it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "OtherMember::NotKnown => Err(FamilyKept::NotKnown),",
+          "replace": "OtherMember::NotKnown => Ok(Self { founder, last }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_without_its_birth_record_is_left_out": {
+      "defect": "A member that lost its birth record is taken for one that was never born.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "if member.recorded || member.rooted { return Self::Stands; }",
+          "replace": "if member.recorded { return Self::Stands; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "judge",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unjudged_member_is_passed_by": {
+      "defect": "A member that began here and lost its other records is passed by.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "if member.begun { known = false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "judge",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_list_that_changed_is_whole": {
+      "defect": "The key goes by a list to which a member was added while it was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "let mut known = whole;",
+          "replace": "let mut known = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "judge",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "nobody_says_nothing_of_the_members": {
+      "defect": "The word that nobody else needs the key says nothing of the members that were read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "==> whole && list.place() == listed.place()\n            && forall|i: int| 0 <= i < members@.len() ==> !needs_key(#[trigger] members@[i]) && !unjudged(members@[i]),",
+          "replace": "==> whole && list.place() == listed.place(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_end/laws.rs",
+          "function": "a_member_that_stands_or_cannot_be_judged_keeps_the_key",
           "category": "postcondition not satisfied"
         }
       ]

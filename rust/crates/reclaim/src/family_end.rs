@@ -33,11 +33,45 @@ pub enum FamilyEvidence {
         lower: Timestamp,
         upper: Timestamp,
         judged: Observed,
-        /// Whether another member can still need the key, by a reading that began at `listed`.
-        others: bool,
-        listed: ReadSince,
+        /// Whether another member can still need the key.
+        others: OtherMember,
     },
 }
+
+/// What the records of one listed member of a family say. An import writes its birth record before its root, and its end spends the
+/// id before it takes either of them.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct MemberSeen {
+    /// The id has ended for good.
+    pub spent: bool,
+    /// The birth record stands.
+    pub recorded: bool,
+    /// A root object is stored, which says that the member was born, also where the birth record was lost.
+    pub rooted: bool,
+    /// Its lineage register says something. A member that is not born yet has none.
+    pub begun: bool,
+}
+
+/// Whether a family has another member that can still need its key.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum OtherMember {
+    Stands,
+    /// The list changed while it was read, or a member began here and its other records are gone. A record that is absent isn't one
+    /// that nobody needs.
+    NotKnown,
+    Nobody(NobodyElse),
+}
+
+/// No other member of the family can need its key. Only [`OtherMember::judge`] makes this value, and it says from when the list is.
+///
+/// ```compile_fail,E0451
+/// fn made_up(listed: rtdb_blob::ReadSince) -> rtdb_reclaim::NobodyElse { rtdb_reclaim::NobodyElse { listed } }
+/// ```
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct NobodyElse { listed: ReadSince }
 
 /// Why the lineage key stays.
 #[derive(Clone, Copy)]
@@ -49,6 +83,8 @@ pub enum FamilyKept {
     ListedEarly,
     /// Another member can need the key. Its own disposal comes back to this question.
     Members,
+    /// Nobody can tell yet whether another member needs the key.
+    NotKnown,
 }
 
 /// Authority to destroy the lineage key of one family, after its last member here ended.
@@ -73,6 +109,17 @@ verus! {
         pub closed spec fn end(self) -> int { self.images_end.0 as int }
     }
 
+    impl NobodyElse {
+        /// The place at which the list began.
+        pub closed spec fn place(self) -> u64 { self.listed.place() }
+    }
+
+    /// The member was born here and has not ended.
+    pub open spec fn needs_key(member: MemberSeen) -> bool { !member.spent && (member.recorded || member.rooted) }
+
+    /// The member began here, and nothing says whether it was born.
+    pub open spec fn unjudged(member: MemberSeen) -> bool { !member.spent && !member.recorded && !member.rooted && member.begun }
+
     impl CondemnedFamily {
         pub closed spec fn of_founder(&self) -> DatabaseId { self.founder }
         pub closed spec fn of_last(&self) -> DatabaseId { self.last }
@@ -82,11 +129,15 @@ verus! {
     pub open spec fn family_kept(evidence: FamilyEvidence) -> Option<FamilyKept> {
         match evidence {
             FamilyEvidence::FoundedHere => None,
-            FamilyEvidence::Imported { founder, window, lower, upper, judged, others, listed } =>
+            FamilyEvidence::Imported { founder, window, lower, upper, judged, others } =>
                 if window.end() > lower.0 { Some(FamilyKept::ImportsOpen) }
-                else if listed.place() <= judged.place() { Some(FamilyKept::ListedEarly) }
-                else if others { Some(FamilyKept::Members) }
-                else { None },
+                else {
+                    match others {
+                        OtherMember::Stands => Some(FamilyKept::Members),
+                        OtherMember::NotKnown => Some(FamilyKept::NotKnown),
+                        OtherMember::Nobody(list) => if list.place() <= judged.place() { Some(FamilyKept::ListedEarly) } else { None },
+                    }
+                },
         }
     }
 
@@ -124,6 +175,40 @@ impl ImportWindow {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+impl OtherMember {
+    /// Judges the `members` that a reading begun at `listed` found, without the one that ends. `whole` says that the list did not
+    /// change until each of them was read.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Stands ==> exists|i: int| 0 <= i < members@.len() && needs_key(#[trigger] members@[i]),
+        out is NotKnown ==> !whole || exists|i: int| 0 <= i < members@.len() && unjudged(#[trigger] members@[i]),
+        out matches OtherMember::Nobody(list) ==> whole && list.place() == listed.place()
+            && forall|i: int| 0 <= i < members@.len() ==> !needs_key(#[trigger] members@[i]) && !unjudged(members@[i]),
+    ))]
+    #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+    pub fn judge(members: &[MemberSeen], whole: bool, listed: ReadSince) -> Self {
+        let mut known = whole;
+        let mut next: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                next <= members@.len(), known ==> whole,
+                forall|i: int| 0 <= i < next ==> !needs_key(#[trigger] members@[i]),
+                known ==> forall|i: int| 0 <= i < next ==> !unjudged(#[trigger] members@[i]),
+                !known ==> !whole || exists|i: int| 0 <= i < next && unjudged(#[trigger] members@[i]),
+            decreases members@.len() - next,
+        ))]
+        while next < members.len() {
+            let member = members[next];
+            if !member.spent {
+                if member.recorded || member.rooted { return Self::Stands; }
+                if member.begun { known = false; }
+            }
+            next += 1;
+        }
+        if known { Self::Nobody(NobodyElse { listed }) } else { Self::NotKnown }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CondemnedFamily {
     /// The one constructor. That the evidence was read of the family of `last`, and that `last` spent its id before, is for
     /// the disposal that calls it.
@@ -135,11 +220,14 @@ impl CondemnedFamily {
     pub fn decide(last: DatabaseId, evidence: FamilyEvidence) -> Result<Self, FamilyKept> {
         match evidence {
             FamilyEvidence::FoundedHere => Ok(Self { founder: last, last }),
-            FamilyEvidence::Imported { founder, window, lower, upper, judged, others, listed } => {
+            FamilyEvidence::Imported { founder, window, lower, upper, judged, others } => {
                 if !window.has_ended(lower, upper) { return Err(FamilyKept::ImportsOpen); }
-                if !listed.follows(judged) { return Err(FamilyKept::ListedEarly); }
-                if others { return Err(FamilyKept::Members); }
-                Ok(Self { founder, last })
+                match others {
+                    OtherMember::Stands => Err(FamilyKept::Members),
+                    OtherMember::NotKnown => Err(FamilyKept::NotKnown),
+                    OtherMember::Nobody(list) if !list.listed.follows(judged) => Err(FamilyKept::ListedEarly),
+                    OtherMember::Nobody(_) => Ok(Self { founder, last }),
+                }
             }
         }
     }
@@ -185,16 +273,35 @@ mod tests {
         let early = dated(()).since();
         let judged = Observed::now();
         let late = dated(()).since();
-        let decide = |now, others, listed| CondemnedFamily::decide(LAST, FamilyEvidence::Imported {
+        let decide = |now, others| CondemnedFamily::decide(LAST, FamilyEvidence::Imported {
             founder: FOUNDER, window: ImportWindow::until(Timestamp(100)), lower: Timestamp(now), upper: Timestamp(now),
-            judged, others, listed,
+            judged, others,
         });
-        assert_eq!(decide(99, false, late), Err(FamilyKept::ImportsOpen));
-        assert_eq!(decide(100, false, early), Err(FamilyKept::ListedEarly));
-        assert_eq!(decide(100, true, late), Err(FamilyKept::Members));
-        let condemned = decide(100, false, late).unwrap();
+        let nobody = |listed| OtherMember::judge(&[], true, listed);
+        assert_eq!(decide(99, nobody(late)), Err(FamilyKept::ImportsOpen));
+        assert_eq!(decide(100, nobody(early)), Err(FamilyKept::ListedEarly));
+        assert_eq!(decide(100, OtherMember::Stands), Err(FamilyKept::Members));
+        assert_eq!(decide(100, OtherMember::NotKnown), Err(FamilyKept::NotKnown));
+        let condemned = decide(100, nobody(late)).unwrap();
         assert_eq!((condemned.founder(), condemned.last()), (FOUNDER, LAST));
         let own = CondemnedFamily::decide(LAST, FamilyEvidence::FoundedHere).unwrap();
         assert_eq!((own.founder(), own.last()), (LAST, LAST));
+    }
+    /// Two databases were imported from a lost region. The birth record of the second is lost and it lives on. The first is dropped,
+    /// spends its id and asks.
+    #[test]
+    fn a_member_that_lost_its_birth_record_stands_and_one_that_cannot_be_judged_is_not_nobody() {
+        let listed = dated(()).since();
+        let judge = |member, whole| OtherMember::judge(&[member], whole, listed);
+        let lives = MemberSeen { spent: false, recorded: true, rooted: true, begun: true };
+        assert_eq!(judge(lives, true), OtherMember::Stands);
+        assert_eq!(judge(MemberSeen { recorded: false, ..lives }, true), OtherMember::Stands);
+        let unjudged = MemberSeen { recorded: false, rooted: false, ..lives };
+        assert_eq!(judge(unjudged, true), OtherMember::NotKnown);
+        assert_eq!(OtherMember::judge(&[unjudged, lives], true, listed), OtherMember::Stands);
+        for gone in [MemberSeen { spent: true, ..lives }, MemberSeen { begun: false, ..unjudged }] {
+            assert!(matches!(judge(gone, true), OtherMember::Nobody(_)));
+            assert_eq!(judge(gone, false), OtherMember::NotKnown, "the list changed");
+        }
     }
 }

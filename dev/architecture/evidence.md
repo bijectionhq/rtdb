@@ -164,7 +164,7 @@ What holds each rule:
 | --- | --- | --- |
 | No deletion without the value | the private fields and the by-value parameters | the `compile_fail` examples of `CondemnedSeries`, `CondemnedFamily` and `RingEnded`, and the shell `deletion-sites` |
 | The value exists only if nothing keeps the object | areas `reclaim_kernel_step`, `family_end` and `ring_end` | `evidence_for_a_kept_object`, `a_series_condemned_before_its_database_is_gone`, `a_living_database_abandons_its_names`, `a_family_with_a_member`, `another_upload_has_a_claim`, `a_stored_object_is_no_reason`, `the_last_name_is_not_asked` |
-| What is not known keeps it | area `ring_end` | `an_unread_name_is_no_reason` |
+| What is not known keeps it | areas `ring_end` and `family_end`; `rtdb_reclaim::NobodyElse`, which only `OtherMember::judge` makes | `an_unread_name_is_no_reason`, `a_member_that_nobody_can_judge_is_nobody` |
 | The value is good for one object | area `reclaim_kernel_step` | `evidence_about_any_object` |
 | The value is good for one state | areas `reclaim_kernel_step`, `family_end` and `ring_end` | `evidence_older_than_the_probe`, `evidence_takes_the_later_place`, `the_list_from_before_the_wait`, `names_from_before_the_claims` |
 | What stays names what it waits for | `FamilyKept` and `RingKept`, which `family_end` and `ring_end` prove true of what was read | `a_family_with_open_imports`, `the_refusal_names_another_object` |

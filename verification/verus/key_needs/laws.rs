@@ -113,8 +113,14 @@ spec fn needs(request: Request) -> Needs {
                 let none = Answer::NotAsked(Why::FounderSpent);
                 Needs { root: none, fork: none, hold: none, lease: none, erase: none }
             },
-            FamilyEvidence::Imported { window, lower, judged, others, listed, .. } => {
-                let member = if window.end() > lower.0 || listed.place() <= judged.place() { Look::NotKnown } else { found_if(others) };
+            FamilyEvidence::Imported { window, lower, judged, others, .. } => {
+                let member = if window.end() > lower.0 { Look::NotKnown } else {
+                    match others {
+                        OtherMember::Stands => Look::Found,
+                        OtherMember::NotKnown => Look::NotKnown,
+                        OtherMember::Nobody(list) => if list.place() <= judged.place() { Look::NotKnown } else { Look::Absent },
+                    }
+                };
                 one_walk(Answer::Of(member), member)
             },
         },

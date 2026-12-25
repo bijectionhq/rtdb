@@ -284,8 +284,15 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
         // A spent id was refused at its birth or has ended.
         if recorded.birth_refused() { continue; }
         // An import that is not born yet, or never will be. It is born from the image of the lost region, not through a
-        // database of this one.
-        if imported && recorded.parent().is_none() && !lineage_secrets::has_birth(store, member).await? { continue; }
+        // database of this one. One that has a root lost its birth record, and is a relative like any other.
+        if imported && recorded.parent().is_none() {
+            let seen = lineage::member_seen(store, member).await?;
+            if !seen.recorded && !seen.rooted {
+                // It began here, and nothing says whether it was born.
+                if seen.begun && !seen.spent { return Ok(Relatives::UnderWay); }
+                continue;
+            }
+        }
         // An attempt that stopped before its link, on a parent that now takes none. Its id is spent, so that no retry waits
         // on it and no list names it as a reader.
         if recorded.parent().is_some_and(|parent| ended.contains(&parent)) {

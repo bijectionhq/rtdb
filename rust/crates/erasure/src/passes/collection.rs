@@ -24,7 +24,7 @@ use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot, ReaderReads};
 use rtdb_reclaim::{
     Abandoned, BirthReference, ClaimEvidence, ClaimantKind, Claims, CondemnedFamily, Coverage, DisposalVerdict, FamilyEvidence, FamilyKept,
-    ImportWindow, KeepReason, MissingEvidence, ReachEvidence, ReachReaders, RemovalDecision, RootSet, Word, decide_abandoned, decide_object_removal_from_reach,
+    ImportWindow, KeepReason, MissingEvidence, OtherMember, ReachEvidence, ReachReaders, RemovalDecision, RootSet, Word, decide_abandoned, decide_object_removal_from_reach,
     decide_swap_discard,
 };
 use std::{
@@ -319,6 +319,13 @@ pub(crate) async fn disposal(store: &UnitStore, db_id: Uuid) -> Result<Disposal>
 fn series_retirement(retirement: Option<&rtdb_keys::KeyRetirement>) -> Result<&rtdb_keys::KeyRetirement> {
     retirement.ok_or_else(|| Anomaly::from_code(crate::errors::DISPOSAL_WITHOUT_RETIREMENT,
         "This process cannot destroy the key series of a database, so it cannot dispose of one"))
+}
+
+/// The other members of a family, as [`OtherMember::judge`] takes them.
+struct FamilySeen {
+    members: Vec<rtdb_reclaim::MemberSeen>,
+    /// The list was the same once each of them had been read.
+    whole: bool,
 }
 
 /// Why the disposal of a family's last member leaves the lineage key.
@@ -4096,22 +4103,33 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let Some(founder) = lineage_secrets::family_root(store, database).await? else { return Ok(None) };
         if founder == database { return Ok(Some(founder)); }
-        Ok(if self.has_other_member(database, founder).await? { None } else { Some(founder) })
+        let seen = Dated::read(self.other_members(database, founder)).await?;
+        match OtherMember::judge(&seen.members, seen.whole, seen.since()) {
+            OtherMember::Nobody(_) => Ok(Some(founder)),
+            OtherMember::Stands => Ok(None),
+            OtherMember::NotKnown => Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), format!(
+                "Nobody can tell whether the family of {founder} has another member here than {database}, so its key stays and the disposal is repeated"))),
+        }
     }
 
-    /// Whether the family of `founder` has another member here that can still need its key. A member stops counting once its
-    /// id is spent: before that a branch can still join it, also while its disposal is under way.
-    async fn has_other_member(&self, database: Uuid, founder: Uuid) -> Result<bool> {
+    /// The members of the family of `founder` here but for `database`, for [`OtherMember::judge`]. One counts until its id is spent:
+    /// before that a branch can still join it, also while its disposal is under way. An operator is told of each that lost its birth
+    /// record.
+    async fn other_members(&self, database: Uuid, founder: Uuid) -> Result<FamilySeen> {
         let store = self.storage.store().as_ref();
-        let members = lineage::descendants(store, founder).await?;
-        for &member in &members {
-            if member != database && lineage_secrets::has_birth(store, member).await? && !lineage::lineage(store, member).await?.is_spent() {
-                return Ok(true);
+        let listed = lineage::descendants(store, founder).await?;
+        let mut members = Vec::new();
+        for &member in listed.iter().filter(|member| **member != database) {
+            let seen = lineage::member_seen(store, member).await?;
+            if !seen.spent && !seen.recorded && (seen.rooted || seen.begun) {
+                super::erasure::ErasureIncident::BirthRecordLost { database: member, owner: None, record: lineage::LostRecord::BirthRecord }
+                    .raise(self.storage.incidents());
             }
+            members.push(seen);
         }
         // A member can have joined through one that this walk then found spent. A spent id takes no other, so a list that
         // did not grow is whole.
-        Ok(lineage::descendants(store, founder).await? != members)
+        Ok(FamilySeen { members, whole: lineage::descendants(store, founder).await? == listed })
     }
 
     /// The permission to destroy the key of the family of `founder`, whose last member here is `database`. Other databases of
@@ -4131,15 +4149,16 @@ impl Reclamation<'_> {
             if !window.has_ended(now.lower(), now.upper()) {
                 return Ok(Err(FamilyWait::Until(images_end.max(self.next_disposal_pass()))));
             }
-            let others = Dated::read(self.has_other_member(database, founder)).await?;
+            let seen = Dated::read(self.other_members(database, founder)).await?;
+            let others = OtherMember::judge(&seen.members, seen.whole, seen.since());
             FamilyEvidence::Imported {
                 founder: rtdb_value::coord::DatabaseId::from_uuid(founder), window,
-                lower: now.lower(), upper: now.upper(), judged: now.answered(), others: *others, listed: others.since(),
+                lower: now.lower(), upper: now.upper(), judged: now.answered(), others,
             }
         };
         Ok(CondemnedFamily::decide(rtdb_value::coord::DatabaseId::from_uuid(database), evidence).map_err(|kept| match kept {
             FamilyKept::Members => FamilyWait::Member,
-            FamilyKept::ImportsOpen | FamilyKept::ListedEarly => FamilyWait::Until(self.next_disposal_pass()),
+            FamilyKept::ImportsOpen | FamilyKept::ListedEarly | FamilyKept::NotKnown => FamilyWait::Until(self.next_disposal_pass()),
         }))
     }
 

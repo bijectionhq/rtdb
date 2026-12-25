@@ -1058,6 +1058,17 @@ pub enum LostRecord {
     BirthRecord,
 }
 
+/// What the records of `member`, which the permanent register of an imported family lists, say of it. An import writes its birth
+/// record before its root, and the end of a member spends the register before it takes the others. So the register is read last, and a
+/// record that is missing beside a root is read again.
+pub async fn member_seen(store: &UnitStore, member: Uuid) -> Result<rtdb_reclaim::MemberSeen> {
+    let mut recorded = super::lineage_secrets::has_birth(store, member).await?;
+    let rooted = has_root(store, member).await?;
+    if !recorded && rooted { recorded = super::lineage_secrets::has_birth(store, member).await?; }
+    let register = lineage(store, member).await?;
+    Ok(rtdb_reclaim::MemberSeen { spent: register.is_spent(), recorded, rooted, begun: register != Lineage::default() })
+}
+
 /// One child that may read the files of a database, as the database's side tells it ([`birth_edge::below`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveBirth {
