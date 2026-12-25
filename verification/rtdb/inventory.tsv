@@ -11511,3 +11511,11 @@ verification/verus/whole_chain/laws.rs	-	verus	keep	r-w1-core	Whether some segme
 verification/verus/whole_chain/laws.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
 verification/verus/whole_chain/proof.rs	-	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
 verification/verus/whole_chain/proof.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+rust/crates/tx/src/transact/fence_gate.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+verification/verus/fence_gate/area.json	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+verification/verus/fence_gate/area.json	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+verification/verus/fence_gate/laws.rs	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+verification/verus/fence_gate/laws.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+verification/verus/fence_gate/proof.rs	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+verification/verus/fence_gate/proof.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
+rust/crates/tx/src/transact/fences.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active

@@ -1,0 +1,135 @@
+{
+  "summary": "The claims of a submission are judged by the floors that the database holds only where the register of the cell confirmed the lineage of every one of them to this incarnation. Otherwise the first claim without it is confirmed first.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/fences.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fence_gate::readiness": "rust/crates/tx/src/transact/fence_gate.rs",
+    "proof::laws::a_claim_is_judged_by_a_confirmed_floor": "verification/verus/fence_gate/laws.rs",
+    "proof::laws::no_claim_asks_for_nothing": "verification/verus/fence_gate/laws.rs"
+  },
+  "controls": {
+    "an_unasked_register_confirms": {
+      "defect": "The claims are judged although the register was not asked at this incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "find": "if enrolled.is_empty() { Readiness::Ready } else { Readiness::Claim(0) }",
+          "replace": "Readiness::Ready"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unavailable_register_confirms": {
+      "defect": "The claims are judged although the register did not answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "find": "Register::Unavailable => return Readiness::Unknown",
+          "replace": "Register::Unavailable => return Readiness::Ready"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_lineage_is_passed_over": {
+      "defect": "A claim whose lineage is not enrolled is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "find": "if !enrolled[claim] { return",
+          "replace": "if !enrolled[claim] && claim == 0 { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "function": "readiness",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_claim_is_not_looked_at": {
+      "defect": "The last claim is judged without its lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "find": "while claim < enrolled.len() {",
+          "replace": "while claim + 1 < enrolled.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_wrong_fence_is_confirmed": {
+      "defect": "The fence of another claim is asked for, so the retry finds the same claim open.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "find": "return Readiness::Claim(claim);",
+          "replace": "return Readiness::Claim(enrolled.len() - 1 - claim);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_is_judged_before_it_is_confirmed": {
+      "defect": "A claim is judged although its fence is asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/fence_gate/laws.rs",
+          "find": "        _ => false,\n",
+          "replace": "        _ => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fence_gate/laws.rs",
+          "function": "a_claim_is_judged_by_a_confirmed_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_known_asks_for_a_fence": {
+      "defect": "A submission without a claim asks for a fence.",
+      "mutate": [
+        {
+          "file": "verification/verus/fence_gate/laws.rs",
+          "find": "Readiness::Unknown | Readiness::Ready => false",
+          "replace": "Readiness::Unknown | Readiness::Ready => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fence_gate/laws.rs",
+          "function": "no_claim_asks_for_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

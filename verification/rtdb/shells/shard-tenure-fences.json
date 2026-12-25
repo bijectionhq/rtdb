@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/fences.rs"
       ],
       "require": {
-        "an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)": "FenceEnrollment::Unavailable => Err\\(registers_unavailable\\(\\)\\.with_prior_use_unknown\\(\\)\\)[\\s\\S]*?fn registers_unavailable\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(\\s*rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,"
+        "an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)": "FenceEnrollment::Unavailable => \\(Register::Unavailable, None\\)[\\s\\S]*?Readiness::Unknown => Err\\(registers_unavailable\\(\\)\\.with_prior_use_unknown\\(\\)\\)[\\s\\S]*?fn registers_unavailable\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(\\s*rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,"
       }
     }
   ]

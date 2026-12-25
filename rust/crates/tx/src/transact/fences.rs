@@ -14,7 +14,7 @@ use rtdb_value::{
     error::{Anomaly, BusyKind, CurrentLineage, Kind, Result as TxResult},
 };
 
-use super::fence_premise::{FencePremise, fence_premise};
+use super::{fence_gate::{Readiness, Register, readiness}, fence_premise::{FencePremise, fence_premise}};
 
 pub use crate::model::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
 
@@ -26,14 +26,21 @@ impl FenceGate {
     }
 
     pub(super) fn unready(self, head: &DbHead, claims: &[FenceClaim]) -> Result<Option<FenceId>, Anomaly> {
-        match self.enrollment {
-            FenceEnrollment::Unavailable => Err(registers_unavailable().with_prior_use_unknown()),
-            FenceEnrollment::Pending(fence) => Ok(Some(fence)),
-            FenceEnrollment::Unenrolled => Ok(claims.first().map(|claim| claim.fence)),
-            FenceEnrollment::Enrolled => Ok(claims.iter().map(|claim| claim.fence).find(|fence| {
-                !head.fence_floors().claim_enrollment(fence.namespace, fence.key.lineage.ledger)
-                    .is_some_and(|tag| tag.lineage == fence.key.lineage)
-            })),
+        let (register, named) = match self.enrollment {
+            FenceEnrollment::Unavailable => (Register::Unavailable, None),
+            FenceEnrollment::Pending(fence) => (Register::Pending, Some(fence)),
+            FenceEnrollment::Unenrolled => (Register::Unasked, None),
+            FenceEnrollment::Enrolled => (Register::Confirmed, None),
+        };
+        let enrolled: Vec<bool> = claims.iter().map(|claim| {
+            head.fence_floors().claim_enrollment(claim.fence.namespace, claim.fence.key.lineage.ledger)
+                .is_some_and(|tag| tag.lineage == claim.fence.key.lineage)
+        }).collect();
+        match readiness(register, &enrolled) {
+            Readiness::Unknown => Err(registers_unavailable().with_prior_use_unknown()),
+            Readiness::Named => Ok(named),
+            Readiness::Claim(at) => Ok(claims.get(at).map(|claim| claim.fence)),
+            Readiness::Ready => Ok(None),
         }
     }
 
