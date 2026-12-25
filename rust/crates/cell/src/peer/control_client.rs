@@ -14,6 +14,7 @@ use rtdb_cell_records::{
     timing::{ForkTimeWitness, ValidatedClockBounds},
 };
 use logkeeper_contract::effects::WallClock;
+use rtdb_effects::HeldSince;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};
 
@@ -48,19 +49,25 @@ impl From<Unserved> for Anomaly {
     }
 }
 
+/// The latest bound in microseconds through which Control said that every expired key birth is gone, and when this node heard it
+/// or started. The elapsed time tells how old that word is, because the node's wall clock may be ahead of the keepers'.
+struct BirthsSwept {
+    through: Option<i64>,
+    heard: HeldSince,
+}
+
 /// A pool's passive forwarding port to the control lifecycle desk.
 pub struct ControlLifecycleClient {
     records: ControlRecords,
     dialer: Dialer,
     wall: Arc<dyn WallClock>,
     reported_floor: Mutex<Option<(i64, ValidatedClockBounds)>>,
-    /// The latest bound in microseconds through which Control said that every expired key birth is gone, or this node's start.
-    births_swept: Mutex<i64>,
+    births_swept: Mutex<BirthsSwept>,
 }
 
 impl ControlLifecycleClient {
     pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
-        let births_swept = Mutex::new(wall.now().as_micros());
+        let births_swept = Mutex::new(BirthsSwept { through: None, heard: HeldSince::now(dialer.monotonic().as_ref()) });
         Self { records, dialer, wall, reported_floor: Mutex::new(None), births_swept }
     }
 
@@ -141,7 +148,10 @@ impl ControlLifecycleClient {
             Answer::ReceiptBirthsReclaimed { deleted, swept_through_micros } => {
                 if let Some(swept) = swept_through_micros {
                     let mut known = self.births_swept.lock();
-                    *known = swept.max(*known);
+                    // A bound that does not rise is no news: the sweep of a Control that answers can still stand.
+                    if known.through.is_none_or(|through| through < swept) {
+                        *known = BirthsSwept { through: Some(swept), heard: HeldSince::now(self.dialer.monotonic().as_ref()) };
+                    }
                 }
                 if limit == 0 || deleted < u64::from(limit) {
                     // Cache one actual answer. Combining a newer narrow lower with
@@ -156,7 +166,7 @@ impl ControlLifecycleClient {
 
     /// How long Control has not said that the expired key births are gone. It also grows while no Control answers.
     pub fn receipt_births_behind(&self) -> std::time::Duration {
-        std::time::Duration::from_micros(u64::try_from(self.wall.now().as_micros() - *self.births_swept.lock()).unwrap_or(0))
+        self.births_swept.lock().heard.elapsed(self.dialer.monotonic().as_ref())
     }
 
     async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {

@@ -180,6 +180,8 @@ class ControlPlaneShellTests(ShellCase):
              "if behind > KEY_BIRTHS_LATE {", "if false {"),
             ("only a bound that Control answers ends the delay of the key births",
              "if let Some(swept) = swept_through_micros {", "if let Some(swept) = Some(self.wall.now().as_micros()) {"),
+            ("only a bound that Control answers ends the delay of the key births",
+             "if known.through.is_none_or(|through| through < swept) {", "if true {"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
              "return Ok(original);", "return Ok(birth);"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",

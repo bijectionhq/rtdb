@@ -252,7 +252,7 @@
         "rust/crates/cell/src/peer/control_client.rs"
       ],
       "require": {
-        "only a bound that Control answers ends the delay of the key births": "if\\s+let\\s+Some\\(swept\\)\\s+=\\s+swept_through_micros\\s+\\{\\s+let\\s+mut\\s+known\\s+=\\s+self\\.births_swept\\.lock\\(\\);\\s+\\*known\\s+=\\s+swept\\.max\\(\\*known\\);\\s+\\}"
+        "only a bound that Control answers ends the delay of the key births": "if\\s+let\\s+Some\\(swept\\)\\s+=\\s+swept_through_micros\\s+\\{\\s+let\\s+mut\\s+known\\s+=\\s+self\\.births_swept\\.lock\\(\\);[^}]*?if\\s+known\\.through\\.is_none_or\\(\\|through\\|\\s+through\\s+<\\s+swept\\)\\s+\\{\\s+\\*known\\s+=\\s+BirthsSwept\\s+\\{\\s+through:\\s+Some\\(swept\\),\\s+heard:\\s+HeldSince::now\\(self\\.dialer\\.monotonic\\(\\)\\.as_ref\\(\\)\\)\\s+\\};\\s+\\}\\s+\\}[\\s\\S]*?self\\.births_swept\\.lock\\(\\)\\.heard\\.elapsed\\(self\\.dialer\\.monotonic\\(\\)\\.as_ref\\(\\)\\)"
       }
     },
     {
