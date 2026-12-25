@@ -6,6 +6,7 @@
     area         a Verus area includes a missing file, or requires a function that its file does not define
     gate         a file with contracts lacks a line that Cargo Verus needs, in a crate that it checks whole
     plan-rule    a rewrite of a query plan has no row in `plan_rules.tsv`, or its contract or law is not there
+    fold         a commit that is not pushed yet changes code of the fold, raises no `FOLD_ENCODER` and doesn't say why
     source       a manifest or lock file of the product names Verus, so that every clean machine would clone it
 
 Each rule calls the checker that owns it, so none is stated twice. The rest stays with those checkers:
@@ -19,13 +20,57 @@ from importlib import import_module
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import warnings
 
-from preflight import Estate, Finding, census_findings, function_body, line_at, mask_lean, mask_rust, reader
+from preflight import (
+    RUST_NESTING, RUST_NOISE, Estate, Finding, blank, census_findings, closing, function_body, line_at, mask_lean, mask_rust, reader,
+)
 
 HERE = Path(__file__).resolve().parent
 LINK = "verification/rtdb/link"
+# The code that decides which state a log prefix reaches and which bytes that state has. This is the only list of it. It
+# names whole crates, so a new file is in it from its first commit. Not in it: the value types, Arrow and the log's own frames.
+FOLD = tuple(f"rust/crates/{crate}/src" for crate in (
+    "catalog", "cow-tree", "fold-core", "fold-persisted", "format", "history", "tx", "typed"))
+ENCODER = "rust/crates/fold-persisted/src/sections/catalog/encoder.rs"
+ENCODER_NUMBER = re.compile(r"\bFOLD_ENCODER: u64 = (\d+);")
+FOLD_UNCHANGED = re.compile(r"(?m)^Fold: unchanged, \S.*\S")
+TEST_FILE = re.compile(r"(?:^|/)tests(?:/|\.rs$)|_tests\.rs$")
+UNSHIPPED = re.compile(r"#\[(?P<kind>cfg|cfg_attr)\((?:all\()?(?:test|verus_keep_ghost)\b")
+ITEM_STOP = re.compile(r"[;,{(\[]")
+
+
+def shipped(text):
+    """The code that a build ships: without comments, tests, contracts and proofs. What it takes for shipped by mistake is reported
+    and never passed over."""
+    code, kept, at = mask_rust(text), [], 0
+    while match := RUST_NOISE.search(text, at):
+        end = match.end()
+        kept.append(text[at:match.start()])
+        if match[0] == "/*":
+            depth = 1
+            while depth and (edge := RUST_NESTING.search(text, end)):
+                depth += 1 if edge[0] == "/*" else -1
+                end = edge.end()
+        comment = match[0].startswith(("//", "/*"))
+        kept.append(blank(text[match.start():end]) if comment else text[match.start():end])
+        at = end
+    text, out, at = "".join((*kept, text[at:])), [], 0
+    while match := UNSHIPPED.search(code, at):
+        end = closing(code, match.start() + 1)
+        if match["kind"] == "cfg":
+            # The item goes with its attribute, up to its semicolon, its comma or its body.
+            while stop := ITEM_STOP.search(code, end):
+                if stop[0] in "([":
+                    end = closing(code, stop.start())
+                    continue
+                end = closing(code, stop.start()) if stop[0] == "{" else stop.end()
+                break
+        out.append(text[at:match.start()])
+        at = end
+    return " ".join("".join((*out, text[at:])).split())
 
 
 class Repository(Estate):
@@ -37,7 +82,7 @@ class Repository(Estate):
         "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
     )
     ghost_reviews = "verification/ghost_cfg.tsv"
-    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census", "plan_rules")
+    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census", "plan_rules", "fold")
 
     def census(self, files):
         return census_findings("verification/rtdb", reader(self.root))
@@ -205,6 +250,42 @@ class Repository(Estate):
         from verus_workspace import product_names_verus
         return [Finding(file, line, "source", "names Verus; only the copy that `verus_workspace.py` makes may depend on it")
                 for file, line in product_names_verus(self.root, files)]
+
+    def fold(self, files):
+        """A log is refused only by the number that it names. So a change of the fold raises it, or says why no log changes its
+        meaning. One raise covers all that is not pushed yet. A pushed commit can't be amended, so it isn't asked."""
+        def git(*arguments):
+            return subprocess.run(["git", *arguments], cwd=self.root, capture_output=True, text=True, check=False).stdout
+
+        def content(commit, file):
+            if commit:
+                return git("show", f"{commit}:{file}")
+            path = self.root / file
+            return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+        def number(commit):
+            found = ENCODER_NUMBER.search(content(commit, ENCODER))
+            return int(found[1]) if found else 0
+
+        if not git("for-each-ref", "--count=1", "refs/remotes"):
+            return []
+        commits = git("rev-list", "--no-merges", "HEAD", "--not", "--remotes", "--", *FOLD).split()
+        # The last step is what no commit holds yet.
+        steps = [*((f"{commit}^", commit) for commit in commits), ("HEAD", None)]
+        if any(number(old) < number(new) for old, new in steps):
+            return []
+        found = []
+        for old, new in steps:
+            if new and FOLD_UNCHANGED.search(git("show", "-s", "--format=%B", new)):
+                continue
+            changed = git("diff", "--name-only", "--no-renames", "-z", old, *([new] if new else ()), "--", *FOLD).split("\0")
+            if not new:
+                changed += git("ls-files", "-z", "--others", "--exclude-standard", "--", *FOLD).split("\0")
+            for file in changed:
+                if file.endswith(".rs") and not TEST_FILE.search(file) and shipped(content(old, file)) != shipped(content(new, file)):
+                    found.append(Finding(file, 1, "fold", f"{f'commit {new[:10]}' if new else 'an edit without a commit'} changes the fold: "
+                                         "raise `FOLD_ENCODER`, or write `Fold: unchanged, <reason>` in the commit message"))
+        return found
 
     def plan_rules(self, files):
         """Each rewrite of a query plan stands in one row of `plan_rules.tsv`, beside the function whose contract says which

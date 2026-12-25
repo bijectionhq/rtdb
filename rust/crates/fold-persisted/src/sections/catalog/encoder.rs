@@ -17,6 +17,8 @@ use vstd::prelude::*;
 /// logs and roots.
 /// Advance it too where this build stops reading a record that it keeps beside the log: the fork list, the archive index, the
 /// custody of a staged payload. The log would still open, and a later erase of the database could never end.
+/// `verification/preflight.py` (rule `fold`) asks each commit that changes code of the fold for a higher number, or for a line
+/// `Fold: unchanged, <reason>` in its message.
 /// Encoder 1 wrote receipt rows without the write admission their decision committed.
 /// Encoder 2 wrote a last-write version, which no fold set apart from the flushed one, into each table of the top page.
 /// Encoder 3 wrote a fork edge and a fork's birth root without the version of the inherited root.
@@ -35,6 +37,8 @@ use vstd::prelude::*;
 /// keeps nothing of what was erased, and that it refuses an overflow.
 /// Encoder 13 folded each definition of a record as a change from the catalog before the record. An index that a record dropped
 /// and declared again was gone from the catalog, and a table that it dropped and declared again kept its oid.
+/// Logs of encoder 13 were also written before a new schema took an id from the oid allocator, before the statistics of a flushed
+/// table counted a segment that begins below its last file, and before the index of the held copies named the place of the source.
 pub const FOLD_ENCODER: u64 = 14;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.

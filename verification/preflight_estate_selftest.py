@@ -17,7 +17,7 @@ import unittest
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from preflight_estate import Repository  # noqa: E402
+from preflight_estate import ENCODER, FOLD, Repository  # noqa: E402
 
 AREA = "verification/verus/sample"
 SHELLS = "verification/rtdb/shells"
@@ -121,6 +121,72 @@ class Rules(unittest.TestCase):
                                                         (3, "`merge` does not call `shapes::merge`"), (4, "`order` is no rule")])
         self.write(table, head + "swap\tshapes::swap\tPlan.Rule.swapped\tis_steady\n")
         self.assertEqual(find(), [(rules, 7, f"`merge` has no row in {table}"), (table, 2, "`swap` does not ask `is_steady`")])
+
+
+
+class Fold(unittest.TestCase):
+    """The rule on the fold encoder, in a repository of its own whose first commit is pushed."""
+
+    STEP = f"{FOLD[0]}/step.rs"
+    CODE = 'fn step(x: u8) -> u8 { name("a // b"); x + 1 }\n'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.git("init", "-q")
+        self.write(self.STEP, self.CODE)
+        self.write(ENCODER, "pub const FOLD_ENCODER: u64 = 14;\n")
+        self.commit("first")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def git(self, *arguments):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *arguments], cwd=self.root, check=True)
+
+    def write(self, file, text):
+        (self.root / file).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / file).write_text(text, encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def found(self):
+        return [item.file for item in Repository(self.root).fold([])]
+
+    def test_a_change_of_the_fold_is_told_before_and_after_its_commit(self):
+        self.write(self.STEP, self.CODE.replace("+ 1", "+ 2"))
+        self.assertEqual(self.found(), [self.STEP])
+        self.commit("step\n\nFold: unchanged,")
+        self.assertEqual(self.found(), [self.STEP], "a line without a reason says nothing")
+        self.git("commit", "-q", "--amend", "-m", "step\n\nFold: unchanged, no log holds this step")
+        self.assertEqual(self.found(), [])
+
+    def test_a_new_file_and_a_changed_string_do_not_escape(self):
+        new = f"{FOLD[-1]}/deep/new.rs"
+        self.write(new, "fn new() {}\n")
+        self.write(self.STEP, self.CODE.replace("a // b", "a // c"))
+        self.assertEqual(self.found(), [self.STEP, new])
+        self.commit("new")
+        self.assertEqual(sorted(self.found()), [self.STEP, new])
+
+    def test_a_higher_encoder_covers_what_is_not_pushed_and_a_lower_one_nothing(self):
+        self.write(self.STEP, "")
+        self.write(ENCODER, "pub const FOLD_ENCODER: u64 = 13;\n")
+        self.assertIn(self.STEP, self.found())
+        self.commit("down")
+        self.write(ENCODER, "pub const FOLD_ENCODER: u64 = 14;\n")
+        self.commit("up")
+        self.write(ENCODER, "pub const FOLD_ENCODER: u64 = 15;\n")
+        self.commit("higher")
+        self.assertEqual(self.found(), [])
+
+    def test_comments_contracts_and_tests_are_no_change(self):
+        self.write(self.STEP, "// Why.\n#[cfg(verus_keep_ghost)]\nverus! { spec fn s() {} }\n"
+                   "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out > x))]\n" + self.CODE
+                   + "#[cfg(all(test, not(verus_keep_ghost)))]\nmod tests { fn t() {} }\n")
+        self.write(f"{FOLD[0]}/tests.rs", "fn t() {}\n")
+        self.assertEqual(self.found(), [])
 
 
 if __name__ == "__main__":
