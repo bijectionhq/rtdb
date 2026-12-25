@@ -159,7 +159,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`frame-facts`](shells/frame-facts.json) | 10 | 5 | - | `**`, `adapter-api`, `adapter-server`, `history`, `log`, `pool-feed`, every crate |
 | [`frame-overhead`](shells/frame-overhead.json) | 6 | 0 | - | `history`, `log` |
 | [`funded-clock-range`](shells/funded-clock-range.json) | 51 | 1 | - | `database`, `fold-persisted`, `native-api`, `resolve`, `session`, `tx`, `writer` |
-| [`generation-floor`](shells/generation-floor.json) | 28 | 0 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `value`, `writer` |
+| [`generation-floor`](shells/generation-floor.json) | 29 | 0 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `value`, `writer` |
 | [`global-expectation`](shells/global-expectation.json) | 18 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `tx`, `typed` |
 | [`group-commit`](shells/group-commit.json) | 78 | 1 | - | `fold-persisted`, `log`, `tx`, `writer` |
 | [`head-annex-budget`](shells/head-annex-budget.json) | 3 | 0 | - | `log` |
@@ -407,7 +407,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`sub-reader-common-to`](shells/sub-reader-common-to.json) | 3 | 0 | - | `adapter-server` |
 | [`sub-reader-pin-bound`](shells/sub-reader-pin-bound.json) | 3 | 0 | - | `adapter-server`, `database` |
 | [`submit-reader-scope`](shells/submit-reader-scope.json) | 12 | 0 | - | `adapter-api`, `adapter-server`, `auth`, `rust/proto`, `trust`, `writer` |
-| [`suspension`](shells/suspension.json) | 121 | 3 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `lineage`, `log`, `tx`, `typed`, `writer` |
+| [`suspension`](shells/suspension.json) | 123 | 3 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `lineage`, `log`, `tx`, `typed`, `writer` |
 | [`system-xact`](shells/system-xact.json) | 5 | 1 | - | `adapter-api`, `rust/proto`, `tx`, `typed` |
 | [`telemetry-network`](shells/telemetry-network.json) | 5 | 1 | - | `host`, `outbound` |
 | [`tenure-fences`](shells/tenure-fences.json) | 90 | 4 | - | `adapter-server`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `identity`, `log`, `rust/proto`, `tx`, `typed`, `writer` |

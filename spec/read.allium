@@ -673,7 +673,8 @@ entity TypedRead {
     -- Aggregates continue at the first unread prefix.
     -- Count and group fragments compose across the complete sequence, retaining exact signed 128-bit integer sums until final conversion.
     -- A fold and a merger put keys together and compare extrema by one order of values, in which numbers of different scales are equal, and keep the earlier of two tied extrema.
-    -- A group key and an extremum show one NaN, so their bits do not depend on the order of the rows.
+    -- A group key and an extremum show one NaN, so the order of the rows does not choose among its bits.
+    -- A computed key or extremum can keep 12, 12.0 or 12.00 of equal rows, live another than fresh: they are one number, and the caller, which knows the type of the expression, shows it in one form.
     -- An integer sum past Int64 answers null, as a sum without an input does; a minimum over the same column tells them apart.
     -- A bounded merger admits the union of group keys across pages, including a null key once.
     -- A page exceeding that bound leaves all earlier accumulators intact.
