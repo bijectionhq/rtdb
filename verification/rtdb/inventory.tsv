@@ -11878,14 +11878,14 @@ verification/verus/seam_cuts/laws.rs	-	verus	keep	r-w4-query	A ring that is read
 verification/verus/seam_cuts/laws.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 verification/verus/seam_cuts/proof.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 verification/verus/seam_cuts/proof.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs	counted_erase	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
-rust/crates/tx/src/transact/adapter_resolve/rows.rs	counted_erase	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
-verification/verus/counted_erase/area.json	-	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
-verification/verus/counted_erase/area.json	counted_erase	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
-verification/verus/counted_erase/laws.rs	-	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
-verification/verus/counted_erase/laws.rs	counted_erase	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
-verification/verus/counted_erase/proof.rs	-	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
-verification/verus/counted_erase/proof.rs	counted_erase	verus	keep	r-format	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs	counted_erase	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	counted_erase	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+verification/verus/counted_erase/area.json	-	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+verification/verus/counted_erase/area.json	counted_erase	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+verification/verus/counted_erase/laws.rs	-	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+verification/verus/counted_erase/laws.rs	counted_erase	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+verification/verus/counted_erase/proof.rs	-	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
+verification/verus/counted_erase/proof.rs	counted_erase	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
 rust/crates/geometry/src/float.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/boxes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/spatial_tree/nodes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
