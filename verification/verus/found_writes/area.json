@@ -1,0 +1,66 @@
+{
+  "summary": "What a session's own resolution of its writes came to, before anything is sent.",
+  "caller_sources": [
+    "rust/crates/session/src/connection/placed_write.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "proof::laws::nothing_found_on_an_unsettled_basis_is_kept": "verification/verus/found_writes/laws.rs"
+  },
+  "controls": {
+    "an_empty_resolution_counts_as_writes": {
+      "defect": "A commit that changed nothing is told from a basis that nobody confirmed",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "if empty { Found::Nothing } else { Found::Writes }",
+          "replace": "Found::Writes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stop_is_taken_for_a_failure": {
+      "defect": "A cancelled commit is resolved again",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "if stopped { Found::Stopped } else { Found::Failed }",
+          "replace": "Found::Failed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_settles_the_basis": {
+      "defect": "The law asks for a settled basis",
+      "mutate": [
+        {
+          "file": "verification/verus/found_writes/laws.rs",
+          "find": "judged_at(false,",
+          "replace": "judged_at(true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/found_writes/laws.rs",
+          "function": "nothing_found_on_an_unsettled_basis_is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

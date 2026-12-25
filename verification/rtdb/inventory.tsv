@@ -15546,3 +15546,21 @@ verification/verus/declared_loss_read/laws.rs	-	verus	keep	r-w1-core	LOSS-READ-1
 verification/verus/declared_loss_read/laws.rs	declared_loss_read	verus	keep	r-w1-core	LOSS-READ-1..3: What a read of a lost cell's history proves and how long its session lasts. An object is told as missing only where the store named it as absent, or where a whole listing in order shows that it is not there. Premises: S3 lists names in order and shows every completed write, and the session's policy ends its rights at the end of the cut (declared_loss_read)	design	active
 verification/verus/declared_loss_read/proof.rs	-	verus	keep	r-w1-core	LOSS-READ-1..3: What a read of a lost cell's history proves and how long its session lasts. An object is told as missing only where the store named it as absent, or where a whole listing in order shows that it is not there. Premises: S3 lists names in order and shows every completed write, and the session's policy ends its rights at the end of the cut (declared_loss_read)	design	active
 verification/verus/declared_loss_read/proof.rs	declared_loss_read	verus	keep	r-w1-core	LOSS-READ-1..3: What a read of a lost cell's history proves and how long its session lasts. An object is told as missing only where the store named it as absent, or where a whole listing in order shows that it is not there. Premises: S3 lists names in order and shows every completed write, and the session's policy ends its rights at the end of the cut (declared_loss_read)	design	active
+rust/crates/session/src/statement_settings/token_step.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+rust/crates/session/src/statement_settings.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+rust/crates/session/src/session.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+verification/verus/token_of_statement/area.json	-	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+verification/verus/token_of_statement/area.json	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+verification/verus/token_of_statement/laws.rs	-	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+verification/verus/token_of_statement/laws.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+verification/verus/token_of_statement/proof.rs	-	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+verification/verus/token_of_statement/proof.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+rust/crates/session/src/txn/basis.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+rust/crates/session/src/connection/placed_write/found_step.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+rust/crates/session/src/connection/placed_write.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+verification/verus/found_writes/area.json	-	verus	keep	r-w4-query	FOUND-WRITES	design	active
+verification/verus/found_writes/area.json	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+verification/verus/found_writes/laws.rs	-	verus	keep	r-w4-query	FOUND-WRITES	design	active
+verification/verus/found_writes/laws.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+verification/verus/found_writes/proof.rs	-	verus	keep	r-w4-query	FOUND-WRITES	design	active
+verification/verus/found_writes/proof.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active

@@ -1,0 +1,86 @@
+{
+  "summary": "What a statement's SNAPSHOT_TOKEN does to the cut that it reads.",
+  "caller_sources": [
+    "rust/crates/session/src/statement_settings.rs",
+    "rust/crates/session/src/session.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::token_step::Asks::of": "rust/crates/session/src/statement_settings/token_step.rs",
+    "proof::token_step::at_admission": "rust/crates/session/src/statement_settings/token_step.rs",
+    "proof::token_step::once_admitted": "rust/crates/session/src/statement_settings/token_step.rs",
+    "proof::laws::a_named_token_is_obeyed_or_refused": "verification/verus/token_of_statement/laws.rs"
+  },
+  "controls": {
+    "a_cleared_token_is_taken_for_one": {
+      "defect": "SNAPSHOT_TOKEN = NULL is read as a token",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "Some(false) => Self::NoToken",
+          "replace": "Some(false) => Self::Token"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_token_replaces_the_writes_of_a_transaction": {
+      "defect": "A read-write transaction reads another cut than its own",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "if captured { Stands::Refused } else { Stands::Asked }",
+          "replace": "Stands::Asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "function": "at_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_token_is_passed_over": {
+      "defect": "A token that the read was not admitted with is ignored",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "if held { Stands::Admitted } else { Stands::Refused }",
+          "replace": "Stands::Admitted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "function": "once_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_token": {
+      "defect": "The law asks for no token",
+      "mutate": [
+        {
+          "file": "verification/verus/token_of_statement/laws.rs",
+          "find": "let asks = Asks::of(Some(true));",
+          "replace": "let asks = Asks::of(None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/token_of_statement/laws.rs",
+          "function": "a_named_token_is_obeyed_or_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

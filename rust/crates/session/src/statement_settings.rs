@@ -4,6 +4,8 @@
 //! Settings are typed once here through a single temporal-literal parser, with no `admitted_basis` parser fork
 //! and no `"infinity"` branch.
 
+pub(crate) mod token_step;
+
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -17,6 +19,8 @@ use rtdb_value::{
     timestamp::Timestamp,
     value::Value,
 };
+
+use token_step::{Asks, Stands, once_admitted};
 
 /// Typed statement settings resolved by the session before opening execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,11 +105,11 @@ pub(crate) fn execution_settings(
     snapshot_token: Option<&str>,
 ) -> Result<StatementSettings> {
     let resolved = resolve_settings(settings, parameters, timezone, clock_fallback)?;
-    let clears_snapshot_token = match resolved.snapshot_token {
-        None => false,
-        Some(None) => true,
-        Some(Some(token)) if snapshot_token == Some(token.as_str()) => false,
-        Some(Some(_)) => {
+    let named = resolved.snapshot_token.as_ref().map(Option::as_deref);
+    let clears_snapshot_token = match once_admitted(Asks::of(named.map(|token| token.is_some())), named == Some(snapshot_token)) {
+        Stands::Admitted => false,
+        Stands::Asked => true,
+        Stands::Refused => {
             return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN must be redeemed through the session before execution"));
         }
     };

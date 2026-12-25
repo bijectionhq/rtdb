@@ -14,7 +14,7 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, position::TransactionKey, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::QueryCapture;
+use crate::{QueryCapture, statement_settings::token_step::{Asks, Stands, at_admission}};
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_tx::transaction_result::SubmittedTx;
@@ -82,18 +82,18 @@ impl Session {
             let selected = crate::statement_settings::resolve_settings(
                 &selector, rtdb_eval::Parameters::Values(&arguments), &basis.timezone, basis.current_time,
             )?;
-            if let Some(token) = selected.snapshot_token {
-                if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
-                    return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN,
-                        "A SQL snapshot token cannot replace a read-write transaction's capture"));
+            let asks = Asks::of(selected.snapshot_token.as_ref().map(Option::is_some));
+            match at_admission(asks, basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some()) {
+                Stands::Admitted => {}
+                Stands::Asked => {
+                    basis.capture = None;
+                    basis.snapshot = Default::default();
+                    basis.resume_token = selected.snapshot_token.flatten();
                 }
-                basis.capture = None;
-                basis.snapshot = Default::default();
-                basis.resume_token = token;
+                Stands::Refused => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN,
+                    "A SQL snapshot token cannot replace a read-write transaction's capture")),
             }
-            if let Some(cap) = selected.snapshot_time {
-                basis.snapshot_time = Some(basis.snapshot_time.map_or(cap, |old| old.min(cap)));
-            }
+            basis.snapshot_time = rtdb_value::tighter_limit::tighter_limit(basis.snapshot_time, selected.snapshot_time);
         }
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
         let admission = self.state.query_admission(None, &basis, None, &cancellation).await?;

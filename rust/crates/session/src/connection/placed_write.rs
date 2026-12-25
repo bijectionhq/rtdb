@@ -18,7 +18,11 @@ use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
-use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{Found, JudgedAt, judged_at, opens_confirmed, settled}};
+use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{JudgedAt, judged_at, opens_confirmed, settled}};
+
+mod found_step;
+
+use found_step::{Came, found};
 
 /// How a session write opens its resolution read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,14 +164,13 @@ pub(crate) async fn recorded_commit(
 fn admit_first_attempt(
     resolved: Result<FirstAttempt>, settled: bool, cancellation: &CancellationToken,
 ) -> Result<FirstAttempt> {
-    let found = match &resolved {
-        Ok(FirstAttempt::Unread(resolved) | FirstAttempt::Read(resolved)) if resolved.ops.is_empty() => Found::Nothing,
-        Ok(_) => Found::Writes,
-        Err(error) if cancellation.is_cancelled() || error.code == crate::errors::TRANSACTION_ATTACHMENT
-            || error.code == rtdb_database::errors::REQUEST_CANCELLED => Found::Stopped,
-        Err(_) => Found::Failed,
+    let (came, stopped) = match &resolved {
+        Ok(FirstAttempt::Unread(resolved) | FirstAttempt::Read(resolved)) => (Came::Resolved { empty: resolved.ops.is_empty() }, false),
+        Ok(FirstAttempt::None) => return resolved,
+        Err(error) => (Came::Failed, cancellation.is_cancelled() || error.code == crate::errors::TRANSACTION_ATTACHMENT
+            || error.code == rtdb_database::errors::REQUEST_CANCELLED),
     };
-    match judged_at(settled, found) {
+    match judged_at(settled, found(came, stopped)) {
         JudgedAt::Kept => resolved,
         JudgedAt::Fresh => Ok(FirstAttempt::None),
     }
@@ -189,13 +192,11 @@ where
     *force_linearizable = true;
     if !must_confirm {
         let (confirmed, outcome) = optimistic().await?;
-        let found = match &outcome {
-            Ok(claimed) if claimed.ops.is_empty() => Found::Nothing,
-            Ok(_) => Found::Writes,
-            Err(_) if cancellation.is_cancelled() => Found::Stopped,
-            Err(_) => Found::Failed,
+        let came = match &outcome {
+            Ok(claimed) => Came::Resolved { empty: claimed.ops.is_empty() },
+            Err(_) => Came::Failed,
         };
-        if judged_at(settled(confirmed, false), found) == JudgedAt::Kept { return outcome; }
+        if judged_at(settled(confirmed, false), found(came, cancellation.is_cancelled())) == JudgedAt::Kept { return outcome; }
     }
     linearizable().await
 }
