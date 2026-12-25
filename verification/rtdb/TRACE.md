@@ -1184,7 +1184,7 @@ The table says what is registered. A run record says what passed.
 | [`ingress_route`](../verus/ingress_route/area.json) | 13 | 10 | `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`integer_result`](../verus/integer_result/area.json) | 3 | 6 | `rust/crates/lang/src/integer_result.rs` |
-| [`interest_postings`](../verus/interest_postings/area.json) | 30 | 24 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
+| [`interest_postings`](../verus/interest_postings/area.json) | 33 | 27 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
 | [`interest_reach`](../verus/interest_reach/area.json) | 8 | 6 | `rust/crates/adapter-server/src/protocol/interests/interval_step.rs` |
 | [`interval_cut`](../verus/interval_cut/area.json) | 7 | 5 | `rust/crates/value/src/cut_tick.rs`, `rust/crates/value/src/day_carry.rs` |
 | [`interval_intersection`](../verus/interval_intersection/area.json) | 8 | 5 | `rust/crates/value/src/interval_step.rs` |

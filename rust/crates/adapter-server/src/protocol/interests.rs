@@ -17,7 +17,7 @@ mod witnesses;
 
 use rtdb_database::read_progress::{FeedWatch, WatchChange};
 use place::{Shape, TablePostings, destinations, pinned};
-use posting_step::{Found, concerned, delist, enlist, no_table};
+use posting_step::{Found, concerned, delist, enlist, no_table, only_places, unlisted};
 use witnesses::{Witnesses, premise};
 pub use witnesses::{Recheck, WatchedWitness};
 
@@ -155,7 +155,7 @@ impl Default for TableInterests {
 }
 
 impl TableInterests {
-    fn is_empty(&self) -> bool { self.rows.every.all.is_empty() && self.rows.places.is_empty() && self.rows.families.is_empty() }
+    fn is_empty(&self) -> bool { unlisted(&self.rows) }
 
     fn add_scope(&mut self, scope: &ReaderScope, id: InterestId) {
         match self.scopes.iter_mut().find(|(held, _)| held == scope) {
@@ -594,7 +594,7 @@ impl<A> InterestIndex<A> {
     /// every place or a family. A table no interest reads is read whole by no page ([`Self::tables`] omits it).
     pub fn table_read(&self, table: &TableName) -> TableRead {
         let Some(interests) = self.tables.get(table) else { return TableRead::Whole };
-        if !interests.rows.every.all.is_empty() || !interests.rows.families.is_empty() {
+        if !only_places(&interests.rows) {
             return TableRead::Whole;
         }
         let mut ranges = interests.rows.places.keys().map(Vec::as_slice).filter_map(place_keys).collect::<Vec<_>>();

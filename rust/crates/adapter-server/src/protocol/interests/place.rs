@@ -11,7 +11,7 @@ use rtdb_typed::{
     query::tuple_expr::number_form,
 };
 
-use super::{interval_tree::Order, posting_step::{self, Destinations, Image, Key, Postings}};
+use super::{interval_tree::Order, posting_step::{self, Destinations, Image, Key, Postings, only_ids}};
 
 type RowId = Arc<[u8]>;
 type Columns = Arc<[String]>;
@@ -54,7 +54,7 @@ pub(super) fn destinations(selection: &Selection) -> Destinations<Vec<u8>> {
 pub(super) fn pinned(
     postings: &Postings<RowId, Columns, Values, By, Keyset>,
 ) -> Option<impl Iterator<Item = &[u8]>> {
-    (postings.by_values.is_empty() && postings.ranges.is_empty() && postings.residual.is_empty())
+    only_ids(postings)
         .then(|| postings.by_id.keys().map(Arc::as_ref))
 }
 

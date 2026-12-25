@@ -870,6 +870,48 @@ pub(super) fn concerned<'a, K: Ord, I: Ord, C, W: Ord, O: Order<T>, T, R: Image<
     }
 }
 
+/// Whether every interest of a destination names the ids of its rows, so that a page may leave out every other row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> forall|shape: Shape<I, C, W, O, T>, id: u64| #[trigger] posted(*p, shape, id) ==> shape is Ids,
+))]
+pub(super) fn only_ids<I: Ord, C, W: Ord, O: Order<T>, T>(p: &Postings<I, C, W, O, T>) -> bool {
+    p.by_values.is_empty() && p.ranges.is_empty() && p.residual.is_empty()
+}
+
+/// Whether a page may read the listed places of the table alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id)
+        ==> !to.every && to.families@.len() == 0,
+))]
+pub(super) fn only_places<K, I: Ord, C, W: Ord, O: Order<T>, T>(table: &Table<K, I, C, W, O, T>) -> bool {
+    let out = table.every.all.is_empty() && table.families.is_empty();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id) && out
+            implies !to.every && to.families@.len() == 0 by {
+            if to.families@.len() > 0 { assert(placed(table.families, to.families@[0], shape, id)); }
+        }
+    }
+    out
+}
+
+/// Whether nothing is listed for the table, so that its entry goes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id)
+        ==> !to.every && to.places@.len() == 0 && to.families@.len() == 0,
+))]
+pub(super) fn unlisted<K, I: Ord, C, W: Ord, O: Order<T>, T>(table: &Table<K, I, C, W, O, T>) -> bool {
+    let out = only_places(table) && table.places.is_empty();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|to: Destinations<K>, shape: Shape<I, C, W, O, T>, id: u64| #[trigger] listed(*table, to, shape, id) && out
+            implies to.places@.len() == 0 by {
+            if to.places@.len() > 0 { assert(placed(table.places, to.places@[0], shape, id)); }
+        }
+    }
+    out
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use std::cmp::Ordering;

@@ -40,7 +40,10 @@
     "proof::witness_step::disturbed": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
     "proof::laws::a_listed_interest_is_found": "verification/verus/interest_postings/laws.rs",
     "proof::laws::an_unknown_row_finds_every_interest": "verification/verus/interest_postings/laws.rs",
-    "proof::laws::a_disturbed_witness_is_found": "verification/verus/interest_postings/laws.rs"
+    "proof::laws::a_disturbed_witness_is_found": "verification/verus/interest_postings/laws.rs",
+    "proof::posting_step::only_ids": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::only_places": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+    "proof::posting_step::unlisted": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs"
   },
   "controls": {
     "a_second_id_is_not_filed": {
@@ -448,6 +451,57 @@
           "file": "rust/crates/adapter-server/src/protocol/interests/witness_step.rs",
           "function": "disturbed",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_beside_the_ids_is_left_out": {
+      "defect": "A page leaves out rows that an interest without a key reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": " && p.residual.is_empty()\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "only_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_is_not_read": {
+      "defect": "A page of a table with a place family reads the listed places alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "table.every.all.is_empty() && table.families.is_empty();",
+          "replace": "table.every.all.is_empty();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "only_places",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_table_with_places_goes": {
+      "defect": "The entry of a table goes although places in it are listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "find": "only_places(table) && table.places.is_empty();",
+          "replace": "only_places(table);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
+          "function": "unlisted",
+          "category": "assertion failed"
         }
       ]
     }
