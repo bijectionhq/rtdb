@@ -39,7 +39,7 @@ use rtdb_value::{
 use crate::{
     CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
     decimal_bytes,
-    decimal_row::{self, DecimalFault, Exact, Parts},
+    decimal_row::{self, DecimalFault, Exact, Parts, Toward},
     decimal_shape::DecimalShape,
     operator_type::Arithmetic,
     wide::Wide,
@@ -484,6 +484,17 @@ pub(crate) fn decimal_sign(value: &DecimalValue, absolute: bool) -> Result<Decim
     decimal_of(decimal_row::sign_changed(limbs(&value.unscaled)?, absolute, width).ok_or_else(overflow)?, shape)
 }
 
+/// The whole number beside a decimal, with its precision and at [`decimal_row::whole_scale`]. No decimal is refused.
+pub(crate) fn decimal_whole(value: &DecimalValue, to: Toward) -> Result<DecimalValue> {
+    let limbs = limbs(&value.unscaled)?;
+    let (quotient, rest) = divided(decimal_row::whole_parts(limbs, value.scale));
+    let whole = decimal_row::whole_of(limbs, value.scale, to, &quotient, &rest).ok_or_else(no_division)?;
+    let scale = decimal_row::whole_scale(value.scale);
+    decimal_of(whole, DecimalShape { precision: value.precision, scale, bit_width: value.bit_width })
+}
+
+fn no_division() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_DIVISION, "A decimal division gave no quotient") }
+
 pub(crate) fn store_coefficient(
     value: BigInt,
     precision: i32,
@@ -529,7 +540,7 @@ pub(crate) fn decimal_arithmetic(op: Arithmetic, left: &Value, right: &Value, gi
     decimal_of(result.map_err(|fault| match fault {
         DecimalFault::ByZero => Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero"),
         DecimalFault::Overflow => overflow(),
-        DecimalFault::NoDivision => Anomaly::from_code(crate::errors::DECIMAL_DIVISION, "A decimal division gave no quotient"),
+        DecimalFault::NoDivision => no_division(),
     })?, shape).map(Value::Decimal)
 }
 

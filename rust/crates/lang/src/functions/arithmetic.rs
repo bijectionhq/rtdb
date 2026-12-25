@@ -23,12 +23,14 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::common_type::Number;
 use crate::context::EvalContext;
 use crate::date_shift;
+use crate::decimal_row::{Toward, whole_scale};
 use crate::errors::overflow;
 use crate::integer_result::sign_changed;
 use crate::kernel::{Kernel, Operand, RowFn};
 use crate::operator_row::{self, Computed, Elsewhere, Fault, Outcome};
 use crate::operator_type::Arithmetic;
 use crate::types::{arithmetic_result, number_of, scalar_given};
+use crate::value_ops::decimal_whole;
 use crate::volatility::Volatility;
 
 fn div_zero() -> Anomaly {
@@ -442,12 +444,20 @@ fn unary_f64(args: &[Value], op: fn(f64) -> f64) -> Result<Value> {
     Ok(Value::F64(op(x)))
 }
 
+/// A decimal gives the whole number `to` which it goes, as a decimal, and any other number the DOUBLE of `op`.
+fn whole_number(args: &[Value], to: Toward, op: fn(f64) -> f64) -> Result<Value> {
+    match args {
+        [Value::Decimal(value)] => decimal_whole(value, to).map(Value::Decimal),
+        _ => unary_f64(args, op),
+    }
+}
+
 fn eval_ceil(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    unary_f64(args, f64::ceil)
+    whole_number(args, Toward::Above, f64::ceil)
 }
 
 fn eval_floor(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    unary_f64(args, f64::floor)
+    whole_number(args, Toward::Below, f64::floor)
 }
 
 fn round_scaled(value: f64, scale: i128) -> f64 {
@@ -481,10 +491,10 @@ fn round_places(value: f64, scale: i128) -> f64 {
     if value.is_finite() { round_scaled(value, scale) } else { value }
 }
 
-/// `ROUND` of SQL: a whole number takes a half to the even one, and a null scale gives null for every value.
+/// `ROUND` of SQL: a DOUBLE rounded to a whole number takes a half to the even one, and a null scale gives null for every value.
 fn eval_sql_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args {
-        [_] => unary_f64(args, f64::round_ties_even),
+        [_] => whole_number(args, Toward::Nearest, f64::round_ties_even),
         [value, scale] => {
             if is_null(value) || is_null(scale) {
                 return Ok(Value::Null);
@@ -499,13 +509,7 @@ fn eval_sql_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args {
-        [a] => {
-            if is_null(a) {
-                return Ok(Value::Null);
-            }
-            let x = number(a).ok_or_else(|| type_mismatch("ROUND requires numeric operand"))?;
-            Ok(Value::F64(x.round()))
-        }
+        [_] => whole_number(args, Toward::Nearest, f64::round),
         [a, scale] => {
             if is_null(a) {
                 return Ok(Value::Null);
@@ -718,6 +722,30 @@ fn unary_math_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef 
     }
 }
 
+/// The whole number beside a decimal, as a decimal of its precision.
+fn whole_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let ty = super::operand(args, 0)?;
+    let Some(ScalarType::Decimal { precision, scale, bit_width }) = scalar_operand(ty) else { return Ok(ty.clone()); };
+    let whole = LogicalType::Scalar(ScalarType::Decimal { precision, scale: whole_scale(scale), bit_width });
+    Ok(if ty.nullable() { whole.maybe() } else { whole })
+}
+
+/// FLOOR, CEIL or ROUND of a decimal. It stands before the overload that takes every number and gives a DOUBLE.
+fn whole_overload(kernel: RowFn) -> ComputeOverload {
+    ComputeOverload {
+        params: Params::fixed([TypePattern::Decimal]),
+        result: ResultRule::Derived(whole_type),
+        kernel: Kernel::Elementwise(kernel),
+        volatility: Volatility::Immutable,
+    }
+}
+
+fn whole_def(id: ScalarId, names: Nameable, column: Kernel, row: RowFn) -> FunctionDef {
+    let mut def = unary_math_def(id, names, column);
+    if let Body::Compute(overloads) = &mut def.body { overloads.insert(0, whole_overload(row)); }
+    def
+}
+
 /// A number of any leg gives a DOUBLE, and each other leg NULL.
 fn meta_double_type(args: &[LogicalType]) -> Result<LogicalType> {
     let legs: Vec<_> = super::operand(args, 0)?.legs().into_iter().map(|leg| match leg {
@@ -765,12 +793,13 @@ fn arithmetic_def(id: ScalarId, overloads: Vec<ComputeOverload>) -> FunctionDef 
     FunctionDef { id, names: Nameable::SyntaxOnly, body: Body::Compute(overloads) }
 }
 
-fn round_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef {
+fn round_def(id: ScalarId, names: Nameable, kernel: Kernel, row: RowFn) -> FunctionDef {
     let overload = |params| ComputeOverload { params, result: f64_rule(), kernel, volatility: Volatility::Immutable };
     FunctionDef {
         id,
         names,
         body: Body::Compute(vec![
+            whole_overload(row),
             overload(Params::fixed([TypePattern::Numeric])),
             overload(Params::fixed([TypePattern::Numeric, TypePattern::Int])),
         ]),
@@ -825,10 +854,10 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        unary_math_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), Kernel::column(ceil_column, eval_ceil)),
-        unary_math_def(ScalarId::Floor, Nameable::named("floor"), Kernel::column(floor_column, eval_floor)),
-        round_def(ScalarId::Round, Nameable::named("round"), Kernel::column(round_column, eval_round)),
-        round_def(ScalarId::SqlRound, Nameable::SyntaxOnly, Kernel::column(sql_round_column, eval_sql_round)),
+        whole_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), Kernel::column(ceil_column, eval_ceil), eval_ceil),
+        whole_def(ScalarId::Floor, Nameable::named("floor"), Kernel::column(floor_column, eval_floor), eval_floor),
+        round_def(ScalarId::Round, Nameable::named("round"), Kernel::column(round_column, eval_round), eval_round),
+        round_def(ScalarId::SqlRound, Nameable::SyntaxOnly, Kernel::column(sql_round_column, eval_sql_round), eval_sql_round),
         FunctionDef {
             id: ScalarId::Power,
             names: Nameable::with_aliases("power", &["pow"]),

@@ -122,7 +122,20 @@ async fn decimal_casts_retain_signed32_scale_and_round_result_metadata() {
     ] {
         assert_eq!(query(sql).await.unwrap(), (LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: 128 }), decimal(coefficient, precision, scale, 128)), "{sql}");
     }
-    assert_eq!(query("SELECT FLOOR('1.25'::DECIMAL(32,2))").await.unwrap(), (LogicalType::Scalar(ScalarType::F64), Value::F64(1.0)));
+    for (sql, coefficient, precision, scale) in [
+        ("SELECT FLOOR('1.25'::DECIMAL(32,2))", 1, 32, 0),
+        ("SELECT FLOOR('-1.25'::DECIMAL(3,2))", -2, 3, 0),
+        ("SELECT CEIL('1.25'::DECIMAL(3,2))", 2, 3, 0),
+        ("SELECT CEIL('-1.25'::DECIMAL(3,2))", -1, 3, 0),
+        ("SELECT CEILING('0.9'::DECIMAL(1,1))", 1, 1, 0),
+        ("SELECT ROUND('-2.5'::DECIMAL(2,1))", -3, 2, 0),
+        ("SELECT FLOOR('90071992547409.93'::DECIMAL(20,2))", 90071992547409, 20, 0),
+        ("SELECT CEIL('9007199254740993'::DECIMAL(20,0))", 9007199254740993, 20, 0),
+        ("SELECT FLOOR('-1E-1000'::DECIMAL(32,1000))", -1, 32, 0),
+    ] {
+        assert_eq!(query(sql).await.unwrap(), (LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: 128 }), decimal(coefficient, precision, scale, 128)), "{sql}");
+    }
+    assert_eq!(query("SELECT FLOOR(v) FROM (VALUES ('1.25'::DECIMAL(3,2)), (NULL)) t(v) WHERE v IS NULL").await.unwrap().1, Value::Null);
     assert!(query("SELECT '1'::DECIMAL(32,2147483647)").await.is_err());
     assert!(query("SELECT '0'::DECIMAL(32,2147483648)").await.is_err());
     let context = context();

@@ -628,6 +628,12 @@ Compute again: a column of an integer type that a statement filled from a `DECIM
 `CAST('1.245' AS DECIMAL(5, 2))` is `1.25`, and was `1.24`. `CAST('-1.245' AS DECIMAL(5, 2))` is `-1.25`, and was `-1.24`.
 A half that rounds up can need one more digit: `CAST('8.5' AS DECIMAL(1, 0))` is `9`, and was `8`.
 Compute again: a `DECIMAL` column that a statement filled from a value with more decimal places.
+* `FLOOR`, `CEIL` and `CEILING` of a `DECIMAL(p, s)` give the exact whole number as a `DECIMAL(p, 0)`, in SQL and in XTQL, and used to give a `DOUBLE`.
+`FLOOR('90071992547409931.5'::DECIMAL(20, 1))` is `90071992547409931`, and was the double `90071992547409936`.
+The described type changes for a client that reads it. Write `FLOOR(v)::DOUBLE` for the earlier type. `FLOOR` and `CEIL` of an integer still give a `DOUBLE`.
+* `ROUND` of a value that is sometimes a `DECIMAL` and sometimes an integer is exact, as `ROUND` of a `DECIMAL` is, and used to give a `DOUBLE`.
+As for a `DECIMAL`, the number of places must then be a literal.
+Compute again: a column that a statement filled from `FLOOR`, `CEIL` or such a `ROUND` over a `DECIMAL` of more than 15 digits.
 * A `DOUBLE`, a `DECIMAL` or a text outside the range of `REAL` is refused where it is cast to `REAL`.
 `CAST('1e39' AS REAL)` was infinity, and `CAST('1e-50' AS REAL)` was zero.
 The same holds for a `REAL` parameter that a client sends as text, and for a list of doubles that it binds as `REAL[]`.

@@ -554,6 +554,143 @@ pub fn remainder_of(left: Exact, right: Exact, shape: DecimalShape, quotient: &W
     match settled(&left_over, shape) { Some(limbs) => Ok(limbs), None => Err(DecimalFault::Overflow) }
 }
 
+/// Which whole number beside a decimal is meant.
+#[derive(Clone, Copy)]
+pub enum Toward {
+    /// The greatest one that is not above it.
+    Below,
+    /// The least one that is not below it.
+    Above,
+    /// The nearest one, a half away from zero.
+    Nearest,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `out` is the whole number beside `number / unit`.
+pub open spec fn whole(number: int, unit: int, to: Toward, out: int) -> bool {
+    match to {
+        Toward::Below => times(out, unit) <= number < times(out + 1, unit),
+        Toward::Above => times(out - 1, unit) < number <= times(out, unit),
+        Toward::Nearest => nearest(number, unit, out),
+    }
+}
+
+proof fn a_whole_number(negative: bool, number: int, unit: int, quotient: int, rest: int, to: Toward, out: int)
+    requires
+        is_division(number, unit, quotient, rest), quotient >= 0, unit >= 2,
+        out == quotient + if match to {
+            Toward::Below => negative && rest > 0,
+            Toward::Above => !negative && rest > 0,
+            Toward::Nearest => 2 * rest >= unit,
+        } { 1int } else { 0 },
+    ensures whole(signed(negative, number), unit, to, signed(negative, out)), 0 <= out <= number,
+{
+    let near = signed(negative, out);
+    a_nearest_quotient(negative, false, number, unit, quotient, rest, if 2 * rest >= unit { quotient + 1 } else { quotient });
+    a_sign_goes_out(negative, out, unit);
+    assert((quotient + 1) * unit == quotient * unit + unit) by (nonlinear_arith);
+    assert((near + 1) * unit == near * unit + unit) by (nonlinear_arith);
+    assert((near - 1) * unit == near * unit - unit) by (nonlinear_arith);
+    assert(quotient * unit >= 2 * quotient) by (nonlinear_arith) requires quotient >= 0, unit >= 2;
+}
+
+/// 78 digits are more than 256 bits hold, and half of 256 bits is where the sign begins.
+proof fn a_short_number_is_held(limbs: Seq<u64>)
+    requires limbs.len() == 4,
+    ensures -half(256) <= spelled(limbs) < half(256), half(256) < up(78),
+{
+    a_long_power();
+    low_is_below_its_place(limbs, 4);
+    assert(place(4) == place(3) * base());
+    assert(2 * (0x8000_0000_0000_0000 * place(3)) == place(3) * base()) by (nonlinear_arith);
+}
+
+}
+
+/// The scale of the whole number beside a decimal. A decimal without a fraction stays as it is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <= 0, out <= scale, out == 0 || out == scale))]
+pub fn whole_scale(scale: i32) -> i32 { if scale > 0 { 0 } else { scale } }
+
+/// The numbers to divide for the whole number beside a decimal of this scale.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Parts::Both { dividend, divisor } => value(dividend) == size(spelled(limbs@)) && value(divisor) == up(scale as int),
+    Parts::LongDividend => false,
+    Parts::LongDivisor => up(scale as int) >= room(),
+}))]
+pub fn whole_parts(limbs: [u64; 4], scale: i32) -> Parts {
+    let number = read(limbs);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        halves_are_short(256);
+        assert(value(number.size) * 1 == value(number.size));
+        assert(1 * up(scale as int) == up(scale as int));
+    }
+    parts(&number.size, 0, &of(1), scale as i64)
+}
+
+/// The whole number beside a decimal of this scale, from the quotient and the rest of [`whole_parts`], or none where they
+/// are not those of the division. It is no longer than the decimal and has its sign, so each type that holds the decimal
+/// holds it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(near) ==> whole(spelled(limbs@), up(scale as int), to, spelled(near@))
+        && size(spelled(near@)) <= size(spelled(limbs@))
+        && (spelled(near@) == 0 || (spelled(near@) < 0) == (spelled(limbs@) < 0)),
+    out is None ==> !is_division(size(spelled(limbs@)), up(scale as int), value(*quotient), value(*rest)),
+))]
+pub fn whole_of(limbs: [u64; 4], scale: i32, to: Toward, quotient: &Wide, rest: &Wide) -> Option<[u64; 4]> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        a_short_number_is_held(limbs@);
+        assert(times(spelled(limbs@), 1) == spelled(limbs@));
+        assert(times(spelled(limbs@) + 1, 1) == spelled(limbs@) + 1);
+        assert(times(spelled(limbs@) - 1, 1) == spelled(limbs@) - 1);
+        assert(spelled(limbs@) * 1 - spelled(limbs@) == 0);
+    }
+    if scale <= 0 { return Some(limbs); }
+    let number = read(limbs);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        halves_are_short(256);
+        low_is_below_its_place(quotient@, 10);
+        low_is_below_its_place(rest@, 10);
+        tens_rise(1, scale as nat);
+        assert(tens(1) == 10 * tens(0));
+        assert(0 * up(scale as int) == 0);
+    }
+    let (quotient, rest, far) = match whole_parts(limbs, scale) {
+        Parts::LongDividend => return None,
+        // The decimal is less than half of one.
+        Parts::LongDivisor => (of(0), number.size, false),
+        Parts::Both { dividend, divisor } => {
+            if !divides(&dividend, &divisor, quotient, rest) { return None; }
+            #[cfg(verus_keep_ghost)]
+            proof! { low_is_below_its_place(divisor@, 10); }
+            let far = match sum(rest, rest) { Some(twice) => at_least(&twice, &divisor), None => true };
+            (*quotient, *rest, far)
+        }
+    };
+    let left_over = at_least(&rest, &of(1));
+    let further = match to {
+        Toward::Below => number.negative && left_over,
+        Toward::Above => !number.negative && left_over,
+        Toward::Nearest => far,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let near = value(quotient) + if further { 1int } else { 0 };
+        a_whole_number(number.negative, value(number.size), up(scale as int), value(quotient), value(rest), to, near);
+        assert(value(quotient) * 1 == value(quotient));
+    }
+    let near = if further {
+        match times_plus(&quotient, 1, 1) { Some(near) => near, None => return None }
+    } else {
+        quotient
+    };
+    settled(&Signed { negative: number.negative, size: near }, DecimalShape { precision: 78, scale: 0, bit_width: 256 })
+}
+
 /// `-number`, or its size, or none where the type does not hold it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(result) ==> holds(shape, spelled(result@))
@@ -616,4 +753,12 @@ fn a_quotient_counts_only_as_the_quotient() {
     assert_eq!(total_of(one, two, false, shape(300)), Err(DecimalFault::Overflow));
     assert_eq!(product_of(seven, seven, shape(0)), Ok(number(49, 0).limbs));
     assert_eq!(sign_changed(number(i64::MIN, 0).limbs, false, DecimalShape { precision: 19, scale: 0, bit_width: 64 }), None);
+    // -7.5 has the quotient 7 and the rest 5.
+    for (to, whole) in [(Toward::Below, -8), (Toward::Above, -7), (Toward::Nearest, -8)] {
+        assert_eq!(whole_of(number(-75, 1).limbs, 1, to, &of(7), &of(5)), Some(number(whole, 0).limbs));
+        assert_eq!(whole_of(number(-75, 1).limbs, 1, to, &of(6), &of(15)), None);
+        assert_eq!(whole_of(number(-75, 1).limbs, -1, to, &of(0), &of(0)), Some(number(-75, 0).limbs));
+    }
+    assert_eq!(whole_of(number(1, 0).limbs, i32::MAX, Toward::Above, &of(0), &of(0)), Some(number(1, 0).limbs));
+    assert_eq!(whole_of(number(-1, 0).limbs, i32::MAX, Toward::Nearest, &of(0), &of(0)), Some([0; 4]));
 }

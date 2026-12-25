@@ -225,28 +225,46 @@ impl Expr {
     }
 
     /// A fixed-scale decimal ROUND is the exact decimal rescaling operation.
+    /// The decimal that a ROUND of exact numbers gives. None where the catalogue names the type: for one decimal without a
+    /// scale, and where the source can hold a DOUBLE.
     fn decimal_round_target(args: &[Self], source: &LogicalType) -> Result<Option<rtdb_lang::CastTarget>> {
+        let mut shapes = Vec::new();
+        let mut decimals = 0;
+        for leg in source.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
+            shapes.push(match leg {
+                LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) => {
+                    decimals += 1;
+                    (precision, scale, bit_width)
+                }
+                LogicalType::Scalar(ScalarType::I8 | ScalarType::U8) => (3, 0, 128),
+                LogicalType::Scalar(ScalarType::I16 | ScalarType::U16) => (5, 0, 128),
+                LogicalType::Scalar(ScalarType::I32 | ScalarType::U32) => (10, 0, 128),
+                LogicalType::Scalar(ScalarType::I64) => (19, 0, 128),
+                LogicalType::Scalar(ScalarType::U64) => (20, 0, 128),
+                _ => return Ok(None),
+            });
+        }
+        if shapes.is_empty() || args.len() == 1 && decimals == shapes.len() { return Ok(None); }
         let scale = match args {
             [_] => Some(0),
             [_, Self::Literal(scale)] => rtdb_value::numeric::integer(scale),
             _ => None,
-        };
-        let mut legs = source.legs().into_iter().filter(|leg| *leg != LogicalType::Null);
-        let (precision, bit_width) = match (legs.next(), legs.next()) {
-            (Some(LogicalType::Scalar(ScalarType::Decimal { precision, bit_width, .. })), None) =>
-                (precision, bit_width),
-            (Some(LogicalType::Scalar(ScalarType::I8 | ScalarType::U8)), None) => (3, 128),
-            (Some(LogicalType::Scalar(ScalarType::I16 | ScalarType::U16)), None) => (5, 128),
-            (Some(LogicalType::Scalar(ScalarType::I32 | ScalarType::U32)), None) => (10, 128),
-            (Some(LogicalType::Scalar(ScalarType::I64)), None) => (19, 128),
-            (Some(LogicalType::Scalar(ScalarType::U64)), None) => (20, 128),
-            _ => return Ok(None),
         };
         let scale = scale.ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR,
             "ROUND of an exact number requires an integer literal scale"))?;
         let scale = i32::try_from(scale).map_err(|_| {
             Anomaly::from_code(OVERFLOW_ERROR, "ROUND scale exceeds signed 32 bits")
         })?;
+        let (precision, bit_width) = match shapes.as_slice() {
+            [(precision, _, bit_width)] => (*precision, *bit_width),
+            // Room for the digits of each type before the point, and for the places of the result.
+            _ => {
+                let digits = shapes.iter()
+                    .map(|(precision, from, _)| i64::from(*precision) + (i64::from(scale) - i64::from(*from)).max(0))
+                    .max().unwrap_or(0).min(76);
+                (digits as i32, if digits <= 38 { 128 } else { 256 })
+            }
+        };
         Ok(Some(rtdb_lang::CastTarget::Decimal {
             precision, scale, bit_width, rounding: rtdb_lang::DecimalRounding::HalfUp,
         }))

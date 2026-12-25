@@ -1,5 +1,5 @@
 {
-  "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). The bytes of a decimal and its limbs write one number, read and written (limbs_of, bytes_of), and a number that the width does not hold is not written.",
+  "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). The bytes of a decimal and its limbs write one number, read and written (limbs_of, bytes_of), and a number that the width does not hold is not written. FLOOR, CEIL and ROUND of a decimal give the whole number beside it, at most as long, so no decimal is refused (whole_of).",
   "caller_sources": [
     "rust/crates/lang/src/value_ops.rs"
   ],
@@ -31,6 +31,9 @@
     "proof::decimal_row::sign_changed": "rust/crates/lang/src/decimal_row.rs",
     "proof::decimal_row::at_more_places": "rust/crates/lang/src/decimal_row.rs",
     "proof::decimal_row::fits": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::whole_scale": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::whole_parts": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::whole_of": "rust/crates/lang/src/decimal_row.rs",
     "proof::decimal_bytes::byte": "rust/crates/lang/src/decimal_bytes.rs",
     "proof::decimal_bytes::limb": "rust/crates/lang/src/decimal_bytes.rs",
     "proof::decimal_bytes::limbs_of": "rust/crates/lang/src/decimal_bytes.rs",
@@ -613,6 +616,74 @@
         {
           "file": "rust/crates/lang/src/decimal_bytes.rs",
           "function": "bytes_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_in_hundreds_loses_its_scale": {
+      "defect": "A decimal that counts in hundreds is given the scale zero, though its coefficient stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "{ if scale > 0 { 0 } else { scale } }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "whole_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_unit_has_a_place_less": {
+      "defect": "The unit is taken one place too small.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "parts(&number.size, 0, &of(1), scale as i64)",
+          "replace": "parts(&number.size, 0, &of(1), scale as i64 - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "whole_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_goes_toward_zero": {
+      "defect": "FLOOR of a negative decimal cuts its fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "Toward::Below => number.negative && left_over,",
+          "replace": "Toward::Below => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "whole_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ceiling_of_a_whole_number_goes_up": {
+      "defect": "CEIL of a whole number gives the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "Toward::Above => !number.negative && left_over,",
+          "replace": "Toward::Above => !number.negative,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "whole_of",
           "category": "postcondition not satisfied"
         }
       ]
