@@ -44,7 +44,8 @@ fn in_range(bits: u64) -> u64 {
 }
 
 /// The cosine distance of two vectors whose cosine was computed as `similarity`.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub fn distance(similarity: f64) -> f64 { f64::from_bits(in_range((1.0 - similarity).to_bits())) }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
