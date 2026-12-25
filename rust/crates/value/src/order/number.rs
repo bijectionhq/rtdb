@@ -238,7 +238,7 @@ proof fn doubles_go_by_height(left: u64, right: u64)
     }
 }
 
-proof fn a_height_has_a_positive_divisor(key: OrderKey<'_>)
+pub proof fn a_height_has_a_positive_divisor(key: OrderKey<'_>)
     ensures key_height(key).2 > 0,
 {
     scale_positive(1074);

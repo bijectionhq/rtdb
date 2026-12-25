@@ -68,14 +68,14 @@ impl KeyHash {
 
     /// The hash of a key without members. It reads the key's [`Word`] and nothing else, and equal keys have one word
     /// (verified `order::key_word::equal_heads_have_one_word`), because the one zone of this hash places every date and time
-    /// of a table (`OrderKey::from_day`, `OrderKey::from_timestamp`). A number and a URI can be written in more ways than one: a
-    /// number is read by its [`NumberWord`], with one zero and one NaN, and a URI by its normal form.
+    /// of a table (`OrderKey::from_day`, `OrderKey::from_timestamp`) and [`nearest`] reads only the value of a number. A URI
+    /// can be written in more ways than one and is read by its normal form.
     fn key(self, key: &OrderKey<'_>) -> u32 {
-        match key.word() {
+        match key.word(nearest) {
             Word::Absent => 0,
             Word::Truth(true) => 17,
             Word::Truth(false) => 19,
-            Word::Number => number(number_word(key)),
+            Word::Number(bits) => number(NumberWord::double(bits)),
             Word::Bytes(bytes) => rtdb_columnar::xxhash32(bytes, 0),
             Word::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
             Word::Time(TimePlace::At { seconds, nanos }) => fold_member(integer(seconds as i64), nanos),
@@ -187,20 +187,16 @@ impl Node for Keyed<'_> {
 
 fn integer(value: i64) -> u32 { number(NumberWord::integer(value)) }
 
-/// What the hash reads of a number. One that is neither a 64-bit integer nor a double is read as the double nearest to it.
-fn number_word(key: &OrderKey<'_>) -> NumberWord {
+/// The bits of the double nearest to a number. Trusted (`order::key_word::rounds`): the rounding reads only the value, and
+/// the double nearest to a double is that double.
+fn nearest(key: &OrderKey<'_>) -> u64 {
     match key {
-        OrderKey::Int(value) => match i64::try_from(*value) {
-            Ok(value) => NumberWord::integer(value),
-            Err(_) => NumberWord::double((*value as f64).to_bits()),
-        },
-        OrderKey::Float(value) => NumberWord::double(value.get().to_bits()),
-        OrderKey::Decimal { unscaled, scale } => NumberWord::double(match unscaled {
-            DecimalCoeff::I128(value) => decimal_bytes_to_f64(&value.to_be_bytes(), *scale),
-            DecimalCoeff::Bytes(bytes) => decimal_bytes_to_f64(bytes, *scale),
-        }.to_bits()),
-        _ => NumberWord::integer(0),
-    }
+        OrderKey::Int(value) => *value as f64,
+        OrderKey::Float(value) => value.get(),
+        OrderKey::Decimal { unscaled: DecimalCoeff::I128(value), scale } => decimal_bytes_to_f64(&value.to_be_bytes(), *scale),
+        OrderKey::Decimal { unscaled: DecimalCoeff::Bytes(bytes), scale } => decimal_bytes_to_f64(bytes, *scale),
+        _ => 0.0,
+    }.to_bits()
 }
 
 /// The hash of a number. The integer and the double that `=` puts together round to one double.

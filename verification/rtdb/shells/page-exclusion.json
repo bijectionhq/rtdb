@@ -78,13 +78,14 @@
         "rust/crates/query-operators/src/keys/equality.rs"
       ],
       "require": {
-        "both zeros and every spelling of a URI share a join hash": "Word::Number => number\\(number_word\\(key\\)\\),[\\s\\S]*?Word::Uri\\(text\\) => UriParts::parse\\(text\\)\\.map_or\\(0, \\|uri\\| fnv\\(uri\\.form\\(\\)\\)\\),[\\s\\S]*?OrderKey::Float\\(value\\) => NumberWord::double\\(value\\.get\\(\\)\\.to_bits\\(\\)\\),",
+        "both zeros and every spelling of a URI share a join hash": "Word::Number\\(bits\\) => number\\(NumberWord::double\\(bits\\)\\),[\\s\\S]*?Word::Uri\\(text\\) => UriParts::parse\\(text\\)\\.map_or\\(0, \\|uri\\| fnv\\(uri\\.form\\(\\)\\)\\),",
         "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.placed\\(\\|zone\\|\\ OrderKey::from_value\\(value,\\ zone\\)\\),",
         "a date-time hashes the normal form that decides its equality": "self\\.zone\\.and_then\\(\\|zone\\| place\\(zone\\)\\.ok\\(\\)\\)\\.map_or\\(TEMPORAL_HASH, \\|key\\| self\\.key\\(&key\\)\\)",
         "a group hashes a date-time as a join does": "pub\\ fn\\ group\\(timezone:\\ \\&str\\)\\ \\->\\ Self\\ \\{\\ Self\\ \\{\\ purpose:\\ KeyPurpose::Group,\\ \\.\\.Self::join\\(timezone\\)\\ \\}\\ \\}",
         "a set, map or struct hashes its members in any order": "\\|sum, member\\| add_member\\(sum, combine_equality_hash\\(0, member\\)\\)\\)[\\s\\S]*?Value::Set\\(_\\) \\| Value::Map \\{ \\.\\. \\} \\| Value::Struct\\(_\\) => Gather::Sum,",
-        "every NaN shares a key hash": "Value::Decimal\\(value\\) => number\\(NumberWord::double\\(rtdb_columnar::decimal_double\\(value\\)\\?\\.to_bits\\(\\)\\)\\),[\\s\\S]*?OrderKey::Float\\(value\\) => NumberWord::double\\(value\\.get\\(\\)\\.to_bits\\(\\)\\),[\\s\\S]*?let nearest = match word\\.read\\(\\) \\{\\s*Numeral::Integer\\(value\\) => value as f64,\\s*Numeral::Double\\(bits\\) => f64::from_bits\\(bits\\),\\s*\\};",
-        "a cell and a value hash by the word of the key that equality reads": "pub fn scalar\\(self, key: ScalarKey<'_>\\) -> u32 \\{ self\\.key\\(&key\\.order_key\\(\\)\\) \\}[\\s\\S]*?match key\\.word\\(\\) \\{[\\s\\S]*?value => self\\.key\\(&OrderKey::from_value\\(value, ZoneId::utc\\(\\)\\)\\?\\),"
+        "every NaN shares a key hash": "Value::Decimal\\(value\\) => number\\(NumberWord::double\\(rtdb_columnar::decimal_double\\(value\\)\\?\\.to_bits\\(\\)\\)\\),[\\s\\S]*?let nearest = match word\\.read\\(\\) \\{\\s*Numeral::Integer\\(value\\) => value as f64,\\s*Numeral::Double\\(bits\\) => f64::from_bits\\(bits\\),\\s*\\};",
+        "a cell and a value hash by the word of the key that equality reads": "pub fn scalar\\(self, key: ScalarKey<'_>\\) -> u32 \\{ self\\.key\\(&key\\.order_key\\(\\)\\) \\}[\\s\\S]*?match key\\.word\\(nearest\\) \\{[\\s\\S]*?value => self\\.key\\(&OrderKey::from_value\\(value, ZoneId::utc\\(\\)\\)\\?\\),",
+        "a key hash reads the double nearest to a number, a double as itself": "OrderKey::Int\\(value\\) => \\*value as f64,\\s*OrderKey::Float\\(value\\) => value\\.get\\(\\),\\s*OrderKey::Decimal \\{ unscaled: DecimalCoeff::I128\\(value\\), scale \\} => decimal_bytes_to_f64\\(&value\\.to_be_bytes\\(\\), \\*scale\\),\\s*OrderKey::Decimal \\{ unscaled: DecimalCoeff::Bytes\\(bytes\\), scale \\} => decimal_bytes_to_f64\\(bytes, \\*scale\\),"
       }
     },
     {
@@ -100,7 +101,8 @@
         "a float list compares elements as SQL equality does": "absent_equality\\(nulls, absent\\(left\\), absent\\(right\\)\\) \\{\\s*Some\\(decided\\) => decided,\\s*None => left\\.equal\\(\\*right\\),\\s*\\}",
         "DISTINCT, set operations and groups key by the group hash": "Self::with_hash\\(context,\\ KeyHash::group\\(context\\.timezone\\(\\)\\),\\ true\\)(?s:.*?)Self::with_hash\\(context,\\ KeyHash::group\\(context\\.timezone\\(\\)\\),\\ false\\)",
         "an index compares by the equality its hash follows": "self\\.equal_at\\(\\&right,\\ index,\\ hashing\\.equality\\(\\),\\ context,\\ None\\)\\?\\ !=\\ Some\\(true\\)",
-        "a group keeps a zoned timestamp apart from a local one": "if\\ nulls\\ ==\\ NullEquality::Grouped\\ \\&\\&\\ left\\.zoned\\ !=\\ right\\.zoned\\ =>\\ Some\\(Some\\(false\\)\\),"
+        "a group keeps a zoned timestamp apart from a local one": "if\\ nulls\\ ==\\ NullEquality::Grouped\\ \\&\\&\\ left\\.zoned\\ !=\\ right\\.zoned\\ =>\\ Some\\(Some\\(false\\)\\),",
+        "a table hashes the keys that it keeps and those that it is asked for by its one key hash": "hashes\\.push\\(Key::bind\\(&batch, row, shape, context, self\\.hashing, true\\)\\?\\.0\\);[\\s\\S]*?let \\(hash, key\\) = Key::bind\\(batch, row, shape, context, self\\.hashing, true\\)\\?;[\\s\\S]*?self\\.matches_key\\(key\\.hash\\(self\\.hashing\\)\\?, &key, false, context\\)[\\s\\S]*?let hash = key\\.hash\\(self\\.hashing\\)\\?;[\\s\\S]*?typed\\.hash_into\\(&mut hashes, context, self\\.hashing\\)\\?;[\\s\\S]*?Key::bind\\(columns, row, shape, context, self\\.hashing, true\\)\\?;"
       }
     },
     {
@@ -108,7 +110,8 @@
         "rust/crates/query-operators/src/batch_join.rs"
       ],
       "require": {
-        "every join keys its table by the join hash": "let\\ hash\\ =\\ KeyHash::join\\(work\\.timezone\\(\\)\\);"
+        "every join keys its table by the join hash": "let\\ hash\\ =\\ KeyHash::join\\(work\\.timezone\\(\\)\\);",
+        "both sides of a join hash by its one key hash": "build\\.shuffle_keys\\(1, context, &self\\.build_keys, self\\.shape\\[0\\], self\\.hash, bytes_written\\)[\\s\\S]*?probe\\.shuffle_keys\\(build\\.count\\(\\), context, &self\\.probe_keys, self\\.shape\\[1\\], self\\.hash, bytes_written\\)"
       }
     },
     {

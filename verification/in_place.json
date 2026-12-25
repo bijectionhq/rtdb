@@ -2234,7 +2234,7 @@
           "function": "rtdb_value::order::key::OrderKey::word",
           "file": "rust/crates/value/src/order/key_word.rs",
           "find": "            Self::Null => Word::Absent,",
-          "replace": "            Self::Null => Word::Number,"
+          "replace": "            Self::Null => Word::Number(0),"
         },
         "two_intervals_are_read_by_their_days": {
           "function": "rtdb_value::order::key::OrderKey::word",
@@ -2359,8 +2359,8 @@
         "equal_uris_are_written_alike": {
           "function": "rtdb_value::order::key_word::equal_heads_have_one_word",
           "file": "rust/crates/value/src/order/key_word.rs",
-          "find": "read_of(a) == read_of(b) || (a is Uri && b is Uri),",
-          "replace": "read_of(a) == read_of(b),"
+          "find": "read_of(round, a) == read_of(round, b) || (a is Uri && b is Uri),",
+          "replace": "read_of(round, a) == read_of(round, b),"
         },
         "a_skipped_reading_is_called_shown": {
           "function": "rtdb_value::zone::offsets::located",
@@ -2595,6 +2595,18 @@
           "file": "rust/crates/value/src/order/number.rs",
           "find": "        reads_heights(rest),\n",
           "replace": ""
+        },
+        "a_number_is_read_with_two_zeros": {
+          "function": "rtdb_value::order::key::OrderKey::word",
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "Word::Number(numeric(nearest(self))),",
+          "replace": "Word::Number(nearest(self)),"
+        },
+        "every_number_is_read_alike": {
+          "function": "rtdb_value::order::key::OrderKey::word",
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "Word::Number(numeric(nearest(self))),",
+          "replace": "Word::Number(numeric(0)),"
         }
       }
     },
