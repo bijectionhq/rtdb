@@ -234,7 +234,7 @@
         "rust/crates/fold-core/src/temporal/mod.rs"
       ],
       "require": {
-        "at tied event times the transaction version precedes the duplicate ordinal check": "(?s)let \\(previous, \\(previous_bucket, previous_ordinal\\)\\) = entity\\.last;.*?let \\(time, \\(bucket, ordinal\\)\\) = header\\.precedence\\(\\);\\s*order_step::follows\\(\\(time\\.0, bucket, ordinal\\), \\(previous\\.0, previous_bucket, previous_ordinal\\)\\).*?let last = header\\.precedence\\(\\);.*?entity\\.last = last;"
+        "at tied event times the transaction version precedes the duplicate ordinal check": "(?s)let\\s+\\(time,\\s+\\(bucket,\\s+ordinal\\)\\)\\s+=\\s+header\\.precedence\\(\\);.*?let\\s+held\\s+=\\s+self\\.entity\\.map\\(\\|\\(iid,\\s+row\\)\\|\\s+\\(header\\.iid\\.cmp\\(\\&iid\\),\\s+row\\)\\);\\s+let\\s+met\\s+=\\s+row_step::meet\\(held,\\s+\\(time\\.0,\\s+bucket,\\s+ordinal\\),"
       }
     },
     {

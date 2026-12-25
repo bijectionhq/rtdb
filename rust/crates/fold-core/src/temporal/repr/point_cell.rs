@@ -11,7 +11,7 @@ pub struct PointCell {
     bounds: TemporalBounds,
     clamp_valid_time: bool,
     iid: Option<Iid>,
-    admitted: Option<CalculatorState<()>>,
+    admitted: Option<CalculatorState>,
     cell: Cell,
 }
 

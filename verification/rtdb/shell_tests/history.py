@@ -2069,10 +2069,9 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(name, law, original, (mutant,))
         for law, original, mutant in (
             ("at tied event times the transaction version precedes the duplicate ordinal check",
-             "(time.0, bucket, ordinal), (previous.0, previous_bucket, previous_ordinal)",
-             "(time.0, 0, ordinal), (previous.0, 0, previous_ordinal)"),
+             "row_step::meet(held, (time.0, bucket, ordinal),", "row_step::meet(held, (time.0, 0, ordinal),"),
             ("at tied event times the transaction version precedes the duplicate ordinal check",
-             "entity.last = last;", "entity.last = (last.0, (0, last.1.1));"),
+             "(header.iid.cmp(&iid), row)", "(header.iid.cmp(&iid), Row { last: (row.last.0, 0, row.last.2), ..row })"),
             ("positioned buckets start strictly above unpositioned commits",
              "event_order::precedence(self.system_from, position, self.commit_position)",
              "event_order::precedence(self.system_from, position, 0)"),

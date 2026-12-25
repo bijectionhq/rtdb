@@ -6,8 +6,10 @@ use {
 };
 use serde::{Deserialize, Serialize};
 
-use basis::{Admission, Basis};
+use basis::Basis;
 use repr::Coverage;
+use row_ceiling::RowCeiling;
+use row_step::{Reads, Row};
 
 pub mod basis;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -22,6 +24,10 @@ mod label_project;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order_step;
 pub mod repr;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_ceiling;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_step;
 pub mod table_class;
 pub mod time_map;
 
@@ -122,117 +128,44 @@ impl<'a> PolygonView<'a> {
 const INITIAL_VALID_TIMES: &[Timestamp] = &[Timestamp::MIN, Timestamp::MAX];
 const INITIAL_SYSTEM_TIME_CEILINGS: &[Timestamp] = &[Timestamp::MAX];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ceiling {
-    valid_times: Vec<Timestamp>,
-    system_time_ceilings: Vec<Timestamp>,
-}
-
-impl Default for Ceiling {
-    fn default() -> Self {
-        Self { valid_times: INITIAL_VALID_TIMES.to_vec(), system_time_ceilings: INITIAL_SYSTEM_TIME_CEILINGS.to_vec() }
-    }
-}
-
-impl Ceiling {
-    pub fn reset(&mut self) { *self = Self::default(); }
-    pub fn valid_times(&self) -> &[Timestamp] { &self.valid_times }
-    pub fn system_time_ceilings(&self) -> &[Timestamp] { &self.system_time_ceilings }
-
-    pub fn polygon(&self, interval: Interval) -> Polygon {
-        PolygonView::new(&self.valid_times, &self.system_time_ceilings, interval).to_polygon()
-    }
-
-    pub fn apply_event(&mut self, system_from: Timestamp, interval: Interval) {
-        ceiling_step::overwrite_normalized(
-            &mut self.valid_times,
-            &mut self.system_time_ceilings,
-            interval.lower(),
-            interval.upper(),
-            system_from,
-        );
-    }
-}
-
-#[derive(Clone, Debug)]
-struct EntityState<C> {
-    iid: Iid,
-    last: (Timestamp, (u128, u64)),
-    erased: bool,
-    ceiling: Option<C>,
-}
-
+/// What an event does to the row that the walk stands in, and what is known of the row after it.
 struct EventStep {
     same_entity: bool,
     applies: bool,
+    row: Row,
 }
 
 #[derive(Clone, Debug)]
-struct CalculatorState<C> {
+struct CalculatorState {
     bounds: Option<TemporalBounds>,
-    entity: Option<EntityState<C>>,
+    entity: Option<(Iid, Row)>,
     basis: Option<Basis>,
 }
 
-impl<C> CalculatorState<C> {
-    fn new(bounds: Option<TemporalBounds>) -> Self {
-        Self {
-            bounds,
-            entity: None,
-            basis: None,
-        }
-    }
+impl CalculatorState {
+    fn new(bounds: Option<TemporalBounds>) -> Self { Self { bounds, entity: None, basis: None } }
 
     fn with_basis(mut self, basis: Basis) -> Self {
         self.basis = Some(basis);
         self
     }
 
+    /// What the event does, by [`row_step::meet`]. The walk stands where it did until [`Self::advance`].
     fn classify(&self, header: &EventHeader) -> Result<EventStep> {
-        let mut same_entity = false;
-        let mut erased = false;
-        if let Some(entity) = &self.entity {
-            same_entity = header.iid == entity.iid;
-            let (previous, (previous_bucket, previous_ordinal)) = entity.last;
-            let ordered = if self.basis.is_some() {
-                let (time, (bucket, ordinal)) = header.precedence();
-                order_step::follows((time.0, bucket, ordinal), (previous.0, previous_bucket, previous_ordinal))
-            } else {
-                header.system_from <= previous
-            };
-            if header.iid < entity.iid || (same_entity && !ordered) {
-                return Err(Anomaly::from_code(crate::errors::UNSORTED_EVENTS, "Temporal resolution requires IID ascending and event coordinates descending")
-                    .with_context("iid", header.iid.to_string().into()));
-            }
-            erased = same_entity && entity.erased;
-        }
-        let is_erase = header.op == EventOp::Erase;
-        let applies = if let Some(basis) = self.basis {
-            match basis.admit(header.system_from, is_erase, erased) {
-                Admission::Skip => false,
-                Admission::Apply => true,
-            }
-        } else {
-            event_step::applies(
-                erased,
-                is_erase,
-                header.system_from.0,
-                self.bounds.map(|bounds| bounds.system_time.upper().0),
-            )
+        let (time, (bucket, ordinal)) = header.precedence();
+        let reads = match self.basis {
+            Some(basis) => basis.reads(),
+            None => Reads::Below(self.bounds.map(|bounds| bounds.system_time.upper().0)),
         };
-        Ok(EventStep { same_entity, applies })
+        let held = self.entity.map(|(iid, row)| (header.iid.cmp(&iid), row));
+        let met = row_step::meet(held, (time.0, bucket, ordinal), header.op == EventOp::Erase, reads).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::UNSORTED_EVENTS, "Temporal resolution requires IID ascending and event coordinates descending")
+                .with_context("iid", header.iid.to_string().into())
+        })?;
+        Ok(EventStep { same_entity: met.same_row, applies: met.applies, row: met.row })
     }
 
-    fn advance(&mut self, header: &EventHeader, step: EventStep) -> &mut EntityState<C> {
-        if !step.same_entity { self.entity = None; }
-        let last = header.precedence();
-        let entity = self.entity.get_or_insert_with(|| EntityState {
-            iid: header.iid, last, erased: false, ceiling: None,
-        });
-        entity.last = last;
-        entity.erased |= step.applies && header.op == EventOp::Erase;
-        entity
-    }
+    fn advance(&mut self, header: &EventHeader, step: EventStep) { self.entity = Some((header.iid, step.row)); }
 }
 
 fn validate_basis_cap(bounds: TemporalBounds, basis: Basis) -> Result<()> {
@@ -266,45 +199,10 @@ impl PolygonCalculator {
     }
 }
 
-struct AdmittedCeiling {
-    ceiling: Ceiling,
-    capacity: usize,
-    _reservation: Arc<MemoryReservation>,
-}
-
-impl AdmittedCeiling {
-    /// The ceiling entries applying an event over `interval` needs.
-    fn required(valid_times: &[Timestamp], system_time_ceilings: &[Timestamp], interval: Interval) -> Result<usize> {
-        let inserts = usize::from(valid_times.binary_search(&interval.lower()).is_err())
-            + usize::from(valid_times.binary_search(&interval.upper()).is_err());
-        system_time_ceilings.len().checked_add(inserts).ok_or_else(ceiling_size)
-    }
-
-    fn replacement(
-        valid_times: &[Timestamp],
-        system_time_ceilings: &[Timestamp],
-        capacity: usize,
-        interval: Interval,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Self>> {
-        if interval.is_empty() { return Ok(None); }
-        let inserts = usize::from(valid_times.binary_search(&interval.lower()).is_err())
-            + usize::from(valid_times.binary_search(&interval.upper()).is_err());
-        let required = system_time_ceilings.len().checked_add(inserts).ok_or_else(ceiling_size)?;
-        if required <= capacity { return Ok(None); }
-        let capacity = capacity.checked_mul(2).ok_or_else(ceiling_size)?.max(required);
-        let valid_capacity = capacity.checked_add(1).ok_or_else(ceiling_size)?;
-        let bytes = capacity.checked_add(valid_capacity).and_then(|count| count.checked_mul(std::mem::size_of::<Timestamp>()))
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(ceiling_size)?;
-        let reservation = memory.reserve(bytes)?;
-        let mut valid = Vec::new();
-        let mut system = Vec::new();
-        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
-        system.try_reserve_exact(capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
-        valid.extend_from_slice(valid_times);
-        system.extend_from_slice(system_time_ceilings);
-        Ok(Some(Self { ceiling: Ceiling { valid_times: valid, system_time_ceilings: system }, capacity, _reservation: reservation }))
-    }
+/// The ceilings that a row needs once a version over `interval` is laid over these.
+fn required(valid_times: &[Timestamp], system_time_ceilings: &[Timestamp], interval: (Timestamp, Timestamp)) -> Result<usize> {
+    let inserts = usize::from(valid_times.binary_search(&interval.0).is_err()) + usize::from(valid_times.binary_search(&interval.1).is_err());
+    system_time_ceilings.len().checked_add(inserts).ok_or_else(ceiling_size)
 }
 
 fn ceiling_size() -> Anomaly {
@@ -313,16 +211,17 @@ fn ceiling_size() -> Anomaly {
 
 /// Resolves events in order and retains the current ceiling's storage on the supplied budget.
 pub struct Resolver {
-    state: CalculatorState<AdmittedCeiling>,
-    /// The current entity's first applied event while it has no ceiling of its own.
-    pending: Option<(Timestamp, Interval)>,
-    spare: Option<AdmittedCeiling>,
+    state: CalculatorState,
+    /// When each instant of the current row stopped being shown.
+    held: RowCeiling,
+    capacity: usize,
+    reservation: Option<Arc<MemoryReservation>>,
     memory: Arc<MemoryBudget>,
 }
 
 impl Resolver {
     pub fn new(bounds: Option<TemporalBounds>, memory: Arc<MemoryBudget>) -> Self {
-        Self { state: CalculatorState::new(bounds), pending: None, spare: None, memory }
+        Self { state: CalculatorState::new(bounds), held: RowCeiling::new(), capacity: 0, reservation: None, memory }
     }
 
     fn with_basis(mut self, basis: Basis) -> Self {
@@ -331,7 +230,44 @@ impl Resolver {
     }
 
     /// Clears the event position and releases the retained ceiling.
-    pub fn reset(&mut self) { self.state.entity = None; self.pending = None; self.spare = None; }
+    pub fn reset(&mut self) {
+        self.state.entity = None;
+        self.held = RowCeiling::new();
+        self.capacity = 0;
+        self.reservation = None;
+    }
+
+    /// Reserves room for `required` ceilings. The reservation that this replaces comes back, for the caller to hold until the
+    /// event is taken.
+    fn grow(&mut self, required: usize) -> Result<Option<Arc<MemoryReservation>>> {
+        if required <= self.capacity { return Ok(None); }
+        let capacity = self.capacity.checked_mul(2).ok_or_else(ceiling_size)?.max(required);
+        let valid_capacity = capacity.checked_add(1).ok_or_else(ceiling_size)?;
+        let bytes = capacity.checked_add(valid_capacity).and_then(|count| count.checked_mul(std::mem::size_of::<Timestamp>()))
+            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(ceiling_size)?;
+        let reservation = self.memory.reserve(bytes)?;
+        let mut valid = Vec::new();
+        let mut system = Vec::new();
+        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
+        system.try_reserve_exact(capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
+        self.held.move_into(valid, system);
+        self.capacity = capacity;
+        Ok(self.reservation.replace(reservation))
+    }
+
+    /// Lays a first version that was only noted over the cells, and makes room for one more over `interval`. A row whose first
+    /// version comes now needs none.
+    fn admit(&mut self, interval: Interval) -> Result<Option<Arc<MemoryReservation>>> {
+        if let Some(waiting) = self.held.waiting() {
+            self.grow(required(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, waiting)?)?;
+            self.held.settle();
+        }
+        let needed = match self.held.cells() {
+            Some((valid, system)) if !interval.is_empty() => required(valid, system, (interval.lower(), interval.upper()))?,
+            _ => return Ok(None),
+        };
+        self.grow(needed)
+    }
 
     /// Visits pre-event ranges, including empty valid-time intervals.
     /// In a basis read a full erase only closes the IID, without visiting a polygon.
@@ -341,62 +277,22 @@ impl Resolver {
     /// These skipped events still advance the stream's ordering position.
     /// Ceiling admission errors leave the event unconsumed, and visitor errors are returned after consuming it.
     pub fn visit<T>(&mut self, header: &EventHeader, visitor: impl for<'a> FnOnce(PolygonView<'a>) -> Result<T>) -> Result<Option<T>> {
+        let step = self.state.classify(header)?;
+        // A row whose ceiling holds nothing yet needs no memory, so nothing refuses the event after this.
+        if !step.same_entity { self.held.begin(); }
         // An admitted full erase masks the entire remaining IID. No older event
         // can observe the ceiling of a pending reinsert.
-        let step = self.state.classify(header)?;
-        if self.state.basis.is_some() && step.applies && header.op == EventOp::Erase {
-            self.retire();
+        if !step.applies || (self.state.basis.is_some() && header.op == EventOp::Erase) {
             self.state.advance(header, step);
             return Ok(None);
         }
-        if !step.applies {
-            if !step.same_entity { self.retire(); }
-            self.state.advance(header, step);
-            return Ok(None);
-        }
-        if !step.same_entity {
-            // An entity's first event sees the initial ceiling; it is applied to a ceiling only if the entity has another.
-            let result = visitor(PolygonView::new(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, header.valid_time));
-            self.retire();
-            self.state.advance(header, step);
-            self.pending = (!header.valid_time.is_empty()).then_some((header.system_from, header.valid_time));
-            return result.map(Some);
-        }
-        if let Some((system_from, interval)) = self.pending && self.state.entity.as_ref().is_some_and(|entity| entity.ceiling.is_none()) {
-            let mut ceiling = match self.spare.take() {
-                Some(mut spare) if spare.capacity >= AdmittedCeiling::required(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, interval)? => {
-                    spare.ceiling.valid_times.clear(); spare.ceiling.valid_times.extend_from_slice(INITIAL_VALID_TIMES);
-                    spare.ceiling.system_time_ceilings.clear(); spare.ceiling.system_time_ceilings.extend_from_slice(INITIAL_SYSTEM_TIME_CEILINGS);
-                    spare
-                }
-                spare => {
-                    self.spare = spare;
-                    AdmittedCeiling::replacement(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, 0, interval, &self.memory)?
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::TEMPORAL_CEILING, "A pending event has an empty interval"))?
-                }
-            };
-            ceiling.ceiling.apply_event(system_from, interval);
-            if let Some(entity) = self.state.entity.as_mut() { entity.ceiling = Some(ceiling); }
-            self.pending = None;
-        }
-        let current = self.state.entity.as_ref().and_then(|entity| entity.ceiling.as_ref());
-        let (valid, system, capacity) = current.map_or((INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, 0), |current| {
-            (current.ceiling.valid_times(), current.ceiling.system_time_ceilings(), current.capacity)
-        });
-        let replacement = AdmittedCeiling::replacement(valid, system, capacity, header.valid_time, &self.memory)?;
+        let replaced = self.admit(header.valid_time)?;
+        let (valid, system) = self.held.cells().unwrap_or((INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS));
         let result = visitor(PolygonView::new(valid, system, header.valid_time));
-        let entity = self.state.advance(header, step);
-        if let Some(replacement) = replacement { entity.ceiling = Some(replacement); }
-        if let Some(admitted) = &mut entity.ceiling {
-            admitted.ceiling.apply_event(header.system_from, header.valid_time);
-        }
+        self.held.take(header.valid_time.lower(), header.valid_time.upper(), header.system_from);
+        drop(replaced);
+        self.state.advance(header, step);
         result.map(Some)
-    }
-
-    /// Ends the current entity, keeping its ceiling's buffers for the next entity that needs one.
-    fn retire(&mut self) {
-        self.pending = None;
-        if let Some(ceiling) = self.state.entity.as_mut().and_then(|entity| entity.ceiling.take()) { self.spare = Some(ceiling); }
     }
 }
 

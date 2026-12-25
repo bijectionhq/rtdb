@@ -7,7 +7,7 @@ use crate::temporal::{CalculatorState, basis::Basis, ceiling_size};
 
 /// At a fixed system-time cut, each eligible overwrite hides its entire valid-time interval.
 pub(crate) struct Coverage {
-    state: CalculatorState<()>,
+    state: CalculatorState,
     covered: ValidCoverage,
     capacity: usize,
     _reservation: Option<Arc<MemoryReservation>>,

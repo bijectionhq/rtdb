@@ -13572,3 +13572,19 @@ rust/crates/typed/src/maintained/bags.rs	join_key	verus	keep	r-w1-core	One key f
 rust/crates/typed/src/maintained/shown.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/typed/src/maintained/keyed_bags.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/typed/src/maintained.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	inferred	active
+rust/crates/fold-core/src/temporal/row_ceiling.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/fold-core/src/temporal/row_step.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/value/src/timestamp.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/value/src/algebra/cut.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/fold-core/src/temporal/event_step.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/fold-core/src/temporal/order_step.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/fold-core/src/temporal/ceiling_step.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/fold-core/src/temporal/mod.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/fold-core/src/temporal/repr/coverage.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+verification/verus/row_events/area.json	-	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+verification/verus/row_events/area.json	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+verification/verus/row_events/laws.rs	-	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+verification/verus/row_events/laws.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+verification/verus/row_events/proof.rs	-	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
+verification/verus/row_events/proof.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active

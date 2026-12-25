@@ -1,6 +1,6 @@
 use std::{cell::Cell, sync::Arc};
 
-use rtdb_fold_core::temporal::{AdmittedPolygonCalculator, Ceiling, HistoryResolver, Polygon, PolygonCalculator, ResolvedRow};
+use rtdb_fold_core::temporal::{AdmittedPolygonCalculator, HistoryResolver, Polygon, PolygonCalculator, ResolvedRow};
 use {rtdb_value::{error::Anomaly, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 
 fn times(values: &[i64]) -> Vec<Timestamp> { values.iter().copied().map(Timestamp).collect() }
@@ -10,6 +10,26 @@ fn event(iid: u8, system_from: i64, lower: i64, upper: i64, op: EventOp) -> Even
 }
 fn polygon(valid_times: &[i64], ceilings: &[i64]) -> Polygon {
     Polygon::new(times(valid_times), times(ceilings)).unwrap()
+}
+
+/// What one row's versions, newest first, leave of a next older one.
+#[derive(Default)]
+struct Ceiling(Vec<EventHeader>);
+
+impl Ceiling {
+    fn apply_event(&mut self, system_from: Timestamp, valid: Interval) {
+        self.0.push(event(1, system_from.0, valid.lower().0, valid.upper().0, EventOp::Put));
+    }
+
+    fn polygon(&self, valid: Interval) -> Polygon {
+        let mut calculator = PolygonCalculator::new(None);
+        for header in &self.0 { calculator.calculate(header).unwrap(); }
+        calculator.calculate(&event(1, i64::MIN, valid.lower().0, valid.upper().0, EventOp::Put)).unwrap().unwrap()
+    }
+
+    fn valid_times(&self) -> Vec<Timestamp> { self.polygon(Interval::ALL).valid_times().to_vec() }
+
+    fn system_time_ceilings(&self) -> Vec<Timestamp> { self.polygon(Interval::ALL).system_time_ceilings().to_vec() }
 }
 
 #[test]

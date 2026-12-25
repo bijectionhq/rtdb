@@ -1,6 +1,6 @@
 use rtdb_value::{error::{Anomaly, Result}, time::{Interval, TemporalBounds}, timestamp::Timestamp};
 
-use crate::temporal::{basis_step, event_step};
+use crate::temporal::{basis_step, event_step, row_step::Reads};
 
 use event_step::Horizon;
 pub use event_step::Admission;
@@ -61,6 +61,9 @@ impl Basis {
     pub fn cap(self) -> Timestamp {
         self.cap
     }
+
+    /// Which events a read at this basis takes.
+    pub(super) fn reads(self) -> Reads { Reads::Basis { horizon: self.horizon, cap: self.cap.0 } }
 
     /// Classifies an event for an IID in the read domain.
     pub fn admit(self, time: Timestamp, erase: bool, already_erased: bool) -> Admission {

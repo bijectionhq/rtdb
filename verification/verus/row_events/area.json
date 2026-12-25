@@ -1,0 +1,286 @@
+{
+  "summary": "How a walk over the versions of rows, newest first, goes on. An erase takes the rest of its row and nothing of the next, an event out of order is refused, and each instant of a version is shown until the next newer version of the row that holds the instant began.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/temporal/mod.rs",
+    "rust/crates/fold-core/src/temporal/repr/coverage.rs",
+    "rust/crates/fold-core/src/temporal/repr/point_cell.rs"
+  ],
+  "required_functions": {
+    "proof::row_step::meet": "rust/crates/fold-core/src/temporal/row_step.rs",
+    "proof::row_ceiling::RowCeiling::new": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::RowCeiling::begin": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::RowCeiling::waiting": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::RowCeiling::settle": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::RowCeiling::cells": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::RowCeiling::take": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::row_ceiling::RowCeiling::move_into": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+    "proof::laws::nothing_shows_beneath_an_erase": "verification/verus/row_events/laws.rs",
+    "proof::laws::nothing_shows_beneath_an_erase_that_a_basis_saw": "verification/verus/row_events/laws.rs",
+    "proof::laws::the_next_row_begins_afresh": "verification/verus/row_events/laws.rs",
+    "proof::laws::a_version_is_shown_until_the_next_newer_one": "verification/verus/row_events/laws.rs"
+  },
+  "controls": {
+    "an_erase_is_forgotten_by_the_next_event": {
+      "defect": "The walk remembers an erase for one event only.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "erased: erased || (takes && erase) }",
+          "replace": "erased: takes && erase }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_goes_on_into_the_next_row": {
+      "defect": "The next row counts as erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Some((Ordering::Greater, _)) => (false, false),",
+          "replace": "Some((Ordering::Greater, row)) => (false, row.erased),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_row_is_taken": {
+      "defect": "A row that comes out of order is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "Some((Ordering::Less, _)) => return None,",
+          "replace": "Some((Ordering::Less, _)) => (false, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_version_is_taken": {
+      "defect": "A version newer than the last is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "find": "            if !ordered { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_step.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_ceiling_holds_cells": {
+      "defect": "A walk begins with cells that nobody made.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "Self { laid: Laid::Nothing,",
+          "replace": "Self { laid: Laid::Cells,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_begins_under_the_last_one": {
+      "defect": "The ceiling of one row stays for the next.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "pub(super) fn begin(&mut self) { self.laid = Laid::Nothing; }",
+          "replace": "pub(super) fn begin(&mut self) { }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_noted_version_is_not_told": {
+      "defect": "Nobody hears that a noted version waits for its room.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "Laid::Noted(lower, upper, _) => Some((lower, upper)),",
+          "replace": "Laid::Noted(_, _, _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "function": "waiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_noted_version_is_lost": {
+      "defect": "The first version of a row is dropped when the second comes, so the second shows beneath it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "            overwrite_normalized(&mut self.valid_times, &mut self.ceilings, lower, upper, from);\n            self.laid",
+          "replace": "            self.laid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "function": "settle",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_cells_are_never_told": {
+      "defect": "The second version of a row is shown as if no newer one stood before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "Some((self.valid_times.as_slice(), self.ceilings.as_slice()))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "function": "cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_version_replaces_the_noted_one": {
+      "defect": "A second version is noted in place of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "        if let Laid::Nothing = self.laid {\n",
+          "replace": "        if let Laid::Nothing | Laid::Noted(_, _, _) = self.laid {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "larger_room_loses_the_ceiling": {
+      "defect": "The ceilings are lost when they move to a larger room.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "find": "        ends.append(&mut self.ceilings);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
+          "function": "move_into",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_forgets_the_row": {
+      "defect": "The law asks about each older version as if it began the walk.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "find": "older[i], false, Reads::Below(upper)) {\n            Some(met) => {\n                assert(!met.applies);\n                row = met.row;",
+          "replace": "older[i], false, Reads::Below(upper)) {\n            Some(met) => {\n                assert(!met.applies);\n                row = Row { last: met.row.last, erased: false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "function": "nothing_shows_beneath_an_erase",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_admits_an_erase_that_the_basis_missed": {
+      "defect": "The law lets the erase stand above what the basis saw.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "find": "    requires erase.0 <= seen,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "function": "nothing_shows_beneath_an_erase_that_a_basis_saw",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_law_stays_in_the_row": {
+      "defect": "The law asks about the same row and not the next.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "find": "Some((Ordering::Greater, row))",
+          "replace": "Some((Ordering::Equal, row))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "function": "the_next_row_begins_afresh",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_begins_with_what_was_there": {
+      "defect": "The law does not begin a row.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "find": "    ceiling.begin();\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_events/laws.rs",
+          "function": "a_version_is_shown_until_the_next_newer_one",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}
