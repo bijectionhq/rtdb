@@ -11,6 +11,7 @@ use arrow_buffer::{
     OffsetBuffer, ScalarBuffer,
 };
 use arrow_schema::{DataType, Field, UnionMode};
+use rtdb_columnar::{Cells, Raw};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, timestamp::Timestamp, value::Value};
 
 use crate::{bloom::BloomFilter, list_ends::ListEnds, metadata::element_place::{file_place, moved_child}};
@@ -85,12 +86,7 @@ struct Statistics {
 
 pub use crate::key_bound::{BYTE_BOUND_PREFIX, ByteBounds, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet};
 
-fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
-    if array.is_null(row) { return None; }
-    if let Some(values) = array.as_any().downcast_ref::<StringArray>() { return Some(values.value(row).as_bytes()); }
-    if let Some(values) = array.as_any().downcast_ref::<BinaryArray>() { return Some(values.value(row)); }
-    array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>().map(|values| values.value(row))
-}
+fn byte_cell<'a>(cells: &Cells<'a>, row: usize) -> Result<Option<&'a [u8]>> { Ok(cells.get(row)?.and_then(Raw::as_bytes)) }
 
 enum Flavour {
     Presence,
@@ -533,18 +529,17 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
     let byte_backed = matches!(field.data_type(), DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_));
     if byte_backed {
         statistics.bytes_seen = true;
+        let cells = single_cells(array)?;
         let span = mask.span(array.len());
         let cell = |row: usize| -> Result<Option<&[u8]>> {
             if !mask.keeps(row) || array.is_null(row) { return Ok(None); }
             // A cell left out would let a read skip a page that holds it.
-            byte_cell(array, row).map(Some).ok_or_else(|| invalid("Metadata array and field disagree"))
+            byte_cell(&cells, row)?.map(Some).ok_or_else(|| invalid("Metadata array and field disagree"))
         };
         statistics.byte_bounds = crate::page_bounds::byte_bounds(statistics.byte_bounds.take(), span.start, span.end, cell)?;
         if with_bloom {
             let bloom = statistics.bloom.get_or_insert_with(BloomFilter::default);
-            if !bloom.insert_byte_cells(array, mask.rows(array.len()), blooms.seed) {
-                for row in mask.rows(array.len()) { bloom.insert_cell(field, array, row, blooms.seed)?; }
-            }
+            bloom.insert_byte_cells(&cells, mask.rows(array.len()), blooms.seed)?;
         }
         return Ok(());
     }
@@ -556,15 +551,14 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
         _ => return Err(Anomaly::from_code(crate::errors::METADATA_FLAVOUR, format!("Unsupported column metadata type: {:?}", field.data_type()))),
     };
     let bounds = statistics.numeric.entry(group).or_default();
-    let cells = numeric_cells(array);
+    let cells = single_cells(array)?;
+    let scale = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.map_or(0, |parameters| parameters.scale);
     let span = mask.span(array.len());
     let cell = |row: usize| -> Result<Option<u64>> {
         if !mask.keeps(row) || array.is_null(row) { return Ok(None); }
-        let value = match &cells {
-            Some(cells) => cells(row),
-            None => rtdb_columnar::decimal_cell_as_f64(field, array, row)?,
-        };
-        Ok(Some(value.to_bits()))
+        let number = cells.get(row)?.and_then(|raw| raw.as_double(cells.kind(), scale));
+        // A cell left out would let a read skip a page that holds it.
+        number.map(|number| Some(number.to_bits())).ok_or_else(|| invalid("Metadata array and field disagree"))
     };
     *bounds = crate::page_bounds::number_bounds(*bounds, span.start, span.end, cell)?;
     Ok(())
@@ -587,54 +581,7 @@ fn validity_count(array: &dyn Array, mask: &Mask) -> usize {
     }
 }
 
-/// Reads numeric statistics in place, using signed execution widths and seconds for time values.
-fn numeric_cells(array: &dyn Array) -> Option<Box<dyn Fn(usize) -> f64 + '_>> {
-    use arrow_array::cast::AsArray;
-    use arrow_array::types::*;
-    use arrow_schema::TimeUnit as Unit;
-    let per_second = |unit: &Unit| match unit { Unit::Second => 1.0, Unit::Millisecond => 1e3, Unit::Microsecond => 1e6, Unit::Nanosecond => 1e9 };
-    Some(match array.data_type() {
-        DataType::Int8 => { let array = array.as_primitive::<Int8Type>(); Box::new(move |row| f64::from(array.value(row))) }
-        DataType::Int16 => { let array = array.as_primitive::<Int16Type>(); Box::new(move |row| f64::from(array.value(row))) }
-        DataType::Int32 => { let array = array.as_primitive::<Int32Type>(); Box::new(move |row| f64::from(array.value(row))) }
-        DataType::Int64 => { let array = array.as_primitive::<Int64Type>(); Box::new(move |row| array.value(row) as f64) }
-        DataType::UInt8 => { let array = array.as_primitive::<UInt8Type>(); Box::new(move |row| f64::from(array.value(row) as i8)) }
-        DataType::UInt16 => { let array = array.as_primitive::<UInt16Type>(); Box::new(move |row| f64::from(array.value(row) as i16)) }
-        DataType::UInt32 => { let array = array.as_primitive::<UInt32Type>(); Box::new(move |row| f64::from(array.value(row) as i32)) }
-        DataType::UInt64 => { let array = array.as_primitive::<UInt64Type>(); Box::new(move |row| (array.value(row) as i64) as f64) }
-        DataType::Float16 => { let array = array.as_primitive::<Float16Type>(); Box::new(move |row| array.value(row).to_f64()) }
-        DataType::Float32 => { let array = array.as_primitive::<Float32Type>(); Box::new(move |row| f64::from(array.value(row))) }
-        DataType::Float64 => { let array = array.as_primitive::<Float64Type>(); Box::new(move |row| array.value(row)) }
-        DataType::Date32 => { let array = array.as_primitive::<Date32Type>(); Box::new(move |row| i64::from(array.value(row)).wrapping_mul(86_400) as f64) }
-        DataType::Date64 => { let array = array.as_primitive::<Date64Type>(); Box::new(move |row| (array.value(row).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64) }
-        DataType::Time32(Unit::Second) => { let array = array.as_primitive::<Time32SecondType>(); Box::new(move |row| f64::from(array.value(row))) }
-        DataType::Time32(Unit::Millisecond) => { let array = array.as_primitive::<Time32MillisecondType>(); Box::new(move |row| f64::from(array.value(row)) / 1e3) }
-        DataType::Time64(Unit::Microsecond) => { let array = array.as_primitive::<Time64MicrosecondType>(); Box::new(move |row| array.value(row) as f64 / 1e6) }
-        DataType::Time64(Unit::Nanosecond) => { let array = array.as_primitive::<Time64NanosecondType>(); Box::new(move |row| array.value(row) as f64 / 1e9) }
-        DataType::Timestamp(unit, _) => {
-            let scale = per_second(unit);
-            let values: Box<dyn Fn(usize) -> i64 + '_> = match unit {
-                Unit::Second => { let array = array.as_primitive::<TimestampSecondType>(); Box::new(move |row| array.value(row)) }
-                Unit::Millisecond => { let array = array.as_primitive::<TimestampMillisecondType>(); Box::new(move |row| array.value(row)) }
-                Unit::Microsecond => { let array = array.as_primitive::<TimestampMicrosecondType>(); Box::new(move |row| array.value(row)) }
-                Unit::Nanosecond => { let array = array.as_primitive::<TimestampNanosecondType>(); Box::new(move |row| array.value(row)) }
-            };
-            Box::new(move |row| values(row) as f64 / scale)
-        }
-        DataType::Duration(unit) => {
-            let scale = per_second(unit);
-            let values: Box<dyn Fn(usize) -> i64 + '_> = match unit {
-                Unit::Second => { let array = array.as_primitive::<DurationSecondType>(); Box::new(move |row| array.value(row)) }
-                Unit::Millisecond => { let array = array.as_primitive::<DurationMillisecondType>(); Box::new(move |row| array.value(row)) }
-                Unit::Microsecond => { let array = array.as_primitive::<DurationMicrosecondType>(); Box::new(move |row| array.value(row)) }
-                Unit::Nanosecond => { let array = array.as_primitive::<DurationNanosecondType>(); Box::new(move |row| array.value(row)) }
-            };
-            Box::new(move |row| values(row) as f64 / scale)
-        }
-        _ => return None,
-    })
-}
-
+fn single_cells(array: &dyn Array) -> Result<Cells<'_>> { Cells::open(array)?.ok_or_else(|| invalid("Metadata array and field disagree")) }
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(|| invalid("Metadata array and field disagree")) }
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_COLUMN_METADATA, error.to_string()) }
 
@@ -840,9 +787,13 @@ mod tests {
     fn date_millisecond_statistics_floor_to_the_containing_day() {
         let millis = arrow_array::Date64Array::from(vec![-86_400_001, -86_400_000, -1, 0, 86_400_001]);
         let days = arrow_array::Date32Array::from(vec![-2, -1, -1, 0, 1]);
-        let millis = numeric_cells(&millis).unwrap();
-        let days = numeric_cells(&days).unwrap();
-        for row in 0..5 { assert_eq!(millis(row), days(row)); }
+        let seconds = |array: &dyn Array, row| {
+            let cells = single_cells(array).unwrap();
+            cells.get(row).unwrap().unwrap().as_double(cells.kind(), 0).unwrap()
+        };
+        for (row, day) in [-2.0, -1.0, -1.0, 0.0, 1.0].into_iter().enumerate() {
+            assert_eq!((seconds(&millis, row), seconds(&days, row)), (day * 86_400.0, day * 86_400.0));
+        }
     }
 }
 

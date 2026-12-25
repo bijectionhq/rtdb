@@ -1,10 +1,10 @@
 {
-  "summary": "The door between Arrow and rtdb_columnar: the parts of an array are judged once and then read as rows, each a value or a null. One row, a window, a fold over all rows and the copy of a page into the parts of a new array are stated over the rows, rows of bytes are the bytes between their offsets, and the children of a row stay among the children that are there. A row of a union is a cell of the leg that it names, or it is refused.",
+  "summary": "The door between Arrow and rtdb_columnar: the parts of an array are judged once and then read as rows, each a value or a null. One row and the copy of a page into the parts of a new array are stated over the rows, rows of bytes are the bytes between their offsets, and the children of a row stay among the children that are there. A row of a union is a cell of the leg that it names, or it is refused.",
   "caller_sources": [
     "rust/crates/columnar/src/parts.rs",
     "rust/crates/columnar/src/builders.rs",
     "rust/crates/columnar/src/values.rs",
-    "rust/crates/columnar/src/hash.rs",
+    "rust/crates/columnar/src/raw_cell.rs",
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/cell.rs",
     "rust/crates/columnar/src/entity_id.rs",
@@ -25,13 +25,10 @@
     "proof::page::Page::check": "rust/crates/columnar/src/page.rs",
     "proof::page::Page::len": "rust/crates/columnar/src/page.rs",
     "proof::page::Page::get": "rust/crates/columnar/src/page.rs",
-    "proof::page::Page::slice": "rust/crates/columnar/src/page.rs",
-    "proof::page::Page::fold": "rust/crates/columnar/src/page.rs",
     "proof::page::Page::put": "rust/crates/columnar/src/page.rs",
     "proof::page::row_span": "rust/crates/columnar/src/page.rs",
     "proof::page::fixed_span": "rust/crates/columnar/src/page.rs",
     "proof::laws::pages_are_joined_row_by_row": "verification/verus/column_page/laws.rs",
-    "proof::laws::windows_fold_as_the_whole": "verification/verus/column_page/laws.rs",
     "proof::laws::parts_read_as_their_rows": "verification/verus/column_page/laws.rs",
     "proof::laws::rows_share_no_child": "verification/verus/column_page/laws.rs",
     "proof::page::Bits::slice": "rust/crates/columnar/src/page.rs",
@@ -117,8 +114,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/page.rs",
-          "find": "            _ => Some(None),\n        }\n    }\n\n    /// The rows from",
-          "replace": "            _ => Some(Some(self.cells[at])),\n        }\n    }\n\n    /// The rows from"
+          "find": "            _ => Some(None),\n        }\n    }\n\n    /// Writes the rows into",
+          "replace": "            _ => Some(Some(self.cells[at])),\n        }\n    }\n\n    /// Writes the rows into"
         }
       ],
       "expect": [
@@ -126,40 +123,6 @@
           "file": "rust/crates/columnar/src/page.rs",
           "function": "get",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_window_keeps_the_nulls_of_the_whole": {
-      "defect": "A window of rows has the nulls of the first rows of the whole.",
-      "mutate": [
-        {
-          "file": "rust/crates/columnar/src/page.rs",
-          "find": "Some(valid) => valid.slice(from, to), None => None }",
-          "replace": "Some(valid) => valid.slice(0, to - from), None => None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/columnar/src/page.rs",
-          "function": "slice",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_fold_leaves_out_nulls": {
-      "defect": "A fold does not tell of the nulls.",
-      "mutate": [
-        {
-          "file": "rust/crates/columnar/src/page.rs",
-          "find": "            so_far = step(so_far, row);\n",
-          "replace": "            if row.is_some() { so_far = step(so_far, row); }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/columnar/src/page.rs",
-          "function": "fold",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -316,23 +279,6 @@
         }
       ]
     },
-    "windows_are_folded_apart": {
-      "defect": "The second window starts anew.",
-      "mutate": [
-        {
-          "file": "verification/verus/column_page/laws.rs",
-          "find": "back.fold(half, step)",
-          "replace": "back.fold(start, step)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/column_page/laws.rs",
-          "function": "windows_fold_as_the_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_page_has_no_rows": {
       "defect": "A page says that it has no rows.",
       "mutate": [
@@ -380,23 +326,6 @@
         {
           "file": "verification/verus/column_page/laws.rs",
           "function": "rows_share_no_child",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_null_changes_nothing": {
-      "defect": "A null is taken for no row.",
-      "mutate": [
-        {
-          "file": "verification/verus/column_page/laws.rs",
-          "find": "    ensures out == mixed(sum, row),\n{\n    match row { Some(value) => (sum ^ 1) ^ (value as u64), None => sum ^ 2 }",
-          "replace": "    ensures out == mixed(sum, row),\n{\n    match row { Some(value) => (sum ^ 1) ^ (value as u64), None => sum }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/column_page/laws.rs",
-          "function": "mix",
           "category": "postcondition not satisfied"
         }
       ]

@@ -72,6 +72,7 @@ mod values;
 mod values_funded;
 
 pub use cell::{ArrowCell, lendable_list_child};
+pub use raw_cell::{Cells, Raw};
 pub use client_input::{validate_client_columns, validate_client_parameters};
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
 pub use decimal::{map_schema_fields, validate_projected_decimals};
@@ -86,7 +87,7 @@ pub use run_slice::{run_end_within, runs_of_rows};
 pub use union_places::UnionPlaces;
 pub use iid::{IidView, build_iids, iid_data_type};
 pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave};
-pub use hash::{decimal_cell_as_f64, decimal_double, hash_cell, hash_float_components, hash_value, hash_value_murmur3, xxhash32};
+pub use hash::{decimal_double, hash_cell, hash_float_components, hash_value, hash_value_murmur3, xxhash32};
 pub use builders::{
     FundedBinaryBuilder, FundedBitmapBuilder, FundedBooleanBuilder,
     FundedBufferBuilder, FundedColumnBuilder, FundedDate32Builder, FundedDate64Builder,

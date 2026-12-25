@@ -1,8 +1,17 @@
-use arrow_array::{Array, PrimitiveArray, StringArray, StructArray, types::*};
-use arrow_schema::{DataType, Field};
-use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::TimeUnit, uri::UriParts, value::Value};
+use std::{borrow::Cow, ops::Range};
 
-use crate::{EXTENSION_NAME_KEY, ExtensionType, column_type::ColumnKind, raw_cell::{self, Number, Raw}, read_value, scalar_table::{carrier, scalar_unit}};
+use arrow_array::{Array, StructArray};
+use arrow_buffer::{IntervalDayTime, IntervalMonthDayNano};
+use arrow_schema::{DataType, Field, Fields};
+use rtdb_value::{
+    decimal_arrow::{decimal_storage_precision, decimal_storage_scale}, decimal_text::DecimalValue, error::{Anomaly, Result},
+    gather::{Gather, Node, gather}, logical::TimeUnit, uri::UriParts, value::Value,
+};
+
+use crate::{
+    EXTENSION_NAME_KEY, ExtensionType, column_type::{ColumnKind, IntervalUnit}, raw_cell::{Cells, Raw, coefficient}, read_value,
+    scalar_table::{carrier, column_unit},
+};
 
 use rtdb_value::murmur3::murmur3_32;
 
@@ -51,7 +60,7 @@ fn combine(current: i32, next: i32) -> i32 { current.wrapping_mul(31).wrapping_a
 
 pub fn hash_float_components(values: impl Iterator<Item = Option<f64>>, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) -> i32 {
     values.fold(0, |hash, value| {
-        let value = value.map_or(0, |value| hash_bytes(&value.to_bits().to_be_bytes(), seed) as i32);
+        let value = value.map_or(0, |value| hash_double(value, seed, hash_bytes));
         combine(hash, value)
     })
 }
@@ -70,69 +79,216 @@ pub fn hash_value_murmur3(value: &Value, seed: u32) -> Result<i32> {
 }
 
 fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) -> Result<i32> {
-    let float_hash = |value: f64, seed| hash_bytes(&value.to_bits().to_be_bytes(), seed) as i32;
-    let nested = |value: &Value, seed| hash_value_with(value, seed, hash_bytes);
-    Ok(match value {
-        Value::Undefined | Value::Null => 0,
-        Value::Bool(value) => if *value { 17 } else { 19 },
-        Value::I8(value) => float_hash(value.number(), seed),
-        Value::I16(value) => float_hash(value.number(), seed),
-        Value::I32(value) | Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => float_hash(value.number(), seed),
-        Value::I64(value) => float_hash(value.number(), seed),
-        Value::U8(value) => float_hash(value.number(), seed),
-        Value::U16(value) => float_hash(value.number(), seed),
-        Value::U32(value) => float_hash(value.number(), seed),
-        Value::U64(value) => float_hash(value.number(), seed),
-        Value::F16(bits) => float_hash(half::f16::from_bits(*bits).number(), seed),
-        Value::F32(value) => float_hash(value.number(), seed),
-        Value::F64(value) => float_hash(value.number(), seed),
-        Value::Decimal(value) => float_hash(decimal_double(value)?, seed),
-        Value::Utf8(value) | Value::Uri(value) => hash_bytes(value.as_bytes(), seed) as i32,
-        Value::Keyword(value) => hash_bytes(value.as_str().as_bytes(), seed) as i32,
-        Value::Binary(value) | Value::FixedSizeBinary(value) => hash_bytes(value, seed) as i32,
-        Value::Uuid(value) => hash_bytes(value, seed) as i32,
-        Value::Date(_) => return Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Vector hashing requires admitted calendar values")),
-        Value::DateDay(value) => float_hash(day_seconds(*value), seed),
-        Value::DateMilli(value) => float_hash(milli_day_seconds(*value), seed),
-        Value::Time { value, bit_width: 32, .. } => hash_bytes(&(*value as i32).to_le_bytes(), seed) as i32,
-        Value::Time { value, bit_width: 64, .. } => hash_bytes(&value.to_le_bytes(), seed) as i32,
-        Value::Time { .. } => return Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Time vectors require 32 or 64 bits")),
-        Value::Timestamp { value, unit, .. } | Value::Duration { value, unit } => float_hash(seconds(*value, *unit), seed),
-        Value::IntervalYearMonth(value) => hash_bytes(&value.to_le_bytes(), seed) as i32,
-        Value::IntervalDayTime { days, milliseconds } => hash_bytes(&day_time_bytes(*days, *milliseconds), seed) as i32,
-        Value::IntervalMonthDayNano { months, days, nanoseconds } | Value::IntervalMonthDayMicro { months, days, nanoseconds } =>
-            hash_bytes(&month_day_nano_bytes(*months, *days, *nanoseconds), seed) as i32,
-        Value::List(_) | Value::FixedSizeList(_) => {
-            let values = value.list_view().ok_or_else(layout_error)?;
-            if let rtdb_value::list_value::ListView::F32(array) = values {
-                crate::parts::page(array)?.fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(f64::from(value), seed))))
-            } else if let rtdb_value::list_value::ListView::F64(array) = values {
-                crate::parts::page(array)?.fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(value, seed))))
-            } else if values.is_float() {
-                (0..values.len()).fold(0, |hash, index| {
-                    combine(hash, values.float_component(index).map_or(0, |value| float_hash(value, seed)))
-                })
-            } else if let rtdb_value::list_value::ListView::Numeric(values) = values {
-                let array = values.array().as_ref();
-                (0..array.len()).try_fold(0, |hash, row| {
-                    let cell = crate::ArrowCell { field: values.field(), array, row }.physical()?;
-                    let next = if cell.array.is_null(cell.row) { 0 } else {
-                        scalar_hash_with(cell.field, cell.array, cell.row, seed, hash_bytes)?
-                            .ok_or_else(layout_error)?
-                    };
-                    Ok::<i32, Anomaly>(combine(hash, next))
-                })?
-            } else {
-                values.iter().try_fold(0, |hash, value| Ok::<i32, Anomaly>(combine(hash, nested(value.as_ref(), seed)?)))?
+    VectorHash { seed, hash_bytes }.of(&Hashed::Value(Cow::Borrowed(value)))
+}
+
+/// The vector hash of the JVM under one seed. A value has one hash, decoded or still in its columns: [`hash_raw`] hashes what
+/// has no members, and `rtdb_value::gather` is the one walk over the members of everything else.
+#[derive(Clone, Copy)]
+struct VectorHash { seed: u32, hash_bytes: fn(&[u8], u32) -> u32 }
+
+impl VectorHash {
+    fn of(self, node: &Hashed<'_>) -> Result<i32> {
+        gather(node, |node| self.says(node), |hash, member| combine(hash as i32, member as i32) as u32, u32::wrapping_add)
+            .map(|hash| hash as i32)
+    }
+
+    fn says(self, node: &Hashed<'_>) -> Result<Gather> {
+        Ok(match node {
+            Hashed::Entry(..) | Hashed::Fields { .. } => Gather::Fold,
+            Hashed::Null => Gather::Leaf(0),
+            Hashed::Flawed(anomaly) => return Err(anomaly.clone()),
+            Hashed::Single { column, row } => Gather::Leaf(self.hash(column, column.cells.get(*row)?)? as u32),
+            Hashed::Run { set, .. } => if *set { Gather::Sum } else { Gather::Fold },
+            Hashed::Value(value) => match value.as_ref() {
+                Value::Null | Value::Undefined => Gather::Leaf(0),
+                Value::List(_) | Value::FixedSizeList(_) | Value::Struct(_) | Value::Map { .. } => Gather::Fold,
+                Value::Set(_) => Gather::Sum,
+                Value::TimestampTzRange { lower, upper } => {
+                    let bound = |micros| self.raw(ColumnKind::Timestamp { unit: column_unit(TimeUnit::Microsecond), zoned: true }, Raw::Count64(micros), 0);
+                    Gather::Leaf(combine(bound(*lower)?, bound(*upper)?) as u32)
+                }
+                single => {
+                    let (kind, raw, scale) = raw_of(single)?;
+                    Gather::Leaf(self.raw(kind, raw, scale)? as u32)
+                }
+            },
+        })
+    }
+
+    fn raw(self, kind: ColumnKind, raw: Raw<'_>, scale: i32) -> Result<i32> { hash_raw(kind, raw, scale, self.seed, self.hash_bytes) }
+
+    /// The hash of a cell of `column`, and 0 of a null.
+    fn hash(self, column: &SingleColumn<'_>, raw: Option<Raw<'_>>) -> Result<i32> {
+        let Some(raw) = raw else { return Ok(0); };
+        if column.uri && let Raw::Text(text) = raw { UriParts::parse(text)?; }
+        self.raw(column.cells.kind(), raw, column.scale)
+    }
+}
+
+/// A column of single values, and what its field says of them.
+#[derive(Clone, Copy)]
+struct SingleColumn<'a> { cells: Cells<'a>, scale: i32, uri: bool }
+
+impl<'a> SingleColumn<'a> {
+    /// `None` where the column holds no single values, or where its values have to be decoded first.
+    fn open(field: &Field, array: &'a dyn Array) -> Result<Option<Self>> {
+        let extension = match field.metadata().get(EXTENSION_NAME_KEY) {
+            None => None,
+            Some(name) => match ExtensionType::from_name(name) {
+                Some(kind) => Some(kind),
+                None => return Ok(None),
+            },
+        };
+        let scale = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.map_or(0, |parameters| parameters.scale);
+        if extension.is_some_and(|extension| ColumnKind::of(field.data_type()) != Some(carrier(extension))) { return Ok(None); }
+        Ok(Cells::open(array)?.map(|cells| Self { cells, scale, uri: extension == Some(ExtensionType::Uri) }))
+    }
+}
+
+/// A node of a value as its hash reads it, decoded or still in its columns.
+enum Hashed<'a> {
+    Value(Cow<'a, Value>),
+    Entry(Cow<'a, Value>, Cow<'a, Value>),
+    Null,
+    Single { column: SingleColumn<'a>, row: usize },
+    /// The columns of a struct at one row, in the order of its fields.
+    Fields { fields: &'a Fields, values: &'a StructArray, row: usize },
+    /// The items of a list, a set or a map. Where they are single values, `column` is their column, opened once for all.
+    Run { field: &'a Field, array: &'a dyn Array, column: Option<SingleColumn<'a>>, rows: Range<usize>, set: bool },
+    /// A cell that cannot be opened. The walk refuses it with the reason.
+    Flawed(Anomaly),
+}
+
+impl<'a> Hashed<'a> {
+    fn cell(field: &'a Field, array: &'a dyn Array, row: usize) -> Self {
+        Self::open(field, array, row).unwrap_or_else(Self::Flawed)
+    }
+
+    fn open(field: &'a Field, array: &'a dyn Array, row: usize) -> Result<Self> {
+        if row >= array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
+        if let Some(held) = crate::parts::held(field, array, row).map_err(|_| layout_error())? {
+            return Self::open(held.field, held.array, held.row);
+        }
+        if array.is_null(row) || field.data_type() == &DataType::Null { return Ok(Self::Null); }
+        if let DataType::Struct(fields) = field.data_type() {
+            return Ok(Self::Fields { fields, values: downcast::<StructArray>(array)?, row });
+        }
+        if let DataType::List(item) | DataType::FixedSizeList(item, _) | DataType::Map(item, _) = field.data_type() {
+            let (array, rows) = crate::parts::children(array, row)?;
+            if array.data_type() != item.data_type() { return Err(layout_error()); }
+            let set = matches!(field.data_type(), DataType::List(_))
+                && field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == ExtensionType::Set.name());
+            return Ok(Self::Run { field: item, array, column: SingleColumn::open(item, array)?, rows, set });
+        }
+        Ok(match SingleColumn::open(field, array)? {
+            Some(column) => Self::Single { column, row },
+            None => Self::Value(Cow::Owned(read_value(field, array, row)?)),
+        })
+    }
+
+    fn of_value(value: &'a Value, at: usize) -> Option<Self> {
+        match value {
+            Value::List(values) | Value::FixedSizeList(values) => values.get(at).map(Self::Value),
+            Value::Set(values) => values.get(at).map(|member| Self::Value(Cow::Borrowed(member))),
+            Value::Struct(fields) => fields.get_index(at).map(|(_, value)| Self::Value(Cow::Borrowed(value))),
+            Value::Map { entries, .. } => entries.get(at).map(|(key, value)| Self::Entry(Cow::Borrowed(key), Cow::Borrowed(value))),
+            _ => None,
+        }
+    }
+}
+
+impl Node for Hashed<'_> {
+    fn count(&self) -> usize {
+        match self {
+            Self::Entry(..) => 2,
+            Self::Fields { fields, .. } => fields.len(),
+            Self::Run { rows, .. } => rows.len(),
+            Self::Null | Self::Single { .. } | Self::Flawed(_) => 0,
+            Self::Value(value) => match value.as_ref() {
+                Value::List(values) | Value::FixedSizeList(values) => values.len(),
+                Value::Set(values) => values.len(),
+                Value::Struct(fields) => fields.len(),
+                Value::Map { entries, .. } => entries.len(),
+                _ => 0,
+            },
+        }
+    }
+
+    fn member(&self, at: usize) -> Self {
+        let own = |value: Cow<'_, Value>| Cow::Owned(value.into_owned());
+        let member = match self {
+            Self::Value(Cow::Borrowed(value)) => Self::of_value(value, at),
+            Self::Value(Cow::Owned(value)) => match Hashed::of_value(value, at) {
+                Some(Hashed::Value(value)) => Some(Self::Value(own(value))),
+                Some(Hashed::Entry(key, value)) => Some(Self::Entry(own(key), own(value))),
+                _ => None,
+            },
+            Self::Entry(key, value) => Some(Self::Value(if at == 0 { key.clone() } else { value.clone() })),
+            Self::Fields { fields, values, row } => fields.get(at).zip(values.columns().get(at))
+                .map(|(field, column)| Self::cell(field, column.as_ref(), *row)),
+            Self::Run { field, array, column, rows, .. } => rows.start.checked_add(at).map(|row| match column {
+                Some(column) => Self::Single { column: *column, row },
+                None => Self::cell(field, *array, row),
+            }),
+            Self::Null | Self::Single { .. } | Self::Flawed(_) => None,
+        };
+        // The walk asks only for a member that the node counts.
+        member.unwrap_or_else(|| Self::Flawed(layout_error()))
+    }
+}
+
+/// A decoded value without members as its column would hold it, and the scale of a decimal.
+fn raw_of(value: &Value) -> Result<(ColumnKind, Raw<'_>, i32)> {
+    let whole = |kind, raw| Ok((kind, raw, 0));
+    match value {
+        Value::Bool(value) => whole(ColumnKind::Boolean, Raw::Bool(*value)),
+        Value::I8(value) => whole(ColumnKind::Int8, Raw::I8(*value)),
+        Value::I16(value) => whole(ColumnKind::Int16, Raw::I16(*value)),
+        Value::I32(value) | Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => whole(ColumnKind::Int32, Raw::I32(*value)),
+        Value::I64(value) => whole(ColumnKind::Int64, Raw::I64(*value)),
+        Value::U8(value) => whole(ColumnKind::UInt8, Raw::U8(*value)),
+        Value::U16(value) => whole(ColumnKind::UInt16, Raw::U16(*value)),
+        Value::U32(value) => whole(ColumnKind::UInt32, Raw::U32(*value)),
+        Value::U64(value) => whole(ColumnKind::UInt64, Raw::U64(*value)),
+        Value::F16(bits) => whole(ColumnKind::Float16, Raw::F16(half::f16::from_bits(*bits))),
+        Value::F32(value) => whole(ColumnKind::Float32, Raw::F32(*value)),
+        Value::F64(value) => whole(ColumnKind::Float64, Raw::F64(*value)),
+        Value::Decimal(value) => {
+            let (precision, scale) = (decimal_storage_precision(value.precision), decimal_storage_scale(value.scale));
+            fn digits<const WIDTH: usize>(value: &DecimalValue) -> Result<Raw<'static>> {
+                value.unscaled.as_slice().try_into().map(coefficient::<WIDTH>).map_err(|_| decimal_width())
             }
-        },
-        Value::Set(values) => values.iter().try_fold(0i32, |hash, value| Ok::<i32, Anomaly>(hash.wrapping_add(nested(value, seed)?)))?,
-        Value::Struct(fields) => fields.values().try_fold(0, |hash, value| Ok::<i32, Anomaly>(combine(hash, nested(value, seed)?)))?,
-        Value::Map { entries, .. } => entries.iter().try_fold(0, |hash, (key, value)| {
-            Ok::<i32, Anomaly>(combine(hash, combine(nested(key, seed)?, nested(value, seed)?)))
-        })?,
-        Value::TimestampTzRange { lower, upper } => combine(float_hash(*lower as f64 / 1_000_000.0, seed), float_hash(*upper as f64 / 1_000_000.0, seed)),
-    })
+            let (kind, raw) = match value.bit_width {
+                32 => (ColumnKind::Decimal32(precision, scale), digits::<4>(value)?),
+                64 => (ColumnKind::Decimal64(precision, scale), digits::<8>(value)?),
+                128 => (ColumnKind::Decimal128(precision, scale), digits::<16>(value)?),
+                256 => (ColumnKind::Decimal256(precision, scale), digits::<32>(value)?),
+                _ => return Err(decimal_width()),
+            };
+            Ok((kind, raw, value.scale))
+        }
+        Value::Utf8(value) | Value::Uri(value) => whole(ColumnKind::Utf8, Raw::Text(value)),
+        Value::Keyword(value) => whole(ColumnKind::Utf8, Raw::Text(value.as_str())),
+        Value::Binary(value) | Value::FixedSizeBinary(value) => whole(ColumnKind::Binary, Raw::Bytes(value)),
+        Value::Uuid(value) => whole(ColumnKind::FixedSizeBinary(16), Raw::Fixed(value)),
+        Value::DateDay(days) => whole(ColumnKind::Date32, Raw::Count32(*days)),
+        Value::DateMilli(millis) => whole(ColumnKind::Date64, Raw::Count64(*millis)),
+        Value::Time { value, unit, bit_width: 32 } => whole(ColumnKind::Time32(column_unit(*unit)), Raw::Count32(*value as i32)),
+        Value::Time { value, unit, bit_width: 64 } => whole(ColumnKind::Time64(column_unit(*unit)), Raw::Count64(*value)),
+        Value::Timestamp { value, unit, timezone, .. } =>
+            whole(ColumnKind::Timestamp { unit: column_unit(*unit), zoned: timezone.is_some() }, Raw::Count64(*value)),
+        Value::Duration { value, unit } => whole(ColumnKind::Duration(column_unit(*unit)), Raw::Count64(*value)),
+        Value::IntervalYearMonth(months) => whole(ColumnKind::Interval(IntervalUnit::YearMonth), Raw::Count32(*months)),
+        Value::IntervalDayTime { days, milliseconds } =>
+            whole(ColumnKind::Interval(IntervalUnit::DayTime), Raw::DayTime(IntervalDayTime::new(*days, *milliseconds))),
+        Value::IntervalMonthDayNano { months, days, nanoseconds } | Value::IntervalMonthDayMicro { months, days, nanoseconds } =>
+            whole(ColumnKind::Interval(IntervalUnit::MonthDayNano), Raw::MonthDayNano(IntervalMonthDayNano::new(*months, *days, *nanoseconds))),
+        Value::Date(_) => Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Vector hashing requires admitted calendar values")),
+        Value::Time { .. } => Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Time vectors require 32 or 64 bits")),
+        Value::Null | Value::Undefined | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Struct(_) | Value::Map { .. }
+        | Value::TimestampTzRange { .. } => Err(layout_error()),
+    }
 }
 
 /// The double nearest to a decimal.
@@ -145,69 +301,24 @@ pub fn decimal_double(value: &DecimalValue) -> Result<f64> {
     Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale))
 }
 
-pub fn decimal_cell_as_f64(field: &Field, array: &dyn Array, row: usize) -> Result<f64> {
-    if row >= array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
-    let (parameters, bytes) = (crate::ArrowCell { field, array, row }).decimal_coefficient()?.ok_or_else(decimal_width)?;
-    let width = usize::from(parameters.bit_width / 8);
-    let bytes = bytes.get(bytes.len() - width..).ok_or_else(decimal_width)?;
-    Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(bytes, parameters.scale))
-}
-
-fn scalar_hash_with(
-    field: &Field, array: &dyn Array, row: usize, seed: u32, hash_bytes: fn(&[u8], u32) -> u32,
-) -> Result<Option<i32>> {
-    let extension = field.metadata().get(EXTENSION_NAME_KEY).map(String::as_str);
-    let parsed = match extension {
-        None => None,
-        Some(name) => match ExtensionType::from_name(name) {
-            Some(kind) => Some(kind),
-            None => return Ok(None),
-        },
-    };
-    if !field.metadata().is_empty() {
-        rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
-        if parsed.is_some_and(|extension| ColumnKind::of(field.data_type()) != Some(carrier(extension))) { return Ok(None); }
-    }
+/// The one hash of a single value, read from a column or decoded. `scale` is that of a decimal.
+fn hash_raw(kind: ColumnKind, raw: Raw<'_>, scale: i32, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) -> Result<i32> {
     let bytes = |bytes: &[u8]| hash_bytes(bytes, seed) as i32;
-    let double = |value: f64| bytes(&value.to_bits().to_be_bytes());
-    if field.data_type() == &DataType::Null { return Ok(Some(0)); }
-    let Some((kind, raw)) = raw_cell::read(array, row)? else { return Ok(None); };
-    Ok(Some(match (raw, kind) {
+    Ok(match (raw, kind) {
         (Raw::Bool(value), _) => if value { 17 } else { 19 },
-        (Raw::I8(value), _) => double(value.number()),
-        (Raw::I16(value), _) => double(value.number()),
-        (Raw::I32(value), _) => double(value.number()),
-        (Raw::I64(value), _) => double(value.number()),
-        (Raw::U8(value), _) => double(value.number()),
-        (Raw::U16(value), _) => double(value.number()),
-        (Raw::U32(value), _) => double(value.number()),
-        (Raw::U64(value), _) => double(value.number()),
-        (Raw::F16(value), _) => double(value.number()),
-        (Raw::F32(value), _) => double(value.number()),
-        (Raw::F64(value), _) => double(value.number()),
-        (Raw::Count32(days), ColumnKind::Date32) => double(day_seconds(days)),
-        (Raw::Count64(millis), ColumnKind::Date64) => double(milli_day_seconds(millis)),
-        (Raw::Count64(ticks), ColumnKind::Timestamp { unit, .. } | ColumnKind::Duration(unit)) => double(seconds(ticks, scalar_unit(unit))),
-        (Raw::Count32(count), _) => bytes(&count.to_le_bytes()),
-        (Raw::Count64(count), _) => bytes(&count.to_le_bytes()),
+        // A time of day and a count of months hash as they are stored, and not as seconds.
+        (Raw::Count32(count), ColumnKind::Time32(_) | ColumnKind::Interval(_)) => bytes(&count.to_le_bytes()),
+        (Raw::Count64(count), ColumnKind::Time64(_)) => bytes(&count.to_le_bytes()),
         (Raw::DayTime(value), _) => bytes(&day_time_bytes(value.days, value.milliseconds)),
         (Raw::MonthDayNano(value), _) => bytes(&month_day_nano_bytes(value.months, value.days, value.nanoseconds)),
-        (Raw::Coefficient { .. }, _) => double(decimal_cell_as_f64(field, array, row)?),
-        (Raw::Text(text), _) => {
-            if parsed == Some(ExtensionType::Uri) { UriParts::parse(text)?; }
-            bytes(text.as_bytes())
-        }
-        (Raw::Bytes(value) | Raw::Fixed(value), _) => bytes(value),
-    }))
+        _ => match raw.as_bytes() {
+            Some(own) => bytes(own),
+            None => hash_double(raw.as_double(kind, scale).ok_or_else(layout_error)?, seed, hash_bytes),
+        },
+    })
 }
 
-/// The seconds from 1970 to a day.
-fn day_seconds(days: i32) -> f64 { i64::from(days).wrapping_mul(86_400) as f64 }
-
-/// The seconds from 1970 to the day that holds a millisecond.
-fn milli_day_seconds(millis: i64) -> f64 { (millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64 }
-
-fn seconds(ticks: i64, unit: TimeUnit) -> f64 { ticks as f64 / unit.units_per_second() as f64 }
+fn hash_double(value: f64, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) -> i32 { hash_bytes(&value.to_bits().to_be_bytes(), seed) as i32 }
 
 fn day_time_bytes(days: i32, milliseconds: i32) -> [u8; 8] {
     let mut bytes = [0; 8];
@@ -227,75 +338,7 @@ fn month_day_nano_bytes(months: i32, days: i32, nanoseconds: i64) -> [u8; 16] {
 
 /// Hashes in physical schema order, matching vector hashes used in JVM HLL metadata.
 pub fn hash_cell(field: &Field, array: &dyn Array, row: usize, seed: u32) -> Result<i32> {
-    if row >= array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
-    if let Some(held) = crate::parts::held(field, array, row).map_err(|_| layout_error())? {
-        return hash_cell(held.field, held.array, held.row, seed);
-    }
-    if array.is_null(row) { return Ok(0); }
-    match field.data_type() {
-        DataType::Struct(fields) => {
-            let values = downcast::<StructArray>(array)?;
-            fields.iter().enumerate().try_fold(0, |hash, (index, child)| Ok::<i32, Anomaly>(combine(hash, hash_cell(child, values.column(index).as_ref(), row, seed)?)))
-        }
-        DataType::List(child) => {
-            let (values, range) = crate::parts::children(array, row)?;
-            let set = field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == ExtensionType::Set.name());
-            hash_sequence(child, values, range, seed, set, xxhash32)
-        }
-        DataType::FixedSizeList(child, _) => {
-            let (values, range) = crate::parts::children(array, row)?;
-            hash_sequence(child, values, range, seed, false, xxhash32)
-        }
-        DataType::Map(child, _) => {
-            let (entries, mut range) = crate::parts::children(array, row)?;
-            range.try_fold(0, |hash, index| Ok::<i32, Anomaly>(combine(hash, hash_cell(child, entries, index, seed)?)))
-        }
-        _ => match scalar_hash_with(field, array, row, seed, xxhash32)? {
-            Some(hash) => Ok(hash),
-            None => hash_value(&read_value(field, array, row)?, seed),
-        },
-    }
-}
-
-fn hash_sequence(
-    field: &Field, array: &dyn Array, mut range: std::ops::Range<usize>, seed: u32, set: bool,
-    hash_bytes: fn(&[u8], u32) -> u32,
-) -> Result<i32> {
-    if range.is_empty() { return Ok(0); }
-    if range.end > array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
-    let add = if set { i32::wrapping_add } else { combine };
-    let double = |value: f64| hash_bytes(&value.to_bits().to_be_bytes(), seed) as i32;
-    macro_rules! primitive {
-        ($ty:ty) => {{
-            let page = crate::parts::page(downcast::<PrimitiveArray<$ty>>(array)?)?;
-            Ok(page.slice(range.start, range.end).ok_or_else(layout_error)?
-                .fold(0, |hash, cell| add(hash, match cell { Some(value) => double(value.number()), None => 0 })))
-        }};
-    }
-    if field.metadata().is_empty() {
-        match field.data_type() {
-            DataType::Null => return Ok(0),
-            DataType::Int8 => return primitive!(Int8Type),
-            DataType::Int16 => return primitive!(Int16Type),
-            DataType::Int32 => return primitive!(Int32Type),
-            DataType::Int64 => return primitive!(Int64Type),
-            DataType::UInt8 => return primitive!(UInt8Type),
-            DataType::UInt16 => return primitive!(UInt16Type),
-            DataType::UInt32 => return primitive!(UInt32Type),
-            DataType::UInt64 => return primitive!(UInt64Type),
-            DataType::Float32 => return primitive!(Float32Type),
-            DataType::Float64 => return primitive!(Float64Type),
-            DataType::Utf8 => {
-                let texts = crate::parts::texts(downcast::<StringArray>(array)?, range.clone())?;
-                return Ok((0..range.len()).fold(0, |hash, row| add(hash, match texts.get(row).flatten() {
-                    Some(text) => hash_bytes(text, seed) as i32,
-                    None => 0,
-                })));
-            }
-            _ => (),
-        }
-    }
-    range.try_fold(0, |hash, row| Ok(add(hash, hash_cell(field, array, row, seed)?)))
+    VectorHash { seed, hash_bytes: xxhash32 }.of(&Hashed::cell(field, array, row))
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
@@ -322,7 +365,7 @@ mod tests {
     #[test]
     fn a_cell_of_a_sliced_run_hashes_as_the_value_of_its_run() {
         let ends = arrow_array::Int32Array::from(vec![2, 5, 6]);
-        let runs = arrow_array::RunArray::<Int32Type>::try_new(&ends, &UInt64Array::from(vec![Some(7), None, Some(9)])).unwrap();
+        let runs = arrow_array::RunArray::<arrow_array::types::Int32Type>::try_new(&ends, &UInt64Array::from(vec![Some(7), None, Some(9)])).unwrap();
         let field = Field::new("x", runs.data_type().clone(), false);
         let runs = runs.slice(1, 5);
         let hash = |value: Option<u64>| value.map_or(0, |value| hash_value(&Value::U64(value), 3).unwrap());
@@ -339,10 +382,12 @@ mod tests {
         let seed = 174;
         let hash = |row| hash_cell(&field, &float, row, seed).unwrap();
         let expected = (1..4).fold(0, |acc, row| combine(acc, hash(row)));
-        assert_eq!(hash_sequence(&field, &float, 1..4, seed, false, xxhash32).unwrap(), expected);
+        let run = |field: &Field, array: &dyn Array, rows, set|
+            VectorHash { seed, hash_bytes: xxhash32 }.of(&Hashed::Run { field, array, column: SingleColumn::open(field, array).unwrap(), rows, set }).unwrap();
+        assert_eq!(run(&field, &float, 1..4, false), expected);
         let unsigned = UInt64Array::from(vec![Some(1), Some(u64::MAX), None]);
         let field = Field::new("item", DataType::UInt64, true);
         let expected = (0..3).fold(0i32, |acc, row| acc.wrapping_add(hash_cell(&field, &unsigned, row, seed).unwrap()));
-        assert_eq!(hash_sequence(&field, &unsigned, 0..3, seed, true, xxhash32).unwrap(), expected);
+        assert_eq!(run(&field, &unsigned, 0..3, true), expected);
     }
 }

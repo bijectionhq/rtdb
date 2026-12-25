@@ -5,8 +5,8 @@
 
 use std::{ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, GenericByteArray, ListArray, MapArray, PrimitiveArray, RunArray, UnionArray, types::{ByteArrayType, Int16Type, Int32Type, Int64Type, RunEndIndexType}};
-use arrow_buffer::{ArrowNativeType, NullBuffer};
+use arrow_array::{Array, ArrowPrimitiveType, FixedSizeBinaryArray, FixedSizeListArray, GenericByteArray, ListArray, MapArray, PrimitiveArray, RunArray, UnionArray, types::{ByteArrayType, Int16Type, Int32Type, Int64Type, RunEndIndexType}};
+use arrow_buffer::{ArrowNativeType, BooleanBuffer, NullBuffer};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -20,7 +20,7 @@ fn refused(flaw: Flaw) -> Anomaly {
     })
 }
 
-fn valid(nulls: Option<&NullBuffer>) -> Result<Option<Bits<'_>>> {
+pub(crate) fn valid(nulls: Option<&NullBuffer>) -> Result<Option<Bits<'_>>> {
     nulls.map(|nulls| Bits::check(nulls.validity(), nulls.offset(), nulls.len())).transpose().map_err(refused)
 }
 
@@ -38,15 +38,9 @@ pub fn texts<T: ByteArrayType<Offset = i32>>(array: &GenericByteArray<T>, rows: 
     Texts::check(offsets, array.value_data(), nulls).map_err(refused)
 }
 
-/// The value of a row that is no null.
-pub(crate) fn cell<T: ArrowPrimitiveType>(array: &dyn Array, row: usize) -> Result<T::Native> {
-    page(cast::<PrimitiveArray<T>>(array)?)?.get(row).flatten().ok_or_else(layout)
-}
-
-/// The value of a row that is no null.
-pub(crate) fn flag(array: &dyn Array, row: usize) -> Result<bool> {
-    let bits = cast::<BooleanArray>(array)?.values();
-    Bits::check(bits.values(), bits.offset(), bits.len()).map_err(refused)?.get(row).ok_or_else(layout)
+/// The bits of a column of truth values, those under its nulls among them.
+pub(crate) fn bits(values: &BooleanBuffer) -> Result<Bits<'_>> {
+    Bits::check(values.values(), values.offset(), values.len()).map_err(refused)
 }
 
 /// The bytes of a row of a text or binary column. Those of a null row are what its offsets name.
@@ -166,4 +160,4 @@ fn width(width: i32) -> Result<usize> { usize::try_from(width).map_err(|_| layou
 
 pub(crate) fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout) }
 
-fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }
+pub(crate) fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }

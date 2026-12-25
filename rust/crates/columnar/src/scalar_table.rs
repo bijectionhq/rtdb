@@ -200,7 +200,7 @@ pub open spec fn foreign(kind: ColumnKind) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == counted(unit)))]
-fn column_unit(unit: TimeUnit) -> column_type::TimeUnit {
+pub fn column_unit(unit: TimeUnit) -> column_type::TimeUnit {
     match unit {
         TimeUnit::Second => column_type::TimeUnit::Second,
         TimeUnit::Millisecond => column_type::TimeUnit::Millisecond,

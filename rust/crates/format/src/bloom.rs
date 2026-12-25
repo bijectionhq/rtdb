@@ -1,9 +1,9 @@
 use std::io::{Cursor, Write};
 
-use arrow_array::{Array, cast::AsArray};
+use arrow_array::Array;
 use arrow_schema::Field;
 use roaring::RoaringBitmap;
-use rtdb_columnar::ArrowCell;
+use rtdb_columnar::{ArrowCell, Cells, Raw};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::StatsSeed, value::Value};
 
 mod container;
@@ -92,20 +92,18 @@ impl BloomFilter {
         Ok(())
     }
 
-    /// Adds the `rows` of a string, binary or fixed-size binary array as `insert_cell` adds each, hashing every cell's
-    /// bytes in place and entering their positions in one union; false, adding nothing, for any other layout.
-    pub fn insert_byte_cells<'a>(&mut self, array: &'a dyn Array, rows: impl Iterator<Item = usize>, seed: StatsSeed) -> bool {
-        let cell: Box<dyn Fn(usize) -> &'a [u8] + 'a> = match array.data_type() {
-            arrow_schema::DataType::Utf8 => { let array = array.as_string::<i32>(); Box::new(move |row| array.value(row).as_bytes()) }
-            arrow_schema::DataType::Binary => { let array = array.as_binary::<i32>(); Box::new(move |row| array.value(row)) }
-            arrow_schema::DataType::FixedSizeBinary(_) => { let array = array.as_fixed_size_binary(); Box::new(move |row| array.value(row)) }
-            _ => return false,
-        };
+    /// Adds the `rows` of a column of texts or binary values as `insert_cell` adds each, and enters their positions in one
+    /// union. Cells of another kind are refused.
+    pub fn insert_byte_cells(&mut self, cells: &Cells<'_>, rows: impl Iterator<Item = usize>, seed: StatsSeed) -> Result<()> {
         let mut positions = Vec::new();
-        for row in rows {
-            let (first, second) = if array.is_null(row) { (0, 0) } else { hash_bytes(cell(row), seed) };
+        cells.visit(rows.map(Some), |raw| {
+            let (first, second) = match raw? {
+                Some(raw) => hash_bytes(raw.as_bytes().ok_or_else(not_bytes)?, seed),
+                None => (0, 0),
+            };
             positions.extend(hashes(first, second));
-        }
+            Ok::<_, Anomaly>(())
+        })?;
         if positions.len() >= 1024 {
             let mut scratch = vec![0; positions.len()];
             radix_pass(&positions, &mut scratch, 0);
@@ -115,7 +113,7 @@ impl BloomFilter {
         }
         positions.dedup();
         self.insert_sorted_positions(positions);
-        true
+        Ok(())
     }
 
     pub fn insert_cell(&mut self, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<()> {
@@ -200,14 +198,11 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) ->
         let ArrowCell { array, row, .. } = physical;
         let bytes = match logical {
             LogicalType::Null => return Ok(None),
-            LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Keyword) => Some(array.as_string::<i32>().value(row).as_bytes()),
-            LogicalType::Scalar(ScalarType::Uri) => {
-                let uri = array.as_string::<i32>().value(row);
-                rtdb_value::uri::UriParts::parse(uri)?;
-                Some(uri.as_bytes())
+            LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uri | ScalarType::Binary | ScalarType::Uuid | ScalarType::FixedSizeBinary(_)) => {
+                let raw = Cells::open(array)?.map(|cells| cells.get(row)).transpose()?.flatten();
+                if let (LogicalType::Scalar(ScalarType::Uri), Some(Raw::Text(uri))) = (&logical, raw) { rtdb_value::uri::UriParts::parse(uri)?; }
+                raw.and_then(Raw::as_bytes)
             }
-            LogicalType::Scalar(ScalarType::Binary) => Some(array.as_binary::<i32>().value(row)),
-            LogicalType::Scalar(ScalarType::Uuid | ScalarType::FixedSizeBinary(_)) => Some(array.as_fixed_size_binary().value(row)),
             _ => None,
         };
         if let Some(bytes) = bytes { return Ok(Some(hash_bytes(bytes, seed))); }
@@ -258,7 +253,7 @@ fn byte_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
         Value::Keyword(value) => value.as_str().as_bytes(),
         Value::Binary(value) | Value::FixedSizeBinary(value) => value,
         Value::Uuid(value) => value,
-        _ => return Err(Anomaly::from_code(crate::errors::NON_BYTE_BLOOM, "Persisted column Bloom metadata supports byte-backed values")),
+        _ => return Err(not_bytes()),
     };
     Ok(hash_bytes(bytes, seed))
 }
@@ -274,6 +269,7 @@ pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<
     Ok(bloom)
 }
 
+fn not_bytes() -> Anomaly { Anomaly::from_code(crate::errors::NON_BYTE_BLOOM, "Persisted column Bloom metadata supports byte-backed values") }
 fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_BLOOM.says(message) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
@@ -285,7 +281,7 @@ mod bulk_tests {
     use arrow_schema::Field;
     use roaring::RoaringBitmap;
     use rtdb_value::{logical::LogicalType, id::StatsSeed, value::Value};
-    use super::{BloomFilter, byte_hashes, probe_serialized};
+    use super::{BloomFilter, Cells, byte_hashes, probe_serialized};
 
     #[test]
     fn a_bitmap_marks_what_a_set_holds() {
@@ -441,7 +437,7 @@ mod bulk_tests {
                 expected.insert_cell(&field, &array, row, seed).unwrap();
             }
             let mut bulk = BloomFilter::default();
-            assert!(bulk.insert_byte_cells(&array, rows, seed));
+            bulk.insert_byte_cells(&Cells::open(&array).unwrap().unwrap(), rows, seed).unwrap();
             assert_eq!(bulk.to_bytes().unwrap(), expected.to_bytes().unwrap());
         }
     }

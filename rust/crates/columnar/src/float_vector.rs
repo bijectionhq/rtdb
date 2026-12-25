@@ -32,8 +32,9 @@ enum Component {
     F32(f32),
     F64(f64),
     Null,
-    MaskedF32(f32),
-    MaskedF64(f64),
+    /// A null in the leg of the floats of 32 bits. A copy keeps the leg, and never what lies under the null.
+    MaskedF32,
+    MaskedF64,
     Padding,
 }
 
@@ -127,14 +128,10 @@ impl<'a> FloatVector<'a> {
                 let (id, offset) = crate::parts::union_row(values, row).expect("Float components name cells of their legs");
                 let child = values.child(id).as_ref();
                 match child.data_type() {
-                    DataType::Float32 => {
-                        let value = child.as_primitive::<arrow_array::types::Float32Type>().value(offset);
-                        if child.is_null(offset) { Component::MaskedF32(value) } else { Component::F32(value) }
-                    }
-                    DataType::Float64 => {
-                        let value = child.as_primitive::<arrow_array::types::Float64Type>().value(offset);
-                        if child.is_null(offset) { Component::MaskedF64(value) } else { Component::F64(value) }
-                    }
+                    DataType::Float32 if child.is_null(offset) => Component::MaskedF32,
+                    DataType::Float64 if child.is_null(offset) => Component::MaskedF64,
+                    DataType::Float32 => Component::F32(child.as_primitive::<arrow_array::types::Float32Type>().value(offset)),
+                    DataType::Float64 => Component::F64(child.as_primitive::<arrow_array::types::Float64Type>().value(offset)),
                     _ => Component::Null,
                 }
             }
@@ -151,7 +148,7 @@ impl<'a> FloatVector<'a> {
         match self.component(row) {
             Component::F32(value) => Some(f64::from(value)),
             Component::F64(value) => Some(value),
-            Component::Null | Component::MaskedF32(_) | Component::MaskedF64(_) | Component::Padding => None,
+            Component::Null | Component::MaskedF32 | Component::MaskedF64 | Component::Padding => None,
         }
     }
 }
@@ -544,7 +541,7 @@ fn gather_vectors(field: &Field, rows: &[OutputRow<'_>]) -> Result<Option<ArrayR
     let has_masks = matches!(child.data_type(), DataType::Union(_, UnionMode::Dense))
         && rows.iter().any(|row| matches!(row, OutputRow::Vector(vector, _)
             if matches!(&vector.values, FloatValues::Packed(ListView::Union(_)))
-                && vector.components().any(|value| matches!(value, Component::MaskedF32(_) | Component::MaskedF64(_)))));
+                && vector.components().any(|value| matches!(value, Component::MaskedF32 | Component::MaskedF64))));
     // A packed union can keep a numeric tag even when its selected child is null.
     if has_masks && rows.iter().any(|row| matches!(row, OutputRow::Vector(vector, _)
         if !matches!(&vector.values, FloatValues::Packed(ListView::Union(array))
@@ -595,7 +592,7 @@ fn gather_vectors(field: &Field, rows: &[OutputRow<'_>]) -> Result<Option<ArrayR
             .flat_map(FloatVector::components)
             .chain(std::iter::repeat_n(Component::Padding, padding))
     }).map(|value| match value {
-        Component::MaskedF32(_) | Component::MaskedF64(_) if !has_masks => Component::Null,
+        Component::MaskedF32 | Component::MaskedF64 if !has_masks => Component::Null,
         value => value,
     });
     let Some(values) = gather_components(child, count, components)? else {
@@ -677,12 +674,12 @@ fn gather_components(
                         f64s.append_value(value);
                         f64_id
                     }
-                    Component::MaskedF32(value) => {
-                        f32s.append_values(&[value], &[false]);
+                    Component::MaskedF32 => {
+                        f32s.append_null();
                         f32_id
                     }
-                    Component::MaskedF64(value) => {
-                        f64s.append_values(&[value], &[false]);
+                    Component::MaskedF64 => {
+                        f64s.append_null();
                         f64_id
                     }
                     Component::Padding if padding_id == f32_id => {

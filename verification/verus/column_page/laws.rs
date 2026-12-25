@@ -55,42 +55,7 @@ fn pages_are_joined_row_by_row(first: Page<i64>, second: Page<i64>, cells: &mut 
     }
 }
 
-/// COLUMN-PAGE-2. A fold that stops behind any row and goes on from there gives what one fold over all rows gives, so a
-/// column may be read in windows.
-#[verus_spec(out =>
-    requires page.well(), at <= page.rows().len(),
-    ensures out == page.rows().fold_left(start, |sum: u64, row: Option<i64>| mixed(sum, row)),
-)]
-fn windows_fold_as_the_whole(page: Page<i64>, at: usize, start: u64) -> u64 {
-    let step = {
-        #[verus_spec(out => ensures out == mixed(sum, row))]
-        |sum: u64, row: Option<i64>| -> u64 { mix(sum, row) }
-    };
-    proof_decl! { let ghost meaning = |sum: u64, row: Option<i64>| mixed(sum, row); }
-    let (front, back) = match (page.slice(0, at), page.slice(at, page.len())) {
-        (Some(front), Some(back)) => (front, back),
-        _ => return start,
-    };
-    proof_with! { Ghost(meaning) }
-    let half = front.fold(start, step);
-    proof_with! { Ghost(meaning) }
-    let out = back.fold(half, step);
-    proof! { page.rows().lemma_fold_left_split(start, meaning, at as int); }
-    out
-}
-
 verus! {
-
-/// A step that tells the order of the rows and their nulls.
-pub open spec fn mixed(sum: u64, row: Option<i64>) -> u64 {
-    match row { Some(value) => (sum ^ 1) ^ (value as u64), None => sum ^ 2 }
-}
-
-fn mix(sum: u64, row: Option<i64>) -> (out: u64)
-    ensures out == mixed(sum, row),
-{
-    match row { Some(value) => (sum ^ 1) ^ (value as u64), None => sum ^ 2 }
-}
 
 /// COLUMN-PAGE-3. A page of parts reads each row as its cell, or as null by the bit of this row behind the bitmap's offset.
 /// Parts that do not fit are refused.

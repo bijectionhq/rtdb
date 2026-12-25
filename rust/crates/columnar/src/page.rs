@@ -4,8 +4,7 @@
 //! found that the null bits cover every row, so a read of a page can neither leave its slices nor take the null of another
 //! row. A page is a sequence of rows, each a value or a null, and every operation is stated over them:
 //!
-//! - [`Page::get`] and [`Page::slice`]: one row, and some of the rows.
-//! - [`Page::fold`]: all rows from the first to the last, the nulls among them.
+//! - [`Page::get`]: one row.
 //! - [`Page::put`]: the rows through a function that no null reaches, written into the parts of a new array. One page after
 //!   another is their concatenation.
 //! - [`Texts`]: the same for rows of bytes, whose offsets must rise and stay inside the bytes.
@@ -212,62 +211,6 @@ impl<'a, T: Copy> Page<'a, T> {
             Some(true) => Some(Some(self.cells[at])),
             _ => Some(None),
         }
-    }
-
-    /// The rows from `from` up to `to`, and `None` where they are not all there.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.well(),
-        ensures
-            (out is Some) == (from <= to <= self.rows().len()),
-            out matches Some(part) ==> part.well() && part.rows() == self.rows().subrange(from as int, to as int),
-    ))]
-    pub fn slice(self, from: usize, to: usize) -> Option<Self> {
-        if from > to || to > self.cells.len() { return None; }
-        let valid = match self.valid { Some(valid) => valid.slice(from, to), None => None };
-        let out = Self { cells: &self.cells[from..to], valid };
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(out.rows() =~= self.rows().subrange(from as int, to as int)); }
-        Some(out)
-    }
-
-    /// Every row from the first to the last, told to `step` with what the rows before it gave.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(meaning): Ghost<spec_fn(B, Option<T>) -> B>
-        requires
-            self.well(),
-            forall|so_far: B, row: Option<T>| #[trigger] call_requires(step, (so_far, row)),
-            forall|so_far: B, row: Option<T>, next: B| #[trigger] call_ensures(step, (so_far, row), next)
-                ==> next == meaning(so_far, row),
-        ensures out == self.rows().fold_left(start, meaning),
-    ))]
-    pub fn fold<B, F: Fn(B, Option<T>) -> B>(self, start: B, step: F) -> B {
-        let mut so_far = start;
-        let mut at = 0;
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(self.rows().take(0).len() == 0); }
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                self.well(), at <= self.rows().len(), self.rows().len() == self.cells@.len(),
-                forall|so_far: B, row: Option<T>| #[trigger] call_requires(step, (so_far, row)),
-                forall|so_far: B, row: Option<T>, next: B| #[trigger] call_ensures(step, (so_far, row), next)
-                    ==> next == meaning(so_far, row),
-                so_far == self.rows().take(at as int).fold_left(start, meaning),
-            decreases self.cells@.len() - at,
-        ))]
-        while at < self.cells.len() {
-            let row = match self.get(at) { Some(row) => row, None => None };
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let longer = self.rows().take(at + 1);
-                assert(longer.drop_last() =~= self.rows().take(at as int));
-                assert(longer.last() == row);
-            }
-            so_far = step(so_far, row);
-            at += 1;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(self.rows().take(at as int) =~= self.rows()); }
-        so_far
     }
 
     /// Writes the rows into the slots of a new array from the slot `at` on: `each` of a value, and its bit in `valid`. A
@@ -517,10 +460,6 @@ mod tests {
         // The rows' bits from the third on: 1, 0, 1.
         let page = page(&[7, 8, 9], &[0b10100], 2);
         assert_eq!([page.get(0), page.get(1), page.get(2), page.get(3)], [Some(Some(7)), Some(None), Some(Some(9)), None]);
-        let part = page.slice(1, 3).unwrap();
-        assert_eq!([part.get(0), part.get(1), part.get(2)], [Some(None), Some(Some(9)), None]);
-        assert!(page.slice(2, 1).is_none() && page.slice(0, 4).is_none());
-        assert_eq!(page.fold(1, |sum, row| sum * 10 + row.unwrap_or(0)), 1709);
     }
 
     #[test]
