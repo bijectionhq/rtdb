@@ -3,8 +3,9 @@
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, MayStand, OutcomeEffect};
 
-/// The refusal of an order. An [`Anomaly`] speaks of one attempt. This also says whether any attempt under the key took
-/// effect or still can. That stays open unless the process knows better, so every anomaly converts into an open refusal.
+/// The refusal of an order. An [`Anomaly`] speaks of one attempt. This also says whether any attempt under the key was
+/// recorded until this refusal. That stays open unless the process knows better, so every anomaly converts into an open refusal.
+/// Another send that is still under way can do the order later. Only [`OrderRefused::given_up`] excludes that.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrderRefused {
     error: Anomaly,
@@ -12,7 +13,7 @@ pub struct OrderRefused {
 }
 
 impl OrderRefused {
-    /// `error` refused an order, and nothing was ever recorded under its key. An error that leaves its own attempt open stays open.
+    /// `error` refused an order, and nothing was recorded under its key until then. An error that leaves its own attempt open stays open.
     pub fn unrecorded(error: Anomaly) -> Self {
         let without_effect = error.effect() == OutcomeEffect::NotApplied;
         Self { error, without_effect }
@@ -21,7 +22,7 @@ impl OrderRefused {
     /// `error` refused an order whose object was given up before any attempt took effect, so none ever will.
     pub fn given_up(error: Anomaly) -> Self { Self { error, without_effect: true } }
 
-    /// Whether no attempt under the key of the order took effect.
+    /// Whether no attempt under the key of the order had taken effect by the time of this refusal.
     pub fn is_without_effect(&self) -> bool { self.without_effect }
 
     /// The same refusal for a caller that may not learn which database still needs a pool.

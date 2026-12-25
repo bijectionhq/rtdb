@@ -323,6 +323,7 @@
         "rtdb_value::error::Anomaly::with_prior_use_unknown": "rust/crates/value/src/error.rs",
         "rtdb_value::error::after_apply::MayStand::behind": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::after_apply::MayStand::into_anomaly": "rust/crates/value/src/error/after_apply.rs",
+        "rtdb_value::error::after_apply::behind_what_stands": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::code::Code::is": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
@@ -1633,6 +1634,12 @@
           "file": "rust/crates/value/src/error/after_apply.rs",
           "find": "Self(failed.with_prior_use_unknown())",
           "replace": "if matches!(failed.kind, super::Kind::Busy(_)) { Self(failed) } else { Self(failed.with_prior_use_unknown()) }"
+        },
+        "after_apply_what_stands_is_told_as_not_applied": {
+          "function": "rtdb_value::error::after_apply::behind_what_stands",
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "Err(MayStand::behind(failed).into_anomaly())",
+          "replace": "Err(failed)"
         },
         "calendar_from_epoch_day_refuses_as_overflow": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::from_epoch_day",

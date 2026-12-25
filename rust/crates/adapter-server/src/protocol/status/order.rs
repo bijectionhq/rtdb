@@ -1,7 +1,9 @@
 //! What the refusal of a lifecycle order tells of the order.
 //!
 //! A caller repeats an order until it is answered, so a refusal speaks of every attempt. `NOT_APPLIED` needs a proof that no
-//! attempt was ever recorded, or a recorded decision that the order did nothing. Everything else is `MAY_HAVE_APPLIED`.
+//! attempt was recorded until then, or a recorded decision that the order did nothing. Everything else is `MAY_HAVE_APPLIED`.
+//! Without that decision `NOT_APPLIED` speaks up to the refusal only: a send that is still under way can do the order later
+//! (`Refusal.Effect` in `data/refusal.proto`).
 
 use rtdb_cell::lifecycle::desk::OrderRefused;
 
@@ -31,7 +33,7 @@ impl Refused {
     /// Refused before this attempt ordered anything.
     pub(crate) fn before_order(reason: Reason) -> Self { Self { reason, known: Known::ThisOne } }
 
-    /// No attempt was ever recorded, or the order is decided and did nothing.
+    /// No attempt was recorded until this refusal, or the order is decided and did nothing.
     pub(crate) fn settled(reason: Reason) -> Self { Self { reason, known: Known::Settled } }
 
     /// `reason` answers a question about the order, which changed nothing. A spent id is told of a fork that may have been born.

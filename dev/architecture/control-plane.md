@@ -558,7 +558,8 @@ A genesis declaration fixes its name, id and pool for good, so the timer names a
 An unborn genesis id has no 7-day limit, because the deployment could not begin again under the same name. It ends when its pool drains.
 A first claim that meets a birth of its own reservation is dispatched again as a retry, so the caller gets the database that its later key bore.
 Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`, and one of an ended id `rtdb.multi/planned-ended`.
-The refusal of a lifecycle order carries `EFFECT_NOT_APPLIED` only if no attempt at it was ever recorded, or if it was decided to do nothing.
+The refusal of a lifecycle order carries `EFFECT_NOT_APPLIED` only if no attempt at it was recorded until then, or if it was decided to do nothing.
+Without such a decision it does not say that the order can never take effect: another send of it that is still under way can do it later.
 Two sends under one key can run at once, so a later attempt marks the receipt (`ordered_again`) before it acts. The first attempt speaks for the key only if it finds no mark after its refusal.
 The desk knows the first from the receipt (`receipt_step::nothing_recorded`) and Control from the reservation of the birth or of the fork. `OrderRefused` carries it, also between nodes, and `status::Refused` alone turns it into the effect.
 Any other refusal is `EFFECT_MAY_HAVE_APPLIED`, whoever is refused and why, so such an order stays open until it is answered or its key expires.

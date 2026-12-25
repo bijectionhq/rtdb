@@ -3,7 +3,7 @@
 
 use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_store::{removable_family, register::{CasOutcome, Cell, Db, Pool, RegisterKey, RegisterPrefix, Tagged}};
-use rtdb_value::error::{Anomaly, PoolNeed, PoolWork, Result};
+use rtdb_value::error::{AfterApply, Anomaly, PoolNeed, PoolWork, Result, behind_what_stands};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -683,10 +683,15 @@ impl ControlRecords {
         match self.route_journal_bounds().cas(&self.route_bounds_key(cell, pool)?, tag, &next).await? {
             CasOutcome::Conflict => Ok(false),
             CasOutcome::Applied(_) => {
-                self.project_route_page(cell, pool, &next.page).await?;
-                if floor > RoutePosition(1) {
-                    self.trim_route_journal(cell, pool, floor).await?;
-                }
+                // The page stands from here, and the next reader of its tip settles it.
+                let settled: AfterApply<()> = async {
+                    self.project_route_page(cell, pool, &next.page).await?;
+                    if floor > RoutePosition(1) {
+                        self.trim_route_journal(cell, pool, floor).await?;
+                    }
+                    Ok(())
+                }.await;
+                settled?;
                 Ok(true)
             }
         }
@@ -770,13 +775,17 @@ impl ControlRecords {
         if let Some(appender) = &self.route_appender {
             return appender.retire(pool).await;
         }
-        for _ in 0..APPEND_BUDGET {
-            let observed = self.settled_route_tip(cell, pool).await?;
-            if let Some(position) = self.retire_route_pool_at(cell, pool, observed.as_ref(), None).await? {
-                return Ok(position);
+        let mut drained = false;
+        let retired = async {
+            for _ in 0..APPEND_BUDGET {
+                let observed = self.settled_route_tip(cell, pool).await?;
+                if let Some(position) = self.retire_route_pool_at(cell, pool, observed.as_ref(), None, &mut drained).await? {
+                    return Ok(position);
+                }
             }
-        }
-        Err(conflict(pool.as_str()))
+            Err(conflict(pool.as_str()))
+        }.await;
+        behind_what_stands(drained, retired)
     }
 
     /// A pool closes only once no route names it. An admitted move names its destination until the route releases it, and that
@@ -787,9 +796,9 @@ impl ControlRecords {
     /// The pool drains before the scan that lets it close. A fork's preparation and its attach write their own record first and
     /// read the drain after it, so either the scan finds the record or its writer finds the drain and gives up. A pool that
     /// the first scan finds in use is refused and stays open. One that is taken into use between the two scans is refused and
-    /// stays draining.
+    /// stays draining. `drained` is set once this call has begun the drain, and whatever fails after that is told behind it.
     async fn retire_route_pool_at(
-        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
+        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>, drained: &mut bool,
     ) -> Result<Option<RoutePosition>> {
         let key = self.route_pool_closure_key(cell, pool)?;
         if let Some(closed) = self.route_pool_closures().read(&key).await? {
@@ -801,7 +810,7 @@ impl ControlRecords {
             return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, "A node of the pool still has work to do").with_pool_need(left.need(draining)));
         }
         if !draining {
-            self.drain_route_pool_at(cell, pool, observed, tenure).await?;
+            *drained |= self.drain_route_pool_at(cell, pool, observed, tenure).await?.is_some();
             return Ok(None);
         }
         let position = next_position(observed)?;

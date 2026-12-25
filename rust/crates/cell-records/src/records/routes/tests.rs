@@ -441,6 +441,23 @@ async fn a_pool_does_not_retire_over_an_armed_timer() {
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap(), RoutePosition(2));
 }
 
+/// (Unrun.) What fails behind the drain that the order itself began cannot say that nothing was done.
+#[tokio::test]
+async fn a_retirement_that_fails_behind_its_drain_may_have_applied() {
+    use rtdb_value::error::OutcomeEffect;
+
+    let (records, cell) = records();
+    let pool = Pool::new("closing");
+    let mut drained = false;
+    let tip = records.settled_route_tip(&cell, &pool).await.unwrap();
+    assert!(records.retire_route_pool_at(&cell, &pool, tip.as_ref(), None, &mut drained).await.unwrap().is_none());
+    assert!(drained && records.route_pool_draining(&cell, &pool).await.unwrap().is_some());
+    for (drained, effect) in [(false, OutcomeEffect::NotApplied), (true, OutcomeEffect::MayHaveApplied)] {
+        let refused = behind_what_stands::<()>(drained, Err(conflict(pool.as_str()))).unwrap_err();
+        assert_eq!(refused.effect(), effect);
+    }
+}
+
 /// The pool drains between the claim and the name. The claim ends, and an attach that already goes on finds its pool until it
 /// has ended.
 #[tokio::test]

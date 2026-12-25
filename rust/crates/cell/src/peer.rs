@@ -285,7 +285,7 @@ pub enum Answer {
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
     ReceiptBirthsReclaimed { deleted: u64, swept_through_micros: Option<i64> },
     PoolKek(crate::pool_kek::PoolKekAnswer),
-    /// A birth or an attach was refused, and no attempt under its key took effect. `Refused` leaves that open.
+    /// A birth or an attach was refused, and no attempt under its key had taken effect until then. `Refused` leaves that open.
     RefusedUnrecorded(Anomaly),
 }
 

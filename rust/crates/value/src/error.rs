@@ -17,7 +17,7 @@ mod kind;
 mod key;
 pub use key::Key;
 mod after_apply;
-pub use after_apply::{AfterApply, MayStand};
+pub use after_apply::{AfterApply, MayStand, behind_what_stands};
 mod facts;
 mod pool_need;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

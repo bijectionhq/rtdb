@@ -204,6 +204,7 @@ It also said so where the first `Attach` of a fork failed after its claim was re
 Control finishes such an attach without its caller, so the fork can be published after that answer. Both are told with `EFFECT_MAY_HAVE_APPLIED`.
 A node now takes the effect from the writes that it sent for the order, and no longer from the kind of the last error.
 So a `Resume` that selected its successor and then found no writer, a history window that was recorded before its park failed, and a `Restore` whose writer answered with an error are told with `EFFECT_MAY_HAVE_APPLIED` too.
+A `RetirePool` that failed after it began the drain of the pool says so too. The pool stays draining.
 If two sends of one order run at once, the refusal of the first one says `EFFECT_MAY_HAVE_APPLIED`, because the second one can still do the order. The receipt has the new field `ordered_again` for this.
 The reasons and the status codes stay the same.
 `appended_nothing` is now also set on an order that was refused before this exchange ordered anything.

@@ -12,6 +12,21 @@ use super::Anomaly;
 /// What work behind an applied write answers.
 pub type AfterApply<T> = Result<T, MayStand>;
 
+/// `ended` of work that sent a write only on some of its ways: a failure is told as behind that write exactly if it `stands`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> ended is Ok,
+    ended matches Ok(done) ==> out == Ok::<T, Anomaly>(done),
+    ended matches Err(failed) && !stands ==> out == Err::<T, Anomaly>(failed),
+    ended matches Err(failed) && stands ==> (out matches Err(told) && told.leaves_open() && told.kind == failed.kind
+        && told.code == failed.code),
+))]
+pub fn behind_what_stands<T>(stands: bool, ended: super::Result<T>) -> super::Result<T> {
+    match ended {
+        Err(failed) if stands => Err(MayStand::behind(failed).into_anomaly()),
+        ended => ended,
+    }
+}
+
 /// A failure that says that the write may stand. It is made only of an [`Anomaly`], which it marks.
 #[derive(Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]

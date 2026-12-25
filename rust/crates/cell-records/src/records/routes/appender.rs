@@ -214,13 +214,19 @@ impl AppendTenures {
     }
 
     async fn retire(&self, pool: &Pool) -> Result<RoutePosition> {
-        for _ in 0..APPEND_BUDGET {
-            let observed = self.acquire(pool).await?;
-            if let Some(position) = self.records.retire_route_pool_at(&self.cell, pool, observed.as_ref(), Some(self.instance)).await? {
-                return Ok(position);
+        let mut drained = false;
+        let retired = async {
+            for _ in 0..APPEND_BUDGET {
+                let observed = self.acquire(pool).await?;
+                if let Some(position) = self.records.retire_route_pool_at(
+                    &self.cell, pool, observed.as_ref(), Some(self.instance), &mut drained,
+                ).await? {
+                    return Ok(position);
+                }
             }
-        }
-        Err(conflict(pool.as_str()))
+            Err(conflict(pool.as_str()))
+        }.await;
+        behind_what_stands(drained, retired)
     }
 
     async fn drain(&self, pool: &Pool) -> Result<JournalReply> {
