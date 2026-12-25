@@ -27,18 +27,24 @@
 use rtdb_lineage::lineage::{BornOn, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_catalog;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod object_frame;
 pub mod publication;
 pub mod retained;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_choice;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_evidence;
 mod root_identity;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_layout;
 pub mod staged_selection;
 mod stored;

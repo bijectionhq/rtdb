@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// One definition of a table, as a read places itself on the line.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Line {
     pub(crate) position: u64,
     /// `None` for a definition folded before definitions carried their time. It is older than every timed one.

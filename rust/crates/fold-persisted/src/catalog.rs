@@ -1,6 +1,7 @@
 mod decision;
 mod pages;
 mod placed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod readback;
 pub mod retirement;
 pub mod roots;

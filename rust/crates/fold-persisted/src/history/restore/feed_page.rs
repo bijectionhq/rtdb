@@ -14,8 +14,10 @@ use vstd::prelude::*;
 use super::{chain::Named, lookup::{Asked, newest}};
 #[cfg(verus_keep_ghost)]
 use super::{chain::{accepts, legal, links, projects}, lookup::{chosen, spans, unpicked}};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::interval::{clear, covers};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use rtdb_history::basis::{clear, covers};
 
 /// A page of a cursor that no restore undid.
 #[derive(Clone, Copy)]

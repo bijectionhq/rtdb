@@ -54,22 +54,29 @@ use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 mod absorb_read;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_step;
 pub mod publication_view;
 pub mod read;
 mod root;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head;
 mod head_memory;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk;
 mod extension;
 mod census_pages;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod census_shape;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept_page;
 mod section_sizes;
 mod sketch_images;

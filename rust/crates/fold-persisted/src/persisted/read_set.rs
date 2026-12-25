@@ -28,8 +28,10 @@ use rtdb_index::section::SectionKey;
 use rtdb_typed::submit::reaction::DeclaredReactionKeys;
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod account;
 mod believed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_step;
 mod carriers;
 mod cells;
@@ -42,6 +44,7 @@ mod footprint;
 mod histories;
 mod keys;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod numbered;
 mod prefetch;
 mod reader;
@@ -49,6 +52,7 @@ mod scan;
 mod selection;
 mod seek;
 mod shown;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot;
 mod sources;
 mod walk;

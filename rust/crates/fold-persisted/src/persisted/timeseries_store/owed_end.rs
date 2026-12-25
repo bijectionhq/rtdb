@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// What the edits of the floor say of one sample in a settled block.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Settled {
     /// It is a sample of the floor, and `written` where an edit of the floor put just this one.
     AtFloor { written: bool },
@@ -21,7 +22,8 @@ pub enum Settled {
 
 /// Why a settled sample is not what the edits left.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Unsettled {
     NotWritten,
     NotSealed,

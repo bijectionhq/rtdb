@@ -52,7 +52,8 @@ pub(super) fn covers(from: Option<u64>, first: u64) -> bool {
 
 /// What the addresses from a version on say about the rows that changed there.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Coverage {
     /// Some commit signed none, so the addresses may not be read alone.
     Missing,

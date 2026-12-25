@@ -21,12 +21,14 @@ pub(super) struct Reach {
 
 /// The newest position that a kind of write was recorded at. Zero before the first.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Newest(pub(super) u64);
 
 /// The newest writes of one table.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Marks {
     /// The newest write that reached any row or key of the table.
     pub(super) any: Newest,

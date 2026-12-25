@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// Where a preparation stands.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum HeldCopies {
     /// `copies` of it stand, and the closing record may still come.
     Writing { copies: u64 },
@@ -26,7 +27,8 @@ pub enum HeldCopies {
 
 /// What one record does to a preparation.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum HeldCopiesStep {
     /// Writes `copies` more.
     Written { copies: u64 },

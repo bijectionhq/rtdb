@@ -1,13 +1,18 @@
 mod change;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counted;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counter_slots;
 mod fold;
 mod held;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hidden;
 mod live;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overwrite;
 mod register;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restated;
 mod timeline;
 

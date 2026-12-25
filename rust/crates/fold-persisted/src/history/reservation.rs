@@ -14,6 +14,7 @@ use listed::Refused;
 pub(crate) mod grants;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 mod listed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing;
 
 pub use grants::{LiveReservation, ReservationRedemption};

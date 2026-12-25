@@ -22,6 +22,7 @@ use crate::{
     schemas::{FENCE_EDITS_ID, FENCE_EDITS_NAME},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turn;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

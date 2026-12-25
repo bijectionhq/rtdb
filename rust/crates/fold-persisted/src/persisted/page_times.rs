@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// The bounds of a page's times. None where its statistics record none, or where a bound is not finite.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct PageTimes {
     pub(crate) min_system_from: Option<Timestamp>,
     pub(crate) max_system_from: Option<Timestamp>,

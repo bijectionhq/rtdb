@@ -19,6 +19,7 @@ use rtdb_value::{
 };
 
 use super::{DbHead, snapshots::invalid, value_line::ValueLine};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 mod wire;
 pub use wire::{

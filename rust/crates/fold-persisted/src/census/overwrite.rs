@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// What a write changes besides the edges from its start to its end, which it removes.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Edges {
     /// The written version counts now.
     pub(super) now: bool,

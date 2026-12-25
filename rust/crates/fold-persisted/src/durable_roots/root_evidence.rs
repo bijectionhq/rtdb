@@ -67,14 +67,16 @@ pub(super) fn nothing_found(searched: bool) -> Nothing {
 }
 
 /// What it means that a search found no root.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Nothing {
     Absent,
     Unread,
 }
 
 /// What a checkpoint beside a root is to it.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Beside {
     Own,
     /// It names another position or other bytes.
@@ -139,7 +141,8 @@ pub(super) enum Files {
 }
 
 /// Whose files a child reads until it publishes a root of its own.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Borrows {
     Nothing,
     /// The catalog that the root names belongs to another database.

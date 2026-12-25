@@ -30,7 +30,8 @@ use vstd::prelude::*;
 
 /// One table at a cut: the oldest row it still holds live, and the position its files reach.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Extent {
     /// A position at or below every live row, and at or below the cut only if some live row is. None without a row.
     pub oldest: Option<u64>,
@@ -38,7 +39,8 @@ pub struct Extent {
 }
 
 /// The files a cut owes. The batch times come first, then the tables by their index in the caller's order.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Group {
     pub times: bool,
     pub tables: Vec<usize>,
@@ -51,14 +53,16 @@ pub struct Group {
 /// It names the database of the head it was decided on, because the cut is a version of that database's line. It stays
 /// true, because later records lie above the cut, so it is `Copy`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Covered {
     database: DatabaseId,
     through: u64,
 }
 
 /// Whether a root may claim the cut.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Cover {
     Complete(Covered),
     /// Every row is in a file and a batch time is not. A writer publishes no such root. A replay opens over one, and
@@ -67,7 +71,8 @@ pub enum Cover {
     RowsLive,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Coverage {
     pub group: Group,
     pub root: Cover,
@@ -78,7 +83,8 @@ pub struct Coverage {
 /// files hold the batch times through `timed`. Only [`decide`] forms one. The step that drops the rows takes it, and it
 /// has no copy, because a later record can add a row that no file holds. It names the database of the head it was decided
 /// on, because the cut is a version of that database's line.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Leaving {
     database: DatabaseId,
     through: u64,
@@ -239,7 +245,8 @@ impl Leaving {
 /// Evidence that the rows of one table through its cut may leave the live index: the table's own files hold them. Only
 /// [`table_leaving`] forms one, at the file record of that table, so between two records no version of a table is both live
 /// and in a file. The other tables of the cut, the batch times and the clock wait for [`Leaving`].
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TableLeaving {
     database: DatabaseId,
     through: u64,

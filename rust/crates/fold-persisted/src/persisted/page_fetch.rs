@@ -13,7 +13,7 @@ use vstd::prelude::*;
 
 /// What a walk does with the first page that it has not sent for.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Sending {
     /// It names nothing new, so nothing is sent for.
     Pass,
@@ -24,7 +24,7 @@ pub(crate) enum Sending {
 
 /// What a walk does with a page that arrived.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Arrival {
     /// The walk passed it since it was sent for.
     Passed,

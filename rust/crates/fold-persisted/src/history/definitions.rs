@@ -1,6 +1,7 @@
 //! The table definitions a database has folded: each table's history of them, and the basis of the newest change.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod line;
 
 use std::sync::Arc;

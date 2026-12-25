@@ -3,18 +3,18 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_catalog::ForkCap;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// The caps of the restores first and those of the births after them. A birth cap can have exactly the coordinates of a restore
 /// cap, so the count of the first tells them apart.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
 pub(crate) struct Caps {
     all: Vec<ForkCap>,
     restores: usize,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 impl Caps {
     pub(crate) closed spec fn restored(self) -> Seq<ForkCap> { self.all@.take(self.restores as int) }
@@ -36,10 +36,10 @@ proof fn one_more(caps: Seq<ForkCap>, at: u64, i: int)
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Caps {
     /// The caps `all`, of which the first `restores` are of restores. None where there are not as many.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is Some <==> restores <= all@.len(),
         out matches Some(caps) ==> caps.is_split() && caps.restored() == all@.take(restores as int) && caps.born() == all@.skip(restores as int),
     ))]
@@ -47,25 +47,25 @@ impl Caps {
         if restores <= all.len() { Some(Self { all, restores }) } else { None }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.is_split(), ensures out@ == self.restored() + self.born()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => requires self.is_split(), ensures out@ == self.restored() + self.born()))]
     pub(crate) fn all(&self) -> &[ForkCap] {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(self.all@ =~= self.restored() + self.born()); }
         self.all.as_slice()
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.is_split(), ensures out == self.restored().len()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => requires self.is_split(), ensures out == self.restored().len()))]
     pub(crate) fn restore_count(&self) -> usize { self.restores }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.is_split(), ensures out@ == self.born()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => requires self.is_split(), ensures out@ == self.born()))]
     pub(crate) fn births(&self) -> &[ForkCap] {
         let all = self.all.as_slice();
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(all@.subrange(self.restores as int, all@.len() as int) =~= self.born()); }
         &all[self.restores..]
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(self).is_split(),
         ensures
             final(self).is_split(),
@@ -74,17 +74,17 @@ impl Caps {
     ))]
     pub(crate) fn add_restore(&mut self, cap: ForkCap) {
         self.all.insert(self.restores, cap);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(self.restores < self.all.len()); }
         self.restores += 1;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(self.restored() =~= old(self).restored().push(cap));
             assert(self.born() =~= old(self).born());
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(self).is_split(),
         ensures
             final(self).is_split(),
@@ -93,7 +93,7 @@ impl Caps {
     ))]
     pub(crate) fn add_birth(&mut self, cap: ForkCap) {
         self.all.push(cap);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(self.restored() =~= old(self).restored());
             assert(self.born() =~= old(self).born().push(cap));
@@ -101,7 +101,7 @@ impl Caps {
     }
 
     /// Drops the caps at or below `at`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(self).is_split(),
         ensures
             final(self).is_split(),
@@ -112,13 +112,13 @@ impl Caps {
         let mut kept: Vec<ForkCap> = Vec::new();
         let mut restores: usize = 0;
         let mut i: usize = 0;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             reveal(Seq::filter);
             assert(self.all@.take(0) =~= Seq::empty());
             assert(kept@.take(0) =~= Seq::empty());
         }
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 *self == *old(self),
                 self.restores <= self.all@.len(),
@@ -131,22 +131,22 @@ impl Caps {
         ))]
         while i < self.all.len() {
             let cap = self.all[i];
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof_decl! { let ghost before = kept@; }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { one_more(self.all@, at, i as int); }
             if cap.at > at {
                 kept.push(cap);
                 if i < self.restores { restores += 1; }
             }
             i += 1;
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 if i > self.restores { assert(kept@.take(restores as int) =~= before.take(restores as int)); }
                 if i == self.restores { assert(kept@.take(restores as int) =~= kept@); }
             }
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(self.all@.take(i as int) =~= self.restored() + self.born());
             assert(kept@ =~= kept@.take(restores as int) + kept@.skip(restores as int));

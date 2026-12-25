@@ -29,7 +29,8 @@ pub(crate) enum RowKey {
 }
 
 /// One table's part of a [`ReadFootprint`](super::ReadFootprint).
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct TableTouch {
     /// The write may have changed any row of the table.
     whole: bool,

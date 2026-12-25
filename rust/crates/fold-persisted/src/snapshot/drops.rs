@@ -8,6 +8,7 @@ use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
 use crate::history::{DefinitionLine, shown_definition};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shown;
 pub use shown::ShownRows;
 

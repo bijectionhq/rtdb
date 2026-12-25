@@ -1,5 +1,6 @@
 //! The erases of a database as its head records them: their legal deadlines, the counts they keep and what they settled.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod open;
 
 use std::sync::Arc;

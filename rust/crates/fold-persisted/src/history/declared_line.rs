@@ -18,7 +18,8 @@ use super::value_line::ValueLine;
 #[cfg(verus_keep_ghost)]
 use super::value_line::{entered, standing};
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Declared<T> {
     pub at: Version,
     pub time: Timestamp,
@@ -26,7 +27,8 @@ pub struct Declared<T> {
 }
 
 /// The oldest value kept and the later ones by strictly rising version.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DeclaredLine<T> {
     oldest: Declared<T>,
     later: ValueLine<(Timestamp, T)>,

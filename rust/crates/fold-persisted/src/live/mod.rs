@@ -1,7 +1,10 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod boundary;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod coverage;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_revision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod install;
@@ -10,6 +13,7 @@ mod transaction;
 mod relation;
 mod rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_mark;
 mod state;
 

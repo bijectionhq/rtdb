@@ -16,21 +16,24 @@ use super::value_line::ValueLine;
 #[cfg(verus_keep_ghost)]
 use super::value_line::reached;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SteppedLine<C, const N: usize> {
     /// The first cut that the line answers.
     since: Version,
     changes: ValueLine<C>,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<C, const N: usize> Default for SteppedLine<C, N> {
     fn default() -> Self { Self::new() }
 }
 
 /// Where a cut finds the register.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Reach {
     /// The line no longer reaches back to the cut.
     Retired,

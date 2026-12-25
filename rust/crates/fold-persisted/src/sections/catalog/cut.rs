@@ -16,7 +16,8 @@ verus! {
 
 /// Freezes the live rows through `through_tx` for a flush cut, at the tip the cut's root covers.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FlushCut {
     /// A writer's cut of its own tip, the record after it, with its committed seal over that tip.
     Own { through_tx: Version, seal: [u8; BATCH_SEAL_BYTES] },

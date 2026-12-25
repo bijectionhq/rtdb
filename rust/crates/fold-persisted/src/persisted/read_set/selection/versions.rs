@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// The versions seen of one `places` entry.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct PlaceVersions {
     /// The oldest put that the fork selected at the place.
     pub(super) selected_from: Option<Timestamp>,

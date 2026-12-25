@@ -22,11 +22,13 @@ use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::RestoreRecord;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cold_input;
 mod frontier;
 mod rewritten;
 mod row_lookup;
 mod sketches;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail_sketches;
 
 pub use frontier::AppliedFrontier;

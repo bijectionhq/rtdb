@@ -4,8 +4,10 @@ use crate::persisted::page_choice;
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counted;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod distinct;
 use {counted::CountedBatches, distinct::distinct, super::file_choice::{Current, kept}};
 

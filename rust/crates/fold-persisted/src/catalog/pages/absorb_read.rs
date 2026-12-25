@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask<U> {
@@ -44,7 +44,7 @@ pub enum AbsorbRead<U> {
 
 type Step<U> = Next<Ask<U>, AbsorbRead<U>, Result<End<U>, Stray>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The table records an output of the rewrite. It has no definition, so whatever is proved holds for every catalog.
@@ -101,7 +101,7 @@ impl<U> Law<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {
 }
 
 /// Starts the read for a rewrite with `outputs` files. `empty` is the union of none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         empty == union::<U>(0) ==> leads::<Ask<U>, Told<U>, Result<End<U>, Stray>, AbsorbRead<U>>(out, outputs as nat),
 ))]
@@ -109,7 +109,7 @@ pub fn begin<U>(outputs: usize, empty: U) -> Step<U> {
     Next::Ask(Ask::OnRecord, AbsorbRead::OnRecord { outputs, empty })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<U> Plan<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {
     fn step(self, answer: Told<U>) -> Step<U> {
         match (self, answer) {

@@ -9,7 +9,8 @@ use rtdb_value::position::{TransactionKey, same_tx_basis};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AdvanceError {
     StalePredecessor,
     BeforeLog,
@@ -17,7 +18,8 @@ pub(super) enum AdvanceError {
 
 /// One staged predecessor and its successor. Only staging can form this pair.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct BatchOrder {
     previous: Option<TransactionKey>,
     key: TransactionKey,
@@ -77,7 +79,8 @@ verus! {
 /// The two ends of the live batch interval. Applying a write changes the
 /// completed end only. Publishing a cut changes the absorbed end only.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct BatchClock {
     flushed: Option<TransactionKey>,
     latest: Option<TransactionKey>,

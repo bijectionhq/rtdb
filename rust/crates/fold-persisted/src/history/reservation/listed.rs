@@ -6,19 +6,19 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::grants::{LiveReservation, ReservationRedemption};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub(crate) open spec fn is_digest(bytes: Option<Vec<u8>>) -> bool { bytes matches Some(bytes) && bytes@.len() == 32 }
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is Some <==> is_digest(bytes),
     out matches Some(digest) ==> digest@ == bytes->0@,
 ))]
@@ -27,7 +27,7 @@ fn digest(bytes: Option<Vec<u8>>) -> Option<[u8; 32]> {
     if bytes.len() != 32 { return None; }
     let mut digest = [0u8; 32];
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant at <= 32, bytes@.len() == 32, forall|i: int| 0 <= i < at ==> #[trigger] digest@[i] == bytes@[i],
         decreases 32 - at,
     ))]
@@ -35,13 +35,13 @@ fn digest(bytes: Option<Vec<u8>>) -> Option<[u8; 32]> {
         digest[at] = bytes[at];
         at += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(digest@ =~= bytes@); }
     Some(digest)
 }
 
 /// A listed live turn. It takes its charge from its receipt, so it has none yet.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is Ok <==> sequence is Some && is_digest(principal) && lapse is Some
         && (footprint matches Some(footprint) && footprint@.len() <= most_bytes),
     out matches Ok((at, turn)) ==> Some(at) == sequence && turn.principal@ == principal->0@ && Some(turn.lapse) == lapse
@@ -59,7 +59,7 @@ pub(super) fn turn(
 }
 
 /// A listed receipt, after the predecessor and the attempt of its conflict. One without a principal names none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is Ok <==> predecessor is Some && is_digest(attempt) && sequence is Some && lapse is Some && lease_micros is Some
         && (principal is Some ==> is_digest(principal)),
     out matches Ok(((at, by), receipt)) ==> {
@@ -89,7 +89,7 @@ pub(super) fn receipt(
 }
 
 /// The last ended turn, the marker and the cut of a listed restore fence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is Ok <==> (through matches Some(through) && through <= through_sequence) && marker is Some && cap is Some,
     out matches Ok((ended, restore, cut)) ==> Some(ended) == through && Some(restore) == marker && Some(cut) == cap,
 ))]
@@ -104,7 +104,7 @@ pub(super) fn fence(
 }
 
 /// Each of `entries` as `read` takes it, in order. An entry that it refuses refuses the list.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|i: int| 0 <= i < entries@.len() ==> call_requires(read, (#[trigger] entries@[i],)),
     ensures
         out matches Ok(held) ==> held@.len() == entries@.len()
@@ -112,17 +112,17 @@ pub(super) fn fence(
         out matches Err(missing) ==> exists|i: int| 0 <= i < entries@.len() && call_ensures(read, (#[trigger] entries@[i],), Err(missing)),
 ))]
 pub(super) fn every<T, E, R: Fn(T) -> Result<E, &'static str>>(entries: Vec<T>, read: R) -> Result<Vec<E>, &'static str> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost all = entries@; }
     let mut held: Vec<E> = Vec::with_capacity(entries.len());
-    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
         invariant
             iter.seq() == all, all == entries@, held@.len() == iter.index@,
             forall|i: int| 0 <= i < all.len() ==> call_requires(read, (#[trigger] all[i],)),
             forall|i: int| 0 <= i < held@.len() ==> call_ensures(read, (all[i],), Ok(#[trigger] held@[i])),
     ))]
     for entry in entries {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(entry == all[iter.index@ as int]); }
         match read(entry) {
             Ok(one) => held.push(one),
@@ -142,7 +142,7 @@ pub(super) enum Refused<E> {
 }
 
 /// The value of `bytes`, which are within the budget and just what `write` makes of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires call_requires(read, (bytes,)), forall|value: &T| #[trigger] call_requires(write, (value,)),
     ensures
         out matches Ok(value) ==> bytes@.len() <= most_bytes && call_ensures(read, (bytes,), Ok(value))
@@ -162,7 +162,7 @@ pub(super) fn canonical<T, E, R: Fn(&[u8]) -> Result<T, E>, W: Fn(&T) -> Vec<u8>
     };
     let written = write(&value);
     if written.as_slice() != bytes { return Err(Refused::OtherForm); }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(written@ =~= bytes@); }
     Ok(value)
 }

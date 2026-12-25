@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// The rows of a block as its entry states them: `first` is the first instant, and `end` follows the last.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Stated {
     pub(super) rows: usize,
     pub(super) empty: bool,
@@ -20,7 +21,8 @@ pub(super) struct Stated {
 
 /// Why no row of a block is in a window.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Passed {
     Empty,
     Outside,

@@ -44,8 +44,10 @@ use crate::{
 use super::page_reader::ZoneMapPruningStats;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_dates;
 use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat, succeeds};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_entry;
 mod root_bytes;
 #[cfg(any(test, feature = "test-support"))]
@@ -55,15 +57,19 @@ pub use catalog::{InstantSeriesCatalog, InstantSeriesRetractReceipt, InstantSeri
 pub use sample_retention::{Displaced, DisplacedSamples, LostSamples};
 use block_entry::{Passed, Stated, agrees, is_sound, passed};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_end;
 use owed_end::{Settled, Unsettled, ends_with, settled};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_end;
 use slot_end::{SlotEnd, SlotEnds, mask_follows};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing_slot;
 use standing_slot::standing;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod undone;
 use undone::UndoneVersions;
 

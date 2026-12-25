@@ -9,7 +9,8 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Account {
     pub(super) valid_from: Timestamp,
     pub(super) bytes: usize,

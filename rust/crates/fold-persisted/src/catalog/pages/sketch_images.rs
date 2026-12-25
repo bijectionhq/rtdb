@@ -11,6 +11,7 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp},
 use serde::{Deserialize, Serialize};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_list;
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, encoded, page_key};

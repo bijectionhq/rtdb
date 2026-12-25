@@ -2,13 +2,13 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use rtdb_fold_core::erasure::EventMask;
 
 /// What stands in the place of a row under a mask.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub(super) enum MaskedRow {
     /// The row as it is.
     Kept,
@@ -22,7 +22,7 @@ pub(super) enum MaskedRow {
 
 /// `deletes` says that the row is a delete, and `carries` that it holds an admission or unit names. A delete never becomes an
 /// assertion, and only a row that was none counts as a new tombstone.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is Kept <==> mask is Retain || (mask is Redact && deletes),
     out is Erased <==> mask is Erase,
     out is Tombstone <==> !deletes && (mask is Delete || mask is Redact),

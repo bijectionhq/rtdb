@@ -4,8 +4,10 @@ pub mod catalog;
 pub mod rows;
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod fields;
 mod ordered_codec;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plain;
 mod text_erase;
 mod text_writes;

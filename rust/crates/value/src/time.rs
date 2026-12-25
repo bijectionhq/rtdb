@@ -75,6 +75,7 @@ impl EventPosition {
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct EventHeader {
     pub position: Option<EventPosition>,
     pub iid: Iid,

@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// Why a mask does not belong to a block.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum MaskRefusal {
     /// It was committed before the block was created.
     Predates,
@@ -22,7 +23,8 @@ pub(super) enum MaskRefusal {
 
 /// What a block says of its content beside its name and its source.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Shape {
     pub(super) encoded_bytes: u64,
     pub(super) row_count: usize,
@@ -31,7 +33,8 @@ pub(super) struct Shape {
 
 /// What becomes of a block that comes again under the name of a held one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Repeat {
     /// It is another block.
     Conflicts,

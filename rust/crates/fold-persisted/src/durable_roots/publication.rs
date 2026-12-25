@@ -13,6 +13,7 @@ mod certified;
 mod files;
 mod published;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 pub use certified::CertifiedRoot;
 pub use files::{FileRecords, InStore, Output};

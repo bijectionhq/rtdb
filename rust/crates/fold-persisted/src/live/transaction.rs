@@ -24,12 +24,14 @@ use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, SqlTable, StagedWrite, Ta
 use crate::live::{LiveIndex, identical_types};
 use rtdb_format::relation_types::{declare_column_types, merge_column_types};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
 mod pending;
 mod placement;
 #[cfg(test)]
 mod tests;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_order;
 
 pub use self::placement::*;

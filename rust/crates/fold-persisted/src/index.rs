@@ -13,6 +13,7 @@
 
 pub mod derive;
 mod paged;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod section_status;
 pub mod sql;
 

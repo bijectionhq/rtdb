@@ -6,8 +6,10 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_history::basis::{RestoreLink, UndoneSpan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::interval::{clear, covers, wins};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use rtdb_history::basis::{clear, covers, wins};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -32,9 +34,10 @@ pub enum Asked {
     Within { first: u64, through: u64 },
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Asked {
     /// Every restore there is.
-    #[cfg(not(verus_keep_ghost))]
     pub const ANY: Self = Self::MarkedBy(u64::MAX);
 }
 

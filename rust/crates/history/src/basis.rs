@@ -33,6 +33,8 @@ mod time_search;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_span;
 pub use interval::{RestoreLink, UndoneSpan};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+pub use interval::{clear, covers, wins};
 pub use reverse::{RestoreBoundary, RestoreStep};
 pub use selection::before_time_floor;
 use selection::{Selection, select};

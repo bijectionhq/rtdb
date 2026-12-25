@@ -4,21 +4,21 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::{RootReference, digest_eq};
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_reclaim_ledger::collection::{PublishedRoot, RegisteredRoot};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::register::{PublishedRoot, RegisteredRoot};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub(super) enum Selection<R> {
     Catalog,
     Object([u8; 32]),
     Checkpoint(R),
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) type Projection<R> = spec_fn(R) -> [u8; 32];
 pub(super) type Key = ((Seq<char>, Seq<char>, Seq<char>, u128), u64, [u8; 32], [u8; 32], u64);
@@ -111,9 +111,9 @@ pub(super) proof fn recheck<R>(items: Seq<Selection<R>>, key: Projection<R>, r: 
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Selection<RootReference> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.0 == entry.key(),
         out.1 == match entry.constraint() { Some(d) => Self::Object(d), None => Self::Catalog },
     ))]
@@ -127,7 +127,7 @@ impl Selection<RootReference> {
 
     /// Preserve the original pool, chain and masking position even
     /// when two references carry the same whole-image digest.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures answer(out) == intersection(observed(self), observed(other), |k: Key| k.3),
     ))]
     pub(super) fn meet(self, other: Self) -> Option<Self> {

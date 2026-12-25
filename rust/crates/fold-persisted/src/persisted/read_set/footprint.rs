@@ -1,6 +1,8 @@
 #![allow(clippy::disallowed_types, reason = "Positions are looked up by key. Only pruning walks them, and it keeps each entry by its own position.")]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod touch;
 
 use super::*;

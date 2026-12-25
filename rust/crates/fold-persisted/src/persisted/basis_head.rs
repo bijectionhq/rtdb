@@ -5,11 +5,11 @@
 
 use rtdb_log::scoped_head::RecordedCut;
 use rtdb_value::{coord::Version, timestamp::Timestamp};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum BasisHead {
     Applied(Version),
     Recorded { version: Version, time: Option<Timestamp> },
@@ -17,7 +17,7 @@ pub enum BasisHead {
 
 /// What knows the time of a version at or above the newest batch of a head.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: batch_clock
 pub(crate) enum TrailingTime {
     /// The newest restore at or below the version: it carries the time of its cut.
@@ -30,7 +30,7 @@ pub(crate) enum TrailingTime {
 
 /// The head's own time counts only where no restore took its batch back and it is not the batch of a root that a fork reads
 /// only up to an earlier cut. `committed_before` says that the batch was committed before the restore.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out == trailing(newest.0, match marker { Some(at) => Some(at.0), None => None }, committed_before, below_root),
 ))]
 pub(crate) fn trailing_time(
@@ -42,7 +42,7 @@ pub(crate) fn trailing_time(
     if below_root { TrailingTime::Index } else { TrailingTime::Head }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     /// Lean `System.Compose.WriterClock.trailing`.
     // lean-link: batch_clock = RTDB.System.Compose.WriterClock.trailing
@@ -83,9 +83,9 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl BasisHead {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.position()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.position()))]
     pub(crate) fn version(self) -> Version {
         match self {
             Self::Applied(version) | Self::Recorded { version, .. } => version,
@@ -94,7 +94,7 @@ impl BasisHead {
 
     /// The old record survives replacement of the physical image, but
     /// cannot speak for even a single later control position.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == if next.0 > self.position().0 { Self::Applied(next) } else { self },
     ))]
     pub(crate) fn advance(self, next: Version) -> Self {
@@ -102,7 +102,7 @@ impl BasisHead {
     }
 
     /// Never label an already newer head with an older register's answer.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == if at.0 < self.position().0 { None } else { Some(applied(at, cut)) },
     ))]
     pub(crate) fn capture(self, at: Version, cut: Option<RecordedCut>) -> Option<Self> {
@@ -118,7 +118,7 @@ impl BasisHead {
 
     /// An explicit missing timestamp is a complete answer. Only a miss at
     /// both sources permits the caller to consult the retained batch index.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == match self.observed(at) {
             Some(t) => Some(t),
             None => match inherited {
@@ -144,13 +144,13 @@ impl BasisHead {
 /// cut, so a capture accepted at the journal's position holds neither an applied position nor a row cut beyond it.
 /// The head replaces its metadata only through [`AppliedBasis::rebased`], which carries the basis onto the new row cut.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) struct AppliedBasis {
     row: Version,
     basis: BasisHead,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl AppliedBasis {
         pub(crate) closed spec fn row(self) -> Version { self.row }
@@ -164,10 +164,10 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl AppliedBasis {
     /// The basis of a head built from its metadata alone: it has applied exactly its row cut.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.row() == row && out.basis() == BasisHead::Applied(row),
     ))]
     pub(crate) fn at_row(row: Version) -> Self {
@@ -175,7 +175,7 @@ impl AppliedBasis {
     }
 
     /// This basis carried onto metadata whose row cut is `row`: a newer row cut invalidates the recorded answer.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.row() == row,
         out.basis() == if row.0 > self.basis().position().0 { BasisHead::Applied(row) } else { self.basis() },
     ))]
@@ -184,41 +184,41 @@ impl AppliedBasis {
     }
 
     /// This basis having applied control records through `next`, over the same row cut.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.row() == self.row(),
         out.basis() == if next.0 > self.basis().position().0 { BasisHead::Applied(next) } else { self.basis() },
     ))]
     pub(crate) fn advanced(self, next: Version) -> Self {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { use_type_invariant(&self); }
         Self { row: self.row, basis: self.basis.advance(next) }
     }
 
     /// The journal's answer captured at its own position `at`, refused when the head has already applied beyond it.
     /// The row cut needs no check of its own: it lies at or below the applied position.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is None) == (at.0 < self.basis().position().0),
         out matches Some(o) ==> o.row() == self.row() && o.basis() == applied(at, cut) && self.row().0 <= at.0,
     ))]
     pub(crate) fn capture(self, at: Version, cut: Option<RecordedCut>) -> Option<Self> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { use_type_invariant(&self); }
         let basis = self.basis.capture(at, cut)?;
         Some(Self { row: self.row, basis })
     }
 
     /// The applied basis a read observes, never below the row cut.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == self.basis(), self.row().0 <= out.position().0,
     ))]
     pub(crate) fn head(self) -> BasisHead {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { use_type_invariant(&self); }
         self.basis
     }
 
     /// The row cut of the metadata this basis was carried onto.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.row()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.row()))]
     pub(crate) fn row_cut(self) -> Version { self.row }
 }
 

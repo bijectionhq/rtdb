@@ -32,7 +32,8 @@ pub(super) fn settles_from(ends: bool, other_tenure: bool, due_micros: i64, atte
 pub(super) fn closed(due: i64, floor: i64) -> bool { due <= floor }
 
 /// What a page does with a pending counter.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Stand {
     /// It is closed, and the page gives it.
     Closed,

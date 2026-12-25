@@ -32,7 +32,8 @@ pub(super) enum Birth<P, F> {
 
 /// Where the history of a child begins.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Begins<F> {
     At(Version),
     /// At the version that the fork selects, which its registered source or the manifest of the child gives.

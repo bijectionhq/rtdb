@@ -11,6 +11,7 @@ use rtdb_value::{coord::Version, error::Result, schema::{Schema, SchemaId}};
 use super::{IndexHead, snapshots::{invalid, unread}};
 use crate::schemas::{DECIDED_THROUGH_ID, DECIDED_THROUGH_NAME};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod newest;
 pub use newest::DecidedThrough;
 

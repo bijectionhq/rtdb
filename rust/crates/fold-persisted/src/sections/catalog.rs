@@ -44,11 +44,15 @@ impl Schema for RootCovered {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_wire;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod encoder;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod head_wire;
 pub use cut::{BATCH_SEAL_BYTES, FlushCut};
 pub use encoder::FOLD_ENCODER;

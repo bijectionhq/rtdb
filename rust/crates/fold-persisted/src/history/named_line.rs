@@ -3,8 +3,11 @@
 //! The firing gate and the keyed feed read the same rule here. So the loss that a page states is the one that a firing over
 //! the same range has to give up.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judged_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod named_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unwoken_step;
 
 use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneWork}};

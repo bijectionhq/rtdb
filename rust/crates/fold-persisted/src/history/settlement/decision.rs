@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// Something a head opens: a file of its catalog, or a manifest of its cold archive.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Held {
     /// The coordinate a cap compares. A manifest gives the highest of its runs.
     pub capped_at: u64,
@@ -19,12 +20,14 @@ pub struct Held {
 }
 
 /// Leave to drop every cap of one head, and its birth edge. [`decide`] alone forms one.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Settled {
     at: u64,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Settlement {
     /// The head has no cap and no unsettled birth edge.
     Free,

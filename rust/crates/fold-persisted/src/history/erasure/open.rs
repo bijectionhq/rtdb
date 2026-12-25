@@ -13,7 +13,8 @@ pub(crate) const OPEN_ERASURES: usize = 1024;
 
 /// What an entry remembers of its erases.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Observation {
     /// It is one erase, admitted at this time.
     Admitted(i64),
@@ -23,7 +24,8 @@ pub(crate) enum Observation {
 
 /// One erase, or a run of them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Entry {
     pub(crate) start: u64,
     /// The earliest legal deadline among them.
@@ -32,7 +34,8 @@ pub(crate) struct Entry {
 }
 
 /// The open entries in the order of the log, above a closed prefix.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct OpenErases {
     entries: Vec<Entry>,
     /// The last erase of the newest entry that closed.

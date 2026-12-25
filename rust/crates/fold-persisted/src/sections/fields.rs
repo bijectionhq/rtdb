@@ -220,13 +220,8 @@ pub trait Field: Image + Sized {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for u64 {
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + self.image(number)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, self); }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out matches Ok((value, rest)) ==> bytes@ == value.image(number) + rest@,
-        out is Err ==> forall|value: Self, rest: Seq<u8>| bytes@ != #[trigger] (value.image(number) + rest),
-    ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
         let read = take_number(bytes, number * 8);
         #[cfg(verus_keep_ghost)]
@@ -243,13 +238,8 @@ impl Field for u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for u32 {
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + self.image(number)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, self as u64); }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out matches Ok((value, rest)) ==> bytes@ == value.image(number) + rest@,
-        out is Err ==> forall|value: Self, rest: Seq<u8>| bytes@ != #[trigger] (value.image(number) + rest),
-    ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
         let read = take_number(bytes, number * 8);
         #[cfg(verus_keep_ghost)]
@@ -271,13 +261,8 @@ impl Field for u32 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for i64 {
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + self.image(number)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_signed(out, number * 8, self); }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out matches Ok((value, rest)) ==> bytes@ == value.image(number) + rest@,
-        out is Err ==> forall|value: Self, rest: Seq<u8>| bytes@ != #[trigger] (value.image(number) + rest),
-    ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
         let read = take_signed(bytes, number * 8);
         #[cfg(verus_keep_ghost)]
@@ -294,13 +279,8 @@ impl Field for i64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for bool {
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + self.image(number)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, if self { 1 } else { 0 }); }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out matches Ok((value, rest)) ==> bytes@ == value.image(number) + rest@,
-        out is Err ==> forall|value: Self, rest: Seq<u8>| bytes@ != #[trigger] (value.image(number) + rest),
-    ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
         let read = take_number(bytes, number * 8);
         #[cfg(verus_keep_ghost)]
@@ -321,13 +301,8 @@ impl Field for bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<const N: usize> Field for [u8; N] {
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + self.image(number)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_bytes(out, number * 8 + 2, &self); }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out matches Ok((value, rest)) ==> bytes@ == value.image(number) + rest@,
-        out is Err ==> forall|value: Self, rest: Seq<u8>| bytes@ != #[trigger] (value.image(number) + rest),
-    ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
         let read = take_fixed::<N>(bytes, number * 8 + 2);
         #[cfg(verus_keep_ghost)]

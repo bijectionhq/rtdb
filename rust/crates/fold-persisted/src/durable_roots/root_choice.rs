@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// What the register says of a listed root, by its name alone.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Standing {
     /// Pending or published. Collection deletes no file of it.
     Held,
@@ -35,7 +36,8 @@ impl Standing {
 
 /// A root that a database owns by record.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct OwnedRoot {
     pub(super) through: u64,
     /// The register publishes it. Otherwise only a fork edge keeps it.

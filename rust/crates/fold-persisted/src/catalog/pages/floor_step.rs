@@ -9,18 +9,19 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The history floor of a catalog, in microseconds. Only a rise and an image change it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(super) struct CatalogFloor {
     /// The floor that the last image records; `None` before any.
     recorded: Option<i64>,
     /// The floor raised since that image. The bytes of the image do not hold it.
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     raised: Option<i64>,
 }
 

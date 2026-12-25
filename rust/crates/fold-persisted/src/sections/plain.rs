@@ -15,7 +15,8 @@ use crate::sections::fields::{read_one, read_three, read_two, write_one, write_t
 /// fenced until the latest expiry among the placements this frees (`DbHead::pin_request_refused`).
 /// `request` is the settling digest of its transaction key (`rtdb_history::history_pin::settling_key`).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HistoryPinRequestRefused {
     pub request: [u8; 32],
 }
@@ -46,7 +47,8 @@ impl HistoryPinRequestRefused {
 
 /// Sets the database's history retention window in microseconds.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HistoryWindow {
     pub micros: u64,
 }
@@ -79,7 +81,8 @@ impl HistoryWindow {
 /// below it are refused `CutRetired` from the record on, and the history below it becomes collectable. A raise is
 /// monotone: the head refuses one that does not lie above the floor it raised last (spec/history.allium `RaiseFloor`).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HistoryFloorRaised {
     pub position: Version,
     pub time: i64,
@@ -111,7 +114,8 @@ impl HistoryFloorRaised {
 
 /// Records that an erase keyring swap punctured objects for the erase at `erase` in `issuer`'s lineage.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Punctured {
     pub issuer: DatabaseId,
     pub erase: Version,
@@ -143,7 +147,8 @@ impl Punctured {
 
 /// Coverage names a physical publication, even on a stream with a version offset.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootCovered {
     pub publication: u64,
     pub through: u64,

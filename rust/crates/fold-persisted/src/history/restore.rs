@@ -27,13 +27,17 @@ use super::lineage::EvictedRestore;
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod chain;
 pub use chain::MAX_RESTORES;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_page;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lookup;
 pub(super) use lookup::Asked;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_cut;
 use restore_cut::{Folded, RestoreCut};
 

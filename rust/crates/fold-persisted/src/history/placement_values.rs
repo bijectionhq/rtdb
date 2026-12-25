@@ -3,6 +3,7 @@
 use rtdb_format::log_record::scope::{PlaceRange};
 use rtdb_domain::cell::{CellRange};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range;
 pub use range::PlacedRange;
 

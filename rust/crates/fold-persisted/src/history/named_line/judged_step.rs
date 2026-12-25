@@ -12,7 +12,8 @@ use super::named_step::{Line, Unnamed};
 
 /// What becomes of a firing over a range, given what its caller states as lost.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Judged {
     /// Nothing is lost and nothing is stated. The whole range is judged.
     Whole,

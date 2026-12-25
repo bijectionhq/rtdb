@@ -7,22 +7,22 @@
 //! Verus area `iid_bounds` mounts this file. Lean `RTDB.Read.FileReach` takes the files that a read opens from here.
 
 use rtdb_format::page_walk::{Bounds, Selection, leaves_out};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_format::page_walk::{Selects, Stores};
 use rtdb_value::id::Iid;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Versions {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<F> Versions for F {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Needs<F> {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<F, C> Needs<F> for C {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub trait Versions {
@@ -80,63 +80,63 @@ pub open spec fn kept_of<F>(files: Seq<F>, out: Seq<F>, needs: spec_fn(F) -> boo
 
 /// Whether a file or an archived run whose last commit is `last` may hold a version of the commit `written` or of a later
 /// one. One that ends before it is not opened for such a version.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     !out ==> forall|at: u64| written <= at ==> !#[trigger] at_or_before(at, last),
     out ==> at_or_before(written, last),
 ))]
 pub fn reaches(last: u64, written: u64) -> bool { last >= written }
 
 /// Where a file stands: in time by its date, and among the ids by its partition.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Placed: Versions {
     /// Whether the file may hold a version that is current at `floor` or later.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         !out ==> forall|id: Seq<u8>, at: u64, until: i64| #[trigger] self.has(id, at, until) ==> until <= floor,
     ))]
     fn stands_past(&self, floor: i64) -> bool;
 
     /// Whether the partition of the file has room for `id`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         !out ==> forall|other: Seq<u8>, at: u64, until: i64| #[trigger] self.has(other, at, until) ==> other != id.0@,
     ))]
     fn has_room_for(&self, id: &Iid) -> bool;
 }
 
 /// What a file says of its commits.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Written: Versions {
     /// The last commit that wrote a version of the file, where the file knows it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(last) ==> forall|id: Seq<u8>, at: u64, until: i64| #[trigger] self.has(id, at, until) ==> at <= last,
     ))]
     fn last_commit(&self) -> Option<u64>;
 }
 
 /// What a read asks of a file.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Choice<F>: Needs<F> {
     /// Whether `file` may hold a version that the read needs.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.sound(), ensures !out ==> !self.needs(file)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => requires self.sound(), ensures !out ==> !self.needs(file)))]
     fn may_need(&self, file: F) -> bool;
 }
 
 /// A read of the versions that are current past `floor`, of the one entity `id` where it names one. Without a floor it
 /// reads every version.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub struct Current {
     pub floor: Option<i64>,
     pub id: Option<Iid>,
 }
 
 /// A read of the versions of the ids in `read` that a commit after `after` wrote. `points` are those ids, if they are few.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub struct Wanted<'r, R> {
     pub read: &'r R,
     pub points: Option<&'r [Iid]>,
     pub after: Option<u64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<'f, F: Placed> Choice<&'f F> for Current {
     fn may_need(&self, file: &'f F) -> bool {
         if let Some(floor) = self.floor {
@@ -149,7 +149,7 @@ impl<'f, F: Placed> Choice<&'f F> for Current {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F: Written + Bounds, R: Selection> Choice<F> for Wanted<'_, R> {
     fn may_need(&self, file: F) -> bool {
         if let Some(after) = self.after {
@@ -162,14 +162,14 @@ impl<F: Written + Bounds, R: Selection> Choice<F> for Wanted<'_, R> {
 }
 
 /// The files that a read opens, in their order.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires choice.sound(),
     ensures kept_of(files@, out@, |file: F| choice.needs(file)),
 ))]
 pub fn kept<F: Copy, C: Choice<F>>(files: Vec<F>, choice: &C) -> Vec<F> {
     let mut out: Vec<F> = Vec::new();
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= files@.len(), choice.sound(),
             forall|i: int| 0 <= i < at && choice.needs(#[trigger] files@[i]) ==> out@.contains(files@[i]),
@@ -179,10 +179,10 @@ pub fn kept<F: Copy, C: Choice<F>>(files: Vec<F>, choice: &C) -> Vec<F> {
     while at < files.len() {
         let file = files[at];
         if choice.may_need(file) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof_decl! { let ghost before = out@; }
             out.push(file);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(out@[before.len() as int] == files@[at as int]);
                 assert forall|i: int| 0 <= i <= at && choice.needs(#[trigger] files@[i]) implies out@.contains(files@[i]) by {

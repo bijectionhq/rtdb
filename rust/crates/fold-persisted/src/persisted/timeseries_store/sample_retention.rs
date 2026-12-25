@@ -8,6 +8,7 @@ use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled_run;
 use settled_run::{Load, Place, Run};
 

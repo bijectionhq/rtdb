@@ -9,6 +9,7 @@ use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 use super::{DbHead, snapshots::{invalid, unread}};
 use crate::schemas::{INDEX_ROWS_ID, INDEX_ROWS_NAME};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record;
 pub use record::IndexRows;
 

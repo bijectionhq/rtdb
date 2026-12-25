@@ -44,7 +44,8 @@ pub(super) open spec fn joined_spec<K>(older: Option<(K, K)>, newer: Option<(K, 
 }
 
 /// Why no segment is frozen at a cut.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unfrozen {
     /// A segment has rows on both sides of the cut.
     Split,
@@ -151,7 +152,8 @@ pub(super) fn first_row(held: Option<u64>, first: u64, holds: bool) -> Option<u6
 }
 
 /// What a cut that the files hold does to a live index.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Leave {
     /// The rows through this transaction id leave, with the batch times that a file holds.
     Rows(i64),

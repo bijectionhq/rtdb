@@ -12,6 +12,7 @@ use rtdb_catalog::{Limits, UnpublishedBudget};
 
 use super::page_reader::trie_predecessor;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod asked;
 
 /// The stored row of the batch applied at `at`. A live batch is not a row of any segment, so whoever writes the

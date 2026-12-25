@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// A version of the parent and its recorded system time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Point {
     pub(super) position: u64,
     pub(super) time: i64,
@@ -19,7 +20,8 @@ pub(super) struct Point {
 
 /// What the birth reads of its parent.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CutFacts {
     Head,
     Exact(Point),
@@ -29,7 +31,8 @@ pub(super) enum CutFacts {
 
 /// A catalog that another owner capped at `time`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct SharedFacts {
     pub(super) time: i64,
     pub(super) of_parent: bool,
@@ -37,7 +40,8 @@ pub(super) struct SharedFacts {
 
 /// What a fork root says of its catalog. The child's log follows `at` and its versions follow `frontier`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct CatalogFacts {
     pub(super) at: u64,
     pub(super) frontier: u64,
@@ -48,7 +52,8 @@ pub(super) struct CatalogFacts {
 
 /// Why a fork root names no catalog that its child can read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unsound {
     /// The frontier lies below the log position or below a cut that the child reads.
     Frontier,

@@ -15,19 +15,22 @@ use rtdb_value::{algebra::cut, coord::Version};
 use vstd::prelude::*;
 
 /// Entries by strictly rising version, each with the value from there on.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ValueLine<T> {
     entries: Vec<(Version, T)>,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<T> Default for ValueLine<T> {
     fn default() -> Self { Self::new() }
 }
 
 /// What a value does to a line whose values rise with their versions.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Rise {
     /// It enters above every value and version that the line holds.
     Higher,
@@ -40,7 +43,8 @@ pub enum Rise {
 }
 
 /// A line has an entry above the cut that it should end by, or above the version that a new entry names.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PastCut;
 
 #[cfg(verus_keep_ghost)]

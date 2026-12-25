@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// The last position and the last system time that a read shows. None sets no limit.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadCaps {
     pub position: Option<Version>,
     pub time: Option<Timestamp>,
@@ -28,7 +29,8 @@ pub struct Change {
 
 /// Why no read can stop at a time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OutOfHistory {
     BelowFloor,
     PastHead,

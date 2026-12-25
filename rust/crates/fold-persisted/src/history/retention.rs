@@ -11,7 +11,9 @@ use crate::meta::Map;
 
 use super::{DbHead, HeldScope};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod readable_window;
 
 pub use floor::RaisedFloor;

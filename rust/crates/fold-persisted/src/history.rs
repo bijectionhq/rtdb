@@ -12,6 +12,7 @@ use rtdb_format::event::{DecisionBinding, EventAdmission};
 use named_cut::Place;
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod declared_line;
 mod definitions;
 pub mod custody_edep;
@@ -33,13 +34,16 @@ mod index_rows;
 mod owner_counters;
 mod group_counts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_steps;
 mod held_copies;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod held_copies_step;
 pub use held_copies::HeldPreparation;
 mod lineage;
 pub mod lineage_mask;
 mod missing_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod named_cut;
 mod named_line;
 mod pins;
@@ -54,6 +58,7 @@ mod retention;
 mod schema;
 pub mod settlement;
 mod scoped_hold;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod signed_line;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -61,13 +66,16 @@ pub mod test_admission;
 mod placement_values;
 pub use placement_values::PlacedRange;
 mod snapshots;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness;
 mod staging;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stepped_line;
 pub mod structural_epochs;
 mod text_epochs;
 mod text_sample;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_line;
 
 pub(crate) use {definitions::{Definitions, line::{Line as DefinitionLine, shown as shown_definition}}, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};

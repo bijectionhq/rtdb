@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use crate::proto::{
@@ -17,7 +17,7 @@ use crate::proto::{
     BasisEntry, CountRangeEntry, ForkCapEntry, ForkEdgeEntry, HistoryPin, PublicationAddressEntry, RestoreEntry, RestoreMarkEntry, ScopedHoldEntry,
 };
 use crate::said_limits::{key_bound, key_bound_message, valid_at, valid_at_message, Ends, EndsTold};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::said_limits::{bound_says, time_says};
 
 #[derive(Clone, Copy)]
@@ -53,7 +53,7 @@ pub(super) struct SettledFields {
     pub(super) admitted_version: Option<u64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.generation == wire.generation, out.store_epoch == wire.store_epoch,
 ))]
 pub(super) fn issuer_numbers(wire: &Issuer) -> IssuerNumbers {
@@ -61,13 +61,13 @@ pub(super) fn issuer_numbers(wire: &Issuer) -> IssuerNumbers {
     IssuerNumbers { generation: *generation, store_epoch: *store_epoch }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.first == wire.first, out.ended == wire.ended))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.first == wire.first, out.ended == wire.ended))]
 pub(super) fn copies_span(wire: &HeldCopies) -> CopiesSpan {
     let HeldCopies { unit: _, first, ended, state: _ } = wire;
     CopiesSpan { first: *first, ended: *ended }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.schema == wire.schema, out.table == wire.table, out.generation == wire.generation,
     out.projection == wire.projection, out.place == wire.place, out.event == wire.event,
     out.time == wire.time, out.admitted_version == wire.admitted_version,
@@ -77,7 +77,7 @@ pub(super) fn settled(wire: SettledEvent) -> SettledFields {
     SettledFields { schema, table, generation, projection, place, event, time, admitted_version }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.from == wire.from_micros,
     out.to == (match wire.end {
         Some(span::End::Unbounded(_)) => Some(None),
@@ -97,7 +97,7 @@ pub(crate) fn series_span(wire: &Span) -> SpanFields {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.from_micros == Some(from),
     to matches Some(to) ==> out.end == Some(span::End::ToMicros(to)),
     to is None ==> (out.end matches Some(span::End::Unbounded(_))),
@@ -116,7 +116,7 @@ pub(super) struct CapFields {
     pub(super) system_time: Option<i64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.at == wire.at, out.position == wire.position, out.system_time == wire.system_time,
 ))]
 pub(super) fn cap(wire: ForkCapEntry) -> CapFields {
@@ -136,7 +136,7 @@ pub(super) struct EdgeFields {
     pub(super) frontier: Option<u64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.predecessor == wire.predecessor, out.through == wire.through, out.evidence == wire.evidence,
     out.frontier == wire.frontier,
 ))]
@@ -163,7 +163,7 @@ pub(super) struct RestoreFields {
     pub(super) marker_commit_micros: Option<i64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.position == wire.position, out.cap == wire.cap, out.at == wire.at, out.through == wire.through,
     out.root == wire.root, out.kept == wire.kept, out.scope_change == wire.scope_change,
     out.previous_marker == wire.previous_marker, out.marker_commit_micros == wire.marker_commit_micros,
@@ -186,7 +186,7 @@ pub(super) struct MarkFields {
     pub(super) previous_marker: Option<u64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.position == wire.position, out.cap == wire.cap, out.at == wire.at,
     out.marker_commit_micros == wire.marker_commit_micros, out.previous_marker == wire.previous_marker,
 ))]
@@ -211,7 +211,7 @@ pub(super) struct HoldFields {
     pub(super) floor: Option<i64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.id == wire.id, out.owner == wire.owner, out.basis == wire.basis, out.valid_at == wire.valid_at,
     out.expires_at == wire.expires_at, out.publication == wire.publication,
     out.publication_written == wire.publication_written, out.floor == wire.floor,
@@ -241,7 +241,7 @@ pub(crate) struct PinFields {
     pub(crate) account_quota: Option<u32>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.name == wire.name, out.time == wire.time, out.expires == wire.expires, out.after == wire.after,
     out.original_at == wire.original_at, out.cursor_started_at_micros == wire.cursor_started_at_micros,
     out.pin_class == wire.pin_class, out.settling_request == wire.settling_request, out.settles_on == wire.settles_on,
@@ -268,7 +268,7 @@ pub(super) struct CountFields {
     pub(super) n: Option<u64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.key == wire.key, out.schema == wire.table_schema, out.table == wire.table_name, out.index == wire.index, out.n == wire.n,
     out.ends.lower == bound_says(wire.lower), out.ends.upper == bound_says(wire.upper), out.ends.valid_at == time_says(wire.valid_at),
 ))]
@@ -289,7 +289,7 @@ pub(super) struct CountRow {
     pub(super) n: u64,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.key == Some(row.key), out.table_schema == Some(row.schema), out.table_name == Some(row.table), out.index == Some(row.index),
     out.n == Some(row.n),
     bound_says(out.lower) == Some(row.ends.lower), bound_says(out.upper) == Some(row.ends.upper), time_says(out.valid_at) == Some(row.ends.valid_at),

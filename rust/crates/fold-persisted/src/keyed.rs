@@ -6,17 +6,17 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::id::TableRef;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Shown<K, L> {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<K, L, M> Shown<K, L> for M {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     pub trait Shown<K, L> {
         spec fn held(&self, table: K) -> Option<L>;
@@ -38,12 +38,12 @@ verus! {
 }
 
 /// The entries by table.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Tables<K, L>: Shown<K, L> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.held(*table)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures owned(out) == self.held(*table)))]
     fn get(&self, table: &K) -> Option<&L>;
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         ensures forall|other: K| #[trigger] final(self).held(other)
             == if other == table { Some(made) } else { old(self).held(other) },
     ))]
@@ -52,14 +52,14 @@ pub trait Tables<K, L>: Shown<K, L> {
 
 /// Believed of `imbl`, which has no proof here: `insert` puts one entry in place and leaves the others, in this map alone and not
 /// in the maps that share its nodes, and `get` gives the entry of its key. `a_shared_map_is_a_map` compares it with a plain one.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<'a, L: Clone> Tables<&'a TableRef, L> for imbl::OrdMap<TableRef, L> {
     fn get(&self, table: &&'a TableRef) -> Option<&L> { imbl::OrdMap::get(self, *table) }
     fn set(&mut self, table: &'a TableRef, made: L) { self.insert(table.clone(), made); }
 }
 
 /// Puts what `change` makes of the entry of `table` in its place. No other entry changes, and a refusal changes none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|held: Option<&L>| #[trigger] call_requires(change, (held,)),
     ensures
         out is Ok ==> exists|made: L| #[trigger] makes(change, old(tables).held(table), made)
@@ -74,7 +74,7 @@ pub(crate) fn change_one<K: Copy, L, E, M: Tables<K, L>, Change: FnOnce(Option<&
         Ok(made) => made,
         Err(refused) => return Err(refused),
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(makes(change, tables.held(table), made)); }
     tables.set(table, made);
     Ok(())

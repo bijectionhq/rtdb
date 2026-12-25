@@ -9,12 +9,12 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// A live turn's holder, lapse and canonical guard footprint.
 /// `Ended` and `Lapsed` events remove the turn from the live register.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub struct LiveReservation<P = [u8; 32], F = Vec<u8>> {
     pub principal: P,
     pub lapse: i64,
@@ -25,7 +25,7 @@ pub struct LiveReservation<P = [u8; 32], F = Vec<u8>> {
 
 /// A durable grant receipt, with its original charge of one reservation and `lease_micros` of lease time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub struct ReservationRedemption<P = [u8; 32]> {
     pub sequence: u64,
     pub lapse: i64,
@@ -42,16 +42,16 @@ pub(crate) enum Edit<K, P, F> {
     Ended,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub(crate) trait Held<K, P, F> {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<K, P, F, B> Held<K, P, F> for B {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub(crate) trait Placed {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<K> Placed for K {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     pub(crate) trait Held<K, P, F> {
         spec fn turn_at(&self, sequence: u64) -> Option<LiveReservation<P, F>>;
@@ -88,33 +88,33 @@ verus! {
 }
 
 /// The live turns by sequence and the receipts by conflict.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub(crate) trait Book<K: Placed, P, F>: Held<K, P, F> + Sized {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.turn_at(sequence)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures owned(out) == self.turn_at(sequence)))]
     fn turn(&self, sequence: u64) -> Option<&LiveReservation<P, F>>;
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.receipt_of(*conflict)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures owned(out) == self.receipt_of(*conflict)))]
     fn receipt(&self, conflict: &K) -> Option<&ReservationRedemption<P>>;
 
     /// Whether a receipt has the turn `sequence`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == redeems(receipts_of::<K, P, F, Self>(*self), sequence)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == redeems(receipts_of::<K, P, F, Self>(*self), sequence)))]
     fn redeemed(&self, sequence: u64) -> bool;
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         ensures
             forall|s: u64| #[trigger] final(self).turn_at(s) == if s == sequence { Some(turn) } else { old(self).turn_at(s) },
             forall|k: K| #[trigger] final(self).receipt_of(k) == old(self).receipt_of(k),
     ))]
     fn hold(&mut self, sequence: u64, turn: LiveReservation<P, F>);
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         ensures
             forall|s: u64| #[trigger] final(self).turn_at(s) == if s == sequence { None } else { old(self).turn_at(s) },
             forall|k: K| #[trigger] final(self).receipt_of(k) == old(self).receipt_of(k),
     ))]
     fn end(&mut self, sequence: u64);
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         ensures
             forall|s: u64| #[trigger] final(self).turn_at(s) == old(self).turn_at(s),
             forall|k: K| #[trigger] final(self).receipt_of(k) == if k == conflict { Some(receipt) } else { old(self).receipt_of(k) },
@@ -122,7 +122,7 @@ pub(crate) trait Book<K: Placed, P, F>: Held<K, P, F> + Sized {
     fn record(&mut self, conflict: K, receipt: ReservationRedemption<P>);
 
     /// Gives the live turn `sequence`, if there is one, the charge of its grant.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         ensures
             forall|s: u64| #[trigger] final(self).turn_at(s) == match old(self).turn_at(s) {
                 Some(turn) => if s == sequence { Some(LiveReservation { lease_micros: Some(lease_micros), ..turn }) } else { Some(turn) },
@@ -133,7 +133,7 @@ pub(crate) trait Book<K: Placed, P, F>: Held<K, P, F> + Sized {
     fn charge(&mut self, sequence: u64, lease_micros: u64);
 
     /// Drops every receipt of a conflict below `closed` whose turn is not live.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         ensures
             forall|s: u64| #[trigger] final(self).turn_at(s) == old(self).turn_at(s),
             forall|k: K| #[trigger] final(self).receipt_of(k)
@@ -142,7 +142,7 @@ pub(crate) trait Book<K: Placed, P, F>: Held<K, P, F> + Sized {
     fn forget(&mut self, closed: u64);
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     /// The book as the log sees it: its maps, the highest turn a record named, and the highest turn a restore ended.
     #[verifier::reject_recursive_types(K)]
@@ -246,7 +246,7 @@ verus! {
 }
 
 /// Whether a restore ended the turn `sequence`, whose turns up to `fence` it ended.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fenced(fence, sequence)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == fenced(fence, sequence)))]
 pub(crate) fn is_fenced(fence: Option<u64>, sequence: u64) -> bool {
     match fence { Some(through) => sequence <= through, None => false }
 }
@@ -257,7 +257,7 @@ pub(crate) fn is_fenced(fence: Option<u64>, sequence: u64) -> bool {
 ///
 /// A `Reserved` of a turn at or below `through` changes nothing: the book holds it already, or it ended. A conflict is
 /// redeemed once, and no two conflicts redeem one turn, because an image is read back only under the same two rules.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         decides(same), sound(grants_of::<K, P, F, B>(*old(book), *old(through), fence)),
     ensures
@@ -271,9 +271,9 @@ pub(crate) fn is_fenced(fence: Option<u64>, sequence: u64) -> bool {
 pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> bool>(
     book: &mut B, through: &mut u64, fence: Option<u64>, closed: u64, sequence: u64, edit: Edit<K, P, F>, same: Same,
 ) -> bool {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost before = grants_of::<K, P, F, B>(*book, *through, fence); }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { reveal(sound); }
     if sequence == 0 { return false; }
     match edit {
@@ -282,7 +282,7 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
             if is_fenced(fence, sequence) { return false; }
             book.hold(sequence, LiveReservation { principal, lapse, footprint, lease_micros: None });
             *through = sequence;
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let after = grants_of::<K, P, F, B>(*book, *through, fence);
                 assert forall|s: u64| (#[trigger] (after.turns)(s)) is Some implies 0 < s <= after.through && !fenced(after.fence, s) by {
@@ -325,7 +325,7 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
                 book.hold(sequence, LiveReservation { principal, lapse, footprint, lease_micros: Some(lease_micros) });
             }
             if *through < sequence { *through = sequence; }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let after = grants_of::<K, P, F, B>(*book, *through, fence);
                 assert(!redeems(before.receipts, sequence));
@@ -380,7 +380,7 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
         Edit::Ended => {
             book.end(sequence);
             if *through < sequence { *through = sequence; }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let after = grants_of::<K, P, F, B>(*book, *through, fence);
                 assert forall|s: u64| (#[trigger] (after.turns)(s)) is Some implies 0 < s <= after.through && !fenced(after.fence, s) by {
@@ -413,7 +413,7 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
     }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     proof fn same_redeemed<K, P>(
         a: spec_fn(K) -> Option<ReservationRedemption<P>>, b: spec_fn(K) -> Option<ReservationRedemption<P>>, sequence: u64,
@@ -607,7 +607,7 @@ verus! {
 
 /// The book that an image lists, or `None` where no fold makes such a book. `book` is empty, and `turns` carry no charge:
 /// a live turn takes it from its receipt.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     with Ghost(saved): Ghost<Grants<K, P, F>>
     requires
         decides(same),
@@ -626,15 +626,15 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
     let mut book = book;
     let mut cur_turns = turns;
     let mut cur_receipts = receipts;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost all = cur_turns@;
         let ghost given = cur_receipts@;
         let ghost faithful = sound(saved) && lists(all, given, saved) && saved.through == through && saved.fence == fence;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(all.take(all.len() as int) =~= all); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             all == turns@, given == receipts@,
             cur_turns@.len() <= all.len(), cur_turns@ == all.take(cur_turns@.len() as int), given == cur_receipts@,
@@ -649,9 +649,9 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
     ))]
     loop {
         let Some((sequence, turn)) = cur_turns.pop() else { break };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost at = cur_turns@.len() as int; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(all[at] == (sequence, turn));
             assert(cur_turns@ =~= all.take(at));
@@ -659,7 +659,7 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
         }
         if sequence == 0 || sequence > through || is_fenced(fence, sequence) { return None; }
         if book.turn(sequence).is_some() {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 reveal(lists);
                 let j = choose|j: int| at < j < all.len() && (#[trigger] all[j]).0 == sequence;
@@ -667,10 +667,10 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
             }
             return None;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost earlier = book; }
         book.hold(sequence, turn);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|i: int| at <= i < all.len() implies book.turn_at((#[trigger] all[i]).0) == Some(all[i].1) by {
                 if i > at {
@@ -688,12 +688,12 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
             }
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost listed = book;
         let ghost base = |s: u64| listed.turn_at(s);
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(given.take(given.len() as int) =~= given);
         assert forall|s: u64| (#[trigger] base(s)) is Some implies 0 < s <= through && !fenced(fence, s)
@@ -716,7 +716,7 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
         assert(base_ok(base, all, through, fence));
         checked_from_empty(given, through);
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             decides(same),
             all == turns@, given == receipts@,
@@ -732,23 +732,23 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
     loop {
         let Some((conflict, receipt)) = cur_receipts.pop() else { break };
         let sequence = receipt.sequence;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost at = cur_receipts@.len() as int;
             let ghost earlier = book;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(given[at] == (conflict, receipt));
             assert(cur_receipts@ =~= given.take(at));
         }
         if sequence == 0 || sequence > through || receipt.lease_micros == 0 {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { if faithful { reveal(sound); reveal(lists); assert((saved.receipts)(given[at].0) == Some(receipt)); } }
             return None;
         }
         if book.receipt(&conflict).is_some() {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 reveal(lists);
                 let j = choose|j: int| at < j < given.len() && (#[trigger] given[j]).0 == conflict;
@@ -757,7 +757,7 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
             return None;
         }
         if book.redeemed(sequence) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let held = receipts_of::<K, P, F, B>(book);
                 let k = choose|k: K| (#[trigger] held(k)) matches Some(other) && other.sequence == sequence;
@@ -781,7 +781,7 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
                     None => false,
                 };
                 if !kept {
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
                         if faithful {
                             reveal(sound);
@@ -801,7 +801,7 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
             }
             None => false,
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|j: int| at < j < given.len() implies (#[trigger] given[j]).1.sequence != sequence by {
                 let held = receipts_of::<K, P, F, B>(earlier);
@@ -811,14 +811,14 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
             checked_from_step(given, at, through);
         }
         if live { book.charge(sequence, receipt.lease_micros); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             if live {
                 assert(book.turn_at(sequence) matches Some(turn) && tied(turn, receipt));
             }
         }
         book.record(conflict, receipt);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|i: int| at <= i < given.len() implies book.receipt_of((#[trigger] given[i]).0) == Some(given[i].1) by {
                 if i > at { assert(earlier.receipt_of(given[i].0) == Some(given[i].1)); }
@@ -857,7 +857,7 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
             }
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { reveal(base_ok); rebuilt(book, all, base, given, through, fence, saved); }
     Some(book)
 }
