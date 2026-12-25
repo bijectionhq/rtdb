@@ -3203,6 +3203,14 @@
         "rtdb_typed::judge::bounds::debits::charge": "rust/crates/typed/src/judge/bounds/debits.rs",
         "rtdb_typed::judge::bounds::debits::crossing_is_overrun": "rust/crates/typed/src/judge/bounds/debits.rs",
         "rtdb_typed::judge::bounds::debits::rule": "rust/crates/typed/src/judge/bounds/debits.rs",
+        "rtdb_typed::judge::bounds::movement::agrees": "rust/crates/typed/src/judge/bounds/movement.rs",
+        "rtdb_typed::judge::bounds::movement::counted": "rust/crates/typed/src/judge/bounds/movement.rs",
+        "rtdb_typed::judge::bounds::movement::ends": "rust/crates/typed/src/judge/bounds/movement.rs",
+        "rtdb_typed::judge::bounds::movement::generation": "rust/crates/typed/src/judge/bounds/movement.rs",
+        "rtdb_typed::judge::bounds::movement::is_abandoned": "rust/crates/typed/src/judge/bounds/movement.rs",
+        "rtdb_typed::judge::bounds::movement::lent": "rust/crates/typed/src/judge/bounds/movement.rs",
+        "rtdb_typed::judge::bounds::movement::page_counts": "rust/crates/typed/src/judge/bounds/movement.rs",
+        "rtdb_typed::judge::bounds::movement::rises": "rust/crates/typed/src/judge/bounds/movement.rs",
         "rtdb_typed::judge::bounds::prefix::Prefix::first": "rust/crates/typed/src/judge/bounds/prefix.rs",
         "rtdb_typed::judge::bounds::prefix::Prefix::new": "rust/crates/typed/src/judge/bounds/prefix.rs",
         "rtdb_typed::judge::bounds::prefix::Prefix::record": "rust/crates/typed/src/judge/bounds/prefix.rs",
@@ -3873,6 +3881,54 @@
           "file": "rust/crates/typed/src/judge/replaced.rs",
           "find": "    if by_place { Some(place) } else { stated }\n}",
           "replace": "    if by_place { stated } else { stated }\n}"
+        },
+        "a_change_that_ends_a_rise_is_told_as_one": {
+          "function": "rtdb_typed::judge::bounds::movement::rises",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "        if height > 0 {",
+          "replace": "        if height >= 0 {"
+        },
+        "a_put_outside_the_commit_moves_the_counted_row": {
+          "function": "rtdb_typed::judge::bounds::movement::counted",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "        Touch::Put { now: true } => Counted::Put,",
+          "replace": "        Touch::Put { .. } => Counted::Put,"
+        },
+        "a_block_with_credit_and_spends_is_accepted": {
+          "function": "rtdb_typed::judge::bounds::movement::agrees",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "!(exact && headroom != 0) && (credit == 0 || spent == 0)\n}",
+          "replace": "!(exact && headroom != 0)\n}"
+        },
+        "a_staged_seed_is_ended": {
+          "function": "rtdb_typed::judge::bounds::movement::is_abandoned",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "    !staged && match declared",
+          "replace": "    match declared"
+        },
+        "a_page_counts_from_another_place": {
+          "function": "rtdb_typed::judge::bounds::movement::page_counts",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "    head == basis && !whole && at_start\n}",
+          "replace": "    head == basis && !whole\n}"
+        },
+        "a_row_without_an_end_takes_its_quantity_back": {
+          "function": "rtdb_typed::judge::bounds::movement::ends",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "if to < i64::MAX { Some((to, -quantity)) } else { None }",
+          "replace": "Some((to, -quantity))"
+        },
+        "a_table_defined_anew_is_charged_in_its_old_generation": {
+          "function": "rtdb_typed::judge::bounds::movement::generation",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "(None, Some(number), _) => Some(Generation { number, fresh: true }),",
+          "replace": "(None, Some(number), _) => Some(Generation { number, fresh: false }),"
+        },
+        "a_credit_is_left_lent_by_a_refusal": {
+          "function": "rtdb_typed::judge::bounds::movement::lent",
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "    if exact || !(blocks || credits) {",
+          "replace": "    if exact || !blocks {"
         }
       }
     }

@@ -49,6 +49,9 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 mod debits;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod movement;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -57,6 +60,7 @@ mod rows;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 use debits::{Changes, Charge, Histories, Share, Unruled};
+use movement::{Counted, Generation, Lent, Touch};
 use rows::Groups;
 use verdict::{Netted, earliest, gathered, netted};
 
@@ -304,15 +308,8 @@ struct TimedStep {
 
 /// The ranges over which `changes` leave the quantity higher than it was, each with the rise there.
 fn rises(changes: &BTreeMap<At, i128>) -> Option<Vec<(At, Option<At>, i128)>> {
-    let mut level = 0i128;
-    let mut found = Vec::new();
-    let mut ends = changes.keys().skip(1);
-    for (&from, &change) in changes {
-        level = level.checked_add(change)?;
-        let to = ends.next().copied();
-        if level > 0 { found.push((from, to, level)); }
-    }
-    Some(found)
+    let ordered: Vec<(At, i128)> = changes.iter().map(|(&at, &change)| (at, change)).collect();
+    movement::rises(&ordered)
 }
 
 struct GroupPlan {
@@ -420,9 +417,8 @@ impl Moves {
     fn over(&mut self, max: u64, group: usize, row: &Row, quantity: i128) -> Option<()> {
         let (held, changes) = self.timed.entry(group).or_insert_with(|| (max, BTreeMap::new()));
         if *held != max { return None; }
-        let ends = [(Some(row.valid.from), quantity), (row.valid.to.filter(|to| *to < i64::MAX), quantity.checked_neg()?)];
-        for (at, change) in ends {
-            let Some(at) = at else { continue };
+        let (start, end) = movement::ends(row.valid.from, row.valid.to, quantity)?;
+        for (at, change) in std::iter::once(start).chain(end) {
             let held = changes.entry(At::new(at)).or_insert(0);
             *held = held.checked_add(change)?;
         }
@@ -445,16 +441,15 @@ impl Charges {
     fn group(&mut self, of: &Subject<'_>, total: &Bounded<'_>, row: &Row) -> Result<usize, Refusal> {
         let key = BoundKey::of(of.table, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
         if let Some(group) = self.active.find(&key) { return Ok(group); }
-        let (generation, fresh) = if let Some(generation) = total.seed { (generation, false) } else {
-            match &of.generations {
-                Generations::Begun(position) => (*position, true),
-                Generations::Stored(bounds) => (*bounds.get(total.index).ok_or(Refusal::EvidenceUnavailable)?, false),
-            }
+        let (begun, stored) = match &of.generations {
+            Generations::Begun(position) => (Some(*position), None),
+            Generations::Stored(bounds) => (None, bounds.get(total.index).copied()),
         };
+        let Generation { number, fresh } = movement::generation(total.seed, begun, stored).ok_or(Refusal::EvidenceUnavailable)?;
         let history = self.histories.open();
         self.active.enter(key.clone(), history);
         self.groups.push(GroupPlan {
-            ledger: key.clone().begun(generation), key,
+            ledger: key.clone().begun(number), key,
             group: BoundGroup { table: of.table.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row) },
             fresh, opening_max: total.bound.max, history, timed: of.period.then(Vec::new), contributors: Vec::new(),
         });
@@ -652,11 +647,17 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                     entry.insert(opening)
                 }
             };
-            let after = match write {
-                Write::Put { row, .. } if row.valid.contains(view.time) => Some(row.clone()),
-                Write::Delete { valid, .. } if valid.at(view.time).contains(view.time) => None,
-                Write::Erase { units, .. } if current.as_ref().is_some_and(|row| !row.units.is_disjoint(units)) => None,
-                _ => continue,
+            let touch = match write {
+                Write::Put { row, .. } => Touch::Put { now: row.valid.contains(view.time) },
+                Write::Delete { valid, .. } => Touch::Delete { now: valid.at(view.time).contains(view.time) },
+                Write::Erase { units, .. } => Touch::Erase { carries: current.as_ref().is_some_and(|row| !row.units.is_disjoint(units)) },
+                _ => Touch::Nothing,
+            };
+            let after = match (movement::counted(touch), write) {
+                (Counted::AsBefore, _) => continue,
+                (Counted::Gone, _) => None,
+                (Counted::Put, Write::Put { row, .. }) => Some(row.clone()),
+                (Counted::Put, _) => return Err(Refusal::EvidenceUnavailable),
             };
             let before: Vec<Row> = std::mem::replace(current, after).into_iter().collect();
             for total in totals.iter().filter(|total| !(erase && total.keeps_erased)) {
@@ -811,7 +812,7 @@ impl Reclaims {
         let mut predecessor = Held::new(total.max, false);
         let mut parent = predecessor.parent(view, key)?;
         // An account that holds nothing lends nothing, and its refusal needs no row.
-        if parent.mode == Mode::Exact || (parent.blocks.is_empty() && parent.credits.is_empty()) {
+        if movement::lent(parent.mode == Mode::Exact, !parent.blocks.is_empty(), !parent.credits.is_empty()) == Lent::Nothing {
             return Ok(true);
         }
         let before = predecessor.read_blocks(view, key, parent.owners())?;
@@ -1005,8 +1006,8 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
 /// The seeded generations of `staged` that a definition leaving `next` neither keeps staged nor declares.
 fn abandoned<'d>(staged: &'d [StagedIndex], next: &Evolved) -> impl Iterator<Item = (&'d str, u64)> {
     staged.iter().filter_map(|stage| Some((stage.index.name.as_str(), stage.seed?))).filter(move |(index, generation)| {
-        next.1.get(*index) != Some(generation)
-            && !next.0.iter().any(|kept| kept.index.name == *index && kept.seed == Some(*generation))
+        movement::is_abandoned(*generation, next.1.get(*index).copied(),
+            next.0.iter().any(|kept| kept.index.name == *index && kept.seed == Some(*generation)))
     })
 }
 
@@ -1018,7 +1019,7 @@ pub(super) fn seed<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, page: &Bo
     let Some(defined) = view.definition(&page.table)? else { return Ok(Vec::new()) };
     if !defined.staged.iter().any(|stage| stage.index.name == page.index && stage.seed == Some(page.generation)) { return Ok(Vec::new()); }
     let held = seed_row(view, &page.table, &page.index, page.generation)?;
-    if held.whole || held.reached != page.after { return Ok(Vec::new()); }
+    if !movement::page_counts(head.cut.through.0, page.basis, held.whole, held.reached == page.after) { return Ok(Vec::new()); }
     let next = SeedRow { whole: page.through.is_none(), reached: page.through.clone().or(held.reached.clone()), ..held };
     Ok(vec![next.row().ok_or(Refusal::EvidenceUnavailable)?.into()])
 }
@@ -1045,10 +1046,7 @@ fn judge_bound<S: StoredRows>(
     let mut account = bound.parent(view, key)?;
     let block = bound.block(view, key, owner, account.blocks.contains_key(&owner))?;
     let credit = account.credits.get(&owner).copied().unwrap_or(0);
-    if account.stores(owner, &block).is_none()
-        || (account.mode == Mode::Exact && block.headroom != 0)
-        || (credit != 0 && block.spent != 0)
-    {
+    if !movement::agrees(account.stores(owner, &block).is_some(), account.mode == Mode::Exact, block.headroom, credit, block.spent) {
         return Err(contradicts(&bound::bound_blocks_table().table).into());
     }
     let Netted { credit: remaining, delta } = netted(block.spent, credit, delta).ok_or(Refusal::EvidenceUnavailable)?;
