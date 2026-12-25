@@ -4377,6 +4377,10 @@ class ControlPlaneShellTests(ShellCase):
     def test_an_erase_waits_for_every_lost_region(self):
         shell = "lost-regions"
         for law, original, mutants in (
+            ("an import asks the contract of every open erase of an image, and of every closure with its units",
+             "units: (!closure.erase.units.is_empty()).then(|| units_digest(&closure.erase.units)),", ("units: Some(units_digest(&closure.erase.units)),",)),
+            ("an import asks the contract of every open erase of an image, and of every closure with its units",
+             "answer::first_unmasked(&resolved, &own, &closures)", ("answer::first_unmasked(&[], &own, &closures)",)),
             ("an image that no import accepts is told to an operator when it is made",
              "if let Some(incident) = not_covered(database, at, &open.whole_rows) { self.incidents().record(incident); }", ("",)),
             ("an image that no import accepts is told to an operator when it is made",

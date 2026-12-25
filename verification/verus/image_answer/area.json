@@ -1,0 +1,126 @@
+{
+ "summary": "Which open erases of a lost source's image its replacement answers for. For each erase of the source a closure holds the same erase with the same units, and for each erase of another database that the source resolved a closure holds that one. A closure without a unit holds nothing, so an open erase of whole rows is refused. The digests of the units, and that the replacement is masked under the closures it is born with, stay with the callers.",
+ "caller_sources": [
+  "rust/crates/erase-ledger/src/carried.rs"
+ ],
+ "flags": [
+  "--no-external-by-default"
+ ],
+ "required_functions": {
+  "proof::answer::same_digest": "rust/crates/erase-ledger/src/carried/answer.rs",
+  "proof::answer::holds_at": "rust/crates/erase-ledger/src/carried/answer.rs",
+  "proof::answer::masks_whole": "rust/crates/erase-ledger/src/carried/answer.rs",
+  "proof::answer::is_held": "rust/crates/erase-ledger/src/carried/answer.rs",
+  "proof::answer::is_masked": "rust/crates/erase-ledger/src/carried/answer.rs",
+  "proof::answer::first_unmasked": "rust/crates/erase-ledger/src/carried/answer.rs",
+  "proof::laws::nothing_open_is_answered": "verification/verus/image_answer/laws.rs",
+  "proof::laws::an_erase_of_whole_rows_is_refused": "verification/verus/image_answer/laws.rs",
+  "proof::laws::an_erase_masked_for_other_units_is_refused": "verification/verus/image_answer/laws.rs",
+  "proof::laws::a_closure_of_another_issuer_is_refused": "verification/verus/image_answer/laws.rs",
+  "proof::laws::a_resolved_erase_needs_its_own_closure": "verification/verus/image_answer/laws.rs"
+ },
+ "controls": {
+  "a_closure_without_units_holds": {
+   "defect": "A closure that closes no unit holds the erase at its position, so an erase of whole rows of another database is answered for.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "closure.at.issuer == at.issuer && closure.at.position == at.position && closure.units.is_some()",
+     "replace": "closure.at.issuer == at.issuer && closure.at.position == at.position"
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "holds_at",
+     "category": "postcondition not satisfied"
+    }
+   ]
+  },
+  "the_issuer_is_not_compared": {
+   "defect": "An erase at the same position of another database's log answers for the source's.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "closure.at.issuer == at.issuer && closure.at.position == at.position && closure.units.is_some()",
+     "replace": "closure.at.position == at.position && closure.units.is_some()"
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "holds_at",
+     "category": "postcondition not satisfied"
+    }
+   ]
+  },
+  "the_due_time_is_not_compared": {
+   "defect": "A closure with another due time answers for the erase, so its files can be due later than the erase says.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "|| closure.t_e != named.t_e || closure.due != named.due { return false; }",
+     "replace": "|| closure.t_e != named.t_e { return false; }"
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "masks_whole",
+     "category": "postcondition not satisfied"
+    }
+   ]
+  },
+  "the_units_are_not_compared": {
+   "defect": "A closure of fewer units answers for the erase, so the replacement shows the rows of the units left out.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "Some(units) => same_digest(units, &named.units),",
+     "replace": "Some(_) => true,"
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "masks_whole",
+     "category": "postcondition not satisfied"
+    }
+   ]
+  },
+  "an_own_erase_is_passed_over": {
+   "defect": "An erase of the source that no closure holds is passed over, and the import records it as answered for.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "if !is_masked(closures, &own[next]) { return Some(own[next].at); }",
+     "replace": ""
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "first_unmasked",
+     "category": "invariant not satisfied at end of loop body"
+    }
+   ]
+  },
+  "a_resolved_erase_is_passed_over": {
+   "defect": "An erase of another database that no closure holds is passed over, though its rows can be in the files of the replacement.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "if !is_held(closures, resolved[next]) { return Some(resolved[next]); }",
+     "replace": ""
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "first_unmasked",
+     "category": "invariant not satisfied at end of loop body"
+    }
+   ]
+  }
+ }
+}

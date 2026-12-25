@@ -12,6 +12,8 @@
 //! ([`CarriedErases`]). The receipt rests on the statement that the lost region is destroyed. Without that statement the
 //! erase stays pending. The record outlives the image, so it holds no digest of a unit.
 
+mod answer;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
@@ -87,15 +89,11 @@ impl ImagedErase {
         }
     }
 
-    /// The erase that a replacement can answer for, where `closures`, under which it is born, hold this erase of `issuer` with
-    /// every unit it closed. Otherwise the replacement's own files can hold its rows, and no statement about the lost region
-    /// says anything of them. An erase of whole rows closes no unit, so no closure holds it.
-    pub fn masked(self, issuer: Uuid, closures: &[AppliedClosure]) -> Option<CarriedErase> {
-        closures.iter().any(|closure| {
-            closure.issuer == issuer && closure.position == self.erase.position && closure.erase.t_e == self.erase.t_e
-                && closure.erase.erase_by == self.removal_due && !closure.erase.units.is_empty()
-                && units_digest(&closure.erase.units) == self.units
-        }).then_some(self.erase)
+    fn named(&self, issuer: Uuid) -> answer::Named {
+        answer::Named {
+            at: answer::At { issuer: issuer.as_u128(), position: self.erase.position },
+            t_e: self.erase.t_e.0, due: self.removal_due.0, units: self.units,
+        }
     }
 }
 
@@ -124,17 +122,19 @@ impl ImageErases {
     }
 
     /// The erases of `source` that a replacement born under `closures` answers for. The first erase that it would not mask is
-    /// the error, also one of another database, for which that database answers.
+    /// the error, also one of another database, for which that database answers. The rule is [`answer::first_unmasked`].
     pub fn answered(self, source: Uuid, closures: &[AppliedClosure]) -> std::result::Result<Vec<CarriedErase>, Unmasked> {
-        for (issuer, position) in self.resolved {
-            let issuer = Uuid::from_bytes(issuer);
-            let held = closures.iter().any(|closure| closure.issuer == issuer && closure.position == position && !closure.erase.units.is_empty());
-            if !held { return Err(Unmasked { issuer, position }); }
+        let resolved: Vec<_> = self.resolved.iter().map(|&(issuer, position)| answer::At { issuer: u128::from_be_bytes(issuer), position }).collect();
+        let own: Vec<_> = self.own.iter().map(|open| open.named(source)).collect();
+        let closures: Vec<_> = closures.iter().map(|closure| answer::Closure {
+            at: answer::At { issuer: closure.issuer.as_u128(), position: closure.position },
+            t_e: closure.erase.t_e.0, due: closure.erase.erase_by.0,
+            units: (!closure.erase.units.is_empty()).then(|| units_digest(&closure.erase.units)),
+        }).collect();
+        match answer::first_unmasked(&resolved, &own, &closures) {
+            Some(at) => Err(Unmasked { issuer: Uuid::from_u128(at.issuer), position: at.position }),
+            None => Ok(self.own.into_iter().map(|open| open.erase).collect()),
         }
-        self.own.into_iter().map(|open| {
-            let position = open.erase.position;
-            open.masked(source, closures).ok_or(Unmasked { issuer: source, position })
-        }).collect()
     }
 }
 
@@ -282,6 +282,8 @@ mod tests {
     /// Unrun. The second erase was asked for 30 days before its commit, so its files are due a day after its legal deadline.
     #[test]
     fn a_replacement_answers_only_for_the_exact_erase_that_it_was_born_masked_under() {
+        let answered = |open: ImagedErase, source, closures: &[AppliedClosure]| ImageErases { own: vec![open], resolved: BTreeSet::new() }.answered(source, closures);
+        let refused = |issuer, position| Err(Unmasked { issuer, position });
         for (requested_at, erase_by, late) in [(None, 60 * DAY, false), (Some(Timestamp(DAY)), 31 * DAY, true)] {
             let mut entry = crate::purge_archive::tests::entry(ISSUER);
             (entry.t_e, entry.requested_at, entry.erase_by) = (Timestamp(31 * DAY), requested_at, Timestamp(erase_by));
@@ -290,18 +292,18 @@ mod tests {
             assert_eq!(effect.erase_by != entry.erase_by, late);
             let erase = |position| ImagedErase::of(ISSUER, position, entry.clone());
             let closure = AppliedClosure { issuer: ISSUER, position: 3, erase: effect };
-            assert_eq!(erase(3).masked(ISSUER, std::slice::from_ref(&closure)), Some(erase(3).erase));
-            assert_eq!(erase(3).masked(ISSUER, &[]), None);
-            assert_eq!(erase(3).masked(Uuid::from_u128(8), std::slice::from_ref(&closure)), None);
-            assert_eq!(erase(4).masked(ISSUER, std::slice::from_ref(&closure)), None);
+            assert_eq!(answered(erase(3), ISSUER, std::slice::from_ref(&closure)), Ok(vec![erase(3).erase]));
+            assert_eq!(answered(erase(3), ISSUER, &[]), refused(ISSUER, 3));
+            assert_eq!(answered(erase(3), Uuid::from_u128(8), std::slice::from_ref(&closure)), refused(Uuid::from_u128(8), 3));
+            assert_eq!(answered(erase(4), ISSUER, std::slice::from_ref(&closure)), refused(ISSUER, 4));
             let short = AppliedClosure { erase: FamilyEraseEffect { units: [[1; 32]].into(), ..closure.erase.clone() }, ..closure };
-            assert_eq!(erase(3).masked(ISSUER, &[short]), None, "a unit that the replacement does not mask");
+            assert_eq!(answered(erase(3), ISSUER, &[short]), refused(ISSUER, 3), "a unit that the replacement does not mask");
         }
         let rows = ImagedErase::of(ISSUER, 3, crate::purge_archive::tests::entry(ISSUER));
         let empty = AppliedClosure { issuer: ISSUER, position: 3, erase: FamilyEraseEffect {
             t_e: rows.erase.t_e, erase_by: rows.removal_due, inflight_micros: 1, units: BTreeSet::new(),
         } };
-        assert_eq!(rows.masked(ISSUER, &[empty]), None, "an erase of whole rows");
+        assert_eq!(answered(rows, ISSUER, &[empty]), refused(ISSUER, 3), "an erase of whole rows");
     }
 
     /// Unrun.

@@ -9667,3 +9667,5 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
 - **The bounds of a feed, the order of the versions of a row and what a read of the oldest versions gives up are contracted steps (fold-persisted, 2026-12-25, by reading).** `feed/spans.rs` has `cells`, `place`, `one_key` and `ends_within`; `later.rs`, `given_up.rs` and `seek/asked.rs` are new. `index_key` gives out the lemma `words_split`. Behaviour is as before.
   Owes `verification/in_place.py` for `rust/crates/fold-persisted` with `--verify` and `--controls` (11 new controls), the build of `rtdb-value` and `rtdb-fold-persisted`, and their tests (`read_set`, `read::partition_share`).
   Read, not proved: `feed_iid_bounds` asks each step what it needs, `split_key` and `place_key_range` give the keys of one place, and `RowIids` puts a row at the id of its key.
+- **Which open erases a replacement answers for (erase-ledger, 2026-12-25, by reading).** New Verus area `image_answer` over `carried/answer.rs`.
+  Owes the proof and its 6 controls, the shell `lost-regions` with its planted errors, and the build and tests of `rtdb-erase-ledger`.
