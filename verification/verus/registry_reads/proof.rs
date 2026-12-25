@@ -1,0 +1,10 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/typed/src/recorded_answer/registry_reads.rs"]
+mod registry_reads;
+
+fn main() {}

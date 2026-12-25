@@ -13518,3 +13518,10 @@ verification/verus/id_bounds/area.json	-	verus	keep	r-w4-query	ID-BOUNDS-1: a re
 verification/verus/id_bounds/area.json	id_bounds	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
 verification/verus/id_bounds/proof.rs	-	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
 verification/verus/id_bounds/proof.rs	id_bounds	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
+rust/crates/typed/src/recorded_answer/registry_reads.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
+rust/crates/value/src/lex.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
+rust/crates/typed/src/recorded_answer.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
+verification/verus/registry_reads/area.json	-	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
+verification/verus/registry_reads/area.json	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
+verification/verus/registry_reads/proof.rs	-	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
+verification/verus/registry_reads/proof.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active

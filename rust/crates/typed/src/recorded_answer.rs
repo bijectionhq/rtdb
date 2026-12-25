@@ -27,8 +27,12 @@ use crate::{
 mod early_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recordable;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registry_reads;
 use early_page::{ids_tell_how_far, through};
 use recordable::{Asked, Compared, recordable};
+use registry_reads::{Noted, Part, Sought, reads_what_is_named};
 
 /// What `query` asks for, as far as holding its answer goes. `indexed` says that a registry names its places.
 fn facts(query: &Query, indexed: bool) -> Asked {
@@ -329,20 +333,35 @@ impl RecordedAnswer {
     fn holds(query: &Query, indexed: bool, aggregate_page: bool) -> bool { recordable(facts(query, indexed), aggregate_page) }
 
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
-        let mut selectors = query.predicate.memberships();
         if matches!(query.predicate.filter, Some(crate::filter::Filter::PlaceSet { .. }))
             && query.predicate.families.len() != 1
         {
             return false;
         }
-        let mut dependencies = footprint.memberships();
-        Self::can_record(query) && selectors.all(|(family, membership)| {
-            dependencies.next().is_some_and(|dependency| dependency.section.table == membership.registry.table.table_ref()
-                && dependency.place == membership.registry.place
-                && family == dependency.family.as_slice()
-                && membership.selector.key_range(&membership.registry.place).as_ref().is_ok_and(|range| range == &dependency.range)
-                && dependency.valid.is_none_or(|window| crate::read::membership_valid(membership.registry, captured).section_window() == window))
-        }) && dependencies.next().is_none()
+        if !Self::can_record(query) { return false; }
+        let selectors: Vec<_> = query.predicate.memberships()
+            .map(|(family, membership)| (family, membership.registry, membership.registry.table.table_ref(), membership.selector))
+            .collect();
+        let Ok(ranges) = selectors.iter().map(|(_, registry, _, selector)| selector.key_range(&registry.place))
+            .collect::<Result<Vec<_>>>() else { return false };
+        let sought: Vec<_> = selectors.iter().zip(&ranges).map(|((family, registry, table, _), (start, end))| {
+            let during = crate::read::membership_valid(registry, captured).section_window();
+            Sought {
+                part: Part {
+                    schema: table.schema.as_bytes(), table: table.table.as_bytes(), place: &registry.place, family,
+                    keys: (start, end),
+                },
+                during: (during.from, during.to),
+            }
+        }).collect();
+        let noted: Vec<_> = footprint.memberships().map(|noted| Noted {
+            part: Part {
+                schema: noted.section.table.schema.as_bytes(), table: noted.section.table.table.as_bytes(), place: &noted.place,
+                family: &noted.family, keys: (&noted.range.0, &noted.range.1),
+            },
+            during: noted.valid.map(|during| (during.from, during.to)),
+        }).collect();
+        reads_what_is_named(&sought, &noted)
     }
 
     pub async fn record<S: SectionSource>(

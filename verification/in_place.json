@@ -4690,6 +4690,8 @@
         "rtdb_typed::read::series::step::gap": "rust/crates/typed/src/read/series/step.rs",
         "rtdb_typed::read::series::step::rest": "rust/crates/typed/src/read/series/step.rs",
         "rtdb_typed::recorded_answer::recordable::recordable": "rust/crates/typed/src/recorded_answer/recordable.rs",
+        "rtdb_typed::recorded_answer::registry_reads::reads_what_is_named": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+        "rtdb_typed::recorded_answer::registry_reads::same": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
         "rtdb_typed::request_limit::admitted_limit": "rust/crates/typed/src/request_limit.rs",
         "rtdb_typed::request_limit::is_whole_list": "rust/crates/typed/src/request_limit.rs",
         "rtdb_typed::request_limit::ranked_window": "rust/crates/typed/src/request_limit.rs",
