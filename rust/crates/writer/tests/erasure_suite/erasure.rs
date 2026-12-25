@@ -4032,9 +4032,17 @@ async fn the_search_of_an_ended_issuer_waits_for_its_roots_and_for_its_forks_own
 
     pass(CHILD).await.unwrap();
     let _refused = pass(DATABASE).await.unwrap_err();
-    let evidence = evidence().await;
-    assert!(evidence.nothing_left_to_search && evidence.searched.is_none());
-    assert!(evidence.disposed.is_empty(), "the disposal still waits for the fork");
+    let ended = evidence().await;
+    assert!(ended.nothing_left_to_search && ended.searched.is_none());
+    assert!(ended.disposed.is_empty(), "the disposal still waits for the fork");
+
+    // The fork publishes one more root over files whose mask may lack the erase. Only a pass for the ended issuer settles that.
+    child.transact(put(2, 2, "later")).await.unwrap();
+    let root = child.retained_root(None).await.unwrap();
+    cell.erasure().owe_root(DATABASE, CHILD, root, None).await.unwrap();
+    assert!(evidence().await.owes_a_root());
+    let _refused = pass(DATABASE).await.unwrap_err();
+    assert!(!evidence().await.owes_a_root(), "the pass audited what the fork reads");
 }
 
 #[tokio::test]

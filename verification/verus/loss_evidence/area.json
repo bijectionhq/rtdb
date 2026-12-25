@@ -100,8 +100,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/lost_end/evidence.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "        Some(_) => !succeeds_itself && !named_before,\n        None => false,",
+          "replace": "        Some(_) => !succeeds_itself && !named_before,\n        None => true,"
         }
       ],
       "expect": [

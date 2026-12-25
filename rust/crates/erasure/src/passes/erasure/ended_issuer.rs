@@ -14,6 +14,31 @@ use rtdb_unit_store::publication::ending::{EndMark, is_closed};
 use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
 
 impl Collector {
+    /// Takes the erases of an ended issuer without a root over its living relatives, `members`. A relative still reads files that it
+    /// inherited, and it can publish a root over files of an older mask. Only a pass finds and rewrites them, and settles what the
+    /// relative owes, also beside a last word. The ledger, the progress and the jobs of the issuer stay while a relative reads them
+    /// ([`EndMark::Erases`]).
+    ///
+    /// An issuer whose end is not recorded can still get its root back, so nothing is concluded without it. A family without a
+    /// birth record has lost the key that its records are sealed under.
+    pub(super) async fn erase_among_relatives(
+        &self, issuer: Uuid, positions: impl Iterator<Item = u64>, scope: Vec<Uuid>, members: Vec<plan::Member>,
+    ) -> Result<()> {
+        if members.is_empty() || !self.ended(issuer).await? { return Ok(()); }
+        let store = self.storage.store().as_ref();
+        // Its disposal found no reader and takes the ledger away. Each swap asks for the mark once more.
+        if is_closed(store, issuer, EndMark::Erases).await? { return Ok(()); }
+        match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
+            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
+            founder => { founder?; }
+        }
+        let family = plan::family(issuer, &rtdb_lineage::lineage::recorded_links(store, [issuer]).await?);
+        let (marks, marking) = self.storage.issuer_marks(issuer).await?;
+        // The issuer still owes its own end, so the caller keeps each erase as outstanding.
+        let mut inventory: BTreeMap<_, _> = positions.map(|at| (at, PassState::Unread)).collect();
+        self.erase_over(issuer, &mut inventory, Reach { scope, members, family, marks, marking, issuer_ended: true }).await.map(drop)
+    }
+
     /// Records for each erase of `positions` that waits for its search that nothing is left to search, where that is so.
     ///
     /// Of an issuer that no pass covered nothing is asked, since it gets no receipt either way. Neither is a family without a

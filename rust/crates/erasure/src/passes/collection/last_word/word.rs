@@ -20,7 +20,7 @@ pub(super) struct Asked {
     pub(super) read: bool,
     /// A line is open that waits for the issuer itself. Its records go before its disposal settles, so it never comes.
     pub(super) needs_issuer: bool,
-    /// A line is open that only a pass over the family could settle. None runs any more without a root of the issuer.
+    /// A line is open that only a pass over the family could settle. Such a pass goes on while the issuer has living relatives.
     pub(super) needs_pass: bool,
     /// A line is open that says something of more than the issuer's own remains, and a review, a statement of an operator or
     /// another erase can still settle it.

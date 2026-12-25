@@ -188,7 +188,7 @@ But while a relative still reads the ledger and a line is open about what relati
 The record (`erase-unproven/<domain>/<issuer>/<position>`, `rtdb_erase_ledger::unproven`) names each missing line. EraseStatus answers with it as `EraseUnproven`: destroyed but for the copies under legal holds that its `held` counts, and not provable. It is no receipt, and `ReplyVerifier::unproven_erase` gives it apart from one. The pass gives the receipt up at the receipt's own register first (`PurgeArchive::give_up`), so an erase is told one of the two for good.
 A relative that lives on can publish a root over files of an older mask, with the erase job only armed. It stores that fact and then counts it at the same register (`PurgeArchive::owe`) before the root is published. The pass reads the count before it reads what is missing, and the receipt is given up only over that count. So no last word lands that did not know of the root.
 A receipt is proposed over the same count, read before its evidence (`receipt_step::proposing`), and it is not published while a relative owes a root.
-A root that is owed after the last word is told beside it (`EraseUnproven.may_remain`, with the database and the time). While it names a database, nobody says that the content is destroyed. It names none once an audit judged the roots or the database is gone. No pass runs for an ended issuer yet, so it stands until the database is gone.
+A root that is owed after the last word is told beside it (`EraseUnproven.may_remain`, with the database and the time). While it names a database, nobody says that the content is destroyed. It names none once an audit judged the roots or the database is gone. A pass for an ended issuer goes over its living relatives (`erase_among_relatives`): it rewrites and audits what they read, as while the issuer lived, and so it settles that debt.
 If the pass stopped after it gave the receipt up and before it stored the record, a root that is owed since keeps the erase pending in the same way.
 Everything else of the ended database is swept while the ledger waits. The disposal settles later by that wait, without such a relative at most until the legal deadline, and so does an erase of an ancestor that needs the settled disposal.
 A damaged record of an erase keeps its ledger until the bytes are restored, and an operator is told. A ledger whose masking mark is lost gets no last word.
@@ -1639,7 +1639,7 @@ A successful pass is separate from the durable receipt.
 When a later eligible erase supplies a member disposal, its position joins the regional and log evidence read by family settlement.
 Only actual rewrite passes add work.
 The required `Swept.lost` bit keeps mixed work countable without turning a lost page into claim discharge.
-An unresolved issuer needs its own settled disposal past witnessed expiry to end the pass.
+An unresolved issuer needs its own settled disposal past witnessed expiry to end the pass. While relatives of it live, each pass still goes over them first (`erase_among_relatives`).
 A missing erase entry cannot silently finish either member timer.
 The issuer's exact retirement or settled disposal beyond its lease can end that work without writing a member fact.
 A parent retains its disposing-child edge through missing lineage, absent preparation and loss of the reply until it reads that child's settled receipt.

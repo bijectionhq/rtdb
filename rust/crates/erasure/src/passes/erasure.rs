@@ -954,6 +954,20 @@ fn data_key(file: &publication::File) -> Result<Option<ObjectKey>> {
 /// The state of one erase in a pass: its deadline, and the code of what it waits for.
 type PassState = pass_state::PassState<Timestamp, &'static str>;
 
+/// What a pass over the erases of one issuer reads and writes, read once before the first erase.
+struct Reach {
+    scope: Vec<Uuid>,
+    /// The databases of the scope that have an image.
+    members: Vec<plan::Member>,
+    /// The issuer and its predecessors through losses.
+    family: BTreeSet<Uuid>,
+    /// The keyring of the issuer's marks, and the store that seals under it.
+    marks: Arc<PublicationKeys>,
+    marking: Arc<UnitStore>,
+    /// The issuer ended and has no root left, so the members are its relatives alone.
+    issuer_ended: bool,
+}
+
 #[cfg(test)]
 #[test]
 fn an_interruption_keeps_each_blocked_current_and_unread_position_once() {
@@ -1181,12 +1195,6 @@ impl Collector {
         &self, issuer: Uuid, inventory: &mut BTreeMap<u64, PassState>,
     ) -> Result<BTreeMap<u64, EraseOutcome>> {
         let plan = ErasePlan::over(&self.storage);
-        let auditor = ErasureAudit::over(&self.storage);
-        let mut swap = EraseSwap::over(&self.storage, &self.time);
-        let domain = self.storage.domain_name().to_owned();
-        let mut outcomes = BTreeMap::new();
-        // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
-        let writer_epoch = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
         let scope = plan.scope(issuer).await?;
         let members = plan.members(issuer, &scope).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
@@ -1198,9 +1206,15 @@ impl Collector {
             if let Err(error) = self.end_searches(issuer, inventory.keys().copied()).await {
                 tracing::warn!(%issuer, code = %error.code, "Whether anything is left to search for the erases of an ended issuer is not known yet");
             }
+            // Nor must an error of the pass over its relatives.
+            let relatives = self.erase_among_relatives(issuer, inventory.keys().copied(), scope, members).await;
+            if let Err(error) = &relatives {
+                tracing::warn!(%issuer, code = %error.code, "The relatives of an ended issuer were not all taken over by its erases");
+            }
             plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await?;
+            relatives?;
             self.discharge_issuer(issuer, inventory.keys().copied()).await?;
-            return Ok(outcomes);
+            return Ok(BTreeMap::new());
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
@@ -1209,6 +1223,19 @@ impl Collector {
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = own.losses(self.storage.store().as_ref()).await?;
         let family = family(issuer, &lost);
+        self.erase_over(issuer, inventory, Reach { scope, members, family, marks, marking, issuer_ended: false }).await
+    }
+
+    /// Takes each erase of `inventory`, in ledger order, over the databases of `reach`.
+    async fn erase_over(&self, issuer: Uuid, inventory: &mut BTreeMap<u64, PassState>, reach: Reach) -> Result<BTreeMap<u64, EraseOutcome>> {
+        let Reach { scope, members, family, marks, marking, issuer_ended } = reach;
+        let plan = ErasePlan::over(&self.storage);
+        let auditor = ErasureAudit::over(&self.storage);
+        let mut swap = EraseSwap::over(&self.storage, &self.time);
+        let domain = self.storage.domain_name().to_owned();
+        let mut outcomes = BTreeMap::new();
+        // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
+        let writer_epoch = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
         let source_cuts = plan::SourceCuts::read(self.storage.store().as_ref(), issuer, &members).await?;
         let mut failed = Vec::new();
         let mut unfinished = Vec::new();
@@ -1259,7 +1286,9 @@ impl Collector {
             };
             let facts = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
             // A fork that joined between two passes is judged before this one walks it, so its own forks need no walk.
-            let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &scope, &prior).await?;
+            // An issuer that ended is walked no more, and its birth says nothing of what it stored since.
+            let walkable: Vec<_> = scope.iter().copied().filter(|database| !issuer_ended || *database != issuer).collect();
+            let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &walkable, &prior).await?;
             let mut walks = std::mem::take(&mut prior.walks);
             self.record_joins(&facts, &erased, &joins, &mut walks).await?;
             let pass = rtdb_effects::entropy::random_uuid_bytes();
@@ -1272,6 +1301,9 @@ impl Collector {
             earlier.extend(prior.owed_roots.keys().filter(|db| **db != issuer).map(|db| db.into_bytes()));
             // Loss predecessors without images owe their separate log review, not a fictional rewrite.
             earlier.extend(scope.iter().filter(|db| !family.contains(*db)).map(|db| db.into_bytes()));
+            // Its own files are told by its coverage and its disposal. A claim would let the audit wait for that disposal, which
+            // waits for each of these relatives.
+            if issuer_ended { earlier.remove(issuer.as_bytes()); }
             let has_claim = !earlier.is_empty() || members.iter().any(|member| member.database != issuer);
             if has_claim {
                 let window = self.claim_window(issuer, &members, &earlier, closed_units).await?;
@@ -1389,7 +1421,8 @@ impl Collector {
             }
             let searched = audited.as_ref().and_then(|_| content.searched());
             if let Some(through) = searched { facts.write(issuer, position, &crate::progress::EraseProgress::Searched { through }).await?; }
-            outcome.unsearched = searched_step::search_owed(closed_units.len(), entry.rows_owed, position, prior.searched.max(searched), false);
+            outcome.unsearched = searched_step::search_owed(closed_units.len(), entry.rows_owed, position, prior.searched.max(searched),
+                prior.nothing_left_to_search);
             if outcome.unsearched && matches!(state, PassState::Loaded(_)) {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
             }

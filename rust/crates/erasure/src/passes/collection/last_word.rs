@@ -192,7 +192,7 @@ mod tests {
     fn a_line_that_can_never_come_is_named_at_once() {
         assert_eq!(word(Asked { needs_issuer: true, ..GONE }), Word::Unproven);
         assert_eq!(word(Asked { needs_issuer: true, read: true, ..GONE }), Word::Unproven, "a fork that lives for years does not keep it pending");
-        assert_eq!(word(Asked { needs_pass: true, ..GONE }), Word::Unproven, "no pass runs without a root of the issuer");
+        assert_eq!(word(Asked { needs_pass: true, ..GONE }), Word::Unproven, "no pass runs without a root of the issuer or a relative");
     }
 
     #[test]

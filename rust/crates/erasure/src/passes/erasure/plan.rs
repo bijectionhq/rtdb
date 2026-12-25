@@ -749,6 +749,15 @@ pub(super) fn family(issuer: Uuid, lost: &rtdb_lineage::lineage::LossLinks) -> B
     family
 }
 
+/// The ancestors of `issuer`, nearest first. An issuer that ended has no image, and a relative below it names them past it.
+fn line_above(issuer: Uuid, members: &[Member]) -> &[Uuid] {
+    if let Some(own) = members.iter().find(|member| member.database == issuer) { return &own.chain; }
+    members.iter().find_map(|member| {
+        let at = member.chain.iter().position(|ancestor| *ancestor == issuer)?;
+        member.chain.get(at + 1..)
+    }).unwrap_or_default()
+}
+
 /// Whether `member` is in the subtree of the databases `family` holds: one of them, or a descendant of one.
 pub(super) fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
     family.contains(&member.database) || member.chain.iter().any(|db| family.contains(db))
@@ -983,11 +992,10 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[TableRef]) -> Result<PunctureScope> {
         let store = self.storage.store().as_ref();
         let mut inside = subtree.clone();
-        if let Some(own) = members.iter().find(|member| member.database == issuer) {
-            for ancestor in &own.chain {
-                if CollectionRecords::new(store).is_disposed(*ancestor).await? {
-                    inside.insert(*ancestor);
-                }
+        // The issuer itself is not among the members once it ended.
+        for ended in std::iter::once(issuer).chain(line_above(issuer, members).iter().copied()) {
+            if CollectionRecords::new(store).is_disposed(ended).await? {
+                inside.insert(ended);
             }
         }
 
@@ -1007,7 +1015,8 @@ impl<'a> ErasePlan<'a> {
     }
 
     /// Disappearance is not a disposal receipt. Keep the timer while a root is missing,
-    /// including the gap between removal of the final tombstone and settlement.
+    /// including the gap between removal of the final tombstone and settlement. A pass over the living relatives of an ended
+    /// issuer ends nothing of what the issuer itself still owes, so it is asked after that pass too.
     pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>, time: &rtdb_log::KeeperTime) -> Result<()> {
         let store = self.storage.store().as_ref();
         if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await?
