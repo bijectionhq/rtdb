@@ -19,7 +19,9 @@
       ],
       "left_out": {
         "rust/crates/value/src/codec.rs": 2,
-        "rust/crates/value/src/lib.rs": 1
+        "rust/crates/value/src/lib.rs": 1,
+        "rust/crates/value/src/same_value.rs": 1,
+        "rust/crates/value/src/tree.rs": 2
       },
       "required": {
         "rtdb_value::algebra::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
@@ -812,6 +814,9 @@
         "rtdb_value::rows::keep": "rust/crates/value/src/rows.rs",
         "rtdb_value::rows::matching": "rust/crates/value/src/rows.rs",
         "rtdb_value::rows::push_under": "rust/crates/value/src/rows.rs",
+        "rtdb_value::same_value::bytes_name_a_value": "rust/crates/value/src/same_value.rs",
+        "rtdb_value::same_value::identify": "rust/crates/value/src/same_value.rs",
+        "rtdb_value::same_value::same": "rust/crates/value/src/same_value.rs",
         "rtdb_value::scalar_order::bools": "rust/crates/value/src/scalar_order.rs",
         "rtdb_value::scalar_order::cancelled": "rust/crates/value/src/scalar_order.rs",
         "rtdb_value::scalar_order::equal_integer": "rust/crates/value/src/scalar_order.rs",
@@ -929,6 +934,12 @@
         "rtdb_value::timestamp::Timestamp::following_or_last": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::preceding_or_first": "rust/crates/value/src/timestamp.rs",
+        "rtdb_value::tree::a_value_ties_with_itself": "rust/crates/value/src/tree.rs",
+        "rtdb_value::tree::agree": "rust/crates/value/src/tree.rs",
+        "rtdb_value::tree::an_exchange_reverses": "rust/crates/value/src/tree.rs",
+        "rtdb_value::tree::the_first_difference_decides": "rust/crates/value/src/tree.rs",
+        "rtdb_value::tree::the_order_is_transitive": "rust/crates/value/src/tree.rs",
+        "rtdb_value::tree::walk": "rust/crates/value/src/tree.rs",
         "rtdb_value::truth::absent_equality": "rust/crates/value/src/truth.rs",
         "rtdb_value::truth::absorbs": "rust/crates/value/src/truth.rs",
         "rtdb_value::truth::and": "rust/crates/value/src/truth.rs",
@@ -1816,6 +1827,60 @@
           "file": "rust/crates/value/src/ordered_hex/shortest.rs",
           "find": "push_digit(out, n - 1);",
           "replace": "push_digit(out, 0);"
+        },
+        "the_longer_list_ties": {
+          "function": "rtdb_value::tree::walk",
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "Ok(integers(many as i128, more as i128))",
+          "replace": "{ let _ = more; Ok(Order::Equal) }"
+        },
+        "lists_of_two_lengths_agree": {
+          "function": "rtdb_value::tree::agree",
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "if many != right.count() { return Some(false); }",
+          "replace": "if many != right.count() { return Some(true); }"
+        },
+        "the_first_pair_decides_alone": {
+          "function": "rtdb_value::tree::the_first_difference_decides",
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "then_order(order(rule, a[at], b[at]), order_from(rule, a, b, at + 1))",
+          "replace": "order(rule, a[at], b[at])"
+        },
+        "an_exchange_of_heads_keeps_their_order": {
+          "function": "rtdb_value::tree::an_exchange_reverses",
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "(Some(one), Some(other)) => other == reverse_order(one),",
+          "replace": "(Some(one), Some(other)) => other == one,"
+        },
+        "a_value_is_not_exchanged_with_itself": {
+          "function": "rtdb_value::tree::a_value_ties_with_itself",
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "{\n    an_exchange_reverses(rule, among, a, a);\n}",
+          "replace": "{\n}"
+        },
+        "level_heads_are_opened_or_not": {
+          "function": "rtdb_value::tree::the_order_is_transitive",
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "level(rule, a, c) == Order::Equal ==> (rule(a, b) is None) == (rule(b, c) is None)\n            && (rule(a, b) is None) == (rule(a, c) is None)",
+          "replace": "true"
+        },
+        "a_member_that_differs_is_the_same": {
+          "function": "rtdb_value::same_value::same",
+          "file": "rust/crates/value/src/same_value.rs",
+          "find": "if !same(&one, &other) { return false; }",
+          "replace": "if !same(&one, &other) { return true; }"
+        },
+        "the_members_are_not_identified": {
+          "function": "rtdb_value::same_value::identify",
+          "file": "rust/crates/value/src/same_value.rs",
+          "find": "    out.head(value.held());\n",
+          "replace": "    out.head(value.held());\n    if value.count() > 0 { return; }\n"
+        },
+        "the_bytes_name_no_value": {
+          "function": "rtdb_value::same_value::bytes_name_a_value",
+          "file": "rust/crates/value/src/same_value.rs",
+          "find": "        heads_name_a_tree(a, b, Seq::empty(), Seq::empty());\n",
+          "replace": ""
         }
       }
     },

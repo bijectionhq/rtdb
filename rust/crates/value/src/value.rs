@@ -5,8 +5,9 @@ use arrow_array::Array;
 use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
 use crate::coercion::{Entering, refusal};
-use crate::identity::{self, Held, Identity};
+use crate::{identity::{Held, Identity}, same_value::{self, HeldNode}, tree::Node};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// A value of a cell, a parameter or an expression.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -79,9 +80,74 @@ mod float64_bits {
     }
 }
 
+/// A node of a value for the walks of [`same_value`]: a value, or the name of a field, which is a member of its record.
+enum Opened<'a> { Value(Cow<'a, Value>), Name(Cow<'a, str>) }
+
+impl<'a> Opened<'a> {
+    fn of(value: &'a Value) -> Self { Self::Value(Cow::Borrowed(value)) }
+
+    fn at(value: &'a Value, at: usize) -> Option<Self> {
+        match value {
+            Value::List(values) | Value::FixedSizeList(values) => values.get(at).map(Self::Value),
+            Value::Set(values) => values.get(at).map(Self::of),
+            Value::Map { entries, .. } => entries.get(at / 2).map(|(key, value)| Self::of(if at % 2 == 0 { key } else { value })),
+            Value::Struct(fields) => fields.get_index(at / 2)
+                .map(|(name, value)| if at % 2 == 0 { Self::Name(Cow::Borrowed(name)) } else { Self::of(value) }),
+            _ => None,
+        }
+    }
+
+    fn into_owned(self) -> Opened<'static> {
+        match self {
+            Self::Value(value) => Opened::Value(Cow::Owned(value.into_owned())),
+            Self::Name(name) => Opened::Name(Cow::Owned(name.into_owned())),
+        }
+    }
+}
+
+/// Verus does not read this file, so no proof opens the tree of a node. It stands for the value that the node holds.
+#[cfg(verus_keep_ghost)]
+impl crate::tree::Shape for Opened<'_> {
+    type Head = crate::identity::Shown;
+    fn tree(&self) -> crate::tree::Tree<Self::Head> { unimplemented!() }
+}
+
+impl Node for Opened<'_> {
+    fn count(&self) -> usize {
+        match self {
+            Self::Name(_) => 0,
+            Self::Value(value) => match value.as_ref() {
+                Value::List(values) | Value::FixedSizeList(values) => values.len(),
+                Value::Set(values) => values.len(),
+                Value::Map { entries, .. } => 2 * entries.len(),
+                Value::Struct(fields) => 2 * fields.len(),
+                _ => 0,
+            },
+        }
+    }
+
+    #[allow(clippy::expect_used, reason = "The walks ask only for a member that the node counts.")]
+    fn member(&self, at: usize) -> Self {
+        match self {
+            Self::Value(Cow::Borrowed(value)) => Self::at(value, at),
+            Self::Value(Cow::Owned(value)) => Opened::at(value, at).map(Opened::into_owned),
+            Self::Name(_) => None,
+        }.expect("a member that the node counts")
+    }
+}
+
+impl HeldNode for Opened<'_> {
+    fn held(&self) -> Held<'_> {
+        match self {
+            Self::Value(value) => value.held(),
+            Self::Name(name) => Held::Utf8(name.as_bytes()),
+        }
+    }
+}
+
 impl Value {
     /// This value without its members, as [`identity`] reads it.
-    fn held(&self) -> Held<'_> {
+    pub fn held(&self) -> Held<'_> {
         match self {
             Self::Undefined => Held::Undefined,
             Self::Null => Held::Null,
@@ -133,36 +199,12 @@ impl Value {
     /// Whether no expression can tell this value from `other`. `==` takes the two zeros for one value, a NaN for none, and
     /// two records with their fields in another order for one, and a cast to text writes each of these as it is. An
     /// expression that holds one of the values may stand for one that holds the other only where they are the same here.
-    pub fn is_same(&self, other: &Self) -> bool {
-        // The same head counts the same members, so no walk ends before the other one. The type of a list is the join of
-        // the types of its members, however they are stored, so the members alone decide.
-        identity::same(self.held(), other.held()) && match (self, other) {
-            (Self::List(first), Self::List(second)) | (Self::FixedSizeList(first), Self::FixedSizeList(second)) =>
-                first.iter().zip(second.iter()).all(|(first, second)| first.is_same(&second)),
-            (Self::Set(first), Self::Set(second)) => first.iter().zip(second).all(|(first, second)| first.is_same(second)),
-            (Self::Map { entries: first, .. }, Self::Map { entries: second, .. }) =>
-                first.iter().zip(second).all(|((key, value), (other_key, other))| key.is_same(other_key) && value.is_same(other)),
-            (Self::Struct(first), Self::Struct(second)) =>
-                first.iter().zip(second.iter()).all(|((name, value), (other_name, other))| name == other_name && value.is_same(other)),
-            _ => true,
-        }
-    }
+    /// The type of a list is the join of the types of its members, however they are stored, so the members alone decide.
+    pub fn is_same(&self, other: &Self) -> bool { same_value::same(&Opened::of(self), &Opened::of(other)) }
 
     /// Appends the bytes that identify this value: its head ([`Identity::head`]), then its members in their order.
     /// Values with the same bytes are the same ([`Self::is_same`]), also where more values follow.
-    pub fn identify(&self, out: &mut Identity) {
-        out.head(self.held());
-        match self {
-            Self::List(values) | Self::FixedSizeList(values) => for value in values.iter() { value.identify(out); },
-            Self::Set(values) => for value in values { value.identify(out); },
-            Self::Map { entries, .. } => for (key, value) in entries { key.identify(out); value.identify(out); },
-            Self::Struct(fields) => for (name, value) in fields.iter() {
-                out.head(Held::Utf8(name.as_bytes()));
-                value.identify(out);
-            },
-            _ => (),
-        }
-    }
+    pub fn identify(&self, out: &mut Identity) { same_value::identify(&Opened::of(self), out); }
 
     /// A timestamp. A local one outside the calendar is refused.
     pub fn timestamp(value: i64, unit: TimeUnit, timezone: Option<String>) -> Result<Self> {

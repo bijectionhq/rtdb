@@ -192,6 +192,9 @@ pub mod record_reader;
 pub mod retry_identity;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod rows;
+#[cfg(feature = "arrow")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod same_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scalar_order;
 #[cfg(feature = "arrow")]
@@ -224,6 +227,8 @@ pub mod time_bins;
 pub mod timestamp;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod truth;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tree;
 pub mod tzdb;
 pub mod uri;
 pub mod utf8;
