@@ -2044,18 +2044,18 @@ class ReclamationShellTests(ShellCase):
             ("retention_hold_active(&ending, tombstone_present, false, None)",),
         )
 
-    def test_reach_walks_only_through_the_kernel_reach_step(self):
+    def test_reach_walks_only_through_the_proved_walk(self):
         shell = "reclaim-kernel-step"
         for law, original, replacement in (
-            ("reach walks its lineage only through kernel_step::reach_step",
-             "let mut ids = BTreeMap::from([(start, 0)]);", "let mut ids = BTreeMap::new();"),
-            ("reach walks its lineage only through kernel_step::reach_step",
-             "while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {",
-             "while let Some(id) = frontier.pop() {"),
-            ("reach walks its lineage only through kernel_step::reach_step",
-             "if kernel_step::is_visited(&visited, parent) || evidence.birth_may_share(incoming.root, key)? {",
-             "if kernel_step::is_visited(&visited, parent) || evidence.birth_shares(incoming.root, key)? {"),
-            ("reach walks its lineage only through kernel_step::reach_step",
+            ("reach walks its lineage only through reach_walk::walk",
+             "let first = member_id(&mut members, &mut ids, start);", "let first = 1;"),
+            ("reach walks its lineage only through reach_walk::walk",
+             "reach_walk::walk(first, ",
+             "first_visit(first, "),
+            ("reach walks its lineage only through reach_walk::walk",
+             "if kernel_step::is_visited(visited, parent) || evidence.birth_may_share(incoming.root, key)? {",
+             "if kernel_step::is_visited(visited, parent) || evidence.birth_shares(incoming.root, key)? {"),
+            ("reach walks its lineage only through reach_walk::walk",
              "            return Err(MissingEvidence::MemberRoots(start));\n", "            return Ok(None);\n"),
             ("a declared loss is certified only through its durable point, never past its volatile end",
              "    if durable < end { durable } else { end }\n", "    end\n"),

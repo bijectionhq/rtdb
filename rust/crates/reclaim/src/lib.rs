@@ -22,6 +22,7 @@ pub mod outside;
 mod outside_step;
 pub mod physical;
 pub mod reach;
+mod reach_walk;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod reading_order;
 mod readings;

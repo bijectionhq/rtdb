@@ -15646,3 +15646,4 @@ verification/verus/page_slots/laws.rs	-	verus	keep	r-w1-core	PAGE-SLOTS-1..3: a 
 verification/verus/page_slots/laws.rs	page_slots	verus	keep	r-w1-core	PAGE-SLOTS-1..3: a page patch removes what an erase names and nothing else	design	active
 verification/verus/page_slots/proof.rs	-	verus	keep	r-w1-core	PAGE-SLOTS-1..3: a page patch removes what an erase names and nothing else	design	active
 verification/verus/page_slots/proof.rs	page_slots	verus	keep	r-w1-core	PAGE-SLOTS-1..3: a page patch removes what an erase names and nothing else	design	active
+rust/crates/reclaim/src/reach_walk.rs	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active

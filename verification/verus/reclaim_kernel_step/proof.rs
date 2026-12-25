@@ -6,6 +6,8 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/reclaim/src/kernel_step.rs"]
 mod production;
 use production as kernel_step;
+#[path = "../../../rust/crates/reclaim/src/reach_walk.rs"]
+mod reach_walk;
 
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;

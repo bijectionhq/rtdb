@@ -13,6 +13,7 @@ use crate::{
     kernel_step,
     reading_order::{Again, Reading, Word},
     readings::{Readings, Relatives},
+    reach_walk::{self, Met},
 };
 
 /// Missing or unreadable reachability evidence that aborts a removal check (Pass D N8).
@@ -136,20 +137,14 @@ pub fn reach(
     key: &ObjectKey,
     readers: ReachReaders,
 ) -> Result<Option<Uuid>, MissingEvidence> {
-    // The walk runs over integer ids, each an index into `members`; kernel_step::reach_step pops the frontier,
-    // marks the member visited and pushes the previous member's unvisited sharing neighbours.
-    let mut members = vec![start];
-    let mut ids = BTreeMap::from([(start, 0)]);
-    let mut frontier = vec![0_u64];
-    let mut visited = Vec::new();
-    let mut successors = Vec::new();
-    let mut readings = Readings::default();
     let _recheck_lineage = rtdb_effects::buggify!("reclaim.reach.recheck_birth_lineage", 150_000);
-
-    while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {
-        successors.clear();
+    let mut ids = BTreeMap::new();
+    let mut members = Vec::new();
+    let first = member_id(&mut members, &mut ids, start);
+    // The walk runs over integer ids, each an index into `members`.
+    let (seen, reader) = reach_walk::walk(first, Seen { members, ids, readings: Readings::default() }, |mut seen, id, visited| {
         // An id the walk never interned cannot be judged: refuse rather than call the object unreached.
-        let Some(&member) = usize::try_from(id).ok().and_then(|index| members.get(index)) else {
+        let Some(&member) = usize::try_from(id).ok().and_then(|index| seen.members.get(index)) else {
             return Err(MissingEvidence::MemberRoots(start));
         };
         // A member's birth edges are projected together with its roots, so a member with no projected roots is
@@ -163,34 +158,47 @@ pub fn reach(
             Counted::All => Some(all_roots),
         };
         if let Some(roots) = roots && evidence.roots_reach(roots, key)? {
-            return Ok(Some(member));
+            return Ok((seen, Met::Reader(member)));
         }
         // A successor that was visited is named all the same, because the order holds between it and this member too.
         let mut relatives = Relatives::default();
+        let mut successors = Vec::new();
         if let Some(incoming) = evidence.incoming_birth.get(&member) {
-            let parent = member_id(&mut members, &mut ids, incoming.database);
-            if kernel_step::is_visited(&visited, parent) || evidence.birth_may_share(incoming.root, key)? {
+            let parent = member_id(&mut seen.members, &mut seen.ids, incoming.database);
+            if kernel_step::is_visited(visited, parent) || evidence.birth_may_share(incoming.root, key)? {
                 relatives.parent = Some(incoming.database);
                 successors.push(parent);
             }
         }
         for child in outgoing.iter() {
-            let id = member_id(&mut members, &mut ids, child.database);
-            if kernel_step::is_visited(&visited, id) || evidence.birth_may_share(child.root, key)? {
+            let id = member_id(&mut seen.members, &mut seen.ids, child.database);
+            if kernel_step::is_visited(visited, id) || evidence.birth_may_share(child.root, key)? {
                 relatives.children.push(child.database);
                 successors.push(id);
             }
         }
         for &child in evidence.births_without_catalog.get(&member).into_iter().flatten() {
             relatives.children.push(child);
-            successors.push(member_id(&mut members, &mut ids, child));
+            successors.push(member_id(&mut seen.members, &mut seen.ids, child));
         }
-        readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), relatives);
+        seen.readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), relatives);
+        Ok((seen, Met::Onward(successors)))
+    })?;
+    if reader.is_some() {
+        return Ok(reader);
     }
-    match readings.again() {
+    match seen.readings.again() {
         Again::Settled => Ok(None),
         Again::Visit(due) | Again::List(due) | Again::Read(due) => Err(MissingEvidence::MemberRoots(due.first().copied().unwrap_or(start))),
     }
+}
+
+/// What the visits of a walk know together.
+struct Seen {
+    /// The member that each id stands for.
+    members: Vec<Uuid>,
+    ids: BTreeMap<Uuid, u64>,
+    readings: Readings,
 }
 
 /// The walk's integer id of `database`, interning it on first sight.
