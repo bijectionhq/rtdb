@@ -1329,3 +1329,24 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
 
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_plan::{BinaryOp, Expr, ScalarId, Schema};
+
+    /// (Unrun.)
+    #[test]
+    fn a_filter_that_draws_is_left_to_the_serial_pass() {
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = ColumnBatch::from_rows(&[vec![Value::I64(1)], vec![Value::I64(2)]], &memory).unwrap();
+        let drawn = || Expr::call(ScalarId::GenRandomUuid, vec![]).unwrap();
+        let draws = rtdb_eval::Program::bind_builtin(&Expr::binary(BinaryOp::Eq, drawn(), drawn()), &Schema::default()).unwrap();
+        let fixed = rtdb_eval::Program::bind_builtin(&Expr::Literal(Value::Bool(true)), &Schema::default()).unwrap();
+        for (filter, parallel) in [(None, true), (Some(&fixed), true), (Some(&draws), false)] {
+            let mut counts = GroupStates::new(&memory).unwrap();
+            let targets = [ParallelAggTarget::Counts { counts: &mut counts, all: true, argument: None, filter }];
+            assert_eq!(build_target_specs(&batch, &targets).is_some(), parallel);
+        }
+    }
+}
