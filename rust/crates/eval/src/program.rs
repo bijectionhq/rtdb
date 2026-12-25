@@ -859,6 +859,7 @@ impl<'a> ProgramBinder<'a> {
                 let (hi, hf) = self.bind_node(high)?;
                 let facts = of.combine(lf).combine(hf);
                 let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Between {
+                    volatility: facts.volatility,
                     operand: Box::new(op),
                     low: Box::new(lo),
                     high: Box::new(hi),
@@ -897,6 +898,7 @@ impl<'a> ProgramBinder<'a> {
                     bound.push(n);
                 }
                 let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::In {
+                    volatility: facts.volatility,
                     input: Box::new(input),
                     values: bound,
                     negated: *negated,

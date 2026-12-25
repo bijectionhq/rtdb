@@ -249,15 +249,16 @@ impl ProgramRun<'_> {
                 let connective = if matches!(node, SelectionNode::And { .. }) { Connective::And } else { Connective::Or };
                 boolean_result(self.connective(connective, left, right, batch, mask, ctx)?, ctx)
             }
-            SelectionNode::In { .. } | SelectionNode::Between { .. } => {
-                if len > 1 {
+            SelectionNode::In { volatility, .. } | SelectionNode::Between { volatility, .. } => {
+                // A page that fails is asked again, which would draw a volatile operand twice.
+                if len > 1 && !volatility.is_volatile() {
                     match self.short_form(node, batch, mask, ctx) {
                         Err(error) if is_of_a_row(&error) => ctx.check_cancelled()?,
                         truths => return boolean_result(truths?, ctx),
                     }
                 }
-                // A comparison fails for some row, where another one may decide. The row path answers each row, and evaluates
-                // each operand once for it, however deep the forms are nested.
+                // The row path answers each row, and evaluates each operand once for it, however deep the forms are nested. So a
+                // comparison that fails for a row is let go where another one decides.
                 let mut truths = arrow_array::builder::BooleanBuilder::with_capacity(len);
                 for row in mask.iter() {
                     ctx.check_cancelled()?;

@@ -282,7 +282,7 @@
 -- An operand of AND that is false decides it also where the other one fails, and one of OR that is true decides that, in whatever order they are written or run. Beside an unknown operand a failure is a failure, because the value of the AND is asked for. The condition of a CASE is such a value.
 -- `x BETWEEN a AND b` means `x >= a AND x <= b`, `x IN (...)` means the OR of the equalities, and `x op ANY` and `x op ALL` mean the OR and the AND of the comparisons with the rows of the subquery, all with their failures and unknowns, and NOT BETWEEN and NOT IN are their negation.
 -- So `x BETWEEN 1/0 AND 5` is false where x is greater than 5, and fails elsewhere, also where x is NULL.
--- The operand of a BETWEEN or an IN is evaluated once for a row, and a subquery that fails to give its rows still fails.
+-- The operand of a BETWEEN or an IN is evaluated once for a row, also a volatile one, and a subquery that fails to give its rows still fails.
 -- A semi join and an anti join ask whether the condition is true for some pair, so a true pair lets the failure of another one go, in whatever order the pairs meet.
 -- A WHERE, an ON, an IS TRUE and the FILTER of an aggregate ask a conjunction only whether it is true. There a conjunct that is false or unknown for a row decides, and a failure counts only where every other conjunct is true. So a condition that is run whole and one that is split into selections fail for the same rows.
 -- The conjuncts of one WHERE run in any order. Those that can fail run last and as one condition. A condition that can fail keeps its join in its written place, and is asked only for pairs.

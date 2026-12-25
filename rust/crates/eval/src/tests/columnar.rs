@@ -327,6 +327,44 @@ fn searched_case_keeps_volatile_payloads_in_row_order() {
 }
 
 #[test]
+fn a_volatile_operand_of_a_short_form_is_drawn_once_for_a_row() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct Draws(AtomicU64);
+    impl logkeeper_contract::effects::Entropy for Draws {
+        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
+            let draw = self.0.fetch_add(1, Ordering::Relaxed) << 61;
+            out.copy_from_slice(&draw.to_le_bytes());
+            Ok(())
+        }
+    }
+
+    let effects = DeterministicEffects::new(Seed(11), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let schema = Schema::new(vec![int_field(0, "x")]).unwrap();
+    let params = BoundParameters::empty();
+    let x = Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::I64));
+    let int = |value| Expr::Literal(Value::I64(value));
+    let random = Expr::call(rtdb_lang::ScalarId::Random, vec![]).unwrap();
+    // It fails where `x` is 0, and the other comparison does not decide.
+    let fails = Expr::binary(BinaryOp::Divide, int(1), x);
+    let between = Expr::Between {
+        operand: Box::new(random.clone()), low: Box::new(int(0)), high: Box::new(fails.clone()),
+        symmetric: false, order: rtdb_value::order::PredicateOrder::Shared,
+    };
+    let listed = Expr::In { expr: Box::new(random), values: vec![int(5), fails], negated: false };
+    for short in [between, listed] {
+        let draws = Draws(AtomicU64::new(0));
+        let ctx = EvalContext { entropy: Some(&draws), ..test_ctx(&effects, &budget, &scope, &[]) };
+        let program = Program::bind_builtin(&short, &schema).unwrap();
+        let batch = batch_with_i64(vec![Value::I64(1), Value::I64(1), Value::I64(0)], &budget);
+        assert!(ProgramRun::with_builtins(&program, &params).eval_values(&batch, &ctx).is_err(), "{short:?}");
+        assert_eq!(draws.0.load(Ordering::Relaxed), 3, "{short:?}");
+    }
+}
+
+#[test]
 fn selection_masks_keep_nulls_and_skip_already_decided_rows() {
     let effects = DeterministicEffects::new(Seed(12), FaultPlan::empty())
         .unwrap()
