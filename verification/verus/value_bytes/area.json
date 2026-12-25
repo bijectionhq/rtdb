@@ -1,0 +1,306 @@
+{
+  "summary": "The bytes of a typed value and of the columns of a row. One table says what the bytes of a value say, and the writer of a contributor's frame and of a live join is held to it. Whatever follows, the bytes end where they end and say one thing. So two rows of a live join have the same bytes exactly where they are alike: the same names, and under each the same kind, numbers, texts and bytes, with every NaN one, the two zeros two, and a decimal by its scale and digits. Premise, stated and left open: each map in a row was built by the order of its names. NOT proved: that the derived `==` of `Value` is this likeness, which a test compares; and the parts of a contributor's frame around its columns (`row.rs`).",
+  "caller_sources": [
+    "rust/crates/typed/src/count_contributors/row.rs",
+    "rust/crates/typed/src/count_contributors.rs",
+    "rust/crates/typed/src/maintained/relational.rs",
+    "rust/crates/typed/src/model.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::value_bytes::shown_columns": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::put_flag": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::put_count": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::put_bytes": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::number": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::component": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::put_value": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::put_fields": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::big_endian::encode32": "rust/crates/value/src/big_endian.rs",
+    "proof::laws::the_bytes_of_a_value_end": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::the_bytes_of_a_row_end": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::one_meaning": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::one_row": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::one_writing": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::one_row_writing": "verification/verus/value_bytes/laws.rs",
+    "proof::laws::equal_bytes_are_equal_rows": "verification/verus/value_bytes/laws.rs"
+  },
+  "controls": {
+    "each_nan_keeps_its_bits": {
+      "defect": "A NaN keeps its bits where every NaN is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "{ float_bits::canonical(bits) }",
+          "replace": "{ bits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_infinity_is_a_nan": {
+      "defect": "An infinite component of a vector is written as the one NaN.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "bits & 0x7fff_ffff > 0x7f80_0000 { 0x7fc0_0000 }",
+          "replace": "bits & 0x7fff_ffff >= 0x7f80_0000 { 0x7fc0_0000 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_flag_is_turned_round": {
+      "defect": "A true flag is written as a false one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "let flag = [if set { 1u8 } else { 0u8 }];",
+          "replace": "let flag = [if set { 0u8 } else { 1u8 }];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_flag",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_count_loses_its_high_half": {
+      "defect": "A count keeps only its low four bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "big_endian::encode(count as u64)",
+          "replace": "big_endian::encode(count as u64 & 0xffff_ffff)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_text_leaves_no_length": {
+      "defect": "An empty text writes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "    put_count(frame, bytes.len())?;",
+          "replace": "    if bytes.len() == 0 { return Some(()); }\n    put_count(frame, bytes.len())?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deep_list_leaves_its_tag": {
+      "defect": "A list that is nested too deep is written as a tag alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "let nesting = nesting.checked_sub(1)?;\n            put_count(frame, items.len())?;",
+          "replace": "let nesting = match nesting.checked_sub(1) { Some(left) => left, None => return Some(()) };\n            put_count(frame, items.len())?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_struct_leaves_no_count": {
+      "defect": "Named values are left out where there are none, and their count with them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "    put_count(frame, fields.len())?;",
+          "replace": "    if fields.len() == 0 { return Some(()); }\n    put_count(frame, fields.len())?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_row_keeps_each_nan": {
+      "defect": "The bytes of a live row tell two NaNs apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "columns, usize::MAX, true)?;",
+          "replace": "columns, usize::MAX, false)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "shown_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_component_starts_with_its_last_byte": {
+      "defect": "A word of four bytes is written from its second byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/big_endian.rs",
+          "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8,",
+          "replace": "let encoded = [(n >> 16) as u8, (n >> 24) as u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/big_endian.rs",
+          "function": "encode32",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_vector_has_the_tag_of_a_geometry": {
+      "defect": "A vector and a geometry begin with one tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "VECTOR: u8 = 11;",
+          "replace": "VECTOR: u8 = 10;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "the_bytes_of_a_value_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_leaves_out_how_many_columns": {
+      "defect": "The bytes of a row do not say how many columns it has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "{ counted(parts.len()) + fields_code(parts, parts.len()) }",
+          "replace": "{ fields_code(parts, parts.len()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "the_bytes_of_a_row_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_time_has_the_tag_of_a_number": {
+      "defect": "A time and an integer begin with one tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "TIMESTAMP: u8 = 4;",
+          "replace": "TIMESTAMP: u8 = 2;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_meaning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "alike_rows_keep_each_nan": {
+      "defect": "Rows count as alike only where their NaNs have the same bits.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "find": "y@[other], one_nan)\n    &&& forall",
+          "replace": "y@[other], false)\n    &&& forall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "five_point_nought_is_five": {
+      "defect": "Two decimals of one coefficient count as alike whatever their scales are.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "find": "s == t && x == y",
+          "replace": "x == y"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_writing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_may_be_left_out": {
+      "defect": "The bytes of named values may leave a name out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "    &&& forall|name: String| #[trigger] of@.contains_key(name) ==>\n        exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@)\n}",
+          "replace": "}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_row_writing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "equal_bytes_tell_nans_apart": {
+      "defect": "Two rows have the same bytes only where their NaNs have the same bits.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "find": "<==> rows_alike(*one, *other, true)),",
+          "replace": "<==> rows_alike(*one, *other, false)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "equal_bytes_are_equal_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -81,6 +81,7 @@
         "rtdb_value::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+        "rtdb_value::big_endian::encode32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::ends": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::split": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
@@ -1608,6 +1609,12 @@
           "file": "rust/crates/value/src/iid_order.rs",
           "find": "assert(self.0@ =~= other.0@); } }\n        same\n",
           "replace": "assert(self.0@ =~= other.0@); } }\n        !same\n"
+        },
+        "a_word_of_four_bytes_starts_with_its_second": {
+          "function": "rtdb_value::big_endian::encode32",
+          "file": "rust/crates/value/src/big_endian.rs",
+          "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8,",
+          "replace": "let encoded = [(n >> 16) as u8, (n >> 24) as u8,"
         },
         "two_bytes_of_a_word_change_places": {
           "function": "rtdb_value::big_endian::word32",
@@ -5187,6 +5194,7 @@
       },
       "areas_only": [
         "rust/crates/typed/src/changes/prior_slices.rs",
+        "rust/crates/typed/src/count_contributors/value_bytes.rs",
         "rust/crates/typed/src/expiry.rs",
         "rust/crates/typed/src/filter/kernels.rs",
         "rust/crates/typed/src/filter/mask.rs",

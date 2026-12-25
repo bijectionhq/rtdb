@@ -266,9 +266,6 @@ pub enum Value {
 }
 
 impl Value {
-    /// Owned projection for binary identity preimages. Binary history itself keeps physical bits.
-    pub(crate) fn identity(&self) -> Self { self.clone().canonical() }
-
     /// The one form of this value in the native typed profile: every NaN is one NaN, and the two zeros stay two values.
     /// SQL has another profile, where the zeros are one number (`rtdb_value::order::OrderKey::same_sql_group`).
     pub(crate) fn canonical(mut self) -> Self {

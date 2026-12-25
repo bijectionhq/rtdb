@@ -23,9 +23,11 @@ mod ascent;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame;
 mod row;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod value_bytes;
 
 use row::Projected;
-pub(crate) use row::shown_columns;
+pub(crate) use value_bytes::shown_columns;
 
 /// A held count is redeemed alone at the exact cut of the observation.
 pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Request)>> {

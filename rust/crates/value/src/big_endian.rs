@@ -132,6 +132,15 @@ pub fn encode(n: u64) -> [u8; 8] {
     encoded
 }
 
+/// Encode all 32 bits, most significant byte first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes32(n)))]
+pub fn encode32(n: u32) -> [u8; 4] {
+    let encoded = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(encoded@ =~= bytes32(n)); };
+    encoded
+}
+
 /// The number that four bytes spell, the most significant first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == value32(data@)))]
 pub fn word32(data: [u8; 4]) -> u32 {
