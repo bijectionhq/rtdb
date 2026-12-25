@@ -9,7 +9,7 @@ use crate::{Decision, account::{Grants, agrees}};
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 
-use rtdb_fold_core::publish::{attaches_tail, can_close_below, covers_cut, erase_standing, input_available, EraseStanding};
+use rtdb_fold_core::publish::{self as rule, Verdict};
 
 /// The predecessor's catalog space and the checkpoint the fork pins, by both of its coordinates: `through` is its log
 /// position, which the child's log follows, and `frontier` its version, which the child's line of versions follows. They
@@ -255,21 +255,41 @@ impl TableCat {
         if record.is_derived() { self.decide_derived(at, own, record) } else { self.decide_files(at, own, record) }
     }
 
-    fn invalid_witness(&self, at: Version, p: &Publication) -> Option<Decision> {
-        let witness = p.absorbs_erase?;
-        (at <= witness || self.last_erase.is_none_or(|erase| witness > erase))
-            .then_some(Decision::InvalidErasureWitness(witness))
+    /// What the rule on publications reads of this table beside its files.
+    fn stands(&self) -> rule::Table {
+        rule::Table { retired: self.retired.is_some(), flushed: self.flushed, last_erase: self.last_erase, floor: self.floor }
     }
 
-    /// The refusal of a publication at `at` that reads `inputs`, where it did not mask the table's latest erase in them.
-    fn erase_refusal(&self, at: Version, own: SpaceId, p: &Publication, inputs: &[ObjectName]) -> Option<Decision> {
-        let erase = self.last_erase?;
-        let (names, admitted): (Vec<_>, Vec<_>) = inputs.iter()
-            .filter_map(|name| Some((*name, self.life_of(name)?.admitted_in(own)))).unzip();
-        match erase_standing(p.base_version(), erase, at, p.absorbs_erase, &admitted) {
-            EraseStanding::Masked => None,
-            EraseStanding::FollowsPlan => Some(Decision::ErasedSincePlan(erase)),
-            EraseStanding::Taints(input) => names.get(input).map(|&name| Decision::TaintedInput { name, erase }),
+    /// Each of `names` with what this catalog, that of `own`, knows of it. `held` says of a live file whether a cold manifest
+    /// describes it as it is.
+    fn named(&self, own: SpaceId, names: impl IntoIterator<Item = ObjectName>, held: impl Fn(ObjectName) -> bool) -> Vec<rule::Named<ObjectName>> {
+        let mut seen = std::collections::BTreeSet::new();
+        names.into_iter().map(|name| rule::Named {
+            name, live: self.live_file(&name).is_some(),
+            life: self.life_of(&name).map(|life| rule::Lifetime { admitted: life.admitted_in(own), removed: life.removed }),
+            again: !seen.insert(name), held: held(name),
+        }).collect()
+    }
+
+    /// The decision that `verdict` on `p` states. The erase of a refusal is this table's latest.
+    fn told(&self, verdict: Verdict<ObjectName>, p: &Publication) -> Decision {
+        let erase = self.last_erase.unwrap_or_default();
+        match verdict {
+            Verdict::Applied => Decision::Applied,
+            Verdict::AlreadyApplied => Decision::AlreadyApplied,
+            Verdict::Retired => Decision::TableRetired,
+            Verdict::Empty => Decision::Empty,
+            Verdict::NotAfterPlan => Decision::BaseNotBeforePublication,
+            Verdict::InputNotLive(name) => Decision::InputNotLive(name),
+            Verdict::OutputNotFresh(name) => Decision::OutputNotFresh(name),
+            Verdict::TailMismatch => Decision::TailMismatch,
+            Verdict::FalseWitness => Decision::InvalidErasureWitness(p.absorbs_erase.unwrap_or_default()),
+            Verdict::ErasedSincePlan => Decision::ErasedSincePlan(erase),
+            Verdict::Tainted(name) => Decision::TaintedInput { name, erase },
+            Verdict::WrongHeldEvidence(name) => Decision::InvalidHeldEvidence(name),
+            Verdict::MarkerAboveFloor => Decision::MarkerAboveFloor,
+            Verdict::OpenBelow(name) => Decision::IncompleteBelow(name),
+            Verdict::Unread(name) => Decision::HorizonInputMissing(name),
         }
     }
 
@@ -281,17 +301,16 @@ impl TableCat {
     /// to a trie admitted before it without a witness to the erasure it masked. A witness the table's erases do not name
     /// exactly, or one at or after the record's own position, is refused as invalid.
     fn decide_derived(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
-        if self.retired.is_some() { return Decision::TableRetired; }
         let p = record.publication();
         let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
-        // Only tries adding objects must clear the erase gate.
         let mut tries = Vec::with_capacity(record.derivations().len());
-        let mut additions = Vec::new();
         let mut names = std::collections::BTreeSet::new();
         for derivation in record.derivations() {
             let trie = derivation.trie();
-            let Some(live) = self.live_entry(&trie) else { return Decision::InputNotLive(trie); };
-            tries.push(trie);
+            let (Some(live), Some(life)) = (self.live_entry(&trie), self.life_of(&trie)) else {
+                tries.push(rule::Extended { name: trie, live: false, admitted: Version(0), adds: false });
+                continue;
+            };
             let before = names.len();
             if let Some(((identity, generation), backfill)) = derivation.backfill() {
                 use publication::index_backfill::Outcome;
@@ -313,23 +332,17 @@ impl TableCat {
                 }
             }
             // PublishRecord rejects repeated object names across all derivations.
-            if names.len() != before { additions.push(trie); }
+            tries.push(rule::Extended { name: trie, live: true, admitted: life.admitted_in(own), adds: names.len() != before });
         }
         let retiring = !record.retirements().is_empty() && self.live_files().any(|live| record.retirements().iter()
             .any(|retirement| retires(&live.descriptor, retirement)));
-        if additions.is_empty() && !retiring { return Decision::AlreadyApplied; }
+        let reused = self.live_files().flat_map(|live| live.descriptor.object_names())
+            .filter(|name| names.contains(name))
+            .chain(names.iter().copied().filter(|name| self.life_of(name).is_some()))
+            .min();
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
-        if at <= p.base_version() { return Decision::BaseNotBeforePublication; }
-        if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
-        if !additions.is_empty() && let Some(refusal) = self.erase_refusal(at, own, p, &additions) { return refusal; }
-        if !names.is_empty() {
-            let reused = self.live_files().flat_map(|live| live.descriptor.object_names())
-                .filter(|name| names.contains(name))
-                .chain(names.iter().copied().filter(|name| self.life_of(name).is_some()))
-                .min();
-            if let Some(name) = reused { return Decision::OutputNotFresh(name); }
-        }
-        Decision::Applied
+        let plan = rule::Plan { at, base: p.base_version(), witness: p.absorbs_erase };
+        self.told(rule::judge_derived(&self.stands(), &plan, &tries, retiring, reused), p)
     }
 
     fn matches_cold_input(&self, name: ObjectName, own: SpaceId, cold: &crate::ColdReplacement) -> bool {
@@ -346,73 +359,31 @@ impl TableCat {
                 && source.admitted == life.admitted_in(own)))
     }
 
-    /// A cold manifest's successor changes no live file: it applies iff it was planned before `at` at a root whose frontier
-    /// is below `at`, and no erase of the table follows its plan. A sections successor also needs the manifest's erasure
-    /// settlement to reach the table's latest erase, so its sections were derived from the rows every reader reads; an
-    /// erase settlement must settle through exactly that erase, which no later erase has overtaken
-    /// (`spec/erasure.allium` `SettleColdErasure`). Whether the archive holds the predecessor, and so whether it applies or
-    /// is already applied, is the ordering head's (`HeadState::check_cold_successor`).
-    fn decide_cold_successor(&self, at: Version, p: &Publication, cold: &crate::ColdSuccessor) -> Decision {
-        if at <= p.base_version() || cold.root.frontier >= at { return Decision::BaseNotBeforePublication; }
-        match self.last_erase {
-            Some(erase) if erase_standing(p.base_version(), erase, at, None, &[]) != EraseStanding::Masked => Decision::ErasedSincePlan(erase),
-            last_erase => cold_successor_settles(
-                last_erase,
-                cold.summary.erase_settled_through,
-                cold.erase_settlement().map(crate::ColdEraseSettlement::through),
-            ),
-        }
-    }
-
+    /// The decision on a publication that is no derived one. A cold manifest's successor changes no live file. Whether the
+    /// archive holds its predecessor, and so whether it applies or is already applied, is the ordering head's to say
+    /// (`HeadState::check_cold_successor`).
     fn decide_files(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
         let p = record.publication();
-        if self.retired.is_some() { return Decision::TableRetired; }
-        if let Some(cold) = record.cold_successor() { return self.decide_cold_successor(at, p, cold); }
-        if !p.outputs.is_empty() && p.outputs.iter().all(|output| self.life_of(&output.name).is_some())
-            && p.inputs.iter().all(|input| self.life_of(input).is_some_and(|life| life.removed.is_some()))
-        {
-            return Decision::AlreadyApplied;
+        let plan = rule::Plan { at, base: p.base_version(), witness: p.absorbs_erase };
+        if let Some(cold) = record.cold_successor() {
+            let settles = cold.erase_settlement().map(crate::ColdEraseSettlement::through);
+            return self.told(rule::judge_successor(
+                &self.stands(), &plan, cold.root.frontier, cold.summary.erase_settled_through, settles), p);
         }
-        if p.inputs.is_empty() && p.tail.is_none() { return Decision::Empty; }
-        if at <= p.base_version() { return Decision::BaseNotBeforePublication; }
-        if let Some(input) = p.inputs.iter().find(|input| {
-            let covers_cuts = self.life_of(input).is_some_and(|life| {
-                let admitted = life.admitted_in(own);
-                covers_cut(admitted, life.removed, p.base_version()) && covers_cut(admitted, life.removed, at)
-            });
-            !input_available(self.live_file(input).is_some(), covers_cuts)
-        }) {
-            return Decision::InputNotLive(*input);
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        if let Some(output) = p.outputs.iter().find(|output| self.life_of(&output.name).is_some() || !seen.insert(output.name)) {
-            return Decision::OutputNotFresh(output.name);
-        }
+        let cold = record.cold_replacement();
+        let inputs = self.named(own, p.inputs.iter().copied(), |name| cold.is_some_and(|cold| self.matches_cold_input(name, own, cold)));
+        let outputs = self.named(own, p.outputs.iter().map(|output| output.name), |_| false);
+        let left = || self.live().filter(|file| !p.inputs.contains(&file.object.name));
+        let prunes = record.pruning_horizon().is_some();
+        let claim = rule::Claim {
+            tail: p.tail, closes: p.drop_markers_below.map(|below| below.0), cold: cold.map(|cold| cold.root.frontier), prunes,
+            open_below: p.drop_markers_below.and_then(|MarkersBelow(bound)|
+                left().filter(|file| self.might_cover_below(file, bound)).map(|file| file.object.name).min()),
+            left: if prunes { left().map(|file| file.object.name).min() } else { None },
+        };
+        let verdict = rule::judge_files(&self.stands(), &plan, &claim, &inputs, &outputs);
+        if verdict != Verdict::Applied { return self.told(verdict, p); }
         if let Some(name) = self.taken_position(record) { return Decision::PositionTaken(name); }
-        if let Some((lo, hi)) = p.tail && !attaches_tail(self.flushed, lo, hi, at) {
-            return Decision::TailMismatch;
-        }
-        if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
-        if let Some(refusal) = self.erase_refusal(at, own, p, &p.inputs) { return refusal; }
-        if let Some(cold) = record.cold_replacement() {
-            if cold.root.frontier >= at { return Decision::BaseNotBeforePublication; }
-            if let Some(name) = p.inputs.iter().find(|name| !self.matches_cold_input(**name, own, cold)) {
-                return Decision::InvalidHeldEvidence(*name);
-            }
-        }
-        if let Some(MarkersBelow(prune)) = p.drop_markers_below {
-            if !can_close_below(prune, self.floor, self.flushed) { return Decision::MarkerAboveFloor; }
-            if let Some(name) = self.live().filter(|file| !p.inputs.contains(&file.object.name) && self.might_cover_below(file, prune))
-                .map(|file| file.object.name).min()
-            {
-                return Decision::IncompleteBelow(name);
-            }
-        }
-        if record.pruning_horizon().is_some()
-            && let Some(name) = self.live().map(|file| file.object.name).filter(|name| !p.inputs.contains(name)).min()
-        {
-            return Decision::HorizonInputMissing(name);
-        }
         self.unaccounted(own, record, |_, _| Grants::every()).unwrap_or(Decision::Applied)
     }
 
@@ -463,10 +434,8 @@ impl TableCat {
         }
         if record.is_derived() { return Ok(self.derive(record)); }
         if record.cold_successor().is_some() { return Ok(self.clone()); }
-        let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
-            .chain(p.tail.map(|(lo, _)| lo.next_or_last())).min().unwrap_or(at);
-        // The outputs hold no row below it, and a file that still said so would be rewritten again for ever.
-        let first = record.dropped_below().map_or(first, |below| first.max(below.0));
+        let firsts: Vec<Version> = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first).collect();
+        let first = rule::first_version(&firsts, p.tail.map(|(lower, _)| lower), at, record.dropped_below().map(|below| below.0));
         let mut next = self.clone();
         for input in &p.inputs {
             next.leaves.edit(input, |leaf| {
@@ -587,39 +556,11 @@ fn retires(file: &publication::File, retirement: &crate::Retirement) -> bool {
             .any(|object| retirement.matches_object(object))
 }
 
-/// The erase gate of a cold manifest successor planned after `last_erase`, over a predecessor settled through
-/// `settled`: a sections successor (`settles` is `None`) needs the predecessor settled through `last_erase`, and an erase
-/// settlement must settle through exactly `last_erase` (`RTDB.Log.Settle.settlementApplies`). A settlement with no erase
-/// to settle never applies.
-fn cold_successor_settles(last_erase: Option<Version>, settled: Version, settles: Option<Version>) -> Decision {
-    match (last_erase, settles) {
-        (Some(erase), None) if settled < erase => Decision::ErasedSincePlan(erase),
-        (Some(erase), Some(through)) if through != erase || settled >= erase => Decision::ErasedSincePlan(erase),
-        (None, Some(_)) => Decision::BaseNotBeforePublication,
-        _ => Decision::Applied,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rtdb_value::coord::SpaceId;
 
     use super::*;
-
-    #[test]
-    fn a_cold_erase_settlement_applies_only_through_the_latest_erase_over_a_lagging_manifest() {
-        assert_eq!(cold_successor_settles(Some(Version(9)), Version(4), Some(Version(9))), Decision::Applied);
-        assert_eq!(cold_successor_settles(Some(Version(9)), Version(4), Some(Version(6))), Decision::ErasedSincePlan(Version(9)));
-        assert_eq!(cold_successor_settles(Some(Version(9)), Version(9), Some(Version(9))), Decision::ErasedSincePlan(Version(9)));
-        assert_eq!(cold_successor_settles(None, Version(0), Some(Version(9))), Decision::BaseNotBeforePublication);
-    }
-
-    #[test]
-    fn a_cold_sections_successor_applies_only_over_a_settled_manifest() {
-        assert_eq!(cold_successor_settles(Some(Version(9)), Version(4), None), Decision::ErasedSincePlan(Version(9)));
-        assert_eq!(cold_successor_settles(Some(Version(9)), Version(9), None), Decision::Applied);
-        assert_eq!(cold_successor_settles(None, Version(0), None), Decision::Applied);
-    }
 
     #[test]
     fn a_root_covers_its_version_frontier_on_an_offset_log() {
@@ -675,6 +616,8 @@ mod tests {
         assert_eq!(compacted.remove(&[name(3)]), Err(CatalogRefusal(Decision::RemovedLive(name(3)))));
         let removed = compacted.remove(&[name(1), name(2)]).unwrap();
         assert_eq!(removed.retiring(), 0);
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &record(compact(9, &[1, 1], 3))), Decision::InputNotLive(name(1)),
+            "a file is read once, or its rows would stand twice in the output");
         assert_eq!(removed.decide(Version(11), PRODUCER, &record(compact(9, &[1, 2], 3))), Decision::InputNotLive(name(1)),
             "a re-applied publication whose receipt names are removed refuses without change (CB-2)");
         assert_eq!(removed.decide(Version(11), PRODUCER, &record(compact(10, &[3], 1))), Decision::Applied,

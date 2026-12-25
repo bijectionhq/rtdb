@@ -30,8 +30,8 @@
       ],
       "require": {
         "admitted_in reads the admission only for this catalog's own file and 0 for an inherited one": "pub\\s+fn\\s+admitted_in\\(\\&self,\\s+own:\\s+SpaceId\\)\\s+\\->\\s+Version\\s+\\{\\s+if\\s+self\\.producer\\s+==\\s+own\\s+\\{\\s+self\\.admitted\\s+\\}\\s+else\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+\\}",
-        "every publication judges each input that it reads by its admission in this catalog": "fn\\s+erase_refusal\\([\\s\\S]*?self\\.life_of\\(name\\)\\?\\.admitted_in\\(own\\)[\\s\\S]*?erase_standing\\(p\\.base_version\\(\\),\\s+erase,\\s+at,\\s+p\\.absorbs_erase,\\s+&admitted\\)",
-        "a derived publication judges the tries that it adds to and a file publication its inputs": "self\\.erase_refusal\\(at,\\s+own,\\s+p,\\s+&additions\\)[\\s\\S]*?self\\.erase_refusal\\(at,\\s+own,\\s+p,\\s+&p\\.inputs\\)"
+        "every publication judges each input that it reads by its admission in this catalog": "fn\\s+named\\([\\s\\S]*?rule::Lifetime\\s*\\{\\s*admitted:\\s+life\\.admitted_in\\(own\\),",
+        "a derived publication judges the tries that it adds to and a file publication its inputs": "name:\\s+trie,\\s+live:\\s+true,\\s+admitted:\\s+life\\.admitted_in\\(own\\),\\s+adds:[\\s\\S]*?let\\s+inputs\\s+=\\s+self\\.named\\(own,\\s+p\\.inputs\\."
       }
     },
     {

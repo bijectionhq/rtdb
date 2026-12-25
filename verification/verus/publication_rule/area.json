@@ -1,0 +1,378 @@
+{
+  "summary": "A publication joins the catalog of its table only where the table still stands as it was planned: each file is read once and written once, no gap is left between flushes, and no row that an erase took is copied.",
+  "caller_sources": [
+    "rust/crates/catalog/src/publish.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::publish_rule::first_unusable": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::first_known": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::first_unheld": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::is_folded": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::is_true_witness": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::standing": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::admissions": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::judge_files": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::judge_derived": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::judge_successor": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::publish_rule::first_version": "rust/crates/fold-core/src/publish_rule.rs",
+    "proof::laws::a_file_is_read_once": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::no_row_is_left_between_flushes": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::no_erased_row_is_copied": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::a_derived_file_has_a_name_of_its_own": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::sections_wait_for_the_erase": "verification/verus/publication_rule/laws.rs",
+    "proof::laws::a_kept_row_is_not_passed_over": "verification/verus/publication_rule/laws.rs"
+  },
+  "controls": {
+    "reads_a_file_twice": {
+      "defect": "A record may name an input twice, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "    &&& input.live && !input.again\n",
+          "replace": "    &&& input.live\n"
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if input.again || !input_available(input.live, stands)",
+          "replace": "if !input_available(input.live, stands)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "a_file_is_read_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flushes_over_a_gap": {
+      "defect": "A flush may start anywhere, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "    &&& claim.tail is Some ==> tail_is_adjacent(\n            table.flushed.0 as nat, (claim.tail->0).0.0 as nat, (claim.tail->0).1.0 as nat, plan.at.0 as nat)\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        if !attaches_tail(table.flushed.0, tail.0.0, tail.1.0, plan.at.0) { return Verdict::TailMismatch; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "no_row_is_left_between_flushes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copies_erased_rows": {
+      "defect": "An input from before the latest erase needs no mask, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "    &&& forall|i: int| 0 <= i < inputs.len() ==> clean(table, plan, admitted_of(#[trigger] inputs[i]))\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "            return Verdict::Tainted(inputs[at].name);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "no_erased_row_is_copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "takes_a_known_name": {
+      "defect": "A derived file may take a known name, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "==> clean(table, plan, tries[i].admitted.0 as nat)\n    &&& reused is None\n",
+          "replace": "==> clean(table, plan, tries[i].admitted.0 as nat)\n"
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        Some(name) => Verdict::OutputNotFresh(name),\n",
+          "replace": "        Some(_) => Verdict::Applied,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "a_derived_file_has_a_name_of_its_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adds_sections_over_an_owed_erase": {
+      "defect": "Sections join a manifest that owes an erase, by the rule and by its check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "                None => erase.0 <= settled.0,\n            }\n        }\n",
+          "replace": "                None => true,\n            }\n        }\n"
+        },
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "                None => erase.0 <= settled.0,\n            };\n",
+          "replace": "                None => true,\n            };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "sections_wait_for_the_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tells_no_bound_by_the_inputs": {
+      "defect": "The contract no longer says that the outputs start at or below their inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "    forall|i: int| 0 <= i < firsts@.len() ==> out.0 <= (#[trigger] firsts@[i]).0 || dropped == Some(out),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_rule/laws.rs",
+          "function": "a_kept_row_is_not_passed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "asks_only_about_the_plan": {
+      "defect": "An input that is gone at the record itself passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "covers_cut(life.admitted.0, removed, plan.base.0) && covers_cut(life.admitted.0, removed, plan.at.0)",
+          "replace": "covers_cut(life.admitted.0, removed, plan.base.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "first_unusable",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "writes_a_file_twice": {
+      "defect": "A record may name an output twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if outputs[at].life.is_some() || outputs[at].again {",
+          "replace": "if outputs[at].life.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "first_known",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "trusts_the_cold_manifest": {
+      "defect": "An input that the manifest describes wrongly passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        if !inputs[at].held { return Some(at); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "first_unheld",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "calls_half_a_record_folded": {
+      "defect": "A record whose inputs are still live counts as folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        if !gone { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "is_folded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "takes_a_witness_of_its_own_time": {
+      "defect": "A record may claim to have masked an erase at its own version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "witness.0 < plan.at.0 && witness.0 <= erase.0,",
+          "replace": "witness.0 <= plan.at.0 && witness.0 <= erase.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "is_true_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sees_an_erase_in_a_table_without_one": {
+      "defect": "A table that no erase named refuses every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        None => EraseStanding::Masked,\n",
+          "replace": "        None => EraseStanding::FollowsPlan,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dates_an_unknown_file_late": {
+      "defect": "A file without a lifetime counts as admitted after an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "Some(life) => life.admitted.0, None => 0 };",
+          "replace": "Some(life) => life.admitted.0, None => u64::MAX };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "admissions",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "offloads_ahead_of_itself": {
+      "defect": "The root of an offload may cover the record that offloads it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if frontier.0 >= plan.at.0 { return Verdict::NotAfterPlan; }\n        if let",
+          "replace": "if frontier.0 > plan.at.0 { return Verdict::NotAfterPlan; }\n        if let"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "judge_files",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prunes_beside_a_file": {
+      "defect": "A record that prunes may leave a live file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        if let Some(name) = &claim.left { return Verdict::Unread(*name); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "judge_files",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closes_beside_an_older_file": {
+      "defect": "Markers are closed though a file that is left may hold older rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        if let Some(name) = &claim.open_below { return Verdict::OpenBelow(*name); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "judge_files",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "counts_a_known_file_as_new": {
+      "defect": "A derived publication that adds nothing counts as one that does.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "        if trie.adds { new = true; }\n",
+          "replace": "        new = true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "judge_derived",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "settles_an_overtaken_erase": {
+      "defect": "A settlement may stop at an erase that a later one overtook.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "Some(through) => through.0 == erase.0 && settled.0 < erase.0,\n                None => erase.0 <= settled.0,\n            };",
+          "replace": "Some(_) => settled.0 < erase.0,\n                None => erase.0 <= settled.0,\n            };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "judge_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "starts_at_the_highest_input": {
+      "defect": "The outputs start at the highest of the first versions of the inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "Some(least) => own.0 < least.0, None => true };",
+          "replace": "Some(least) => own.0 > least.0, None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "function": "first_version",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

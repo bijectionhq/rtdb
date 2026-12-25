@@ -842,7 +842,7 @@ theorem recovered_end_agrees (at_ last n : Nat) (es : List (Nat × Verdict Cut))
 /-! ### A cold manifest's erase settlement
 
 `spec/erasure.allium` `SettleColdErasure`; `rust/crates/catalog/src/publish_record.rs` `ColdEraseSettlement::settle` (the
-one decider, over `logkeeper_law::record_at`) and `TableCat::decide_cold_successor` (`publish.rs`);
+one decider, over `logkeeper_law::record_at`) and `judge_successor` (`fold-core/src/publish_rule.rs`);
 `rust/crates/erasure/src/settlement.rs` `ProgressCoverage::lines` (`Coverage.line`);
 `rust/crates/maintenance/src/jobs/domain/cold_erasure.rs` `build_cold_erasure`. -/
 
@@ -914,7 +914,7 @@ theorem cold_settlement_rests_on_covered_audits (n : Nat) (es : List (Nat × Ver
     ∀ c ∈ r.proofs, coldSpec.proves c = true ∧ coldSpec.time c ≤ r.at_ :=
   fun c hc => Writer.never_dated_before_a_proof coldSpec () n es h c hc
 
-/-- `cold_successor_settles` (`publish.rs`, under `TableCat::decide_cold_successor`) for a settlement: it applies iff the predecessor lags the table's latest erase and
+/-- `judge_successor` (`fold-core/src/publish_rule.rs`, asked by `TableCat::decide_files`) for a settlement: it applies iff the predecessor lags the table's latest erase and
     the settlement is through exactly that erase. -/
 def settlementApplies (settled through lastErase : Nat) : Bool :=
   decide (settled < lastErase) && decide (through = lastErase)

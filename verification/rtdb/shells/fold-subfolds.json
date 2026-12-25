@@ -159,7 +159,7 @@
         "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
-        "the output of a rewrite past a drop starts at the bound": "record\\.dropped_below\\(\\)\\.map_or\\(first, \\|below\\| first\\.max\\(below\\.0\\)\\)",
+        "the output of a rewrite past a drop starts at the bound": "rule::first_version\\(&firsts, p\\.tail\\.map\\(\\|\\(lower, _\\)\\| lower\\), at, record\\.dropped_below\\(\\)\\.map\\(\\|below\\| below\\.0\\)\\)",
         "the catalog applies a rewrite only where its own row count of each input and the reasons it knows agree with the record": "self\\.unaccounted\\(own, record, \\|_, _\\| Grants::every\\(\\)\\)\\.unwrap_or\\(Decision::Applied\\)[\\s\\S]*?let erase = record\\.rewritten\\(\\)\\.any\\([\\s\\S]*?records_erase\\(file\\.descriptor\\(\\)\\)[\\s\\S]*?let recorded = super::publish_record::held_rows\\(file\\.descriptor\\(\\)\\);\\s*let known = Grants \\{\\s*level_zero: file\\.meta\\(\\)\\.level == 0,\\s*retry_floor: record\\.retry_floor\\(\\)\\.is_some\\(\\),\\s*horizon: record\\.publication\\(\\)\\.horizon\\.is_some\\(\\),\\s*generation: record\\.dropped_below\\(\\)\\.is_some\\(\\),\\s*\\.\\.Grants::every\\(\\)\\s*\\};\\s*let grants = known\\.and\\(others\\(life\\.capped_at\\(own, file\\), erase\\)\\);\\s*\\(!agrees\\(tally, &grants, Some\\(recorded\\)\\)\\)"
       }
     },

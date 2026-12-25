@@ -2064,7 +2064,7 @@ class HistoryShellTests(ShellCase):
             ("fold-subfolds", "no offload takes a file with rows that a drop hides",
              "hidden.is_some_and(|below| file.first < below)", "false"),
             ("fold-subfolds", "the output of a rewrite past a drop starts at the bound",
-             "record.dropped_below().map_or(first, |below| first.max(below.0))", "first"),
+             "record.dropped_below().map(|below| below.0));", "None);"),
             ("fold-subfolds", "a root keeps the highest retry floor its merges reclaimed under",
              "if let Some(floor) = record.retry_floor() { next.root.fold.fold_reclaimed(floor.0); }", ""),
             ("fold-subfolds", "no head opens below the retry floor its image reclaimed under",
@@ -2282,6 +2282,10 @@ class HistoryShellTests(ShellCase):
              "source_catalog: life.source_catalog.0,", "source_catalog: life.producer.0,"),
             ("catalog pages retain the original publication catalog through checkpoint and install",
              "source_catalog: SpaceId(life.source_catalog)", "source_catalog: SpaceId(life.producer)"),
+            ("every publication judges each input that it reads by its admission in this catalog",
+             "rule::Lifetime { admitted: life.admitted_in(own),", "rule::Lifetime { admitted: life.admitted,"),
+            ("a derived publication judges the tries that it adds to and a file publication its inputs",
+             "live: true, admitted: life.admitted_in(own),", "live: true, admitted: life.admitted,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
