@@ -122,6 +122,7 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
         MemberStanding::Unrouted { pool, writer_epoch } => (Standing::Unrouted, pool.as_str().to_owned(), *writer_epoch),
         MemberStanding::Unborn => (Standing::Unborn, String::new(), 0),
         MemberStanding::Ended { pool } => (Standing::Ended, pool.as_str().to_owned(), 0),
+        MemberStanding::Damaged { pool } => (Standing::Damaged, pool.as_str().to_owned(), 0),
     };
     let frozen = match &member.disposal {
         MemberDisposal::Frozen(frozen) => Some(proto::FrozenFenceMember {

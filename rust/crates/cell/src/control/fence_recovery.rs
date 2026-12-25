@@ -5,13 +5,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, Refusal};
-use rtdb_log::scoped_head::{HeadCensus, HeadObservation};
+use rtdb_log::scoped_head::{CensusHead, DamagedHead, HeadCensus, HeadObservation};
 use rtdb_trust::operator::{OperatorActor, OperatorEffect, OperatorOperation, OperatorTarget, Permit};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 use serde::Serialize;
 
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
+use rtdb_cell_records::fences::set_aside::{LedgerMark, Place, Seen, place};
 use rtdb_cell_records::records::HoldStatement;
 use rtdb_cell_records::standing::{SuspensionId, SuspensionParty};
 use rtdb_cell_records::fences::census::{
@@ -19,7 +20,9 @@ use rtdb_cell_records::fences::census::{
     MemberEnd, MemberStanding,
     census_unsettled,
 };
-use crate::fence_rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildOutcome, FenceRebuildPools, FenceRebuilder};
+use crate::fence_rebuild::{
+    FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildOutcome, FenceRebuildPools, FenceRebuilder, MarkedLedgers, SetAside,
+};
 use crate::fence_recovery_wire::{FenceRecoveryAnswer, FenceRecoveryRequest};
 use crate::head_evidence::member_end;
 use rtdb_cell_membership::membership::{HomeWriter, MemberStatus};
@@ -231,6 +234,8 @@ impl ControlPlane {
                 let pool = self.unborn_pool(database).await?;
                 (pool.clone(), self.member_settlement(database, pool).await?)
             }
+            // `begin_disposal` refused it.
+            MemberStanding::Damaged { .. } => return Err(invalid_record()),
         };
         let outcome = if let Some(order) = order
             && (ordered || matches!(&settled, UnbornSettlement::Born { .. }))
@@ -354,6 +359,15 @@ struct ObservedHome {
     observed: HeadObservation,
 }
 
+/// Every head of the cell that was read. One that nobody could read is an error instead.
+struct ObservedHeads {
+    homes: Vec<ObservedHome>,
+    /// The damaged ones. The rebuild names them and uses them for nothing.
+    set_aside: Vec<DamagedHead>,
+}
+
+fn database_of(damaged: &DamagedHead) -> DatabaseId { DatabaseId::from_log_number(damaged.db.db.0) }
+
 impl PoolRecovery<'_> {
     async fn address(&self, pool: &Pool, database: DatabaseId) -> Result<DbRef> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
@@ -361,28 +375,44 @@ impl PoolRecovery<'_> {
         Ok(DbRef { cell, pool, db: DbId(database.uuid().as_u128()) })
     }
 
-    async fn observed_homes(&self) -> Result<Vec<ObservedHome>> {
+    async fn observed_homes(&self) -> Result<ObservedHeads> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
         let keys = self.budget.run(self.plane.heads.keys()).await
             .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
         let mut reads = stream::iter(keys).map(|key| {
             let cell = cell.clone();
             async move {
-                match self.budget.run(self.plane.heads.read_key(&cell, &key)).await.ok_or_else(registers_unavailable)? {
-                    Ok((id, observed)) => Ok(Some(ObservedHome {
-                        pool: crate::decide::pool_of(&observed.head.pool),
-                        database: DatabaseId::from_log_number(id.0),
-                        observed,
-                    })),
-                    Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => Ok(None),
-                    Err(error) => Err(rtdb_log::log_error(error)),
+                let read = self.budget.run(self.plane.heads.read_key(&cell, &key)).await.ok_or_else(registers_unavailable)?;
+                let seen = match &read {
+                    Ok(CensusHead::Read(..)) => Seen::Head,
+                    Ok(CensusHead::Damaged(_)) => Seen::Damaged,
+                    Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => Seen::Empty,
+                    Err(_) => Seen::Unread,
+                };
+                match (place(seen), read) {
+                    (Place::Home | Place::SetAside, Ok(head)) => Ok(Some(head)),
+                    (Place::Nothing, _) => Ok(None),
+                    (_, Err(error)) => Err(rtdb_log::log_error(error)),
+                    (Place::Open, Ok(_)) => Err(registers_unavailable()),
                 }
             }
         }).buffered(RECOVERY_HEAD_READS);
-        let mut homes = Vec::new();
+        let (mut homes, mut set_aside) = (Vec::new(), Vec::new());
         let mut pools = BTreeMap::new();
         while let Some(read) = reads.next().await {
-            if let Some(home) = read? {
+            let home = match read? {
+                Some(CensusHead::Read(id, observed)) => Some(ObservedHome {
+                    pool: crate::decide::pool_of(&observed.head.pool),
+                    database: DatabaseId::from_log_number(id.0),
+                    observed,
+                }),
+                Some(CensusHead::Damaged(damaged)) => {
+                    set_aside.push(damaged);
+                    None
+                }
+                None => None,
+            };
+            if let Some(home) = home {
                 let registered = match pools.entry(home.pool.clone()) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => {
@@ -395,7 +425,7 @@ impl PoolRecovery<'_> {
                 homes.push(home);
             }
         }
-        Ok(homes)
+        Ok(ObservedHeads { homes, set_aside })
     }
 
     async fn ask_member(
@@ -504,7 +534,12 @@ async fn writer_member(
 impl FenceRebuildPools for PoolRecovery<'_> {
     async fn homes(&self) -> Result<Vec<FenceHome>> {
         let records = self.plane.desk.records();
-        let hot: Vec<_> = self.observed_homes().await?.into_iter()
+        let ObservedHeads { homes, set_aside } = self.observed_homes().await?;
+        for damaged in &set_aside {
+            tracing::error!(target: "rtdb::incident", database = %database_of(damaged).hex(), pool = %crate::decide::pool_of(&damaged.db.pool),
+                "A database's head contradicts itself. A fence rebuild goes on without it. It stays refused for every use and is never dropped");
+        }
+        let hot: Vec<_> = homes.into_iter()
             .filter_map(|home| match &home.observed.head.value {
                 Head::Hot { genesis, .. } => Some((home.pool, home.database, home.observed.writer_epoch, genesis.writer)),
                 _ => None,
@@ -548,12 +583,21 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         }
     }
 
-    async fn marked_ledgers(
-        &self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>,
-    ) -> Result<Vec<FenceLedgerListing>> {
+    async fn marked_ledgers(&self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>) -> Result<MarkedLedgers> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
-        let observed = self.observed_homes().await?;
-        let mut annexes = stream::iter(observed).map(|home| {
+        let ObservedHeads { homes, set_aside: damaged } = self.observed_homes().await?;
+        let mut set_aside = Vec::new();
+        for damaged in damaged {
+            let annex = self.budget.run(self.plane.heads.read_damaged_annex(&damaged)).await
+                .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
+            let mark = match annex {
+                None => LedgerMark::Unreadable,
+                Some(annex) if annex.lineage_stamps.contains(&namespace.0) => LedgerMark::Marked,
+                Some(_) => LedgerMark::Unmarked,
+            };
+            set_aside.push(SetAside { database: database_of(&damaged), mark });
+        }
+        let mut annexes = stream::iter(homes).map(|home| {
             let address = DbRef {
                 cell: cell.clone(),
                 pool: home.observed.head.pool.clone(),
@@ -579,11 +623,11 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         while let Some(listing) = reads.next().await {
             listings.push(listing?);
         }
-        Ok(listings)
+        Ok(MarkedLedgers { listings, set_aside })
     }
 
     async fn census_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>> {
-        let candidates: Vec<_> = self.observed_homes().await?.into_iter()
+        let candidates: Vec<_> = self.observed_homes().await?.homes.into_iter()
             .filter(|home| !matches!(home.observed.head.value, Head::End { .. }))
             .collect();
         let mut scans = stream::iter(candidates).map(|home| async move {
@@ -617,13 +661,15 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     async fn standings(&self) -> Result<BTreeMap<DatabaseId, MemberStanding>> {
         let records = self.plane.desk.records();
         let cell = self.plane.desk.cell();
-        let observed = self.observed_homes().await?;
-        let mut checks = stream::iter(observed).map(|home| async move {
+        let ObservedHeads { homes, set_aside } = self.observed_homes().await?;
+        let mut standings: BTreeMap<_, _> = set_aside.iter()
+            .map(|damaged| (database_of(damaged), MemberStanding::Damaged { pool: crate::decide::pool_of(&damaged.db.pool) }))
+            .collect();
+        let mut checks = stream::iter(homes).map(|home| async move {
             let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
                 .ok_or_else(registers_unavailable)??;
             Ok::<_, Anomaly>((home.database, standing_of(&home.observed, home.pool, route.is_some())))
         }).buffered(RECOVERY_HEAD_READS);
-        let mut standings = BTreeMap::new();
         while let Some(checked) = checks.next().await {
             let (database, standing) = checked?;
             if standings.insert(database, standing).is_some() { return Err(invalid_record()); }

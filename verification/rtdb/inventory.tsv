@@ -13145,3 +13145,13 @@ rust/crates/effects/src/plan/contract.rs	abandon_run	verus	keep	r-w1-core	A publ
 rust/crates/effects/src/plan/outcome.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
 rust/crates/writer/src/pipeline/writer/abandon_run.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
 rust/crates/writer/src/pipeline/writer/publication.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+rust/crates/cell-records/src/fences/set_aside.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+rust/crates/cell-records/src/fences/census.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+rust/crates/cell/src/fence_rebuild.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+rust/crates/cell/src/control/fence_recovery.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+verification/verus/set_aside/area.json	-	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+verification/verus/set_aside/area.json	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+verification/verus/set_aside/laws.rs	-	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+verification/verus/set_aside/laws.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+verification/verus/set_aside/proof.rs	-	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
+verification/verus/set_aside/proof.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active

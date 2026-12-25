@@ -684,6 +684,18 @@ pub struct HeadCensus {
     heads: ScopedHeadRegisters,
 }
 
+/// What a census finds at the key of a head.
+pub enum CensusHead {
+    Read(logkeeper_contract::DbId, HeadObservation),
+    Damaged(DamagedHead),
+}
+
+/// A head that was read and whose parts contradict each other. It says where it is and what it carries, and it serves nothing.
+pub struct DamagedHead {
+    pub db: DbRef,
+    annex: Bytes,
+}
+
 impl HeadCensus {
     /// Physical prefix for the recovery listing and its deployment grant.
     pub const PREFIX: &'static str = HEAD_ROOT;
@@ -697,17 +709,35 @@ impl HeadCensus {
         self.bucket.list(Self::PREFIX).await.map_err(read_error)
     }
 
-    pub async fn read_key(&self, cell: &logkeeper_contract::CellId, key: &str) -> ReadResult<(logkeeper_contract::DbId, HeadObservation)> {
+    /// The head at `key`. One that contradicts itself is an answer here, so that a census can go on without it.
+    pub async fn read_key(&self, cell: &logkeeper_contract::CellId, key: &str) -> ReadResult<CensusHead> {
         let object = self.heads.head_object(key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        let db = match UnbornFenceReceipt::decode(object.bytes()) {
-            Some(receipt) => receipt.child,
-            None => visible(object.bytes(), HeadView::Current(None)).map_err(|error| match error {
-                RegisterError::Busy => Refusal::Busy,
-                _ => Refusal::Corrupted,
-            })?.0.db,
+        let (db, annex) = match UnbornFenceReceipt::decode(object.bytes()) {
+            Some(receipt) => (receipt.child, Bytes::new()),
+            None => {
+                let record = visible(object.bytes(), HeadView::Current(None)).map_err(|error| match error {
+                    RegisterError::Busy => Refusal::Busy,
+                    _ => Refusal::Corrupted,
+                })?.0;
+                (record.db, record.annex)
+            }
         };
         if db.cell != *cell || head_key(&db) != key { return Err(Refusal::Corrupted); }
-        self.observe(&db, object).map(|observed| (db.db, observed))
+        match self.observe(&db, object) {
+            Ok(observed) => Ok(CensusHead::Read(db.db, observed)),
+            Err(Refusal::DamagedHead { .. }) => Ok(CensusHead::Damaged(DamagedHead { db, annex })),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The annex of a damaged head, or `None` where it is damaged too.
+    pub async fn read_damaged_annex(&self, damaged: &DamagedHead) -> ReadResult<Option<HeadAnnex>> {
+        if HeadAnnex::decode(&damaged.annex).is_none() { return Ok(None); }
+        match self.read_annex(&damaged.db, &damaged.annex).await {
+            Ok(annex) => Ok(Some(annex)),
+            Err(Refusal::Corrupted) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {
@@ -2694,6 +2724,65 @@ mod tests {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
             assert_eq!(registers.commit_head(Replaced::nothing("head"), next.clone(), &KeepersOnRecord::nothing()).await.map(HeadObject::into_tag), expected);
         }
+    }
+
+    /// A bucket whose heads a census lists.
+    struct HeadBucket(MemoryRegisters);
+
+    impl Objects for HeadBucket {
+        fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> { self.0.get(key) }
+
+        fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+            self.0.put_if(key, bytes, condition)
+        }
+    }
+
+    impl logkeeper_proto::Bucket for HeadBucket {
+        fn name(&self) -> &str { "heads" }
+
+        fn versioning(&self) -> BoxFuture<'_, Result<logkeeper_proto::Versioning, RegisterError>> {
+            Box::pin(async { Ok(logkeeper_proto::Versioning::Unversioned) })
+        }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, Result<Vec<String>, RegisterError>> {
+            Box::pin(async move { Ok(self.0.keys().into_iter().filter(|key| key.starts_with(prefix)).collect()) })
+        }
+    }
+
+    /// A cell on one local keeper has a census too. The census runs no policy, so it reads such a head, and a node of the
+    /// standard policy does not. A head that contradicts itself is an answer of the listing, with its place.
+    #[tokio::test]
+    async fn a_census_reads_heads_of_a_single_keeper_and_names_a_damaged_one() {
+        let mut genesis = crate::seal_pack::tests::test_genesis(&logkeeper_contract::Signer::from_seed(&[7; 32]), Lsn(1));
+        genesis.members.truncate(1);
+        let single = genesis.db.clone();
+        let damaged = DbRef { db: DbId(8), ..single.clone() };
+        let stored = |db: &DbRef, feed_key, head| encode(1, RecordedCut::default(), &HeadRecord {
+            db: db.clone(), feed_key, version: HeadVersion(1), nonce: 1, annex: Bytes::new(), head,
+        }.bytes());
+        let hot = stored(&single, genesis.feed_key.clone(), Head::Hot { segment: genesis.id(), writer: genesis.writer, genesis: genesis.clone() });
+        // It names a root and no checkpoint that holds it.
+        let torn = stored(&damaged, logkeeper_contract::FeedKey::for_database(damaged.db), Head::Cold(logkeeper_contract::ColdImage {
+            cut: logkeeper_contract::Cut { through: Lsn(1), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
+            root: Bytes::from_static(b"root"), basis: RootBasis::Empty,
+        }));
+        let bucket = Arc::new(HeadBucket(MemoryRegisters::new()));
+        for (db, bytes) in [(&single, hot), (&damaged, torn)] {
+            bucket.put_if(&head_key(db), bytes, Condition::Absent).await.unwrap();
+        }
+
+        let census = HeadCensus::new(bucket.clone());
+        assert_eq!(census.keys().await.unwrap().len(), 2);
+        assert!(matches!(census.read(&single).await.unwrap().head.value, Head::Hot { .. }));
+        let CensusHead::Read(id, listed) = census.read_key(&single.cell, &head_key(&single)).await.unwrap() else { panic!("a sound head") };
+        assert_eq!((id, listed.head.pool), (single.db, single.pool.clone()));
+        let CensusHead::Damaged(found) = census.read_key(&damaged.cell, &head_key(&damaged)).await.unwrap() else { panic!("a damaged head") };
+        assert_eq!(found.db, damaged);
+        assert_eq!(census.read(&damaged).await.err(), Some(Refusal::DamagedHead { db: damaged.db }));
+
+        let node = ScopedHeadRegisters::new(bucket);
+        assert_eq!(node.read(&single, None).await.err(),
+            Some(Refusal::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard }));
     }
 
     /// Only a judged seal can change who the public head serves. A write that asked nothing about a mark is refused before

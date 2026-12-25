@@ -6,10 +6,11 @@ use logkeeper_contract::Lsn;
 use rtdb_cell_records::fences::{
     FenceEnrollment, FenceEnrollments, FenceLineages, after_write, invalid_record, registers_unavailable, rebuild::FenceRebuild,
     census::{CensusMember, CensusState, FenceCensus, FenceRebuildIdentity, MemberStanding},
+    set_aside::{LedgerMark, waits},
 };
 use rtdb_store::register::Pool;
 use rtdb_typed::fence::{FenceAuthority, FenceIssuer, FenceNamespace, FenceRegister, LineageStamp};
-use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::Result};
+use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 #[derive(Clone, Debug)]
@@ -33,10 +34,25 @@ pub struct FenceLedgerListing {
     pub fences: FenceRegister,
 }
 
+/// A database whose head is damaged. The rebuild uses it for nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct SetAside {
+    pub database: DatabaseId,
+    /// What its annex says of the lineage.
+    pub mark: LedgerMark,
+}
+
+/// What one reading of every head gave of a lineage's ledgers.
+pub struct MarkedLedgers {
+    pub listings: Vec<FenceLedgerListing>,
+    pub set_aside: Vec<SetAside>,
+}
+
 /// The cell's pool-facing recovery port. Holds the loss admission while the namespace is being rebuilt.
 #[async_trait::async_trait]
 pub trait FenceRebuildPools: Send + Sync {
-    /// Enumerates checked hot home heads with presence from each pool's current PoolView.
+    /// Enumerates checked hot home heads with presence from each pool's current PoolView. A damaged head is none, and the
+    /// operator is told of it.
     async fn homes(&self) -> Result<Vec<FenceHome>>;
 
     /// Relays an idempotent drain through the database's pool to the writer that owns the named epoch.
@@ -45,13 +61,13 @@ pub trait FenceRebuildPools: Send + Sync {
     /// Conditionally fences the still-observed head of a writer positively reported Absent by the pool.
     async fn fence_absent(&self, home: &FenceHome) -> Result<Lsn>;
 
-    /// Opens only heads whose annex marks this namespace, including the roots of parked ledgers.
-    async fn marked_ledgers(
-        &self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>,
-    ) -> Result<Vec<FenceLedgerListing>>;
+    /// Opens only heads whose annex marks this namespace, including the roots of parked ledgers. A damaged head is not opened.
+    /// It is answered with what its annex says.
+    async fn marked_ledgers(&self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>) -> Result<MarkedLedgers>;
 
     /// Projects enrollment from every observed born, unended head, routed or not.
-    /// An observed head whose directory cannot be read refuses the census unsettled; none is omitted.
+    /// An observed head whose directory cannot be read refuses the census unsettled. Only a damaged head is passed over, and
+    /// [`Self::standings`] names it.
     async fn census_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>>;
 
     /// The standing of every observed head, by database, in the pool that the head names.
@@ -86,14 +102,14 @@ impl FenceRebuilder<'_> {
     /// Binds the rebuild identity, freezes the lineage, drains it, freezes its census at one ordered cut, then
     /// publishes the recovered lineage. A retry under the same identity observes or resumes the same rebuild.
     ///
-    /// The ledgers are asked once before anything is marked. A rebuild that they give nothing to end with is refused there,
-    /// and its identity stays free. Once the identity is bound, no error says that nothing was applied: the lineage may be
+    /// The ledgers are asked once before anything is marked. A rebuild that they give nothing to end with, or that waits for a
+    /// damaged head, is refused there, and its identity stays free. Once the identity is bound, no error says that nothing was applied: the lineage may be
     /// frozen, and the retry goes on.
     pub async fn rebuild_declared_loss(&self, identity: &FenceRebuildIdentity, now_millis: i64) -> Result<FenceRebuildOutcome> {
         let namespace = identity.namespace();
         if !self.lineages.rebuild_began(namespace, identity.rebuild).await? {
             let nothing_drained = BTreeMap::new();
-            let known = self.pools.marked_ledgers(namespace, &nothing_drained).await?;
+            let known = self.known_ledgers(namespace, &nothing_drained).await?;
             self.lineages.require_known(namespace, recover_lineage(namespace, &nothing_drained, &known)?.as_ref()).await?;
         }
         let bound = self.census.bind(identity).await?;
@@ -120,7 +136,7 @@ impl FenceRebuilder<'_> {
             };
             drained.entry(home.database).and_modify(|previous| *previous = (*previous).max(through)).or_insert(through);
         }
-        let scanned = self.pools.marked_ledgers(namespace, &drained).await?;
+        let scanned = self.known_ledgers(namespace, &drained).await?;
         let recovered = recover_lineage(namespace, &drained, &scanned)?;
         let taken = self.take_census(namespace).await?;
         let census = self.census.freeze(identity, taken.members, now_millis).await?;
@@ -133,8 +149,24 @@ impl FenceRebuilder<'_> {
         Ok(FenceRebuildOutcome { stamp, census })
     }
 
+    /// The ledgers of the lineage. A damaged head that may be one of them stops this lineage and no other: without what it
+    /// recorded, the lineage that is published could be behind it.
+    async fn known_ledgers(&self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>) -> Result<Vec<FenceLedgerListing>> {
+        let MarkedLedgers { listings, set_aside } = self.pools.marked_ledgers(namespace, drained).await?;
+        if !set_aside.is_empty() {
+            let mut enrollments = self.directory.indexed_enrollments(namespace).await?;
+            enrollments.extend(self.pools.census_enrollments(namespace).await?);
+            let named: BTreeSet<_> = enrollments.into_iter().map(|enrollment| enrollment.ledger).collect();
+            if let Some(ledger) = set_aside.iter().find(|member| waits(member.mark, named.contains(&member.database))) {
+                return Err(damaged_ledger(ledger.database));
+            }
+        }
+        Ok(listings)
+    }
+
     /// The union of the disposal index, which holds every enrollment attempt made before the drain admission, and
-    /// the complete fold projection of every observed head, with each member's standing at this cut.
+    /// the complete fold projection of every observed head, with each member's standing at this cut. Every damaged head is
+    /// listed too, because nobody can ask it whether it is a member.
     async fn take_census(&self, namespace: FenceNamespace) -> Result<TakenCensus> {
         let indexed = self.directory.indexed_enrollments(namespace).await?;
         let projected = self.pools.census_enrollments(namespace).await?;
@@ -154,12 +186,21 @@ impl FenceRebuilder<'_> {
     }
 }
 
+fn damaged_ledger(database: DatabaseId) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED,
+        "A database whose head contradicts itself is, or may be, a ledger of this lineage. The lineage waits for it, and other lineages do not")
+        .with_context("database", database.hex().into())
+}
+
 fn census_of(
     enrollments: impl IntoIterator<Item = FenceEnrollment>, standings: &BTreeMap<DatabaseId, MemberStanding>,
 ) -> TakenCensus {
     let mut ledgers = BTreeMap::<DatabaseId, BTreeSet<DatabaseId>>::new();
     for enrollment in enrollments {
         ledgers.entry(enrollment.database).or_default().insert(enrollment.ledger);
+    }
+    for (database, standing) in standings {
+        if matches!(standing, MemberStanding::Damaged { .. }) { ledgers.entry(*database).or_default(); }
     }
     let directory = ledgers.iter()
         .flat_map(|(database, ledgers)| ledgers.iter().map(|ledger| FenceEnrollment { ledger: *ledger, database: *database }))
@@ -213,8 +254,10 @@ mod tests {
         let routed = MemberStanding::Routed { pool: Pool::new("blue"), writer_epoch: 2 };
         let parked = MemberStanding::Unrouted { pool: Pool::new("blue"), writer_epoch: 1 };
         let ended = MemberStanding::Ended { pool: Pool::new("blue") };
+        let damaged = MemberStanding::Damaged { pool: Pool::new("blue") };
         let standings = BTreeMap::from([
             (DatabaseId([3; 16]), routed.clone()), (DatabaseId([4; 16]), parked.clone()), (DatabaseId([5; 16]), ended.clone()),
+            (DatabaseId([7; 16]), damaged.clone()), (DatabaseId([8; 16]), routed.clone()),
         ]);
         let index = [enrollment(5, ledger), enrollment(6, ledger), enrollment(3, ledger)];
         let projection = [enrollment(4, ledger), enrollment(3, other), enrollment(3, ledger)];
@@ -225,7 +268,8 @@ mod tests {
             (DatabaseId([4; 16]), parked, 1),
             (DatabaseId([5; 16]), ended, 1),
             (DatabaseId([6; 16]), MemberStanding::Unborn, 1),
-        ], "an index-only member with no observed head is unborn, and every enrolled database is a member once");
+            (DatabaseId([7; 16]), damaged, 0),
+        ], "an index-only member with no observed head is unborn, every enrolled database is a member once, and a damaged head is named");
         assert_eq!(taken.directory.len(), 5);
     }
 
@@ -255,7 +299,16 @@ mod tests {
     }
 
     /// Answers the ledgers that hold the lineage. A rebuild that asks for its homes has set its mark.
-    struct LedgersOnly(Option<FenceRegister>);
+    struct LedgersOnly {
+        held: Option<FenceRegister>,
+        set_aside: Option<SetAside>,
+        /// What the other members name as their ledger.
+        enrolled: Option<DatabaseId>,
+    }
+
+    impl LedgersOnly {
+        fn holding(held: Option<FenceRegister>) -> Self { Self { held, set_aside: None, enrolled: None } }
+    }
 
     #[async_trait::async_trait]
     impl FenceRebuildPools for LedgersOnly {
@@ -265,13 +318,16 @@ mod tests {
 
         async fn fence_absent(&self, _: &FenceHome) -> Result<Lsn> { Err(registers_unavailable()) }
 
-        async fn marked_ledgers(&self, _: FenceNamespace, _: &BTreeMap<DatabaseId, Lsn>) -> Result<Vec<FenceLedgerListing>> {
-            Ok(self.0.iter().map(|fences| FenceLedgerListing {
+        async fn marked_ledgers(&self, _: FenceNamespace, _: &BTreeMap<DatabaseId, Lsn>) -> Result<MarkedLedgers> {
+            let listings = self.held.iter().map(|fences| FenceLedgerListing {
                 database: DatabaseId([6; 16]), through: Lsn(12), fences: fences.clone(),
-            }).collect())
+            }).collect();
+            Ok(MarkedLedgers { listings, set_aside: self.set_aside.into_iter().collect() })
         }
 
-        async fn census_enrollments(&self, _: FenceNamespace) -> Result<Vec<FenceEnrollment>> { Err(registers_unavailable()) }
+        async fn census_enrollments(&self, _: FenceNamespace) -> Result<Vec<FenceEnrollment>> {
+            Ok(self.enrolled.iter().map(|ledger| FenceEnrollment { ledger: *ledger, database: DatabaseId([5; 16]) }).collect())
+        }
 
         async fn standings(&self) -> Result<BTreeMap<DatabaseId, MemberStanding>> { Err(registers_unavailable()) }
 
@@ -307,7 +363,7 @@ mod tests {
             (&wrong, None, rtdb_typed::errors::FENCE_REBUILD_UNKNOWN),
             (&right, Some(unstamped), rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE),
         ] {
-            let pools = LedgersOnly(held);
+            let pools = LedgersOnly::holding(held);
             let rebuilder = FenceRebuilder { lineages: &lineages, directory: &directory, census: &census, pools: &pools };
             let refused = rebuilder.rebuild_declared_loss(identity, 1).await.unwrap_err();
             assert_eq!((refused.code.clone(), refused.effect()), (code, OutcomeEffect::NotApplied));
@@ -315,9 +371,24 @@ mod tests {
             assert!(census.identity(identity.rebuild).await.is_err(), "the rebuild id is still free for the right name");
         }
 
-        // The ledgers know this one, so it sets its mark and goes on. A repeat finds the mark and asks no ledger first.
+        // A damaged head stops the one lineage that may have its ledger there.
+        let damaged = DatabaseId([8; 16]);
+        for (mark, enrolled) in [
+            (LedgerMark::Marked, None), (LedgerMark::Unreadable, None), (LedgerMark::Unmarked, Some(damaged)),
+        ] {
+            let pools = LedgersOnly { held: Some(stamped.clone()), set_aside: Some(SetAside { database: damaged, mark }), enrolled };
+            let rebuilder = FenceRebuilder { lineages: &lineages, directory: &directory, census: &census, pools: &pools };
+            let waiting = rebuilder.rebuild_declared_loss(&right, 1).await.unwrap_err();
+            assert_eq!(waiting.code, rtdb_log::errors::HEAD_DAMAGED, "{mark:?}");
+            assert!(lineages.open_rebuilds().await.unwrap().is_empty());
+            assert!(census.identity(right.rebuild).await.is_err(), "the rebuild id is still free");
+        }
+
+        // The ledgers know this one, and the damaged head is no ledger of it, so it sets its mark and goes on. A repeat finds
+        // the mark and asks no ledger first.
         for held in [Some(stamped), None] {
-            let pools = LedgersOnly(held);
+            let set_aside = Some(SetAside { database: damaged, mark: LedgerMark::Unmarked });
+            let pools = LedgersOnly { held, set_aside, enrolled: Some(DatabaseId([6; 16])) };
             let rebuilder = FenceRebuilder { lineages: &lineages, directory: &directory, census: &census, pools: &pools };
             let stopped = rebuilder.rebuild_declared_loss(&right, 1).await.unwrap_err();
             assert_eq!(stopped.effect(), OutcomeEffect::MayHaveApplied);

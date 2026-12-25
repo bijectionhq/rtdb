@@ -2077,7 +2077,14 @@ Completeness rests on one ordering over the linearizable register store.
 The rebuild writes the drain admission before its census reads the index, so either the enrollment observes the drain and never takes effect, or the census observes its disposal entry.
 No member can join after the freeze and be missed.
 An observed head whose directory cannot be read refuses `rtdb/fence-census-unsettled` (`Busy(FenceCensusUnsettled)`), leaving the lineage frozen for a retry, where recovery used to omit it.
-Each member records its standing at the cut: `Routed` or `Unrouted` with pool and writer epoch, `Unborn` (enrolled, no born head), or `Ended` with pool.
+Each member records its standing at the cut: `Routed` or `Unrouted` with pool and writer epoch, `Unborn` (enrolled, no born head), `Ended` with pool, or `Damaged` with the pool that its head names.
+
+A damaged head contradicts itself (`rtdb/head-damaged`), and no act ends it, so a rebuild that waited for it would never close.
+The rebuild sets such a database aside by name (`fences/set_aside.rs`): it is not drained, sealed or read, the census lists it as `Damaged` even where no enrollment names it, an incident tells the operator, and `DisposeFenceRebuildMember` refuses it with `rtdb/head-damaged` and records nothing.
+A head that gave no answer, or that does not decode at all, is not set aside. It keeps the rebuild open.
+One lineage does wait for a damaged head: the one that may have a ledger there.
+A home marks the lineage in its annex before its first append as a ledger, and enrolls before that. So the database is no ledger only if its annex can be read and has no mark, and no enrollment names it as one.
+Otherwise the lineage that is published could be behind the one that this ledger recorded, and the rebuild is refused `rtdb/head-damaged` with the database, before it marks anything if the head was damaged by then. Other lineages go on.
 The census freezes before the namespace directory is restored from it and before the lineage is published; a frozen census never takes again, and each take writes its members under its own take number so a losing or interrupted take cannot overwrite the take that froze.
 
 `Operator.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).

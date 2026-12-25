@@ -505,6 +505,9 @@ enum FenceMemberStanding {
   FENCE_MEMBER_STANDING_UNBORN = 3;
   // Terminal at the cut, before terminal disposal removed its directory entries.
   FENCE_MEMBER_STANDING_ENDED = 4;
+  // The head contradicts itself. The rebuild went on without this database, which serves nothing and is never disposed of.
+  // `ledger_ids` is empty where no enrollment names it.
+  FENCE_MEMBER_STANDING_DAMAGED = 5;
 }
 
 enum FenceDisposalKind {

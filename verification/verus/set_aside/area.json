@@ -1,0 +1,162 @@
+{
+  "summary": "What a fence rebuild does with each head of the cell. A damaged head is set aside by name and used for nothing, an unread one keeps the rebuild open, and only the rebuild of a lineage that may have its ledger there waits for it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell-records/src/fences/census.rs",
+    "rust/crates/cell/src/fence_rebuild.rs",
+    "rust/crates/cell/src/control/fence_recovery.rs"
+  ],
+  "required_functions": {
+    "proof::set_aside::place": "rust/crates/cell-records/src/fences/set_aside.rs",
+    "proof::set_aside::disposable": "rust/crates/cell-records/src/fences/set_aside.rs",
+    "proof::set_aside::waits": "rust/crates/cell-records/src/fences/set_aside.rs",
+    "proof::laws::a_damaged_head_serves_nothing": "verification/verus/set_aside/laws.rs",
+    "proof::laws::an_unread_head_keeps_the_rebuild_open": "verification/verus/set_aside/laws.rs",
+    "proof::laws::a_rebuild_passes_over_no_ledger": "verification/verus/set_aside/laws.rs",
+    "proof::laws::a_damaged_head_that_is_no_ledger_holds_up_nobody": "verification/verus/set_aside/laws.rs"
+  },
+  "controls": {
+    "a_set_aside_member_is_served": {
+      "defect": "A database with a damaged head is taken for a home, and serves the rebuild.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "find": "Seen::Damaged => Place::SetAside,",
+          "replace": "Seen::Damaged => Place::Home,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_head_is_set_aside": {
+      "defect": "A head that nobody could read is set aside like a damaged one, and the rebuild closes without it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "find": "Seen::Unread => Place::Open,",
+          "replace": "Seen::Unread => Place::SetAside,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_head_stops_every_rebuild": {
+      "defect": "A damaged head keeps the rebuild of every lineage open.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "find": "Seen::Damaged => Place::SetAside,",
+          "replace": "Seen::Damaged => Place::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_set_aside_member_is_dropped": {
+      "defect": "The disposal of a database with a damaged head begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "find": "Place::Home | Place::Nothing => true,\n        Place::SetAside | Place::Open => false,",
+          "replace": "Place::Home | Place::Nothing | Place::SetAside => true,\n        Place::Open => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "function": "disposable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_marked_ledger_is_passed_over": {
+      "defect": "A rebuild goes on without a ledger that its damaged head marks.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "find": "LedgerMark::Marked | LedgerMark::Unreadable => true,",
+          "replace": "LedgerMark::Marked => named,\n        LedgerMark::Unreadable => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "function": "waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_annex_that_nobody_can_read_says_no": {
+      "defect": "An annex that nobody can read counts as one without the mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "find": "LedgerMark::Marked | LedgerMark::Unreadable => true,",
+          "replace": "LedgerMark::Marked => true,\n        LedgerMark::Unreadable => named,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "function": "waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_enrolled_ledger_is_passed_over": {
+      "defect": "A rebuild goes on without a ledger that an enrollment names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "find": "LedgerMark::Unmarked => named,",
+          "replace": "LedgerMark::Unmarked => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/set_aside.rs",
+          "function": "waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_goes_on_past_every_ledger": {
+      "defect": "A rebuild goes on whatever the damaged head says.",
+      "mutate": [
+        {
+          "file": "verification/verus/set_aside/laws.rs",
+          "find": "    !waits(mark, named)\n",
+          "replace": "    waits(mark, named) || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/set_aside/laws.rs",
+          "function": "a_rebuild_passes_over_no_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -2,6 +2,7 @@
 
 pub mod census;
 pub mod rebuild;
+pub mod set_aside;
 mod step;
 
 use std::{collections::BTreeSet, num::NonZeroU64};

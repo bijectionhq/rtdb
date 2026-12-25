@@ -15,7 +15,7 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{change, invalid_record, read_error, registers_unavailable};
+use super::{change, invalid_record, read_error, registers_unavailable, set_aside::{Place, disposable}};
 use crate::records::ControlFamily;
 
 const CENSUS: &str = "census";
@@ -62,6 +62,19 @@ pub enum MemberStanding {
     Unborn,
     /// A terminal head whose directory entries terminal disposal has not yet removed.
     Ended { pool: Pool },
+    /// A head whose parts contradict each other. The rebuild went on without it: it was not drained, and it is never disposed of.
+    /// `pool` is what the head says.
+    Damaged { pool: Pool },
+}
+
+impl MemberStanding {
+    fn place(&self) -> Place {
+        match self {
+            Self::Routed { .. } | Self::Unrouted { .. } | Self::Ended { .. } => Place::Home,
+            Self::Unborn => Place::Nothing,
+            Self::Damaged { .. } => Place::SetAside,
+        }
+    }
 }
 
 /// What one member's disposal did, recorded once and returned to every retry.
@@ -135,7 +148,7 @@ pub enum MemberDisposal {
 pub struct CensusMember {
     pub database: DatabaseId,
     pub standing: MemberStanding,
-    /// Every ledger of the lineage this member is enrolled under or inherited.
+    /// Every ledger of the lineage this member is enrolled under or inherited. None for a damaged head that no enrollment names.
     pub ledgers: BTreeSet<DatabaseId>,
     pub disposal: MemberDisposal,
 }
@@ -304,27 +317,28 @@ impl FenceCensus {
 
     /// Advances the disposal of a member by the rule of `step`, and answers the member as it stands then.
     async fn advance_disposal(
-        &self, rebuild: Uuid, database: DatabaseId, mut step: impl FnMut(&MemberDisposal) -> Ruling<MemberDisposal, Anomaly>,
+        &self, rebuild: Uuid, database: DatabaseId, mut step: impl FnMut(&MemberStanding, &MemberDisposal) -> Ruling<MemberDisposal, Anomaly>,
     ) -> Result<CensusMember> {
         let key = self.frozen_member(rebuild, database).await?;
         let member = change(&self.members, &key, Attempts::Unbounded, |held| match held {
             None => Ruling::Refuse(rebuild_unknown()),
-            Some(held) => step(&held.disposal).map(|disposal| CensusMember { disposal, ..held.clone() }),
+            Some(held) => step(&held.standing, &held.disposal).map(|disposal| CensusMember { disposal, ..held.clone() }),
         }).await?;
         Ok(member.ok_or_else(rebuild_unknown)?.value)
     }
 
     /// Binds a member's disposal to `caller_label` once, or returns the bound step for an identical retry.
-    /// A retry under another label is refused and changes nothing.
+    /// A retry under another label, and a member whose head is damaged, are refused and change nothing.
     pub async fn begin_disposal(
         &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8],
     ) -> Result<DisposalStep> {
-        let member = self.advance_disposal(rebuild, database, |disposal| match disposal {
+        let member = self.advance_disposal(rebuild, database, |standing, disposal| match disposal {
             MemberDisposal::Disposed(DisposalReceipt { caller_label: bound, .. })
             | MemberDisposal::Disposing { caller_label: bound }
             | MemberDisposal::Frozen(FrozenMember { caller_label: bound, .. }) => {
                 if bound == caller_label { Ruling::Keep } else { Ruling::Refuse(another_label()) }
             }
+            MemberDisposal::Pending if !disposable(standing.place()) => Ruling::Refuse(damaged_member(database)),
             MemberDisposal::Pending => Ruling::Write(MemberDisposal::Disposing { caller_label: caller_label.to_vec() }),
         }).await?;
         Ok(match member.disposal {
@@ -340,7 +354,7 @@ impl FenceCensus {
     pub async fn record_frozen(
         &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, fence_version: Version, now_millis: i64,
     ) -> Result<CensusMember> {
-        self.advance_disposal(rebuild, database, |disposal| match disposal {
+        self.advance_disposal(rebuild, database, |_, disposal| match disposal {
             MemberDisposal::Disposed(first) if first.caller_label == caller_label => Ruling::Keep,
             MemberDisposal::Frozen(frozen) if frozen.caller_label == caller_label && frozen.writer_epoch == writer_epoch => Ruling::Keep,
             MemberDisposal::Disposing { caller_label: bound } | MemberDisposal::Frozen(FrozenMember { caller_label: bound, .. })
@@ -361,7 +375,7 @@ impl FenceCensus {
     pub async fn order_drop(
         &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, now_millis: i64,
     ) -> Result<i64> {
-        let member = self.advance_disposal(rebuild, database, |disposal| {
+        let member = self.advance_disposal(rebuild, database, |_, disposal| {
             let frozen = match disposal {
                 MemberDisposal::Frozen(frozen) if frozen.caller_label == caller_label => frozen,
                 MemberDisposal::Pending | MemberDisposal::Disposing { .. } => {
@@ -386,7 +400,7 @@ impl FenceCensus {
 
     /// Records the first receipt of a bound disposal and returns the settled member.
     pub async fn settle_disposal(&self, rebuild: Uuid, database: DatabaseId, receipt: DisposalReceipt) -> Result<CensusMember> {
-        self.advance_disposal(rebuild, database, |disposal| match disposal {
+        self.advance_disposal(rebuild, database, |_, disposal| match disposal {
             MemberDisposal::Disposed(first) if first.caller_label == receipt.caller_label => Ruling::Keep,
             MemberDisposal::Disposing { caller_label } | MemberDisposal::Frozen(FrozenMember { caller_label, .. })
                 if *caller_label == receipt.caller_label => Ruling::Write(MemberDisposal::Disposed(receipt.clone())),
@@ -400,6 +414,11 @@ impl FenceCensus {
 fn another_lineage() -> Anomaly { rebuild_conflict("The rebuild identity names another fence lineage") }
 
 fn another_label() -> Anomaly { rebuild_conflict("The member's disposal is bound to another caller label") }
+
+fn damaged_member(database: DatabaseId) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::HEAD_DAMAGED, "The member's head contradicts itself, so nobody can read its legal holds. It is never dropped")
+        .with_context("database", database.hex().into())
+}
 
 pub fn rebuild_conflict(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_typed::errors::FENCE_REBUILD_CONFLICT, message)
@@ -455,6 +474,21 @@ mod tests {
 
         let unknown = census.page(Uuid::from_u128(9), None, 10).await.unwrap_err();
         assert_eq!(unknown.kind, Kind::NotFound(NotFoundKind::FenceRebuildUnknown));
+    }
+
+    #[tokio::test]
+    async fn a_member_with_a_damaged_head_is_listed_and_never_disposed_of() {
+        let census = FenceCensus::new(RegisterStore::in_memory(), Cell::new("cell"));
+        let id = identity(1, "installation-a");
+        census.bind(&id).await.unwrap();
+        let damaged = member(2, MemberStanding::Damaged { pool: Pool::new("blue") });
+        census.freeze(&id, vec![damaged.clone(), member(3, routed())], 1).await.unwrap();
+        for _ in 0..2 {
+            let refused = census.begin_disposal(id.rebuild, damaged.database, b"label").await.unwrap_err();
+            assert_eq!(refused.code, rtdb_log::errors::HEAD_DAMAGED);
+        }
+        assert_eq!(census.page(id.rebuild, None, 10).await.unwrap().members, vec![damaged, member(3, routed())], "the refusal binds nothing");
+        assert!(matches!(census.begin_disposal(id.rebuild, DatabaseId([3; 16]), b"label").await.unwrap(), DisposalStep::Run(_)));
     }
 
     #[tokio::test]
