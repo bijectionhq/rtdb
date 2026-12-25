@@ -9,7 +9,11 @@ pub mod operation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod places;
 pub mod prepared;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod reach;
 pub use places::Classification;
+pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};
+use reach::within_slack;
 pub use crate::topology::relation::Predicate as TopologyPredicate;
 
 /// Interior and boundary predicates share the exact arc relation owner.
@@ -44,8 +48,6 @@ pub const MIN_CURVATURE_RADIUS_METRES: f64 = crate::geodesy::SEMI_MINOR_AXIS_MET
 pub const MAX_CURVATURE_RADIUS_METRES: f64 = crate::geodesy::SEMI_MAJOR_AXIS_METRES
     * crate::geodesy::SEMI_MAJOR_AXIS_METRES
     / crate::geodesy::SEMI_MINOR_AXIS_METRES;
-/// The longest WGS84 geodesic: half a meridian, between antipodes.
-pub const MAX_POINT_DISTANCE_METRES: f64 = 20_003_931.458_625_447;
 
 /// A query region. Unlike a stored polygon it can span every longitude,
 /// cross the seam, or have zero area without inventing invalid GeoJSON.
@@ -295,84 +297,6 @@ pub fn point_distance(a: Pos, b: Pos) -> f64 {
     }
     crate::geodesy::inverse(a[1], a[0], b[1], b[0]).s12
 }
-/// PREMISE of every answer by a distance, stated here alone: a computed distance
-/// is off by no more than [`distance_slack`] of itself. It rests on libm and on
-/// the series of the geodesic, and is tested, not proved.
-const SLACK_METRES: f64 = 1e-3;
-const SLACK_RATIO: f64 = 1e-7;
-
-/// The profile's distance tolerance: one millimetre plus 1e-7 of distance.
-pub fn distance_slack(distance: f64) -> f64 {
-    SLACK_METRES + SLACK_RATIO * distance
-}
-
-/// Whether a computed boundary distance reaches `limit` metres under the
-/// profile's tolerance. [`distance_reach`] is its inverse.
-fn within_slack(distance: f64, limit: f64) -> bool {
-    places::reaches(distance, distance_slack(distance), limit)
-}
-
-/// A distance that no boundary has which [`within_slack`] accepts for `limit`:
-/// `d - (a + r * d) <= limit` exactly when `d <= (limit + a) / (1 - r)`, and
-/// that is rounded, so it gets a millimetre more and is put to the test itself.
-pub fn distance_reach(limit: f64) -> f64 {
-    let guess = (limit + SLACK_METRES) / (1.0 - SLACK_RATIO) + SLACK_METRES;
-    places::sought_to(guess, distance_slack(guess), limit, MAX_POINT_DISTANCE_METRES)
-}
-
-/// An indexable predicate as a candidate cover sees it. A cover keeps every
-/// row the predicate can accept; refinement still evaluates the predicate.
-#[derive(Clone, Copy, Debug)]
-pub enum CoverPredicate {
-    /// `intersects`, `covered_by` or `covers` against the region.
-    Touches,
-    /// `classify(position, region)` is "inside" or "uncertain", for a geometry
-    /// or box region.
-    Classify,
-    /// A confidently inside position must have its reported centre inside.
-    ClassifyInside,
-    ClassifyInsideCircle {
-        radius_m: f64,
-    },
-    /// `classify_circle(position, ..)` is "inside" or "uncertain".
-    ClassifyCircle {
-        radius_m: f64,
-    },
-    /// `distance(row, region)` is at most `distance_m`.
-    Within {
-        distance_m: f64,
-    },
-}
-
-impl CoverPredicate {
-    /// Metres beyond the region's bounds that hold every row this predicate
-    /// accepts when the row's accuracy is at most `accuracy_m` (zero for a
-    /// shape). Non-decreasing in `accuracy_m`. The rounding of a direction to
-    /// its cell is held by the padding of each cell, not by these metres.
-    pub fn reach(self, accuracy_m: f64) -> f64 {
-        match self {
-            // Membership and touching are decided exactly on the directions.
-            Self::Touches => 0.0,
-            // `classify` and `classify_box` report "uncertain" through
-            // `within_slack(boundary, accuracy)`, and a position outside the
-            // region is no farther from its bounds than from its boundary.
-            Self::Classify => distance_reach(accuracy_m),
-            Self::ClassifyInside => 0.0,
-            Self::ClassifyInsideCircle { radius_m } => radius_m,
-            // `classify_circle` is "outside" once the centre distance exceeds
-            // radius plus accuracy. The sum is rounded, so it gets the slack
-            // and is put to the test itself.
-            Self::ClassifyCircle { radius_m } => {
-                let sum = radius_m + accuracy_m;
-                places::sought_to(sum + distance_slack(sum), accuracy_m, radius_m, MAX_POINT_DISTANCE_METRES)
-            },
-            // `distance` is attained by points of both operands, so it never
-            // reports under their separation; the slack absorbs rounding.
-            Self::Within { distance_m } => distance_m + distance_slack(distance_m),
-        }
-    }
-}
-
 pub(crate) mod segment_distance;
 use segment_distance::segment_distance;
 

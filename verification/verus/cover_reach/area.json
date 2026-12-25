@@ -1,0 +1,132 @@
+{
+  "summary": "The cover of a query reaches every row that its test by distance accepts. A position that is told as near a boundary at its accuracy lies within the reach of its class, whose bound is at least that accuracy, and a row within a distance lies within the reach of that distance. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), a greater distance less its slack is no smaller, and the slack of a distance is a margin. That a computed distance is off by no more than its slack is not proved.",
+  "caller_sources": [
+    "rust/crates/geometry/src/encounters.rs",
+    "rust/crates/geometry/src/predicates.rs",
+    "rust/crates/geometry/src/predicates/collection.rs",
+    "rust/crates/geometry/src/spatial_index.rs",
+    "rust/crates/geometry/src/spatial_read.rs",
+    "rust/crates/geometry/src/trajectory/simplify.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::reach::distance_slack": "rust/crates/geometry/src/predicates/reach.rs",
+    "proof::reach::within_slack": "rust/crates/geometry/src/predicates/reach.rs",
+    "proof::reach::distance_reach": "rust/crates/geometry/src/predicates/reach.rs",
+    "proof::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
+    "proof::laws::what_is_taken_is_not_past": "verification/verus/cover_reach/laws.rs",
+    "proof::laws::a_greater_limit_takes_more": "verification/verus/cover_reach/laws.rs",
+    "proof::laws::an_uncertain_position_is_in_reach": "verification/verus/cover_reach/laws.rs",
+    "proof::laws::a_row_within_a_distance_is_in_reach": "verification/verus/cover_reach/laws.rs"
+  },
+  "controls": {
+    "the_slack_is_a_part_of_the_distance_alone": {
+      "defect": "The slack has no millimetre of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "{ raised(SLACK_METRES, times(SLACK_RATIO, distance)) }",
+          "replace": "{ times(SLACK_RATIO, distance) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "distance_slack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_is_near_without_its_slack": {
+      "defect": "A boundary is compared without its slack.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "    let out = places::reaches(distance, slack, limit);",
+          "replace": "    let out = places::reaches(distance, distance, limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "within_slack",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_guess_is_not_tested": {
+      "defect": "The guess is the reach, though the test accepts that distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "    let out = places::sought_to(guess, slack, limit, MAX_POINT_DISTANCE_METRES);",
+          "replace": "    let out = guess;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "distance_reach",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_distance_is_sought_without_its_slack": {
+      "defect": "A cover ends at the distance itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "=> raised(distance_m, distance_slack(distance_m)),",
+          "replace": "=> distance_m,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_class_is_sought_by_the_exact_reach": {
+      "defect": "A position is sought as if it were exact.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "find": "let reach = CoverPredicate::Classify.reach(bound);",
+          "replace": "let reach = CoverPredicate::Classify.reach(0.0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "function": "an_uncertain_position_is_in_reach",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_is_sought_where_it_touches": {
+      "defect": "Rows within a distance are sought only where they touch the region.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "find": "let reach = CoverPredicate::Within { distance_m }.reach(0.0);",
+          "replace": "let reach = CoverPredicate::Touches.reach(0.0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "function": "a_row_within_a_distance_is_in_reach",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

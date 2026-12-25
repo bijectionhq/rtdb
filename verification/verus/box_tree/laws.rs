@@ -288,34 +288,6 @@ fn an_accepted_boundary_is_sought(guess: f64, guess_slack: f64, distance: f64, s
     assert(near ==> distance.ieee_le(reach));
 }
 
-/// A position that isn't told as outside a circle lies as far as its cover is sought.
-fn a_position_in_reach_of_a_circle_is_sought(guess: f64, distance: f64, accuracy: f64, radius: f64, whole: f64)
-    requires ieee(), rounds_in_order(), margin(accuracy), number(guess), number(distance), distance.ieee_le(whole),
-{
-    let reach = sought_to(guess, accuracy, radius, whole);
-    let told = in_circle(distance, accuracy, radius);
-    proof {
-        if reach != whole {
-            one_is_at_most(guess, distance);
-            if guess.ieee_le(distance) {
-                assert(order_kept(guess, distance, accuracy));
-                let p = choose|o: f64| #[trigger] less(guess, accuracy, o) && !o.ieee_le(radius);
-                assert forall|o: f64| #[trigger] less(distance, accuracy, o) implies !o.ieee_le(radius) by {
-                    if o.ieee_le(radius) { in_order(p, o, radius); }
-                }
-                assert forall|o: f64| #[trigger] crate::float::more(distance, accuracy, o) implies !o.ieee_le(radius) by {
-                    if o.ieee_le(radius) {
-                        in_order(distance, o, radius);
-                        in_order(guess, distance, radius);
-                        in_order(p, guess, radius);
-                    }
-                }
-            }
-        }
-    }
-    assert(told is Outside || distance.ieee_le(reach));
-}
-
 /// The order in which the parts of a union are asked changes nothing.
 fn parts_have_no_order(a: Classification, b: Classification, c: Classification)
 {

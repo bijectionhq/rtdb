@@ -9669,3 +9669,7 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   Read, not proved: `feed_iid_bounds` asks each step what it needs, `split_key` and `place_key_range` give the keys of one place, and `RowIids` puts a row at the id of its key.
 - **Which open erases a replacement answers for (erase-ledger, 2026-12-25, by reading).** New Verus area `image_answer` over `carried/answer.rs`.
   Owes the proof and its 6 controls, the shell `lost-regions` with its planted errors, and the build and tests of `rtdb-erase-ledger`.
+- **A cover reaches every row that a test by distance accepts (geometry, 2026-12-25, by reading).** `predicates/reach.rs` has the slack of a computed distance, the test with it and how far each predicate is sought. The area `cover_reach` proves that a position told as near a boundary lies within the reach of its accuracy class, and a row within a distance in the reach of that distance.
+  Premises: `ieee`; a greater distance less its slack is no smaller, from a millimetre on (a test tries neighbours at every scale); the slack of a distance is neither negative nor infinite. That a computed distance is off by no more than its slack stays a premise of every answer by a distance.
+  `CoverPredicate` lost its two circle variants, which nothing built, and `box_tree` the law about them. Which predicates have no cover is asked of the proved `Predicate::apart`.
+  Owes the area `cover_reach` with its 6 controls, the area `box_tree`, and the build and tests of `rtdb-geometry`, `rtdb-index` and `rtdb-typed`.

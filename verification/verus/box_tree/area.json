@@ -31,6 +31,8 @@
     "proof::float::greatest": "rust/crates/geometry/src/float.rs",
     "proof::float::lowered": "rust/crates/geometry/src/float.rs",
     "proof::float::raised": "rust/crates/geometry/src/float.rs",
+    "proof::float::times": "rust/crates/geometry/src/float.rs",
+    "proof::float::over": "rust/crates/geometry/src/float.rs",
     "proof::boxes::the_outer_box_meets": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::around_through": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::turns": "rust/crates/geometry/src/boxes.rs",
@@ -111,7 +113,6 @@
     "proof::laws::nearer_is_inside_too": "verification/verus/box_tree/laws.rs",
     "proof::laws::an_edge_in_a_cell_is_among_those_looked_at": "verification/verus/box_tree/laws.rs",
     "proof::laws::an_accepted_boundary_is_sought": "verification/verus/box_tree/laws.rs",
-    "proof::laws::a_position_in_reach_of_a_circle_is_sought": "verification/verus/box_tree/laws.rs",
     "proof::laws::parts_have_no_order": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_common_point_is_in_boxes_that_meet": "verification/verus/box_tree/laws.rs",
     "proof::laws::meeting_is_symmetric": "verification/verus/box_tree/laws.rs",
@@ -479,6 +480,40 @@
         {
           "file": "rust/crates/geometry/src/float.rs",
           "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_product_is_a_quotient": {
+      "defect": "Two numbers are divided where they are to be multiplied.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "{ x * y }",
+          "replace": "{ x / y }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quotient_is_a_product": {
+      "defect": "Two numbers are multiplied where they are to be divided.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "{ x / y }",
+          "replace": "{ x * y }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "over",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1125,23 +1160,6 @@
         {
           "file": "verification/verus/box_tree/laws.rs",
           "function": "an_accepted_boundary_is_sought",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_circle_is_sought_to_its_radius": {
-      "defect": "A cover ends at the radius, whatever the accuracy.",
-      "mutate": [
-        {
-          "file": "verification/verus/box_tree/laws.rs",
-          "find": "let reach = sought_to(guess, accuracy, radius, whole);",
-          "replace": "let reach = radius;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/box_tree/laws.rs",
-          "function": "a_position_in_reach_of_a_circle_is_sought",
           "category": "assertion failed"
         }
       ]

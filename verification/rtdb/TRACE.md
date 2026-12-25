@@ -885,6 +885,7 @@ The table says what is registered. A run record says what passed.
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`box_tree`](../verus/box_tree/area.json) | 103 | 70 | `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs`, `rust/crates/geometry/src/spatial_tree/tiles.rs`, `rust/crates/geometry/src/spatial_tree/walks.rs` |
 | [`branch_pieces`](../verus/branch_pieces/area.json) | 1 | 3 | `rust/crates/eval/src/pieces.rs` |
+| [`box_tree`](../verus/box_tree/area.json) | 104 | 71 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs`, `rust/crates/geometry/src/spatial_tree/tiles.rs`, `rust/crates/geometry/src/spatial_tree/walks.rs` |
 | [`bucket_run`](../verus/bucket_run/area.json) | 6 | 5 | `rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs` |
 | [`budget_level`](../verus/budget_level/area.json) | 16 | 21 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/levels.rs` |
 | [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 5 | `rust/crates/format/src/ipc/buffer_layout.rs` |
@@ -955,6 +956,7 @@ The table says what is registered. A run record says what passed.
 | [`counted_erase`](../verus/counted_erase/area.json) | 3 | 6 | `rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs` |
 | [`counted_row`](../verus/counted_row/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/counted_row.rs` |
 | [`counter`](../verus/counter/area.json) | 6 | 6 | `rust/crates/value/src/counter.rs` |
+| [`cover_reach`](../verus/cover_reach/area.json) | 8 | 6 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/predicates/reach.rs` |
 | [`covered_drop`](../verus/covered_drop/area.json) | 3 | 4 | `rust/crates/log/src/segment_log/drop_step.rs` |
 | [`covered_drops`](../verus/covered_drops/area.json) | 3 | 4 | `rust/crates/erasure/src/passes/erasure/drops.rs` |
 | [`cow_range`](../verus/cow_range/area.json) | 7 | 7 | `rust/crates/format/src/cow_page/page_range.rs` |

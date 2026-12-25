@@ -116,9 +116,10 @@ impl Predicate {
     pub fn cover_predicate(self) -> Option<CoverPredicate> {
         Some(match self {
             Self::All
-            | Self::Topology(TopologyPredicate::Disjoint)
             | Self::Classification(Classification::Outside | Classification::Unknown)
             | Self::Nearest { radius_m: None, .. } => return None,
+            // Shapes without a common point satisfy it, so no cover holds them all.
+            Self::Topology(operation) if operation.apart(false, false) => return None,
             Self::Topology(_) => CoverPredicate::Touches,
             Self::WithinDistance(distance_m)
             | Self::Nearest {

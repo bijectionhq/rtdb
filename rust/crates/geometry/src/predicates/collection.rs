@@ -2,8 +2,8 @@
 use super::{
     places::{in_either, settled},
     point_relation,
+    reach::within_slack,
     space_segment_distance,
-    within_slack,
     Classification,
 };
 use crate::{

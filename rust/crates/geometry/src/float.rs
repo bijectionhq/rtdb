@@ -9,7 +9,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use vstd::std_specs::{cmp::le_ensures, ops::{AddSpec, SubSpec, add_ensures, sub_ensures}};
+use vstd::std_specs::{cmp::le_ensures, ops::{AddSpec, DivSpec, MulSpec, SubSpec, add_ensures, div_ensures, mul_ensures, sub_ensures}};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -20,13 +20,15 @@ pub open spec fn number(x: f64) -> bool { x.ieee_le(x) }
 /// What a margin can be: neither negative, nor infinite, nor NaN.
 pub open spec fn margin(x: f64) -> bool { 0.0f64.ieee_le(x) && x.ieee_le(1e308f64) }
 
-/// PREMISE, neither proved nor trusted here: the machine compares two `f64` as IEEE 754 says, and `+` and `-` of them never
-/// trap and round a margin to its side. A number less a margin is no more than the number, and with the margin added no less.
+/// PREMISE, neither proved nor trusted here: the machine compares two `f64` as IEEE 754 says, no operation on them traps, and
+/// `+` and `-` round a margin to its side. A number less a margin is no more than the number, and with the margin added no less.
 /// Neither Verus nor vstd says so. Every contract that rests on it requires it.
 pub open spec fn ieee() -> bool {
     &&& forall|x: f64, y: f64, o: bool| #[trigger] le_ensures::<f64>(x, y, o) ==> o == x.ieee_le(y)
     &&& forall|x: f64, y: f64| #[trigger] x.sub_req(y)
     &&& forall|x: f64, y: f64| #[trigger] x.add_req(y)
+    &&& forall|x: f64, y: f64| #[trigger] x.mul_req(y)
+    &&& forall|x: f64, y: f64| #[trigger] x.div_req(y)
     &&& forall|x: f64, m: f64, o: f64| #[trigger] sub_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> o.ieee_le(x)
     &&& forall|x: f64, m: f64, o: f64| #[trigger] add_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> x.ieee_le(o)
 }
@@ -48,6 +50,12 @@ pub open spec fn less(x: f64, y: f64, out: f64) -> bool { sub_ensures::<f64>(x, 
 
 /// `out` is what `x + y` gives.
 pub open spec fn more(x: f64, y: f64, out: f64) -> bool { add_ensures::<f64>(x, y, out) }
+
+/// `out` is what `x * y` gives.
+pub open spec fn product(x: f64, y: f64, out: f64) -> bool { mul_ensures::<f64>(x, y, out) }
+
+/// `out` is what `x / y` gives.
+pub open spec fn quotient(x: f64, y: f64, out: f64) -> bool { div_ensures::<f64>(x, y, out) }
 
 /// Only numbers are in order.
 pub proof fn ordered_are_numbers(x: f64, y: f64)
@@ -136,6 +144,12 @@ pub(crate) fn lowered(x: f64, by: f64) -> f64 {
 pub(crate) fn raised(x: f64, by: f64) -> f64 {
     x + by
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures product(x, y, out)))]
+pub(crate) fn times(x: f64, y: f64) -> f64 { x * y }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures quotient(x, y, out)))]
+pub(crate) fn over(x: f64, y: f64) -> f64 { x / y }
 
 #[cfg(test)]
 mod tests {

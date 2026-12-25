@@ -6511,7 +6511,9 @@
         "rtdb_geometry::float::may_be_nearer": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::ordered_are_numbers": "rust/crates/geometry/src/float.rs",
+        "rtdb_geometry::float::over": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::raised": "rust/crates/geometry/src/float.rs",
+        "rtdb_geometry::float::times": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::predicates::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::in_either": "rust/crates/geometry/src/predicates/places.rs",
@@ -6520,6 +6522,10 @@
         "rtdb_geometry::predicates::places::sought_to": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::spanned": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
+        "rtdb_geometry::predicates::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
+        "rtdb_geometry::predicates::reach::distance_reach": "rust/crates/geometry/src/predicates/reach.rs",
+        "rtdb_geometry::predicates::reach::distance_slack": "rust/crates/geometry/src/predicates/reach.rs",
+        "rtdb_geometry::predicates::reach::within_slack": "rust/crates/geometry/src/predicates/reach.rs",
         "rtdb_geometry::spatial_index::sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -6611,6 +6617,7 @@
         "rtdb_geometry::topology::regions::RingInfo::region": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::defect": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::inside_other": "rust/crates/geometry/src/topology/regions.rs",
+        "rtdb_geometry::topology::regions::lying": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::merged": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::polygon_relation": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::region_relation": "rust/crates/geometry/src/topology/regions.rs",
@@ -6667,6 +6674,12 @@
           "file": "rust/crates/geometry/src/topology/regions.rs",
           "find": "{ self.region_left != self.hole }",
           "replace": "{ self.region_left }"
+        },
+        "a_distance_is_sought_without_its_slack": {
+          "function": "rtdb_geometry::predicates::reach::CoverPredicate::reach",
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "=> raised(distance_m, distance_slack(distance_m)),",
+          "replace": "=> distance_m,"
         }
       }
     },
