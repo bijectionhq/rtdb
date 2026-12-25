@@ -1,18 +1,24 @@
 //! Boxes of coordinates, `[west, south, east, north]`, with their edges included.
 //!
 //! A box around others meets everything that one of them meets, so whoever passes over it misses nothing. A box with NaN
-//! for a side meets nothing. `verification/verus/box_tree` mounts this file.
+//! for a side meets nothing. Where longitudes go round the earth, one place has two of them, a turn apart, and [`turns`] says
+//! at which boxes a search tries a box so that it misses neither. `verification/verus/box_tree` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
 use crate::{TOLERANCE, float::{at_most, greatest, least, lowered, raised}};
 
 #[cfg(verus_keep_ghost)]
-use crate::float::{in_order, margin, number, ordered_are_numbers};
+use crate::float::{a_margin_keeps_the_order, in_order, less, margin, more, number, ordered_are_numbers};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 pub(crate) type Bounds = [f64; 4];
+
+/// The degrees of a whole turn.
+pub(crate) const TURN: f64 = 360.0;
+/// The eastern end of the turn in which longitudes are written. The western end is a turn less.
+pub(crate) const HALF_TURN: f64 = 180.0;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -33,6 +39,46 @@ pub open spec fn around(outer: Bounds, inner: Bounds) -> bool {
 
 pub open spec fn within(bounds: Bounds, x: f64, y: f64) -> bool {
     bounds@[0].ieee_le(x) && x.ieee_le(bounds@[2]) && bounds@[1].ieee_le(y) && y.ieee_le(bounds@[3])
+}
+
+/// `far` is the longitude `x` written one turn on. Both ways are exact, as they are for every longitude with a margin.
+pub open spec fn a_turn_on(x: f64, far: f64) -> bool { more(x, TURN, far) && less(far, TURN, x) }
+
+pub open spec fn western_end(o: f64) -> bool { less(0.0f64, HALF_TURN, o) }
+
+/// The box has some longitude of the turn from -180 to 180, or lies around it.
+pub open spec fn placed(b: Bounds) -> bool {
+    b@[0].ieee_le(HALF_TURN) && forall|o: f64| #[trigger] western_end(o) ==> o.ieee_le(b@[2])
+}
+
+/// The latitudes of `b` at every longitude.
+pub open spec fn all_round(out: Bounds, b: Bounds) -> bool {
+    &&& out@[1] == b@[1] && out@[3] == b@[3]
+    &&& HALF_TURN.ieee_le(out@[2])
+    &&& exists|o: f64| #[trigger] western_end(o) && out@[0].ieee_le(o)
+}
+
+pub open spec fn one_holds(boxes: Seq<Bounds>, x: f64, y: f64) -> bool {
+    exists|i: int| 0 <= i < boxes.len() && within(#[trigger] boxes[i], x, y)
+}
+
+/// The box itself is tried. A place in it that lies up to 180 when written a turn on is in a box that is tried, written so.
+/// One that lies from 180 on is in such a box when written a turn back.
+pub open spec fn both_ways(b: Bounds, boxes: Seq<Bounds>) -> bool {
+    &&& boxes.len() > 0 && boxes[0] == b
+    &&& forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(b, x, y) && far.ieee_le(HALF_TURN)
+        ==> one_holds(boxes, far, y)
+    &&& forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(b, far, y) && HALF_TURN.ieee_le(far)
+        ==> one_holds(boxes, x, y)
+}
+
+/// What a search round the earth tries for a box: every longitude, or the box in both turns.
+pub open spec fn tried(b: Bounds, boxes: Seq<Bounds>) -> bool {
+    boxes.len() > 0 && all_round(boxes[0], b) || both_ways(b, boxes)
+}
+
+pub open spec fn some_meet(a: Seq<Bounds>, b: Seq<Bounds>) -> bool {
+    exists|i: int, k: int| 0 <= i < a.len() && 0 <= k < b.len() && meet(#[trigger] a[i], #[trigger] b[k])
 }
 
 /// What meets a box meets every box around it.
@@ -78,6 +124,106 @@ pub proof fn around_through(outer: Bounds, middle: Bounds, inner: Bounds)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == meet(*x, *y)))]
 pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {
     at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])
+}
+
+/// A box and, round the earth, its images one turn away where it passes 180 or -180: every box that a search must try. Two
+/// boxes that hold one place meet at one of them, whichever turn each is written in. A box of a whole turn has every
+/// longitude, wherever it starts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !geographic ==> out@ == seq![bounds], geographic ==> tried(bounds, out@)))]
+pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
+    let mut boxes = Vec::new();
+    if !geographic {
+        boxes.push(bounds);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(boxes@ =~= seq![bounds]); }
+        return boxes;
+    }
+    let (west, east) = (bounds[0], bounds[2]);
+    let first = lowered(0.0, HALF_TURN);
+    let past_west = lowered(first, TOLERANCE);
+    let past_east = raised(HALF_TURN, TOLERANCE);
+    let near_east = lowered(HALF_TURN, TOLERANCE);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0.0f64.ieee_le(1e-10f64) && 1e-10f64.ieee_le(1e308f64)) by (bit_vector);
+        assert(0.0f64.ieee_le(180.0f64) && 180.0f64.ieee_le(1e308f64) && 180.0f64.ieee_le(180.0f64)) by (bit_vector);
+        assert(0.0f64.ieee_le(360.0f64) && 360.0f64.ieee_le(1e308f64) && 0.0f64.ieee_le(0.0f64)) by (bit_vector);
+        assert(margin(TOLERANCE) && margin(HALF_TURN) && margin(TURN));
+        assert(HALF_TURN.ieee_le(past_east) && near_east.ieee_le(HALF_TURN));
+    }
+    if at_most(TURN, lowered(east, west)) {
+        let round = [past_west, bounds[1], past_east, bounds[3]];
+        boxes.push(round);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            a_margin_keeps_the_order(0.0f64, 0.0f64, HALF_TURN);
+            assert(less(0.0f64, HALF_TURN, first) && first.ieee_le(first));
+            assert(western_end(first) && round@[0].ieee_le(first));
+            assert(boxes@[0] == round);
+        }
+        return boxes;
+    }
+    let onward = [raised(west, TURN), bounds[1], raised(east, TURN), bounds[3]];
+    let back = [lowered(west, TURN), bounds[1], lowered(east, TURN), bounds[3]];
+    boxes.push(bounds);
+    if at_most(onward[0], past_east) {
+        boxes.push(onward);
+    }
+    if at_most(near_east, east) {
+        boxes.push(back);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(boxes@[0] == bounds);
+        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, x, y) && far.ieee_le(HALF_TURN)
+            implies one_holds(boxes@, far, y) by {
+            a_margin_keeps_the_order(west, x, TURN);
+            a_margin_keeps_the_order(x, east, TURN);
+            assert(more(west, TURN, onward@[0]) && more(x, TURN, far) && more(east, TURN, onward@[2]));
+            in_order(onward@[0], far, HALF_TURN);
+            in_order(onward@[0], HALF_TURN, past_east);
+            assert(boxes@[1] == onward && within(boxes@[1], far, y));
+        }
+        assert forall|x: f64, far: f64, y: f64| #[trigger] a_turn_on(x, far) && #[trigger] within(bounds, far, y) && HALF_TURN.ieee_le(far)
+            implies one_holds(boxes@, x, y) by {
+            a_margin_keeps_the_order(west, far, TURN);
+            a_margin_keeps_the_order(far, east, TURN);
+            assert(less(west, TURN, back@[0]) && less(far, TURN, x) && less(east, TURN, back@[2]));
+            in_order(near_east, HALF_TURN, far);
+            in_order(near_east, far, east);
+            assert(boxes@[boxes@.len() - 1] == back && within(boxes@[boxes@.len() - 1], x, y));
+        }
+    }
+    boxes
+}
+
+/// Whether a box of one list meets a box of the other. Of two boxes that go round the earth, give what [`turns`] gives.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == some_meet(a@, b@)))]
+pub(crate) fn some_boxes_meet(a: &[Bounds], b: &[Bounds]) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= a.len(),
+            forall|p: int, q: int| 0 <= p < i && 0 <= q < b@.len() ==> !meet(#[trigger] a@[p], #[trigger] b@[q]),
+        decreases a.len() - i,
+    ))]
+    while i < a.len() {
+        let mut k = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i < a.len(), k <= b.len(),
+                forall|q: int| 0 <= q < k ==> !meet(a@[i as int], #[trigger] b@[q]),
+            decreases b.len() - k,
+        ))]
+        while k < b.len() {
+            if boxes_meet(&a[i], &b[k]) {
+                return true;
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// The box around two others. A side that is NaN in one of them is that of the other.

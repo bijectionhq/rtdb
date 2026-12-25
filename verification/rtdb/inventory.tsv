@@ -11376,20 +11376,6 @@ verification/verus/arc_signs/laws.rs	-	verus	keep	r-w4-query	Two arcs cross only
 verification/verus/arc_signs/laws.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
 verification/verus/arc_signs/proof.rs	-	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
 verification/verus/arc_signs/proof.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	design	active
-rust/crates/geometry/src/float.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-rust/crates/geometry/src/boxes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-rust/crates/geometry/src/spatial_tree/nodes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-rust/crates/geometry/src/bounds_generated.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-rust/crates/geometry/src/arcs.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
-rust/crates/geometry/src/encounters.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
-rust/crates/geometry/src/lib.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
-rust/crates/geometry/src/spatial_tree.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
-verification/verus/box_tree/area.json	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-verification/verus/box_tree/area.json	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
-verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/log/src/node_heads/reach.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
 rust/crates/log/src/node_heads.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
 verification/verus/node_reach/area.json	-	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
@@ -11632,3 +11618,19 @@ verification/verus/held_copies_order/proof.rs	-	verus	keep	r-w1-core	The writer 
 verification/verus/held_copies_order/proof.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
 rust/crates/fold-persisted/src/history/held_copies_step.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
 rust/crates/tx/src/transact/decide/held_copies.rs	held_copies_order	verus	keep	r-w1-core	The writer appends only the record of held copies that every follower folds (held_copies_order)	design	active
+rust/crates/geometry/src/float.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/geometry/src/boxes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/geometry/src/spatial_tree/nodes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/geometry/src/bounds_generated.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+rust/crates/geometry/src/arcs.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
+rust/crates/geometry/src/encounters.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
+rust/crates/geometry/src/lib.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
+rust/crates/geometry/src/planar.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
+rust/crates/geometry/src/spatial_tree.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
+rust/crates/geometry/src/topology.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
+verification/verus/box_tree/area.json	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/box_tree/area.json	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active

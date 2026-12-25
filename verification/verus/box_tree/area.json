@@ -1,10 +1,12 @@
 {
-  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/lib.rs",
-    "rust/crates/geometry/src/spatial_tree.rs"
+    "rust/crates/geometry/src/planar.rs",
+    "rust/crates/geometry/src/spatial_tree.rs",
+    "rust/crates/geometry/src/topology.rs"
   ],
   "flags": [
     "--edition",
@@ -25,6 +27,8 @@
     "proof::float::raised": "rust/crates/geometry/src/float.rs",
     "proof::boxes::the_outer_box_meets": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::around_through": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::turns": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::some_boxes_meet": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::boxes_meet": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::joined": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::edge_box": "rust/crates/geometry/src/boxes.rs",
@@ -61,6 +65,11 @@
     "proof::laws::meeting_is_symmetric": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_box_without_a_number_meets_nothing": "verification/verus/box_tree/laws.rs",
     "proof::laws::joined_edges_have_boxes_that_meet": "verification/verus/box_tree/laws.rs",
+    "proof::laws::the_turn_starts_in_the_west": "verification/verus/box_tree/laws.rs",
+    "proof::laws::all_round_meets": "verification/verus/box_tree/laws.rs",
+    "proof::laws::one_that_holds_it_meets": "verification/verus/box_tree/laws.rs",
+    "proof::laws::a_whole_turn_hides_no_box": "verification/verus/box_tree/laws.rs",
+    "proof::laws::in_one_turn_nothing_is_lost": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_search_misses_no_box": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
   },
@@ -521,6 +530,108 @@
           "file": "verification/verus/box_tree/laws.rs",
           "function": "a_join_misses_no_pair",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_east_of_the_seam_is_missed": {
+      "defect": "The box is not tried a turn on where it passes -180.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "if at_most(onward[0], past_east) {",
+          "replace": "if at_most(past_east, onward[0]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "turns",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_place_west_of_the_seam_is_missed": {
+      "defect": "The box is not tried a turn back where it passes 180.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "if at_most(near_east, east) {",
+          "replace": "if at_most(east, near_east) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "turns",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_whole_turn_keeps_its_start": {
+      "defect": "A box of a whole turn has no longitudes west of the one where it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "let round = [past_west, ",
+          "replace": "let round = [west, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "turns",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "boxes_that_meet_are_passed_over": {
+      "defect": "Boxes of two lists that meet are told as apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "                return true;",
+          "replace": "                return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "some_boxes_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_boxes_are_compared_as_they_are_written": {
+      "defect": "Two boxes are compared without a turn.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let one = some_boxes_meet(p.as_slice(), q.as_slice());",
+          "replace": "let one = boxes_meet(&a, &b);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "a_whole_turn_hides_no_box",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "boxes_in_one_turn_are_told_as_apart": {
+      "defect": "Boxes that hold one place in one turn are told as apart.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let met = some_boxes_meet(p.as_slice(), q.as_slice());",
+          "replace": "let met = !some_boxes_meet(p.as_slice(), q.as_slice());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "in_one_turn_nothing_is_lost",
+          "category": "assertion failed"
         }
       ]
     }

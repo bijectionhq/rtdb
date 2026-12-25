@@ -1,8 +1,8 @@
 //! The operations on binary64 that decisions rest on. Each has one promise, and everything above is proved from these.
 //!
-//! What is TRUSTED stands in the two axioms: the machine compares as IEEE 754 says, and a sum or difference is rounded to
-//! the side on which it lies. `verification/rtdb/TRACE.md` lists both, and the tests below try them. That comparisons
-//! compose is computed from the bits.
+//! What is TRUSTED stands in the three axioms: the machine compares as IEEE 754 says, a sum or difference is rounded to the
+//! side on which it lies, and a margin keeps two numbers in order. `verification/rtdb/TRACE.md` lists them, and the tests
+//! below try them. That comparisons compose is computed from the bits.
 
 #![allow(unexpected_cfgs)]
 
@@ -37,6 +37,21 @@ pub axiom fn margins_round_to_their_side()
         forall|x: f64, m: f64, o: f64| #[trigger] sub_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> o.ieee_le(x),
         forall|x: f64, m: f64, o: f64| #[trigger] add_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> x.ieee_le(o),
 ;
+
+/// TRUSTED: two numbers from which one margin is taken stay in order, and so do two to which one margin is added. IEEE 754
+/// rounds in order, so equal numbers have equal results.
+pub axiom fn a_margin_keeps_the_order(x: f64, y: f64, m: f64)
+    requires x.ieee_le(y), margin(m),
+    ensures
+        forall|p: f64, q: f64| #[trigger] sub_ensures::<f64>(x, m, p) && #[trigger] sub_ensures::<f64>(y, m, q) ==> p.ieee_le(q),
+        forall|p: f64, q: f64| #[trigger] add_ensures::<f64>(x, m, p) && #[trigger] add_ensures::<f64>(y, m, q) ==> p.ieee_le(q),
+;
+
+/// `out` is what `x - y` gives.
+pub open spec fn less(x: f64, y: f64, out: f64) -> bool { sub_ensures::<f64>(x, y, out) }
+
+/// `out` is what `x + y` gives.
+pub open spec fn more(x: f64, y: f64, out: f64) -> bool { add_ensures::<f64>(x, y, out) }
 
 /// Only numbers are in order.
 pub proof fn ordered_are_numbers(x: f64, y: f64)
@@ -94,7 +109,7 @@ pub(crate) fn greatest(x: f64, y: f64) -> f64 {
 }
 
 /// `x` less a margin, never above `x`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures number(x) && margin(by) ==> out.ieee_le(x)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures less(x, by, out), number(x) && margin(by) ==> out.ieee_le(x)))]
 pub(crate) fn lowered(x: f64, by: f64) -> f64 {
     #[cfg(verus_keep_ghost)]
     proof! { margins_round_to_their_side(); }
@@ -102,7 +117,7 @@ pub(crate) fn lowered(x: f64, by: f64) -> f64 {
 }
 
 /// `x` with a margin added, never below `x`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures number(x) && margin(by) ==> x.ieee_le(out)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures more(x, by, out), number(x) && margin(by) ==> x.ieee_le(out)))]
 pub(crate) fn raised(x: f64, by: f64) -> f64 {
     #[cfg(verus_keep_ghost)]
     proof! { margins_round_to_their_side(); }
@@ -138,6 +153,9 @@ mod tests {
         for x in VALUES {
             for by in [0.0, 5e-324, 1e-10, 1.0, 180.0, 1e308] {
                 assert!(lowered(x, by) <= x && x <= raised(x, by), "{x} {by}");
+                for y in VALUES.into_iter().filter(|y| x <= *y) {
+                    assert!(lowered(x, by) <= lowered(y, by) && raised(x, by) <= raised(y, by), "{x} {y} {by}");
+                }
             }
         }
     }

@@ -1,5 +1,5 @@
-use crate::boxes::{Bounds, boxes_meet, edge_box, meet, within};
-use crate::float::{in_order, number, ordered_are_numbers};
+use crate::boxes::{Bounds, HALF_TURN, a_turn_on, all_round, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
+use crate::float::{in_order, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers};
 use crate::nodes::{Arranges, Visits, VisitsPairs, leads, pair_passed_over, pair_seen, packed, passed_over};
 use vstd::prelude::*;
 
@@ -44,6 +44,102 @@ fn joined_edges_have_boxes_that_meet(a: [f64; 2], b: [f64; 2], c: [f64; 2])
     let second = edge_box(&(b, c));
     proof { a_common_point_is_in_boxes_that_meet(first, second, b@[0], b@[1]); }
     let met = boxes_meet(&first, &second);
+    assert(met);
+}
+
+/// The western end of the turn is no further east than the eastern one.
+proof fn the_turn_starts_in_the_west(o: f64)
+    requires western_end(o),
+    ensures o.ieee_le(HALF_TURN),
+{
+    margins_round_to_their_side();
+    assert(0.0f64.ieee_le(0.0f64) && 0.0f64.ieee_le(180.0f64) && 180.0f64.ieee_le(1e308f64)) by (bit_vector);
+    assert(number(0.0f64) && margin(HALF_TURN));
+    assert(o.ieee_le(0.0f64));
+    in_order(o, 0.0f64, HALF_TURN);
+}
+
+/// A box of every longitude meets each box that is tried for another with a common latitude.
+proof fn all_round_meets(a: Bounds, b: Bounds, p: Seq<Bounds>, q: Seq<Bounds>, y: f64)
+    requires
+        p.len() > 0, all_round(p[0], a), tried(b, q), placed(b),
+        a@[1].ieee_le(y), y.ieee_le(a@[3]), b@[1].ieee_le(y), y.ieee_le(b@[3]),
+    ensures some_meet(p, q), some_meet(q, p),
+{
+    let o = choose|o: f64| #[trigger] western_end(o) && p[0]@[0].ieee_le(o);
+    the_turn_starts_in_the_west(o);
+    in_order(a@[1], y, b@[3]);
+    in_order(b@[1], y, a@[3]);
+    if all_round(q[0], b) {
+        let e = choose|e: f64| #[trigger] western_end(e) && q[0]@[0].ieee_le(e);
+        the_turn_starts_in_the_west(e);
+        in_order(o, HALF_TURN, q[0]@[2]);
+        in_order(p[0]@[0], o, q[0]@[2]);
+        in_order(e, HALF_TURN, p[0]@[2]);
+        in_order(q[0]@[0], e, p[0]@[2]);
+    } else {
+        in_order(p[0]@[0], o, b@[2]);
+        in_order(b@[0], HALF_TURN, p[0]@[2]);
+    }
+    assert(meet(p[0], q[0]) && meet(q[0], p[0]));
+}
+
+/// A box that is tried in both turns and one that holds the same place meet.
+proof fn one_that_holds_it_meets(p: Seq<Bounds>, q: Seq<Bounds>, x: f64, y: f64)
+    requires one_holds(p, x, y), one_holds(q, x, y),
+    ensures some_meet(p, q), some_meet(q, p),
+{
+    let i = choose|i: int| 0 <= i < p.len() && within(#[trigger] p[i], x, y);
+    let k = choose|k: int| 0 <= k < q.len() && within(#[trigger] q[k], x, y);
+    a_common_point_is_in_boxes_that_meet(p[i], q[k], x, y);
+}
+
+/// Two boxes that hold one place meet, whichever of them is written a turn on, and whichever is named first. So two shapes
+/// that differ by a whole turn are candidates for each other wherever boxes are compared.
+fn a_whole_turn_hides_no_box(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(far): Ghost<f64>, Ghost(y): Ghost<f64>)
+    requires placed(a), placed(b), within(a, x, y), within(b, far, y), a_turn_on(x, far),
+{
+    let p = turns(true, a);
+    let q = turns(true, b);
+    proof {
+        if all_round(p@[0], a) {
+            all_round_meets(a, b, p@, q@, y);
+        } else if all_round(q@[0], b) {
+            all_round_meets(b, a, q@, p@, y);
+        } else {
+            assert(within(p@[0], x, y) && within(q@[0], far, y));
+            ordered_are_numbers(b@[0], far);
+            assert(180.0f64.ieee_le(180.0f64)) by (bit_vector);
+            one_is_at_most(far, HALF_TURN);
+            if far.ieee_le(HALF_TURN) {
+                one_that_holds_it_meets(p@, q@, far, y);
+            } else {
+                one_that_holds_it_meets(p@, q@, x, y);
+            }
+        }
+    }
+    let one = some_boxes_meet(p.as_slice(), q.as_slice());
+    let other = some_boxes_meet(q.as_slice(), p.as_slice());
+    assert(one && other);
+}
+
+/// Boxes that hold one place in the same turn still meet.
+fn in_one_turn_nothing_is_lost(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(y): Ghost<f64>)
+    requires placed(a), placed(b), within(a, x, y), within(b, x, y),
+{
+    let p = turns(true, a);
+    let q = turns(true, b);
+    proof {
+        if all_round(p@[0], a) {
+            all_round_meets(a, b, p@, q@, y);
+        } else if all_round(q@[0], b) {
+            all_round_meets(b, a, q@, p@, y);
+        } else {
+            assert(within(p@[0], x, y) && within(q@[0], x, y));
+            one_that_holds_it_meets(p@, q@, x, y);
+        }
+    }
+    let met = some_boxes_meet(p.as_slice(), q.as_slice());
     assert(met);
 }
 

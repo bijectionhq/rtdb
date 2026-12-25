@@ -26,6 +26,7 @@ use num_traits::{
     Zero,
 };
 
+pub(crate) use crate::boxes::turns;
 use crate::{
     exact::{
         self,
@@ -984,28 +985,6 @@ pub(crate) fn edge_bounds(rule: Rule, frame: &CoordinateFrame, p: Pos, q: Pos) -
         },
         CoordinateFrame::Cartesian { .. } => crate::edge_box(&(p, q)),
     }
-}
-
-/// A box and, in WGS84, its images one longitude turn away where it passes
-/// the seam: every box a search must try. Two boxes with a common direction
-/// meet when one of them is tried so, whichever turn each is written in. A box
-/// of a whole turn has every longitude, wherever it starts.
-pub(crate) fn turns(geographic: bool, bounds: [f64; 4]) -> Vec<[f64; 4]> {
-    if geographic && bounds[2] - bounds[0] >= 360.0 {
-        return vec![[-180.0 - TOLERANCE, bounds[1], 180.0 + TOLERANCE, bounds[3]]];
-    }
-    let mut boxes = vec![bounds];
-    if geographic {
-        for (seam, shift) in [
-            (bounds[0] < -180.0 + TOLERANCE, 360.0),
-            (bounds[2] > 180.0 - TOLERANCE, -360.0),
-        ] {
-            if seam {
-                boxes.push([bounds[0] + shift, bounds[1], bounds[2] + shift, bounds[3]]);
-            }
-        }
-    }
-    boxes
 }
 
 /// The box of one direction.

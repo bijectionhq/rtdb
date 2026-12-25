@@ -609,7 +609,7 @@ pub(crate) fn polygon_defect(
         }
         for j in 1..i {
             work.charge(1)?;
-            if boxes[i].iter().any(|image| crate::boxes_meet(image, &boxes[j][0]))
+            if crate::boxes::some_boxes_meet(&boxes[i], &boxes[j])
                 && ({
                     work.charge(rings[i].vertices().len() + rings[j].vertices().len())?;
                     meeting.contains(&(j, i))
