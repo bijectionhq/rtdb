@@ -1222,6 +1222,7 @@ The table says what is registered. A run record says what passed.
 | [`interval_tree`](../verus/interval_tree/area.json) | 31 | 13 | `rust/crates/adapter-server/src/protocol/interests/interval_tree.rs` |
 | [`item_walks`](../verus/item_walks/area.json) | 8 | 10 | `rust/crates/value/src/walks.rs` |
 | [`join_change`](../verus/join_change/area.json) | 13 | 12 | `rust/crates/typed/src/maintained/join_change.rs`, `rust/crates/typed/src/query/join_mode.rs` |
+| [`join_frontier`](../verus/join_frontier/area.json) | 12 | 8 | `rust/crates/typed/src/query/join_frontier.rs` |
 | [`join_key`](../verus/join_key/area.json) | 19 | 13 | `rust/crates/typed/src/query/equijoin/join_key.rs` |
 | [`join_order`](../verus/join_order/area.json) | 4 | 4 | `rust/crates/plan/src/join_order.rs` |
 | [`join_push`](../verus/join_push/area.json) | 11 | 12 | `rust/crates/plan/src/join_push.rs` |

@@ -349,7 +349,7 @@ impl<'a, K: Ord> JoinRuns<'a, K> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures obeys_cmp::<K>() ==> out == compared(slot_of(a), slot_of(b))))]
-fn compare<K: Ord>(a: Option<&K>, b: Option<&K>) -> Ordering {
+pub(crate) fn compare<K: Ord>(a: Option<&K>, b: Option<&K>) -> Ordering {
     #[cfg(verus_keep_ghost)]
     proof! { reveal(obeys_cmp_ord); }
     match (a, b) {

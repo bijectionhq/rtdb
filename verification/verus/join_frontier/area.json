@@ -1,0 +1,167 @@
+{
+  "summary": "Which keys of a join a reply settles, which are still to read, and where the run of a left row goes on. No key is lost and none is read twice, and no row of a run is passed over. Read, not proved: that a store gives every partner of a key below the bound of its reply, and that the keys of a table have a lawful order.",
+  "caller_sources": [
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/typed/src/query/join_traversal.rs",
+    "rust/crates/typed/src/query/resumable/equality.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::join_frontier::a_reply_accounts": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::a_bound_opens_nothing": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::Frontier::opened": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::Frontier::admits": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::Frontier::settles": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::Frontier::behind": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::holds_partners": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::before_last_key": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::join_frontier::after_page": "rust/crates/typed/src/query/join_frontier.rs",
+    "proof::laws::a_row_is_settled_once": "verification/verus/join_frontier/laws.rs",
+    "proof::laws::a_run_settles_its_key_alone": "verification/verus/join_frontier/laws.rs",
+    "proof::laws::a_run_asks_each_row_once": "verification/verus/join_frontier/laws.rs"
+  },
+  "controls": {
+    "the_bound_of_a_reply_counts_as_settled": {
+      "defect": "The key at the bound of a reply is not read again, though the reply can lack rows of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "Ordering::Less => (true, Self::From(bound)),",
+          "replace": "Ordering::Less => (true, Self::After(bound)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_open_key_is_passed_over": {
+      "defect": "The key at which the open keys start is taken for settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "slot.is_some() && !matches!(compare(slot, Some(bound)), Ordering::Less)",
+          "replace": "slot.is_some() && matches!(compare(slot, Some(bound)), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_at_the_bound_is_joined_early": {
+      "defect": "A row whose key is the bound is joined with the rows that this reply happens to have.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "self.admits(slot) && (below.is_none() || matches!(compare(slot, below), Ordering::Less))",
+          "replace": "self.admits(slot) && (below.is_none() || !matches!(compare(slot, below), Ordering::Greater))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_key_at_the_bound_is_never_read": {
+      "defect": "What is open after a reply starts behind its bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "Some(bound) => Self::From(bound),",
+          "replace": "Some(bound) => Self::After(bound),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reply_answers_for_its_bound": {
+      "defect": "A reply is asked for the partners of the key that it was cut at.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "matches!(compare(Some(key), below), Ordering::Less)",
+          "replace": "!matches!(compare(Some(key), below), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "holds_partners",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_key_of_a_cut_reply_is_kept": {
+      "defect": "A reply that was cut within the rows of a key gives the rows it has as all of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "{ at -= 1; }\n",
+          "replace": "{ at -= 1; }\n    let at = if at < end { at + 1 } else { at };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "before_last_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rest_of_a_page_is_dropped": {
+      "defect": "A run goes on with its next page while rows of this one were not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "if !decided && looked < page {",
+          "replace": "if !decided && !more && looked < page {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_matched_row_is_given_alone_too": {
+      "defect": "A left row that has a partner is given without one as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "find": "After::Settled { alone: !matched && left_alone(mode, false) }",
+          "replace": "After::Settled { alone: left_alone(mode, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_frontier.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

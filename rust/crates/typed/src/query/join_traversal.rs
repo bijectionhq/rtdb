@@ -19,6 +19,7 @@ use super::{
         eval_on_pair, left_alone, reads_on, shows_right,
     },
     join_chain::{MAX_RELATIONSHIPS, TupleColumn, Tuples, column},
+    join_frontier::{After, Frontier, after_page, holds_partners},
     tuple_expr::{Kind, ScalarError, ScalarExpr},
     tuple_predicate::TuplePredicate,
     window::PartitionWindow,
@@ -275,33 +276,6 @@ struct StepCompiled<'a> {
     partner: StepPartner<'a>,
 }
 
-#[derive(Clone, Debug)]
-pub(super) enum IntermediateFrontier<K> {
-    All,
-    From(K),
-    After(K),
-    Done,
-}
-
-impl<K: Ord + Clone> IntermediateFrontier<K> {
-    pub(super) fn opened(least: &K, below: Option<&K>) -> (bool, Self) {
-        match below {
-            None => (true, Self::Done),
-            Some(bound) if bound <= least => (false, Self::After(least.clone())),
-            Some(bound) => (true, Self::From(bound.clone())),
-        }
-    }
-
-    pub(super) fn admits(&self, key: &K) -> bool {
-        match self {
-            Self::All => true,
-            Self::From(least) => key >= least,
-            Self::After(hot) => key > hot,
-            Self::Done => false,
-        }
-    }
-}
-
 struct BatchWindow {
     from: Option<JoinKey>,
     keys: Vec<Option<JoinKey>>,
@@ -312,8 +286,7 @@ struct BatchWindow {
 
 impl BatchWindow {
     fn settles(&self, key: &JoinKey) -> bool {
-        self.from.as_ref().is_none_or(|from| from <= key)
-            && self.below.as_ref().is_none_or(|below| key < below)
+        holds_partners(self.from.as_ref(), self.below.as_ref(), key)
     }
 }
 
@@ -327,7 +300,7 @@ struct IntermediateTableState<C> {
     // Ephemeral slice state; dropped before pushing any child level.
     slice_started: bool,
     plan: ProbeInputs,
-    frontier: IntermediateFrontier<JoinKey>,
+    frontier: Frontier<JoinKey>,
     windows: [Option<BatchWindow>; 2],
     pairs: Vec<(usize, Option<JoinedRow>)>,
     pair_holds: Hold,
@@ -344,29 +317,42 @@ impl<C> IntermediateTableState<C> {
             matched_any: false,
             slice_started: false,
             plan: ProbeInputs::fresh(0, SIDE_LIMIT),
-            frontier: IntermediateFrontier::All,
+            frontier: Frontier::All,
             windows: [None, None],
             pairs: Vec::new(),
             pair_holds: account.empty_hold(),
             progress: StepProgress::default(),
         }
     }
-}
 
-#[derive(PartialEq)]
-enum TerminalPending {
-    All,
-    AtLeast(JoinKey),
-    After(JoinKey),
-}
+    /// Goes to the next left row.
+    fn next_row(&mut self) {
+        self.ordinal += 1;
+        self.emitted = 0;
+        self.run = None;
+        self.run_skip = 0;
+        self.matched_any = false;
+    }
 
-impl TerminalPending {
-    fn admits(&self, key: Option<&JoinKey>) -> bool {
-        match (self, key) {
-            (Self::All, _) => true,
-            (Self::AtLeast(bound), Some(key)) => key >= bound,
-            (Self::After(bound), Some(key)) => key > bound,
-            (_, None) => false,
+    /// Takes the place that [`after_page`] gave. `page` is where the page that was read starts.
+    fn go_on(&mut self, after: After, page: Option<C>, next: Option<C>) {
+        match after {
+            After::Settled { alone } => {
+                if alone {
+                    self.pairs.push((self.ordinal, None));
+                    self.progress.run_pairs += 1;
+                }
+                self.plan.ran();
+                self.next_row();
+            },
+            After::Next => {
+                self.run = next;
+                self.run_skip = 0;
+            },
+            After::Again { skip } => {
+                self.run = page;
+                self.run_skip = skip;
+            },
         }
     }
 }
@@ -380,7 +366,7 @@ struct ActiveTerminalRun<C> {
 }
 
 struct TerminalTableState<C> {
-    pending: TerminalPending,
+    pending: Frontier<JoinKey>,
     access: ProbeAccess,
     inputs: ProbeInputs,
     active_run: Option<ActiveTerminalRun<C>>,
@@ -389,7 +375,7 @@ struct TerminalTableState<C> {
 impl<C> TerminalTableState<C> {
     fn new() -> Self {
         Self {
-            pending: TerminalPending::All,
+            pending: Frontier::All,
             access: ProbeAccess::Batch,
             inputs: ProbeInputs::fresh(0, usize::MAX),
             active_run: None,
@@ -776,7 +762,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
             Awaiting::IntermediateBatch { slot, probes } => {
                 validate_batch_keys(&probes, &reply.keys, reply.below.as_ref())?;
                 let least = probes.first().ok_or_else(|| invalid("Batch reply supplied for empty probes"))?.clone();
-                let (settled_any, next_frontier) = IntermediateFrontier::opened(&least, reply.below.as_ref());
+                let (settled_any, next_frontier) = Frontier::opened(least.clone(), reply.below.clone());
                 let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
                 let LevelState::IntermediateTable(st) = &mut level.state else {
                     return Err(invalid("Batch reply mismatched intermediate table level"));
@@ -812,11 +798,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                         .iter()
                         .map(Option::as_ref)
                         .zip(rows)
-                        .filter(|&(key, _)| {
-                            st.pending.admits(key)
-                                && key
-                                    .is_none_or(|k| reply.below.as_ref().is_none_or(|b| k < b))
-                        })
+                        .filter(|&(key, _)| st.pending.settles(reply.below.as_ref(), key))
                         .collect();
                     let settled_any = settled.iter().any(|(key, _)| key.is_some());
                     if let Some(ref below) = reply.below {
@@ -864,7 +846,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                         None => true,
                         Some(below) => {
                             st.inputs.batched(settled_any);
-                            st.pending = TerminalPending::AtLeast(below);
+                            st.pending = st.pending.behind(Some(below));
                             st.inputs.unsettled = keys
                                 .iter()
                                 .flatten()
@@ -929,37 +911,20 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     return Err(invalid("Run reply mismatched intermediate table level"));
                 };
                 st.progress.run_reads += 1;
-                let RunReply { rows: found, mut next, hold: mut page_hold } = reply;
+                let RunReply { rows: found, next, hold: mut page_hold } = reply;
                 let page_len = found.len();
 
                 if st.run_skip > 0 && page_len <= st.run_skip {
                     st.progress.run_replayed += page_len;
-                    st.run_skip -= page_len;
+                    let rest = st.run_skip - page_len;
                     drop(found);
                     drop(page_hold);
-                    match next {
-                        Some(next_cur) => {
-                            st.run = Some(next_cur);
-                        },
-                        None => {
-                            if st.run_skip > 0 {
-                                return Err(invalid("Stale join run skip past end of run"));
-                            }
-                            if !st.matched_any
-                                && st.emitted == 0
-                                && left_alone(step.mode, false)
-                            {
-                                st.pairs.push((st.ordinal, None));
-                                st.progress.run_pairs += 1;
-                            }
-                            st.plan.ran();
-                            st.ordinal += 1;
-                            st.emitted = 0;
-                            st.run = None;
-                            st.run_skip = 0;
-                            st.matched_any = false;
-                        },
+                    if next.is_none() && rest > 0 {
+                        return Err(invalid("Stale join run skip past end of run"));
                     }
+                    let after = after_page(step.mode, st.matched_any, false, page_len, page_len, next.is_some());
+                    st.go_on(after, None, next);
+                    st.run_skip = rest;
                     return self.advance(consumer, consumer_budget);
                 }
 
@@ -971,8 +936,8 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
 
                 let left_row = entry(level.tuples.rows(), st.ordinal)?;
                 let can_fail = step.on_predicate.as_ref().is_some_and(|on| on.can_fail);
-                let mut settled_ordinal = false;
-                let mut split_mid_page = false;
+                let mut decided = false;
+                let mut looked = page_len;
 
                 for (idx, row) in found.into_iter().enumerate() {
                     if idx < skip {
@@ -996,17 +961,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                             st.emitted += 1;
                             st.progress.run_pairs += 1;
                             if st.pairs.len() == SIDE_LIMIT {
-                                if idx + 1 < page_len {
-                                    st.run = page_anchor;
-                                    st.run_skip = idx + 1;
-                                    split_mid_page = true;
-                                } else if let Some(next_cur) = next.take() {
-                                    st.run = Some(next_cur);
-                                    st.run_skip = 0;
-                                    split_mid_page = true;
-                                } else {
-                                    settled_ordinal = true;
-                                }
+                                looked = idx + 1;
                                 break;
                             }
                         },
@@ -1017,42 +972,14 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                         Mode::Semi | Mode::Anti => {},
                     }
                     if !reads_on(step.mode, true, can_fail) {
-                        settled_ordinal = true;
+                        decided = true;
                         break;
                     }
                 }
                 drop(page_hold);
 
-                if settled_ordinal {
-                    st.plan.ran();
-                    st.ordinal += 1;
-                    st.emitted = 0;
-                    st.run = None;
-                    st.run_skip = 0;
-                    st.matched_any = false;
-                } else if !split_mid_page {
-                    match next {
-                        Some(next_cur) => {
-                            st.run = Some(next_cur);
-                            st.run_skip = 0;
-                        },
-                        None => {
-                            if !st.matched_any
-                                && st.emitted == 0
-                                && left_alone(step.mode, false)
-                            {
-                                st.pairs.push((st.ordinal, None));
-                                st.progress.run_pairs += 1;
-                            }
-                            st.plan.ran();
-                            st.ordinal += 1;
-                            st.emitted = 0;
-                            st.run = None;
-                            st.run_skip = 0;
-                            st.matched_any = false;
-                        },
-                    }
-                }
+                let after = after_page(step.mode, st.matched_any, decided, looked, page_len, next.is_some());
+                st.go_on(after, page_anchor, next);
 
                 self.advance(consumer, consumer_budget)
             },
@@ -1126,7 +1053,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                     .take()
                                     .ok_or_else(|| invalid("Missing active terminal run"))?;
                                 st.inputs.ran();
-                                st.pending = TerminalPending::After(active.probe);
+                                st.pending = Frontier::After(active.probe);
                                 st.inputs.unsettled = level
                                     .keys
                                     .iter()
@@ -1271,7 +1198,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                         // Release batch window holds BEFORE extending into the child level.
                         st.windows = [None, None];
                         st.slice_started = false;
-                        st.frontier = IntermediateFrontier::All;
+                        st.frontier = Frontier::All;
                         st.plan = ProbeInputs::fresh(0, SIDE_LIMIT);
 
                         let raw_pairs = std::mem::take(&mut st.pairs);
@@ -1378,7 +1305,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                 max_rows: SIDE_LIMIT,
                             }));
                         }
-                        st.frontier = IntermediateFrontier::Done;
+                        st.frontier = Frontier::Done;
                     }
 
                     // Branch 2c: null left key emits unmatched Left/Anti directly.
@@ -1387,21 +1314,17 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                             st.pairs.push((st.ordinal, None));
                             st.progress.run_pairs += 1;
                         }
-                        st.ordinal += 1;
-                        st.emitted = 0;
-                        st.run = None;
-                        st.run_skip = 0;
-                        st.matched_any = false;
+                        st.next_row();
                         continue;
                     };
 
                     // Branch 2d: if probe is unsettled and within frontier, consult ProbeAccess.
                     if st.emitted == 0
-                        && st.frontier.admits(probe_key)
+                        && st.frontier.admits(Some(probe_key))
                         && !st.windows.iter().flatten().any(|w| w.settles(probe_key))
                     {
                         let unsettled_probes =
-                            distinct_probes(&level.keys, st.ordinal, |k| st.frontier.admits(k))?;
+                            distinct_probes(&level.keys, st.ordinal, |k| st.frontier.admits(Some(k)))?;
                         st.plan.unsettled = unsettled_probes.len();
                         st.plan.room = SIDE_LIMIT - st.pairs.len();
                         let probe_choice = plan_probe_access(
@@ -1742,7 +1665,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                         .filter(|k| st.pending.admits(Some(*k)))
                         .min()
                         .cloned();
-                    if st.pending != TerminalPending::All && first.is_none() {
+                    if !matches!(st.pending, Frontier::All) && first.is_none() {
                         levels.pop();
                         return Ok(None);
                     }

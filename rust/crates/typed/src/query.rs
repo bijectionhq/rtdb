@@ -21,6 +21,9 @@ pub mod join_traversal;
 pub mod resumable;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod join_mode;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_frontier;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pair_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

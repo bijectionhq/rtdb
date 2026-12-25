@@ -5,7 +5,8 @@ use crate::{
     planning::{JOIN_SCRATCH_BYTES, ProbeAccess, ProbeInputs, probe_access},
     query::{
         equijoin::{Mode, Pair, Receipt, Resume, SIDE_LIMIT, emissions, page, probes, shows_right},
-        join_traversal::{IntermediateFrontier, validate_batch_keys},
+        join_frontier::{Frontier, before_last_key, holds_partners},
+        join_traversal::validate_batch_keys,
         pair_page::slots_without_pair,
     },
 };
@@ -52,7 +53,7 @@ struct Window<'a, K, B> {
 
 impl<K: Ord, B> Window<'_, K, B> {
     fn settles(&self, key: &K) -> bool {
-        self.from <= key && self.below.as_ref().is_none_or(|bound| key < bound)
+        holds_partners(Some(self.from), self.below.as_ref(), key)
     }
 }
 
@@ -82,7 +83,7 @@ pub struct Traversal<'a, K, B, C> {
     mode: Mode,
     at: Position<C>,
     plan: ProbeInputs,
-    frontier: IntermediateFrontier<K>,
+    frontier: Frontier<K>,
     windows: [Option<Window<'a, K, B>>; 2],
     pending: Pending<'a, K, B, C>,
     empty: usize,
@@ -105,7 +106,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             at.validate(left.len())?;
         }
         Ok(Self {
-            left, mode, at, plan: ProbeInputs::fresh(0, limit), frontier: IntermediateFrontier::All,
+            left, mode, at, plan: ProbeInputs::fresh(0, limit), frontier: Frontier::All,
             windows: [None, None], pending: Pending::Ready, empty: 0, accepted: 0, omitted: 0,
             strategy: None, resuming,
         })
@@ -167,9 +168,9 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
                 return Ok(Request::Offer);
             }
             let first = self.windows.iter().all(Option::is_none) && self.plan.runs == 0;
-            if first || (self.at.split.emitted == 0 && self.frontier.admits(key)) {
+            if first || (self.at.split.emitted == 0 && self.frontier.admits(Some(key))) {
                 let members: Vec<_> = self.left.iter().skip(start)
-                    .map(|s| s.as_ref().filter(|k| self.frontier.admits(k))).collect();
+                    .map(|s| s.as_ref().filter(|k| self.frontier.admits(Some(*k)))).collect();
                 let probes = probes(&members)?;
                 self.plan.unsettled = probes.len();
                 if first || probe_access(self.plan) == ProbeAccess::Batch {
@@ -193,7 +194,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         };
         let from = *probes.first().ok_or_else(|| invalid("Missing equality probes"))?;
         validate_batch_keys(&probes, &keys, below.as_ref())?;
-        let (settled, frontier) = IntermediateFrontier::opened(from, below.as_ref());
+        let (settled, frontier) = Frontier::opened(from.clone(), below.clone());
         self.plan.batched(settled);
         self.frontier = frontier;
         *self.windows.get_mut(slot).ok_or_else(|| invalid("Missing equality window"))? = Some(Window { from, below, keys, rows });
@@ -326,7 +327,7 @@ pub fn batch_bound<K: Ord + Clone>(keys: &[Option<K>], least: &K, done: bool) ->
     }
     if done { return Ok((keys.len(), None)); }
     let last = keys.last().and_then(Option::as_ref).unwrap_or(least);
-    Ok((keys.partition_point(|k| k.as_ref() < Some(last)), Some(last.clone())))
+    Ok((before_last_key(keys), Some(last.clone())))
 }
 
 #[cfg(test)]

@@ -11730,6 +11730,20 @@ verification/verus/join_change/laws.rs	-	verus	keep	r-w1-core	JOIN-CHANGE-1..3: 
 verification/verus/join_change/laws.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
 verification/verus/join_change/proof.rs	-	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
 verification/verus/join_change/proof.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+verification/verus/join_frontier/area.json	-	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
+verification/verus/join_frontier/area.json	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
+verification/verus/join_frontier/laws.rs	-	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
+verification/verus/join_frontier/laws.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
+verification/verus/join_frontier/proof.rs	-	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
+verification/verus/join_frontier/proof.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
+rust/crates/typed/src/planning/join_runs.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
+rust/crates/typed/src/query.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
+rust/crates/typed/src/query/join_frontier.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
+rust/crates/typed/src/query/join_mode.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
+rust/crates/typed/src/query/join_traversal.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
+rust/crates/typed/src/query/resumable/equality.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
+rust/crates/value/src/algebra/cut.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
+rust/crates/value/src/rows.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
 rust/crates/typed/src/read/page_bytes.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
 rust/crates/typed/src/read.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
 rust/crates/typed/src/read/primary.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
