@@ -176,6 +176,13 @@ impl BalanceWork {
     }
 }
 
+/// What the recovery does with the move `order` that the route showed, by the class record `held` that was read after it.
+/// `balance_class` writes the work into that record before it reserves the move, so a fresh move is always named
+/// (`RTDB.System.Multi.MoveClaim.a_move_that_is_ended_lost_its_work`).
+fn left_step(held: Option<&ClassTenure>, order: Uuid, published: bool) -> LeftMove {
+    left_move(held.and_then(|held| held.work.as_ref()).is_some_and(|work| work.names(order)), published)
+}
+
 impl ControlPlane {
     /// Active Object driven by published membership and the due times for the recovery of Moves and of fork attaches and for the
     /// report of open fence rebuilds. They run beside each other: a slow recovered Move delays no balance step.
@@ -479,14 +486,14 @@ impl ControlPlane {
     /// and the work is read after the route showed the move, so work that is missing here never names the move again.
     async fn end_left_balance(&self, found: &UnfinishedMove, order: Uuid, budget: &DispatchBudget) -> Result<bool> {
         let (records, cell, source) = (self.desk.records(), self.desk.cell(), &found.source);
-        let named = match records.pool_class(&source.pool).await? {
+        let held = match records.pool_class(&source.pool).await? {
             Some(class) => {
                 let key = ControlFamily::PoolClassBalance.key(cell.as_str(), &[class.as_str()])?;
-                self.class_tenures().read(&key).await?.and_then(|held| held.value.work).is_some_and(|work| work.names(order))
+                self.class_tenures().read(&key).await?.map(|held| held.value)
             }
-            None => false,
+            None => None,
         };
-        let step = left_move(named, found.published);
+        let step = left_step(held.as_ref(), order, found.published);
         if step == LeftMove::Leave { return Ok(false); }
         let birth_name = records.binding(cell, source.database).await?.and_then(|binding| binding.birth.name);
         let plan = BalanceMove {
@@ -545,6 +552,27 @@ mod tests {
             order: Relocation::Lifecycle(ReceiptKey { issued_at_millis: 1, principal: "p".into(), key: key.into() }),
             published: false,
         })
+    }
+
+    /// The recorded states of a class around one order: before its work, with it, in its publication and after it.
+    #[test]
+    fn the_recovery_ends_only_a_move_whose_work_is_gone() {
+        let [order, other] = [21, 22].map(Uuid::from_u128);
+        let plan = |order| BalanceMove {
+            db: Db(Uuid::from_u128(1)), name: None, from: Pool::new("a"), to: Pool::new("b"),
+            generation: RouteGeneration::FIRST, order,
+        };
+        let held = |work| ClassTenure { holder: Uuid::from_u128(9), work };
+        for published in [false, true] {
+            let gone = if published { LeftMove::Finish } else { LeftMove::CarryOn };
+            for named in [BalanceWork::Move(plan(order)), BalanceWork::Publish(plan(order))] {
+                assert_eq!(left_step(Some(&held(Some(named))), order, published), LeftMove::Leave);
+            }
+            for work in [None, Some(BalanceWork::Move(plan(other))), Some(BalanceWork::Retire(Pool::new("a")))] {
+                assert_eq!(left_step(Some(&held(work)), order, published), gone);
+            }
+            assert_eq!(left_step(None, order, published), gone, "the pool has no class");
+        }
     }
 
     #[test]

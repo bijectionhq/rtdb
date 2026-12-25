@@ -1701,7 +1701,12 @@ class ControlPlaneShellTests(ShellCase):
              "Relocation::Balance(order) => plane.end_left_balance(&found, *order, budget).await,",
              "Relocation::Balance(_) => Ok(false),"),
             ("a balance move that no class work names is ended, and any other is left to its holder",
-             ".is_some_and(|work| work.names(order))", ".is_some()"),
+             "let step = left_step(held.as_ref(), order, found.published);",
+             "let step = left_step(None, order, found.published);"),
+            ("a balance move is reserved only once the class record names it",
+             "work: Some(work.clone()) };\n                let Some(tag) =",
+             "work: Some(work.clone()) };\n                if let BalanceWork::Move(plan) = &work { self.execute_balance_move(plan).await?; }\n"
+             "                let Some(tag) ="),
             ("a balance move that no class work names is ended, and any other is left to its holder",
              "if step == LeftMove::Leave { return Ok(false); }", ""),
             ("due recovery cancels a balance reservation only toward a closed pool",

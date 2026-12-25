@@ -148,10 +148,72 @@ theorem an_order_told_too_early_is_selected_later :
       claimAtOnce (.routed 2 true) 2 true = .take :=
   ⟨by decide, .finish 1 false false true, by decide⟩
 
+/-! ## A fresh move and the recovery scan
+
+The recovery ends a balance move that the class work does not name. It reads the route first and the class record after it,
+on any control process. So it must never meet a move whose work is only being written.
+
+Production correspondence (shell rules `route-journal`, by reading):
+- `write`: `balance_class` puts the order into the class record by a compare-and-set, and goes on only if that was applied.
+- `reserve`: `execute_balance_move`, by a process that read the order in the class record, now or before.
+- `drop`: the class record gets another work or none. An order is drawn once, so no later work names it.
+- `see`, `read`: `recover_moves_page`, and then `end_left_balance` with `left_step`. -/
+
+inductive Work where
+  | planned | named | dropped
+  deriving DecidableEq
+
+structure Scan where
+  work : Work
+  /-- The route holds the move of the order. -/
+  held : Bool
+  /-- A scan found the move and has not read the class record yet. -/
+  seen : Bool
+  /-- A scan ends the move. -/
+  ending : Bool
+  deriving DecidableEq
+
+inductive ScanAct where
+  | write | reserve | drop | leave | see | read
+  deriving DecidableEq
+
+/-- `first`: the work is written before its move is reserved. -/
+def scanStep (first : Bool) (s : Scan) : ScanAct → Scan
+  | .write => if s.work = .planned then { s with work := .named } else s
+  | .reserve => if first = true ∧ s.work = .planned then s else { s with held := true }
+  | .drop => if s.work = .named then { s with work := .dropped } else s
+  | .leave => { s with held := false }
+  | .see => if s.held = true then { s with seen := true } else s
+  | .read => if s.seen = true then { s with seen := false, ending := s.ending || decide (s.work ≠ .named) } else s
+
+def fresh : Scan := ⟨.planned, false, false, false⟩
+
+def scanRun (first : Bool) (acts : List ScanAct) : Scan := acts.foldl (scanStep first) fresh
+
+def kept (s : Scan) : Prop :=
+  (s.held = true → s.work ≠ .planned) ∧ (s.seen = true → s.work ≠ .planned) ∧ (s.ending = true → s.work = .dropped)
+
+/-- **The recovery ends no living move.** However the writes of the class and the reads of a scan on another process
+interleave, a move that is ended had its work and lost it. -/
+theorem a_move_that_is_ended_lost_its_work (acts : List ScanAct) (ended : (scanRun true acts).ending = true) :
+    (scanRun true acts).work = .dropped := by
+  have all : kept (scanRun true acts) := by
+    refine List.foldlRecOn (motive := kept) acts (scanStep true) (by simp [kept, fresh]) ?_
+    rintro ⟨work, held, seen, ending⟩ before act _
+    cases act <;> cases work <;> cases held <;> cases seen <;> cases ending <;> simp_all [kept, scanStep]
+  exact all.2.2 ended
+
+/-- **Control.** A move that is reserved before its work is written is ended while the class carries it on. -/
+theorem a_move_reserved_before_its_work_is_ended_alive :
+    (scanRun false [.reserve, .see, .read, .write]).ending = true ∧
+      (scanRun false [.reserve, .see, .read, .write]).work = .named := by decide
+
 #print axioms lost_iff
 #print axioms each_end_uses_the_generation_up
 #print axioms a_lost_order_is_never_selected
 #print axioms a_waiting_order_can_be_selected
 #print axioms an_order_told_too_early_is_selected_later
+#print axioms a_move_that_is_ended_lost_its_work
+#print axioms a_move_reserved_before_its_work_is_ended_alive
 
 end RTDB.System.Multi.MoveClaim
