@@ -235,12 +235,14 @@ message RegisterInterest {
 }
 
 message RegisterAuthority {
-  uint64 handle = 1;
+  // Required: 0 is a handle.
+  optional uint64 handle = 1;
   InterestAuthority credential = 2;
 }
 
 message RenewAuthority {
-  uint64 handle = 1;
+  // Required: 0 is a handle.
+  optional uint64 handle = 1;
   InterestAuthority credential = 2;
 }
 

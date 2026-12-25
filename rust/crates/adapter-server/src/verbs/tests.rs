@@ -1570,7 +1570,7 @@ async fn admit_test_authority(commands: &FeedCommands, replies: &mut FeedReplies
 }
 
 fn renew(commands: &FeedCommands, handle: u64, chain: &[u8]) {
-    let renewal = proto::RenewAuthority { handle, credential: Some(credential(chain)) };
+    let renewal = proto::RenewAuthority { handle: Some(handle), credential: Some(credential(chain)) };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::RenewAuthority(renewal)) })).unwrap();
 }
 

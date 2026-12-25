@@ -12,7 +12,7 @@ use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::carried::{self, RestoredForm};
-use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::{status::{field_refused, invalid_request_status}, told::field::present};
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
 use crate::protocol::read_step::{ReadCut, may_leave};
@@ -494,14 +494,14 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                     }
                     Some(Command::RegisterAuthority(registration)) => {
-                        let handle = registration.handle;
+                        let handle = present("register_authority.handle", registration.handle).map_err(field_refused)?;
                         match set_authority(port.as_ref(), &mut interests, &memory, handle, registration.credential.as_ref(), false).await {
                             Ok(lapses_at_micros) => yield FeedFrame::Control(reply(Reply::AuthorityRegistered(proto::AuthorityRegistered { handle, lapses_at_micros }))),
                             Err(reason) => yield FeedFrame::Control(reply(authority_refused(handle, reason))),
                         }
                     }
                     Some(Command::RenewAuthority(renewal)) => {
-                        let handle = renewal.handle;
+                        let handle = present("renew_authority.handle", renewal.handle).map_err(field_refused)?;
                         match set_authority(port.as_ref(), &mut interests, &memory, handle, renewal.credential.as_ref(), true).await {
                             Ok(lapses_at_micros) => yield FeedFrame::Control(reply(Reply::AuthorityRenewed(proto::AuthorityRenewed { handle, lapses_at_micros }))),
                             Err(reason) => yield FeedFrame::Control(reply(authority_refused(handle, reason))),

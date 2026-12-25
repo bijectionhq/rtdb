@@ -317,7 +317,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after, until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
     }));
     for (handle, credential) in [(1, authority(chain(read.clone()))), (2, authority(chain(protected.clone()))), (3, authority(String::new()))] {
-        send(Command::RegisterAuthority(proto::RegisterAuthority { handle, credential: Some(credential) }));
+        send(Command::RegisterAuthority(proto::RegisterAuthority { handle: Some(handle), credential: Some(credential) }));
     }
     send(register(2, 2));
     let mut request = Request::new(received);
@@ -348,9 +348,9 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         .map(|event| (event.interest, event.id.as_ref())).collect();
     assert_eq!(events, [(2, &[1u8][..])]);
 
-    send(Command::RenewAuthority(proto::RenewAuthority { handle: 2, credential: Some(authority(chain(protected))) }));
+    send(Command::RenewAuthority(proto::RenewAuthority { handle: Some(2), credential: Some(authority(chain(protected))) }));
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRenewed(renewed) if renewed.handle == 2));
-    send(Command::RenewAuthority(proto::RenewAuthority { handle: 2, credential: Some(authority(chain(read))) }));
+    send(Command::RenewAuthority(proto::RenewAuthority { handle: Some(2), credential: Some(authority(chain(read))) }));
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
         if refused.handle == 2 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()),
             Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY)));
@@ -814,7 +814,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
                 owner_hint: Some(rtdb_value::coord::HOME_OWNER),
             }), ..Default::default()
         }),
-        Command::RegisterAuthority(proto::RegisterAuthority { handle: 1, credential: Some(proto::InterestAuthority::default()) }),
+        Command::RegisterAuthority(proto::RegisterAuthority { handle: Some(1), credential: Some(proto::InterestAuthority::default()) }),
         Command::RegisterInterest(proto::RegisterInterest {
             interest: Some(proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(table), places: vec![Bytes::from_static(b"orders")], ..Default::default()
@@ -2106,7 +2106,7 @@ mod writer_scope {
         let (commands, received) = futures::channel::mpsc::unbounded();
         commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Open(open)) }).unwrap();
         commands.unbounded_send(proto::ChangesCommand { command: Some(Command::RegisterAuthority(
-            proto::RegisterAuthority { handle: 1, credential: Some(authority) },
+            proto::RegisterAuthority { handle: Some(1), credential: Some(authority) },
         )) }).unwrap();
         commands.unbounded_send(proto::ChangesCommand { command: Some(Command::RegisterInterest(registration)) }).unwrap();
         let request = client.request(received);
