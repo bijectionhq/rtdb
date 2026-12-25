@@ -1,0 +1,51 @@
+{
+  "summary": "A seek reads one range of an index for each way to take a value for every pinned column. Each way comes, and it comes once. So no matching row is missed and none is read twice.",
+  "caller_sources": [
+    "rust/crates/typed/src/seek.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::choices::choices": "rust/crates/typed/src/seek/choices.rs",
+    "proof::choices::extended": "rust/crates/typed/src/seek/choices.rs",
+    "proof::choices::a_later_choice_is_new": "rust/crates/typed/src/seek/choices.rs",
+    "proof::choices::made_stays": "rust/crates/typed/src/seek/choices.rs"
+  },
+  "controls": {
+    "the_last_value_is_missed": {
+      "defect": "The last value of a column with several is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/choices.rs",
+          "find": "while value < width {",
+          "replace": "while width > 0 && value < width - 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/choices.rs",
+          "function": "extended",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_column_is_left_out": {
+      "defect": "The choices leave the first column out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/choices.rs",
+          "find": "let mut column = 0usize;",
+          "replace": "let mut column = if counts.len() > 0 { 1usize } else { 0usize };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/choices.rs",
+          "function": "choices",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

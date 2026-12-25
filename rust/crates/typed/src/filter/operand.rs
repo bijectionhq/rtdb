@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, fmt};
 
-use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning, unmet::{Conjunct, first_refused, is_key}};
+use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning, needs::conjuncts, unmet::{Conjunct, first_refused, is_key}};
 use crate::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value, canonical_geometry};
 
 /// A test whose operand is of a kind that its column does not compare with, or of a shape that no value of the column has.
@@ -188,14 +188,6 @@ impl Column {
 }
 
 impl Filter {
-    /// The top-level conjuncts in order.
-    fn conjuncts(&self) -> Vec<&Filter> {
-        match self {
-            Self::And(terms) => terms.iter().flat_map(Self::conjuncts).collect(),
-            term => vec![term],
-        }
-    }
-
     /// The column that a conjunct asks about, and what a row can hold for it. Bounds that no value meets are not asked about.
     fn meetable(&self, def: &TableDef) -> (Conjunct, Column) {
         let held = |key: &[u8]| is_key(key.len(), MAX_KEY_BYTES);
@@ -213,7 +205,7 @@ impl Predicate {
     /// Why no row can meet this predicate.
     pub(crate) fn unmet(&self, def: &TableDef) -> Option<Unmet> {
         let filter = self.row_filter()?;
-        let (asked, mut columns): (Vec<_>, Vec<_>) = filter.conjuncts().into_iter().map(|term| term.meetable(def)).unzip();
+        let (asked, mut columns): (Vec<_>, Vec<_>) = conjuncts(filter).into_iter().map(|term| term.meetable(def)).unzip();
         let at = first_refused(&asked, !matches!(filter, Filter::And(_)))?;
         let column = columns.swap_remove(at);
         Some(match column {

@@ -31,6 +31,8 @@ mod mask;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod meaning;
 mod named;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod needs;
 mod operand;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

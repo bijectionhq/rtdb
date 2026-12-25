@@ -44,7 +44,9 @@ use rtdb_value::id::TableRef;
 
 use rtdb_value::unit_digest::UnitDigest;
 
+pub use super::filter::needs::conjuncts;
 pub use super::ordered_merge::observed::OrderedRun;
+use super::filter::needs::{Needs, Sought, discharged, needed};
 use super::ordered_merge::{observed::observed, page};
 use super::summary_witness::SummaryWitness;
 use super::{
@@ -148,7 +150,7 @@ pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_walk::entry_row(en
 /// seek of that unit's `units` entries finds every row it can match, at every place.
 /// Where several conjuncts each require one, the first is sought and the filter applies the rest.
 pub fn sought_unit(filter: &Filter) -> Option<Vec<u8>> {
-    conjuncts(filter).find_map(|term| match term {
+    conjuncts(filter).into_iter().find_map(|term| match term {
         Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => Some(unit.clone()),
         _ => None,
     })
@@ -178,6 +180,9 @@ pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> V
     expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id), place: place.to_vec() }).collect()
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod choices;
 mod posting;
 mod reach;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -322,7 +327,7 @@ impl PlaceSeeks {
 /// The expiry range `[from, to)` a filter's top-level conjunction bounds `_expires` to, when it bounds it above: the
 /// rows outside it never match, so an `expires` seek finds every row it can match.
 pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, i64)> {
-    let terms: Vec<(Compare, i64)> = conjuncts(filter).filter_map(|term| match term {
+    let terms: Vec<(Compare, i64)> = conjuncts(filter).into_iter().filter_map(|term| match term {
         Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) } => Some((*op, *at)),
         _ => None,
     }).collect();
@@ -565,42 +570,17 @@ impl OrderedWindow {
     }
 }
 
-/// Conjunction leaves in predicate order. Disjunctions and negations remain indivisible.
-pub fn conjuncts(filter: &Filter) -> impl Iterator<Item = &Filter> {
-    // Flat conjunctions need only a slice cursor. Save siblings only
-    // when descending into a nested conjunction with more terms to visit.
-    let mut pending = std::slice::from_ref(filter);
-    let mut siblings = Vec::new();
-    std::iter::from_fn(move || loop {
-        let Some((term, rest)) = pending.split_first() else {
-            pending = siblings.pop()?;
-            continue;
-        };
-        pending = rest;
-        if let Filter::And(terms) = term {
-            if !pending.is_empty() { siblings.push(pending); }
-            pending = terms.as_slice();
-        } else {
-            return Some(term);
-        }
-    })
-}
-
 /// The values equality, membership or a null test require, intersected across conjuncts. Equality and membership hold
 /// on no null, so only the null test pins one. An index holds no decimal column, so a decimal pins the integer that
 /// equals it, or nothing where none does.
 fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     let mut found: Option<BTreeSet<Value>> = None;
-    for term in conjuncts(filter) {
-        let values: BTreeSet<Value> = match term {
-            Filter::Compare { column: Column::Field(name), op: Compare::Eq, value } if name == column => {
-                indexed(value).into_iter().collect()
-            }
-            Filter::In { column: Column::Field(name), values } if name == column => {
-                values.iter().filter_map(indexed).collect()
-            }
-            Filter::IsNull(Column::Field(name)) if name == column => BTreeSet::from([Value::Null]),
-            _ => continue,
+    for needs in needs_of(filter, column) {
+        let values: BTreeSet<Value> = match needs {
+            Needs::Equal(value) => indexed(value).into_iter().collect(),
+            Needs::OneOf(values) => values.iter().filter_map(indexed).collect(),
+            Needs::Null => BTreeSet::from([Value::Null]),
+            Needs::Compared(..) => continue,
         };
         found = Some(match found {
             Some(earlier) => earlier.intersection(&values).cloned().collect(),
@@ -608,6 +588,12 @@ fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
         });
     }
     found
+}
+
+/// What the top conjunction of `filter` asks of the field `column`, term by term. Every selected row meets each.
+fn needs_of<'f>(filter: &'f Filter, column: &str) -> impl Iterator<Item = Needs<'f>> {
+    conjuncts(filter).into_iter().filter_map(needed)
+        .filter_map(move |(asked, needs)| matches!(asked, Column::Field(name) if name == column).then_some(needs))
 }
 
 /// The value that an index entry holds where a column equals `value`.
@@ -620,10 +606,13 @@ fn indexed(value: &Value) -> Option<Value> {
 
 /// The window that the comparisons of one column leave ([`window::of`]).
 fn next_range(filter: &Filter, column: &str) -> KeyRange {
-    let terms: Vec<_> = conjuncts(filter).filter_map(|term| match term {
-        Filter::Compare { column: Column::Field(name), op, value } if name == column =>
-            window_value(value).map(|value| (op.relation(), value)),
-        _ => None,
+    let terms: Vec<_> = needs_of(filter, column).filter_map(|needs| {
+        let (op, value) = match needs {
+            Needs::Equal(value) => (Compare::Eq, value),
+            Needs::Compared(op, value) => (op, value),
+            Needs::OneOf(_) | Needs::Null => return None,
+        };
+        window_value(value).map(|value| (op.relation(), value))
     }).collect();
     window::of(&terms)
 }
@@ -636,13 +625,13 @@ fn window_value(value: &Value) -> Option<Scalar<'_>> {
 /// Only the constraints actually consumed by this window can discharge a term.
 /// In particular a prefix stopped by the product cap leaves later memberships residual.
 fn ranges_enforce(columns: &[String], pinned: usize, next: &KeyRange, filter: Option<&Filter>) -> bool {
-    filter.is_none_or(|filter| conjuncts(filter).all(|term| match term {
-        Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
-        | Filter::In { column: Column::Field(name), .. } => columns.iter().take(pinned).any(|column| column == name),
-        Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
-            columns.get(pinned) == Some(name) && (!next.0.is_empty() || !next.1.is_empty())
-                && window_value(value).is_some(),
-        _ => false,
+    filter.is_none_or(|filter| conjuncts(filter).into_iter().all(|term| {
+        let Some((Column::Field(name), needs)) = needed(term) else { return false };
+        let by = if columns.iter().take(pinned).any(|column| column == name) { Sought::Pinned }
+            else if columns.get(pinned) == Some(name) && (!next.0.is_empty() || !next.1.is_empty()) { Sought::Window }
+            else { Sought::Free };
+        let keyed = matches!(&needs, Needs::Compared(_, value) if window_value(value).is_some());
+        discharged(by, &needs, keyed)
     }))
 }
 
@@ -847,16 +836,13 @@ fn ordered_constraints_with(
     (sets, next)
 }
 
+/// One prefix for each way to take a value of every set ([`choices::choices`]).
 fn pinned_prefixes(sets: Vec<BTreeSet<Value>>) -> Vec<Vec<Value>> {
-    let mut prefixes = vec![Vec::new()];
-    for values in sets {
-        prefixes = prefixes.into_iter().flat_map(|prefix| values.iter().map(move |value| {
-            let mut next = prefix.clone();
-            next.push(value.clone());
-            next
-        })).collect();
-    }
-    prefixes
+    let sets: Vec<Vec<Value>> = sets.into_iter().map(|values| values.into_iter().collect()).collect();
+    let counts: Vec<usize> = sets.iter().map(Vec::len).collect();
+    choices::choices(&counts).into_iter()
+        .map(|choice| choice.into_iter().zip(&sets).filter_map(|(at, values)| values.get(at).cloned()).collect())
+        .collect()
 }
 
 /// A spatial read fixes the whole declared partition tuple by equality or membership.
@@ -1322,7 +1308,7 @@ mod tests {
     }
 
     #[test]
-    fn conjunction_cursor_resumes_siblings_after_empty_and_nested_groups() {
+    fn conjuncts_keep_their_order_over_empty_and_nested_groups() {
         let leaf = Filter::IsNull(Column::Id);
         let other = Filter::IsNull(Column::Field("x".into()));
         let filter = Filter::And(vec![
@@ -1330,7 +1316,7 @@ mod tests {
             other.clone(),
             Filter::And(vec![leaf.clone()]),
         ]);
-        assert_eq!(conjuncts(&filter).collect::<Vec<_>>(), vec![&leaf, &other, &leaf]);
+        assert_eq!(conjuncts(&filter), vec![&leaf, &other, &leaf]);
     }
 
     #[test]
