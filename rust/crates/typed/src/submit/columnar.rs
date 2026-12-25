@@ -19,6 +19,11 @@ use crate::model::{
 };
 use super::{Instant, PutRow, Term};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placed;
+use placed::placed;
+
 /// Metadata key marking columns whose Arrow data type alone does not distinguish their RTDB type.
 pub use crate::read::ARROW_TYPED_KEY as TYPED_KEY;
 
@@ -140,21 +145,8 @@ impl ColumnarSubmitBatch {
     /// Resolves a global row index into `(batch_ref, row_within_batch)`.
     #[inline]
     fn locate(&self, index: usize) -> Option<(&RecordBatch, usize)> {
-        if index >= self.len() {
-            return None;
-        }
-        let batch_idx = match self.offsets.binary_search(&index) {
-            Ok(mut pos) => {
-                // Skip empty batches that share the same offset.
-                while pos + 1 < self.batches.len() && self.batches.get(pos)?.num_rows() == 0 {
-                    pos += 1;
-                }
-                pos
-            }
-            Err(next) => next.checked_sub(1)?,
-        };
-        let row = index - *self.offsets.get(batch_idx)?;
-        Some((self.batches.get(batch_idx)?, row))
+        let (batch, row) = placed(&self.offsets, index)?;
+        Some((self.batches.get(batch)?, row))
     }
 
     /// Computes the exact [`Row::charged_bytes`] for row `index` directly over Arrow column arrays,

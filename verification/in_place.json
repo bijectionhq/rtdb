@@ -3544,6 +3544,7 @@
         "rtdb_typed::shown_sum::fresh": "rust/crates/typed/src/shown_sum.rs",
         "rtdb_typed::shown_sum::held": "rust/crates/typed/src/shown_sum.rs",
         "rtdb_typed::shown_sum::live": "rust/crates/typed/src/shown_sum.rs",
+        "rtdb_typed::submit::columnar::placed::placed": "rust/crates/typed/src/submit/columnar/placed.rs",
         "rtdb_typed::submit::disclosure::tells_of_rows": "rust/crates/typed/src/submit/disclosure.rs",
         "rtdb_typed::submit::erasure::canonical": "rust/crates/typed/src/submit/erasure.rs",
         "rtdb_typed::submit::erasure::erasure_at": "rust/crates/typed/src/submit/erasure.rs",
@@ -4281,6 +4282,12 @@
           "file": "rust/crates/typed/src/submit/global_changes/resume.rs",
           "find": "{ if whole { Some(head) } else { last } }",
           "replace": "{ Some(head) }"
+        },
+        "a_row_at_the_start_of_a_batch_is_read_past_the_one_before": {
+          "function": "rtdb_typed::submit::columnar::placed::placed",
+          "file": "rust/crates/typed/src/submit/columnar/placed.rs",
+          "find": "if offsets[middle] <= index { low = middle; }",
+          "replace": "if offsets[middle] < index { low = middle; }"
         }
       }
     }
