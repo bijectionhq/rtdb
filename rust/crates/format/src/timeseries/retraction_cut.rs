@@ -282,7 +282,7 @@ verus! {
         masked(false, stamps(deltas), naming(deltas, names), cut)
     }
 
-    proof fn hides<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64, i: int)
+    pub proof fn hides<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64, i: int)
         requires 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,
         ensures hidden(deltas, names, cut),
     {
@@ -290,7 +290,7 @@ verus! {
         assert(stamps(deltas)[i] <= cut);
     }
 
-    proof fn hidden_by<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64) -> (i: int)
+    pub proof fn hidden_by<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64) -> (i: int)
         requires hidden(deltas, names, cut),
         ensures 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,
     {

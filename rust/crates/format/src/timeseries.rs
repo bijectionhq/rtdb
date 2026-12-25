@@ -65,6 +65,9 @@ mod retraction_cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retraction_frame;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_masks;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_tag;
 
@@ -77,6 +80,7 @@ use column_frame::{ColumnFrame, MAX_UNPACKED_BYTES, Misframed};
 use decode_charge::DecodeCharge;
 use retraction_cut::Deltas;
 use retraction_frame::{DeltaFrame, MAX_BITMAP_BYTES, MAX_DELTAS, Misread};
+use row_masks::{Beyond, Form};
 
 const DEFAULT_VALUE_COLUMN_NAME: &str = "value";
 /// What a decoded block takes beside its rows.
@@ -364,7 +368,7 @@ impl RetractionBitmap {
 
     /// Constructs a retraction bitmap from an existing [`RoaringBitmap`], verifying all indices lie in `0..len`.
     fn from_roaring(len: usize, bitmap: RoaringBitmap) -> Result<Self> {
-        if bitmap.max().is_some_and(|max_idx| (max_idx as usize) >= len) {
+        if !row_masks::within(bitmap.max(), len) {
             return Err(damaged("RetractionBitmap contains row index beyond block length"));
         }
         Ok(Self { len, bitmap })
@@ -414,12 +418,7 @@ impl RetractionBitmap {
     /// Returns whether any row in half-open index range `start..end` is retracted.
     #[inline]
     pub fn has_retracted_in_range(&self, start: usize, end: usize) -> bool {
-        let start = start.min(self.len);
-        let end = end.min(self.len);
-        if start >= end || self.bitmap.is_empty() {
-            return false;
-        }
-        self.bitmap.range_cardinality(start as u32..end as u32) > 0
+        row_masks::rows_of(start, end, self.len).is_some_and(|rows| self.bitmap.range_cardinality(rows) > 0)
     }
 
     /// O(1) point retraction of `index`. Returns `true` iff the row was previously live.
@@ -437,14 +436,7 @@ impl RetractionBitmap {
     /// Container-level retraction of every index in half-open range `start..end`.
     /// Returns the number of newly retracted rows.
     pub fn retract_index_range(&mut self, start: usize, end: usize) -> usize {
-        let start = start.min(self.len);
-        let end = end.min(self.len);
-        if start >= end {
-            return 0;
-        }
-        let before = self.bitmap.len();
-        self.bitmap.insert_range(start as u32..end as u32);
-        (self.bitmap.len() - before) as usize
+        row_masks::rows_of(start, end, self.len).map_or(0, |rows| self.bitmap.insert_range(rows) as usize)
     }
 
     /// Portable, deterministic binary encoding using `roaring`'s standard portable format.
@@ -455,16 +447,11 @@ impl RetractionBitmap {
     }
 
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
-        let count = self.retracted_count();
-        if count == 0 {
-            out.push(0);
-            Ok(())
-        } else if count == self.len {
-            out.push(1);
-            Ok(())
-        } else {
-            out.push(2);
-            encode_roaring(&self.bitmap, out)
+        let form = row_masks::form_of(self.retracted_count(), self.len);
+        out.push(row_masks::byte_of(form));
+        match form {
+            Form::Nothing | Form::Everything => Ok(()),
+            Form::Listed => encode_roaring(&self.bitmap, out),
         }
     }
 
@@ -475,18 +462,18 @@ impl RetractionBitmap {
         let mut left = Reader::new(*input);
         let mode = left.u8().map_err(|_| damaged("RetractionBitmap mode byte truncated"))?;
         *input = left.left();
-        match mode {
-            0 => Ok(Self::new(len)),
-            1 => {
+        match row_masks::form_in(mode) {
+            Some(Form::Nothing) => Ok(Self::new(len)),
+            Some(Form::Everything) => {
                 let mut bm = Self::new(len);
                 bm.retract_index_range(0, len);
                 Ok(bm)
             }
-            2 => {
+            Some(Form::Listed) => {
                 let bitmap = retraction_frame::read_bitmap(input).map_err(misread)?;
                 Self::from_roaring(len, roaring(bitmap)?)
             }
-            _ => Err(damaged("Unknown RetractionBitmap encoding mode")),
+            None => Err(damaged("Unknown RetractionBitmap encoding mode")),
         }
     }
 }
@@ -554,11 +541,7 @@ impl VersionedRetractions {
     /// Computes the full effective retraction mask at MVCC snapshot `cut`
     /// (`base` union all deltas with `committed_at <= cut`).
     pub fn effective_at(&self, cut: Version) -> RoaringBitmap {
-        let mut out = self.base.clone();
-        for (_, bm) in self.deltas.seen(cut) {
-            out |= bm;
-        }
-        out
+        row_masks::gathered(self.base.clone(), &self.deltas, cut, |held, more| held | more)
     }
 
     /// O(1) point check (with zero heap allocation) whether `row_idx` is retracted at `cut`.
@@ -570,12 +553,9 @@ impl VersionedRetractions {
     /// Returns whether any row in half-open index range `start..end` is retracted at `cut`.
     #[inline]
     pub fn has_retracted_in_range_at(&self, start: usize, end: usize, cut: Version) -> bool {
-        if start >= end || self.is_empty() {
-            return false;
-        }
-        let range = start as u32..end as u32;
-        self.base.range_cardinality(range.clone()) > 0
-            || self.deltas.seen(cut).iter().any(|(_, bm)| bm.range_cardinality(range.clone()) > 0)
+        let Some(rows) = row_masks::rows_of(start, end, usize::MAX) else { return false };
+        let named = |bm: &RoaringBitmap| bm.range_cardinality(rows.clone()) > 0;
+        retraction_cut::masked_at(named(&self.base), self.deltas.all(), cut, named)
     }
 
     /// Count of retracted rows visible at `cut`.
@@ -590,28 +570,17 @@ impl VersionedRetractions {
     /// for the same `Version` or inserting in sorted order.
     ///
     /// Returns the number of newly retracted rows relative to `effective_at(committed_at)`.
-    pub fn record_delta(&mut self, committed_at: Version, mut retracted: RoaringBitmap) -> usize {
-        if retracted.is_empty() {
-            return 0;
-        }
-        // Strip rows already retracted in `base` or any delta seen at `committed_at`.
-        retracted -= &self.base;
-        for (_, bm) in self.deltas.seen(committed_at) {
-            retracted -= bm;
-        }
-        if retracted.is_empty() {
-            return 0;
-        }
-        let added = retracted.len() as usize;
-        self.deltas.record(committed_at, retracted, |held, more| held | more);
-        added
+    pub fn record_delta(&mut self, committed_at: Version, retracted: RoaringBitmap) -> usize {
+        row_masks::record(
+            &self.base, &mut self.deltas, committed_at, retracted,
+            |held, gone| held - gone, |held, new| held | new, |mask| mask.len() as usize,
+        )
     }
 
     /// Folds all deltas with `committed_at <= floor` into `base`, pruning them from `deltas`.
     pub fn compact_through(&mut self, floor: Version) {
-        for (_, bm) in self.deltas.take_through(floor) {
-            self.base |= bm;
-        }
+        let base = std::mem::take(&mut self.base);
+        self.base = row_masks::folded(base, &mut self.deltas, floor, |held, more| held | more);
     }
 
     /// Returns a cloned copy retaining only deltas with `committed_at <= cut` (for fork inheritance).
@@ -628,15 +597,12 @@ impl VersionedRetractions {
 
     /// Validates that every row index in `base` and every delta lies strictly below `row_count`.
     pub fn validate_row_count(&self, row_count: usize) -> Result<()> {
-        if self.base.max().is_some_and(|m| (m as usize) >= row_count) {
-            return Err(invalid("VersionedRetractions base contains out-of-bounds row index"));
-        }
-        for (_, bm) in self.deltas() {
-            if bm.max().is_some_and(|m| (m as usize) >= row_count) {
-                return Err(invalid("VersionedRetractions delta contains out-of-bounds row index"));
-            }
-        }
-        Ok(())
+        row_masks::each_fits(&self.base, self.deltas(), |mask| row_masks::within(mask.max(), row_count)).map_err(|beyond| {
+            invalid(match beyond {
+                Beyond::Base => "VersionedRetractions base contains out-of-bounds row index",
+                Beyond::Delta => "VersionedRetractions delta contains out-of-bounds row index",
+            })
+        })
     }
 
     /// Exact binary encoding for durable WAL / catalog persistence.
