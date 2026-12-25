@@ -2512,7 +2512,6 @@ impl<'a> CollectionRecords<'a> {
                 Some((_, tag)) => matches!(self.store.replace(&key, tag, bytes).await?, ReplaceOutcome::Replaced(_)),
             };
             if written { return Ok(()); }
-            }
         }
         Err(rtdb_log::log_error(Refusal::Busy))
     }
