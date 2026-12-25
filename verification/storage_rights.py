@@ -62,6 +62,10 @@ KNOWN = {
     ("Follower", "s3:GetObject", "KeyObjectsRead"):
         "a follower opens no recovery bucket; it shares the node's statement, because a second one passes S3's 20 KiB for a key bucket policy",
     ("Follower", "s3:GetObject", "MemberFollowerNodeKeyObjectsRead"): "as `KeyObjectsRead`",
+    ("Node", "blind write", "data"):
+        "a part of an upload carries no condition and needs the same right; a denial of writes without a condition that exempts the acts "
+        "of an upload (`s3:ObjectCreationOperation`) looks possible and is not built",
+    ("Worker", "blind write", "data"): "as the node",
 }
 
 
@@ -444,18 +448,14 @@ def pool_registers(root):
 
 
 def blind_writes(role, principal, policies, sent, faults):
-    """A role that sends only conditional writes to a name must be refused one without a condition.
-
-    The data bucket is passed over: a part of an upload carries no condition, and it needs the same right.
-    """
+    """A whole object is always written under a condition, so a write without one must be refused. The start and the parts of an
+    upload carry none."""
     conditions = ("s3:if-none-match", "s3:if-match")
     writes = {}
     for request in sent:
-        if request["action"] == "s3:PutObject":
+        if request["action"] == "s3:PutObject" and any(key in request["context"] for key in conditions):
             writes.setdefault(request["resource"], []).append(request)
     for resource, requests_to in writes.items():
-        if not all(any(key in request["context"] for key in conditions) for request in requests_to):
-            continue
         blind = {**requests_to[0], "context": {key: value for key, value in requests_to[0]["context"].items() if key not in conditions}}
         owner = next(statements for arn, statements in policies.items() if resource.startswith(arn + "/"))
         if judge(blind, principal, principal["held"], owner, HOME)[0]:
