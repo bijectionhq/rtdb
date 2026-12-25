@@ -3336,6 +3336,7 @@ mod erase_retirement {
     async fn the_entries_that_name_a_members_rows_include_the_resolution_of_the_fork_between() {
         let (cell, ledger, writer) = retirement_fixture();
         let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
         let leaf = Uuid::from_u128(110);
         lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::record_child(store, CHILD, leaf, lineage::Birth::fork(2, None, None), None, lineage::BornOn::default()).await.unwrap();
@@ -3366,6 +3367,7 @@ mod erase_retirement {
     async fn the_entries_that_name_the_rows_of_an_erase_in_parts_are_known_only_with_the_last() {
         let (cell, _, writer) = retirement_fixture();
         let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         let erase = (DATABASE.into_bytes(), 8);
         let write = async |member: Uuid, position, units: &[[u8; 32]], resolves: &[([u8; 16], u64)], rows_owed, part_of| {
@@ -3828,6 +3830,7 @@ mod erase_retirement {
     async fn a_lost_entry_beside_a_loss_keeps_the_dropped_successor() {
         let (cell, _, _) = retirement_fixture();
         let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
         let fork = Uuid::from_u128(110);
         lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();
@@ -3847,6 +3850,7 @@ mod erase_retirement {
     async fn a_lost_mark_beside_a_loss_keeps_the_dropped_successor_until_the_fork_ends() {
         let (cell, _, _) = retirement_fixture();
         let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
         let fork = Uuid::from_u128(110);
         lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();

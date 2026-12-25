@@ -9,7 +9,7 @@
 
 use rtdb_effects::plan::drive;
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, ops::ControlFlow};
 
 use bytes::Bytes;
 
@@ -939,16 +939,32 @@ impl<'a> Ancestry<'a> {
         Self { store, child: database, through: u64::MAX, seen: BTreeSet::from([database]) }
     }
 
-    /// Crosses the next birth; `None` at the founder. A parent already crossed is refused as a cycle.
+    /// Crosses the next birth, `None` where the walk ends. A register that was lost, or lost and written again by a later child,
+    /// records no birth, and that alone makes no founder: the walk ends only where the birth record agrees ([`Descent::require`]),
+    /// and is refused otherwise. A parent already crossed is refused as a cycle.
     pub async fn parent(&mut self) -> Result<Option<Inherited>> {
-        let Some(birth) = lineage(self.store, self.child).await?.born_of else { return Ok(None) };
+        match self.cross().await? {
+            ControlFlow::Continue(birth) => Ok(Some(birth)),
+            ControlFlow::Break(top) => {
+                // Only the database that the walk started from has nobody below it who leads there.
+                let descent = if self.seen.len() > 1 { Descent::above(Vec::new()) } else { Descent::unfolded(Vec::new()) };
+                descent.require(self.store, self.child, &top).await?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Crosses the next birth that a register records, or gives the register that records none.
+    async fn cross(&mut self) -> Result<ControlFlow<Lineage, Inherited>> {
+        let own = lineage(self.store, self.child).await?;
+        let Some(birth) = own.born_of else { return Ok(ControlFlow::Break(own)) };
         if self.seen.len() == MAX_CLOSURE_MEMBERS { return Err(reach_limit()); }
         if !self.seen.insert(birth.database) {
             return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
         self.through = self.through.min(birth.source_through);
         let child = std::mem::replace(&mut self.child, birth.database);
-        Ok(Some(Inherited { child, birth, through: self.through }))
+        Ok(ControlFlow::Continue(Inherited { child, birth, through: self.through }))
     }
 }
 
@@ -1038,7 +1054,7 @@ async fn stands_without_a_birth(store: &UnitStore, child: Uuid) -> Result<bool> 
 async fn leads_to(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     let mut ancestry = Ancestry::of(store, child);
     let mut last = child;
-    while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
+    while let ControlFlow::Continue(Inherited { birth, .. }) = ancestry.cross().await? {
         if birth.database == owner { return Ok(true); }
         if birth.birth != Birth::DeclaredLoss { return Ok(false); }
         last = birth.database;
@@ -1882,12 +1898,8 @@ async fn walk_losses(
 /// database whose declared loss `successor` continues. [`loss_links`] leads such a fork to `successor` only while
 /// `successor` stays linked to the lost database.
 pub async fn read_beside_loss(store: &UnitStore, successor: Uuid) -> Result<bool> {
-    let mut seen = std::collections::BTreeSet::new();
-    let mut at = successor;
-    while seen.insert(at) {
-        let Some(Parent { database: lost, birth: Birth::DeclaredLoss, .. }) = lineage(store, at).await?.born_of else {
-            return Ok(false);
-        };
+    let mut ancestry = Ancestry::of(store, successor);
+    while let Some(Inherited { child: at, birth: Parent { database: lost, birth: Birth::DeclaredLoss, .. }, .. }) = ancestry.parent().await? {
         let linked = has_child(store, lost, at).await?;
         let manifest = lineage(store, lost).await?;
         // The edge of the successor's own birth can outlast the birth. It is no other reader.
@@ -1896,9 +1908,8 @@ pub async fn read_beside_loss(store: &UnitStore, successor: Uuid) -> Result<bool
         if beside_loss::has_other_reader(manifest.live_children, linked, manifest.has_pending_child_edit(), others) {
             return Ok(true);
         }
-        at = lost;
     }
-    Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"))
+    Ok(false)
 }
 
 /// `parent`'s fork edges, for tests here and in the writer.
@@ -2858,6 +2869,7 @@ mod tests {
     async fn a_fork_of_a_lost_database_reads_the_erases_of_every_later_successor() {
         let store = rtdb_unit_store::memory::units();
         let [lost, again, last, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
+        crate::lineage_secrets::write_birth(&store, lost, lost).await.unwrap();
         record_loss(&store, lost, again, 7, None, BornOn::default()).await.unwrap();
         record_loss(&store, again, last, 7, None, BornOn::default()).await.unwrap();
         assert!(!read_beside_loss(&store, last).await.unwrap(), "each predecessor has only its successor");
@@ -2878,6 +2890,7 @@ mod tests {
     async fn an_ancestry_shares_each_line_only_through_the_least_cut_it_crossed() {
         let store = rtdb_unit_store::memory::units();
         let [founder, early, late, nested, sibling, successor] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
+        crate::lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
         let fork = |at| Birth::Fork { at, as_of: None };
         record_child(&store, founder, early, fork(5), None, BornOn::default()).await.unwrap();
         record_child(&store, founder, late, fork(9), None, BornOn::default()).await.unwrap();
@@ -2901,6 +2914,25 @@ mod tests {
                 crossed.push((child, inherited.through));
             }
             assert_eq!(crossed, expected, "{database}");
+        }
+    }
+
+    /// Unrun. The fork in the middle lost its register, and a later fork of it wrote one again without the birth. Whoever walks up from
+    /// below must not take it for the founder.
+    #[tokio::test]
+    async fn an_ancestry_does_not_end_at_a_register_that_was_lost() {
+        let store = rtdb_unit_store::memory::units();
+        let [founder, middle, leaf, later] = [1, 2, 3, 4].map(Uuid::from_u128);
+        for (database, bore) in [(founder, founder), (middle, founder), (leaf, middle)] {
+            crate::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+        }
+        record_child(&store, founder, middle, FORK, None, BornOn::default()).await.unwrap();
+        record_child(&store, middle, leaf, FORK, None, BornOn::default()).await.unwrap();
+        assert_eq!(with_ancestors(&store, leaf).await.unwrap(), [leaf, middle, founder]);
+        lose_register(&store, middle).await;
+        record_child(&store, middle, later, FORK, None, BornOn::default()).await.unwrap();
+        for database in [leaf, later, middle] {
+            assert_eq!(with_ancestors(&store, database).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{database}");
         }
     }
 
@@ -3011,6 +3043,7 @@ mod tests {
     async fn a_database_continues_only_the_lost_ones_before_it() {
         let store = rtdb_unit_store::memory::units();
         let [original, branch, next, last, copy] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+        crate::lineage_secrets::write_birth(&store, original, original).await.unwrap();
         for fork in [branch, copy] {
             record_child(&store, original, fork, Birth::Fork { at: 7, as_of: None }, None, BornOn::default()).await.unwrap();
         }

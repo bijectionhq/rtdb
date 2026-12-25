@@ -700,19 +700,22 @@ impl Collector {
     /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the
     /// lineage manifests record, since a released database has no root and a root can omit a lost predecessor.
     pub(super) async fn ancestors(&self, member: Uuid) -> Result<BTreeSet<Uuid>> {
-        let mut pending = vec![member];
-        pending.extend(ErasePlan::over(&self.storage).member(member).await?.into_iter().flat_map(|member| member.chain));
+        // Each with whether a register here led to it. A root can also name a database of a lost region, which has no record here.
+        let mut pending = vec![(member, false)];
+        let chain = ErasePlan::over(&self.storage).member(member).await?.into_iter().flat_map(|member| member.chain);
+        pending.extend(chain.map(|database| (database, false)));
         let mut seen = BTreeSet::new();
-        while let Some(database) = pending.pop() {
-            if seen.insert(database) {
+        while let Some((database, led_to)) = pending.pop() {
+            if seen.insert((database, led_to)) {
                 if seen.len() > rtdb_lineage::lineage::MAX_CLOSURE_MEMBERS {
                     return Err(rtdb_lineage::lineage::reach_limit());
                 }
-                pending.extend(rtdb_lineage::lineage::lineage(self.storage.store().as_ref(), database).await?.parent());
+                // A lost register is refused: an ancestor that nobody names would keep its erase unanswered here.
+                let parent = rtdb_lineage::lineage::recorded_parent(self.storage.store().as_ref(), database, led_to).await?;
+                pending.extend(parent.map(|parent| (parent, true)));
             }
         }
-        seen.remove(&member);
-        Ok(seen)
+        Ok(seen.into_iter().map(|(database, _)| database).filter(|database| *database != member).collect())
     }
 
     /// Whether the collection removed `key`. An ended database loses the key of an object before the object, so then no copy of

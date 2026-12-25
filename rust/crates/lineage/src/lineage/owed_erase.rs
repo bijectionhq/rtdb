@@ -108,6 +108,7 @@ impl OwedErase {
 async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_the_database() {
     let store = rtdb_unit_store::memory::units();
     let (dropped, relative) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    for database in [dropped, relative] { crate::lineage_secrets::write_birth(&store, database, database).await.unwrap(); }
     let owed = OwedErase {
         database: dropped, end: 9, erased_through: Some(2), last_masking: 7, unreadable: Vec::new(),
         named: vec![NamedErase {
