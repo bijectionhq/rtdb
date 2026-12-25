@@ -17,6 +17,7 @@ use rtdb_value::{
 
 use crate::erased_units::is_marker_table;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
 
 use kind::LedgerPart;

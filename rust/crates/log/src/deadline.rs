@@ -3,7 +3,9 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex, staged::Staged};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 
 use step::{Placed, Step};

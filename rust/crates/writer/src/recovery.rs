@@ -21,8 +21,10 @@ use rtdb_fold_persisted::durable_roots::{
 };
 
 mod older_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 #[allow(clippy::expect_used, reason = "Verus proves that nothing here panics.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail;
 use step::{Link, Step};
 use tail::FencedTail;

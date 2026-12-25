@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// Pre-send validation outcome in `Seat::send_on` after capability and frame checks.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SendPrecheck {
     Outgrows,
     Unregistered,
@@ -45,7 +46,8 @@ pub fn send_precheck(
 
 /// Marking action for an immediate send error before a pending handle is returned.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SendFailureMark {
     Unknown,
     KeyRefused,
@@ -70,7 +72,8 @@ pub fn send_failure_mark(is_unknown: bool, is_key_unavailable: bool) -> SendFail
 
 /// Capacity accounting action after a pending append settles.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CapacityUpdate {
     Acknowledge,
     Nothing,
@@ -95,7 +98,8 @@ pub fn capacity_update(is_stored: bool, is_not_stored: bool) -> CapacityUpdate {
 
 /// Precheck before `Seat::roll_from` invokes `Writer::reseal`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RollGate {
     PriorRoll,
     Fenced,
@@ -146,7 +150,8 @@ pub fn roll_disarms_guard(has_writer: bool, fence_seen: bool) -> bool {
 
 /// Dispatch at the start of `Seat::recover_append` under the exclusive lock.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RecoverGate {
     Fenced,
     PriorSegment,
@@ -206,7 +211,8 @@ pub fn install_blocked(fence_seen: bool, withdrawn: bool) -> bool {
 
 /// Classification of `SegmentReads::query` for `Seat::unfenced`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum QueryClass {
     Open,
     Fenced,

@@ -47,13 +47,15 @@ fn a_time_is_settled_up_to_the_last_commit() {
 pub const DEFAULT_SYSTEM_TIME_LEAD_MICROS: u64 = 0;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TimeReq {
     Observed(i64),
     Hint { hint: i64, observed: i64 },
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TimeRefusal {
     NotAfterPredecessor { predecessor: i64 },
     LeadsTooFar,
@@ -157,7 +159,7 @@ fn finish_assignment(assigned: i64) -> Result<i64, TimeRefusal> {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub fn time_refusal(reason: TimeRefusal) -> rtdb_value::error::Anomaly {
     use rtdb_value::error::Anomaly;
     match reason {

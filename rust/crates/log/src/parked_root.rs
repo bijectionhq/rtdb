@@ -17,6 +17,7 @@ use rtdb_value::error::Result;
 use crate::database_scope::{DatabaseLog, fenced_end};
 use crate::segment_log::ImageEnd;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closing;
 
 use closing::{Fence, Packet, Place};

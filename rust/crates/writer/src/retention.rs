@@ -11,6 +11,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{SuspensionFence, Version}, error::Result, timestamp::Timestamp};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod floor_step;
 use floor_step::{fenced_lane, holds_opening, kept_floor, lowest_lane, past_opening};
 

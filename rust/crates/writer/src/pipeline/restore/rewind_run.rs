@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 use super::order_step::RestoreOrder;
@@ -77,7 +77,7 @@ pub struct RewindRun {
 type End<E> = Result<Point, Refusal<E>>;
 type Step<E> = Next<Ask, RewindRun, End<E>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the head and the ledgers. They have no definition, so whatever is proved holds for every history.
@@ -172,12 +172,12 @@ impl<E> Law<Ask, Told<E>, End<E>> for RewindRun {
 } // verus!
 
 /// The way of a restore over a parked head that its mark hides (`hidden`), or over the head of an awake writer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, RewindRun>(out, hidden),
 ))]
 pub fn begin<E>(hidden: bool) -> Step<E> { Next::Ask(Ask::Judge, RewindRun { hidden, stage: Stage::Judge }) }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for RewindRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         let hidden = self.hidden;

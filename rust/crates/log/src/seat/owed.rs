@@ -37,7 +37,8 @@ pub(super) struct OwedRows {
 
 /// The word of a seat of `database` that no row it owes lies above `through`. Only [`OwedRows::lend`] forms it. It holds
 /// until the seat sends again, so it is used for the request it was taken for and is not `Clone`.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct NoneOwedNow {
     database: DatabaseId,
     through: u64,

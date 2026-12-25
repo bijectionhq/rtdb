@@ -46,7 +46,8 @@ pub struct ParkedHead {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ParkCheck {
     /// Something of the head lies in no file yet.
     Unflushed,
@@ -158,7 +159,8 @@ pub fn certifies_cut(own: Option<SealedTip>) -> bool {
 
 /// Where the frame chain of the next root begins.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ChainStart {
     /// At the chain that the newest root names.
     Published,

@@ -11,6 +11,9 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod look_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod told_end;
 
 use logkeeper::{Objects, RegisterError, locator::head_key};
@@ -19,6 +22,7 @@ use rtdb_log::{head_annex::HeadAnnex, sealed_frame::SealedBirth};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
+use look_step::{BirthDecode, BirthKind, BirthResolution, EndKindTag, HeadState, ReportKindTag};
 use told_end::{EndKind, EndPlace, EndRead, HeadLook, NamedPlace, OwnLook, exit_code, own_look, read_end};
 
 /// How the database of `head` ended, as the End on it says.
@@ -135,12 +139,13 @@ pub enum BirthLook {
 impl BirthLook {
     /// The exit code of a program that prints the birth. Zero stands only for a signed one.
     pub fn exit_code(&self) -> u8 {
-        match self {
-            Self::Signed(_) => 0,
-            Self::Unsigned => 10,
-            Self::NeverBorn => 11,
-            Self::Unreadable { .. } => 13,
-        }
+        let kind = match self {
+            Self::Signed(_) => BirthKind::Signed,
+            Self::Unsigned => BirthKind::Unsigned,
+            Self::NeverBorn => BirthKind::NeverBorn,
+            Self::Unreadable { .. } => BirthKind::Unreadable,
+        };
+        look_step::birth_exit_code(kind)
     }
 }
 
@@ -154,28 +159,59 @@ pub async fn look_at_birth(objects: &dyn Objects, asked: &AskedHead) -> BirthLoo
     }
 }
 
-fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
-    let damaged = match rtdb_log::scoped_head::decode_written_birth(&asked.0, bytes) {
-        Ok(Some(birth)) if names_another(&birth, asked) => true,
-        Ok(Some(birth)) => return BirthLook::Signed(Box::new(birth)),
-        Ok(None) => false,
+fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> (Option<SealedBirth>, Option<String>, BirthDecode) {
+    match rtdb_log::scoped_head::decode_written_birth(&asked.0, bytes) {
+        Ok(Some(birth)) if names_another(&birth, asked) => (None, None, BirthDecode::SignedForeign),
+        Ok(Some(birth)) => (Some(birth), None, BirthDecode::SignedOwn),
+        Ok(None) => (None, None, BirthDecode::Absent),
         // It is whole, and this build can't read it.
-        Err(Refusal::JudgeRefused { code, detail }) => return BirthLook::Unreadable { because: format!("{code}: {detail}") },
-        Err(_) => true,
-    };
-    // Without a birth only the head itself names the database.
-    match read(asked, bytes) {
-        Ok(Found::Unborn) => BirthLook::NeverBorn,
-        Ok(Found::Settled(_)) if damaged =>
-            BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
-        Ok(Found::Settled(_)) => BirthLook::Unsigned,
-        Err(because) => BirthLook::Unreadable { because },
+        Err(Refusal::JudgeRefused { code, detail }) => (None, Some(format!("{code}: {detail}")), BirthDecode::JudgeRefused),
+        Err(_) => (None, None, BirthDecode::OtherError),
     }
+}
+
+fn finish_immediate_birth(decision: BirthResolution, birth: Option<SealedBirth>, refusal: Option<String>) -> BirthLook {
+    match (decision, birth, refusal) {
+        (BirthResolution::ReturnSigned, Some(birth), _) => BirthLook::Signed(Box::new(birth)),
+        (BirthResolution::ReturnJudgeRefused, _, Some(because)) => BirthLook::Unreadable { because },
+        _ => BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
+    }
+}
+
+fn finish_fallback_birth(decision: BirthResolution, head_read: std::result::Result<Found, String>) -> BirthLook {
+    match decision {
+        BirthResolution::ReturnNeverBorn => BirthLook::NeverBorn,
+        BirthResolution::ReturnUnsigned => BirthLook::Unsigned,
+        BirthResolution::ReturnDamaged =>
+            BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
+        BirthResolution::ReturnHeadError => match head_read {
+            Err(because) => BirthLook::Unreadable { because },
+            Ok(_) => BirthLook::Unreadable { because: "There is no head".to_owned() },
+        },
+        BirthResolution::ReturnSigned | BirthResolution::ReturnJudgeRefused =>
+            BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
+    }
+}
+
+fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
+    let (birth, refusal, decoded) = decode_birth_step(asked, bytes);
+    if let Some(decision) = look_step::birth_decode_immediate(decoded) {
+        return finish_immediate_birth(decision, birth, refusal);
+    }
+    let damaged = look_step::birth_decode_damaged(decoded);
+    // Without a birth only the head itself names the database.
+    let head_read = read(asked, bytes);
+    let state = match &head_read {
+        Ok(Found::Unborn) => HeadState::Unborn,
+        Ok(Found::Settled(_)) => HeadState::Settled,
+        Err(_) => HeadState::Unreadable,
+    };
+    finish_fallback_birth(look_step::birth_fallback_resolution(damaged, state), head_read)
 }
 
 /// Whether the birth that the header states is the creation of another database than the asked one.
 fn names_another(birth: &SealedBirth, asked: &AskedHead) -> bool {
-    birth.created().is_some_and(|(created, _)| created.0 != asked.0.db.0.to_be_bytes())
+    look_step::birth_names_other(birth.created().map(|(created, _)| created.0 == asked.0.db.0.to_be_bytes()))
 }
 
 fn unread(error: &RegisterError) -> String {
@@ -207,46 +243,80 @@ fn read(asked: &AskedHead, bytes: &[u8]) -> std::result::Result<Found, String> {
     Ok(Found::Settled(record.into()))
 }
 
-fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looked {
-    // An annex that cannot be read could hide the order, so nothing is told of such a head.
-    let (found, order) = match found {
-        Ok(Found::Settled(head)) => match HeadAnnex::decode(&head.annex) {
-            Some(annex) => (Ok(Found::Settled(head)), annex.end_order),
-            None => (Err("The annex of the head is damaged or has a format that this build does not know".to_owned()), None),
-        },
-        found => (found, None),
+fn decode_settled_annex(found: std::result::Result<Found, String>) -> (std::result::Result<Found, String>, Option<String>) {
+    let Ok(Found::Settled(head)) = found else {
+        return (found, None);
     };
-    let (look, at) = match &found {
-        Err(_) => (HeadLook::Unread, None),
-        Ok(Found::Unborn) => (HeadLook::Unborn, None),
+    let decoded = HeadAnnex::decode(&head.annex);
+    if !look_step::annex_required_ok(true, decoded.is_some()) {
+        return (Err("The annex of the head is damaged or has a format that this build does not know".to_owned()), None);
+    }
+    let order = decoded
+        .and_then(|annex| annex.end_order)
+        .map(|order| rtdb_value::ordered_hex::hex_bytes(order.bytes()));
+    (Ok(Found::Settled(head)), order)
+}
+
+fn head_look_and_place(found: &std::result::Result<Found, String>) -> (HeadLook, EndPlace) {
+    let zero = EndPlace { head_version: 0, position: 0 };
+    match found {
+        Err(_) => (HeadLook::Unread, zero),
+        Ok(Found::Unborn) => (HeadLook::Unborn, zero),
         Ok(Found::Settled(head)) => (
             HeadLook::Read(end_of(&head.value)),
-            Some(EndPlace { head_version: head.version.0, position: head.value.recorded().0 }),
+            EndPlace { head_version: head.version.0, position: head.value.recorded().0 },
         ),
+    }
+}
+
+fn reported_kind(end: EndRead) -> ReportedKind {
+    let tag = match end {
+        EndRead::Silent => EndKindTag::Silent,
+        EndRead::Dropped => EndKindTag::Dropped,
+        EndRead::Ended => EndKindTag::Ended,
+        EndRead::Lost => EndKindTag::Lost,
+        EndRead::Unexplained => EndKindTag::Unexplained,
     };
-    let at = at.unwrap_or(EndPlace { head_version: 0, position: 0 });
+    match look_step::reported_kind_tag(tag) {
+        ReportKindTag::Dropped => ReportedKind::Dropped,
+        ReportKindTag::Ended => ReportedKind::Ended,
+        ReportKindTag::Lost => ReportedKind::Lost,
+        ReportKindTag::NotStated => ReportedKind::NotStated,
+    }
+}
+
+fn lost_successor(found: &std::result::Result<Found, String>) -> Option<Uuid> {
+    match found {
+        Ok(Found::Settled(Versioned { value: Head::End { cause: EndCause::Lost { successor: Some((_, successor)) }, .. }, .. })) =>
+            Some(Uuid::from_u128(successor.0)),
+        _ => None,
+    }
+}
+
+fn ended_report(end: EndRead, found: &std::result::Result<Found, String>, at: EndPlace, as_named: bool, order: Option<String>) -> HeadReport {
+    HeadReport::Ended {
+        kind: reported_kind(end),
+        successor: lost_successor(found),
+        head_version: at.head_version,
+        position: at.position,
+        as_named,
+        order,
+    }
+}
+
+fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looked {
+    // An annex that cannot be read could hide the order, so nothing is told of such a head.
+    let (found, order) = decode_settled_annex(found);
+    let (look, at) = head_look_and_place(&found);
     let answer = own_look(look, at, named);
-    let ended = |end: EndRead, as_named: bool| HeadReport::Ended {
-        kind: match end {
-            EndRead::Dropped => ReportedKind::Dropped,
-            EndRead::Ended => ReportedKind::Ended,
-            EndRead::Lost => ReportedKind::Lost,
-            EndRead::Unexplained | EndRead::Silent => ReportedKind::NotStated,
-        },
-        successor: match &found {
-            Ok(Found::Settled(Versioned { value: Head::End { cause: EndCause::Lost { successor: Some((_, successor)) }, .. }, .. })) =>
-                Some(Uuid::from_u128(successor.0)),
-            _ => None,
-        },
-        head_version: at.head_version, position: at.position, as_named,
-        order: order.map(|order| rtdb_value::ordered_hex::hex_bytes(order.bytes())),
-    };
     let report = match answer {
-        OwnLook::Ended(end) => ended(end, true),
-        OwnLook::EndedElsewhere(end) => ended(end, false),
+        OwnLook::Ended(end) => ended_report(end, &found, at, true, order),
+        OwnLook::EndedElsewhere(end) => ended_report(end, &found, at, false, order),
         OwnLook::Living => HeadReport::Living,
         OwnLook::NeverBorn => HeadReport::NeverBorn,
-        OwnLook::Unreadable => HeadReport::Unreadable { because: found.err().unwrap_or_else(|| "There is no head".to_owned()) },
+        OwnLook::Unreadable => HeadReport::Unreadable {
+            because: match found { Err(because) => because, Ok(_) => "There is no head".to_owned() },
+        },
     };
     Looked { report, exit_code: exit_code(answer) }
 }

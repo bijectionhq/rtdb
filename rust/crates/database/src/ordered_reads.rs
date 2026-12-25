@@ -12,6 +12,7 @@ use {
     rtdb_value::coord::{TimedCut as Cut, Version},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_line;
 pub use erase_line::EraseLine;
 

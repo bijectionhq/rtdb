@@ -8,6 +8,7 @@ use rtdb_domain::names::CellName;
 
 use crate::family::{array, decode, invalid, proto};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise;
 use raise::{Raise, raise};
 

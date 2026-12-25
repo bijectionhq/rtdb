@@ -10,7 +10,8 @@ use rtdb_value::coord::Cut as Basis;
 /// Where a read of a database may be served, decided once from its request by [`ReadConsistency::of`]: the database's
 /// writer, or a followed replica that has applied through the read's cut.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReadConsistency {
     /// The database's latest commit, as its writer confirms it now: every read naming neither a min cut nor an exact
     /// position (a head read, with any seal evidence), and every read bound to a writer epoch.
@@ -22,12 +23,14 @@ pub enum ReadConsistency {
 
 /// A read a followed replica may serve, bounded by the request or by the writer's certified read index.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReplicaRead(ReplicaCut);
 
 /// The cut a replica read is bounded by.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReplicaCut {
     /// Answered at the replica's applied head once that head is at or above the cut.
     AtLeast(u64),

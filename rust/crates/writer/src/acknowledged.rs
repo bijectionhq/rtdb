@@ -50,7 +50,8 @@ pub struct Acknowledged<W> {
 /// It carries the line the group was appended on, so a version of the group needs no other source to find its position.
 /// It names no segment: the positions of a log go on over a roll, and one group can lie on both sides of it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Settled {
     database: DatabaseId,
     before: Lsn,

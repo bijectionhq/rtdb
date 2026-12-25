@@ -21,6 +21,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use rtdb_blob::{HeldView, ReadLease};
 pub use rtdb_log::region_answer::RegionServed;
 
+use crate::delivery_step::{self, WallComparison, WallPick};
 use crate::window_step::{Span, time_left};
 
 /// How long an answer may take from its capture to its handoff. The window is sampled before a release check is asked, so
@@ -71,11 +72,15 @@ impl DeliveryDeadline {
         // A wall step can mask suspension. Without a representable boot
         // deadline the holder starts expired, even if the probe recovers.
         let through_suspend = Self::suspend_cutoff(monotonic.as_ref(), delta);
+        let open = delivery_step::sampled_deadline_open(through_suspend.is_some());
         Self {
             sampled: now,
-            instant: if through_suspend.is_some() { until } else { now },
+            instant: if open { until } else { now },
             wall: wall.map(|(w, clock)| (w.saturating_add(delta), clock)),
-            through_suspend: through_suspend.unwrap_or(Span::closed()),
+            through_suspend: match through_suspend {
+                Some(span) => span,
+                None => Span::closed(),
+            },
             monotonic,
         }
     }
@@ -161,11 +166,11 @@ impl DeliveryDeadline {
         if !shared {
             return Self { through_suspend, ..self.clone() };
         }
-        let wall = match (&self.wall, &other.wall) {
-            (Some((a, clock)), Some((b, _))) => Some(((*a).min(*b), Arc::clone(clock))),
-            (Some((a, clock)), None) => Some((*a, Arc::clone(clock))),
-            (None, Some((b, clock))) => Some((*b, Arc::clone(clock))),
-            (None, None) => None,
+        let wall = match (delivery_step::earlier_wall_pick(self.wall.is_some(), other.wall.is_some()), &self.wall, &other.wall) {
+            (WallPick::BothMin, Some((a, clock)), Some((b, _))) => Some(((*a).min(*b), Arc::clone(clock))),
+            (WallPick::KeepOwn, Some((a, clock)), _) => Some((*a, Arc::clone(clock))),
+            (WallPick::KeepOther, _, Some((b, clock))) => Some((*b, Arc::clone(clock))),
+            _ => None,
         };
         Self {
             sampled: self.sampled.max(other.sampled),
@@ -179,15 +184,17 @@ impl DeliveryDeadline {
     /// Compare upper cutoffs only. Egress retains and rechecks the grant
     /// itself as well as the proposal, including both lower endpoints.
     pub fn covers(&self, other: &Self) -> bool {
-        if !self.shares_clocks(other) {
-            return false;
-        }
-        let wall_ok = match (&self.wall, &other.wall) {
-            (Some((a, _)), Some((b, _))) => a >= b,
-            (None, _) => true,
-            (Some(_), None) => false,
+        let wall = match (&self.wall, &other.wall) {
+            (Some((a, _)), Some((b, _))) => WallComparison::Both { own_ge_other: a >= b },
+            (None, _) => WallComparison::OwnNone,
+            (Some(_), None) => WallComparison::OwnSomeOtherNone,
         };
-        self.instant >= other.instant && wall_ok && self.through_suspend.until >= other.through_suspend.until
+        delivery_step::deadline_covers(
+            self.shares_clocks(other),
+            self.instant >= other.instant,
+            wall,
+            self.through_suspend.until >= other.through_suspend.until,
+        )
     }
 
     /// Check the exact same intervals for local delivery and wire export.
@@ -198,7 +205,8 @@ impl DeliveryDeadline {
         let suspend = self.monotonic.through_suspend().and_then(|now| self.through_suspend.left(now.as_nanos()));
         let scheduled = self.instant.checked_duration_since(tick).map(|left| left.as_nanos());
         let left = time_left(tick.checked_duration_since(self.sampled).is_some(), scheduled, wall, suspend)?;
-        Some(Duration::new(u64::try_from(left / 1_000_000_000).ok()?, (left % 1_000_000_000) as u32))
+        let (secs, nanos) = delivery_step::ns_to_duration_parts(left)?;
+        Some(Duration::new(secs, nanos))
     }
 
     pub fn is_live(&self) -> bool {
@@ -447,7 +455,11 @@ impl PlaintextDelivery {
         if let Some(lease) = &self.lease {
             lease.check()?;
         }
-        if self.deadline.as_ref().is_some_and(|deadline| !deadline.is_live()) {
+        let deadline_live = match &self.deadline {
+            Some(deadline) => deadline.is_live(),
+            None => true,
+        };
+        if !delivery_step::delivery_check_ok(true, deadline_live) {
             return Err(expired());
         }
         Ok(())
@@ -521,10 +533,18 @@ impl AnswerHandoff {
 
     fn check(&self) -> io::Result<()> {
         let guard = self.0.lock();
-        if let Some(handoff) = guard.as_ref()
-            && (!handoff.deadline.is_live()
-                || handoff.lease.as_ref().is_some_and(|lease| lease.check().is_err()))
-        {
+        let (active, deadline_live, lease_ok) = match guard.as_ref() {
+            Some(handoff) => (
+                true,
+                handoff.deadline.is_live(),
+                match &handoff.lease {
+                    Some(lease) => lease.check().is_ok(),
+                    None => true,
+                },
+            ),
+            None => (false, true, true),
+        };
+        if !delivery_step::handoff_check_ok(active, deadline_live, lease_ok) {
             return Err(handoff_expired());
         }
         Ok(())

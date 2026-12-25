@@ -28,6 +28,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt;
 
 /// When the live index is cut: at `bytes` of live rows, or once its oldest batch is `max_age` old.

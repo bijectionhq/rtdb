@@ -49,25 +49,34 @@ pub use adapter_resolve::{
 };
 pub use rtdb_index_witness::footprint::Use;
 mod candidate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_gate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_premise;
 pub use fence_premise::must_enroll;
 mod fences;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failed_guards;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keyed_row;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod answer_writer;
 mod opened;
 mod outcome;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recorded;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_label;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stated;
 pub(crate) mod decide;
 pub(crate) mod entry;
@@ -86,6 +95,7 @@ pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
 pub(crate) mod frame;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
 pub(crate) mod receipts;
 use receipts::{Slot, StoredReceipt, Vacant, unknown_receipt};
@@ -96,14 +106,20 @@ pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) use adapter_resolve::check_decision;
 mod checked;
 mod held;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_change;
 mod record_floor;
 pub use record_floor::least_put_bytes;
 pub use rtdb_log::segment_log::RecordRoom;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_shape;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_shown;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod judged;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod one_step;
 pub(crate) mod state;
 pub use state::{

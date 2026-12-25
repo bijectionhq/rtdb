@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// One erase of a row.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RowErase {
     /// Its position on this history, or none where this history has not reflected it.
     pub at: Option<u64>,
@@ -20,7 +21,8 @@ pub struct RowErase {
 }
 
 /// A selected erase has no position through the version that is judged, so nobody can say whether the basis knew of it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Unplaced;
 
 #[cfg(verus_keep_ghost)]

@@ -3,20 +3,20 @@
 #![allow(unexpected_cfgs)]
 
 use super::evidence;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::head_word as big_endian;
 use rtdb_history::basis::marker_bytes::{append, split};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_history::basis::marker_bytes::{canonical, first, frame, recover};
 use rtdb_history::{basis::{RestoreLink, UndoneSpan}, lineage::RestoreMark};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::interval::{clear, covers, wins};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::timestamp::Timestamp;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn span(mark: RestoreMark) -> UndoneSpan {
     UndoneSpan { cap: mark.position, marker: mark.at }
@@ -27,7 +27,7 @@ pub(super) open spec fn history(prior: Seq<RestoreMark>) -> Seq<UndoneSpan> {
 }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn answers(
     prior: Seq<RestoreMark>, last: RestoreMark, position: u64, out: Option<RestoreMark>,
@@ -41,23 +41,23 @@ pub(super) open spec fn answers(
 
 /// Prefer the authenticated last record. Only a position it leaves
 /// visible can obtain an answer from the compact history.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures answers(prior@, last, position, out),
 ))]
 pub(super) fn undone(prior: &[RestoreMark], last: RestoreMark, position: u64) -> Option<RestoreMark> {
     if last.span().contains(position) { return Some(last); }
     let project = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == span(*mark)))]
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == span(*mark)))]
         |mark: &RestoreMark| -> UndoneSpan { mark.span() }
     };
     let found = UndoneSpan::newest(
         prior, position, project,
-        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(history(prior@)) },
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] verus_exec_expr! { Ghost(history(prior@)) },
     )?;
     Some(*found)
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn frontier(rows: Seq<RestoreMark>) -> u64 {
     if rows.len() == 0 { 0 } else { rows.last().at }
@@ -243,14 +243,14 @@ pub(super) proof fn prefix(saved: Seq<RestoreMark>, read: Seq<RestoreMark>, rest
 /// A surviving interval must end by the new cap. The signed predecessor
 /// must itself survive when its marker lies at or below that cap. Zero
 /// denotes an empty prefix because every marker strictly follows its cap.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (at <= cap && at <= previous && (previous > cap || at == previous)),
 ))]
 pub(super) fn closes(previous: u64, cap: u64, at: u64) -> bool {
     at <= cap && (previous > cap || at == previous)
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 spec fn progress(rows: Seq<RestoreMark>, seen: Seq<RestoreMark>, rest: Seq<u8>) -> bool {
     &&& seen.len() <= rows.len()
@@ -288,7 +288,7 @@ proof fn completed(rows: Seq<RestoreMark>, seen: Seq<RestoreMark>, rest: Seq<u8>
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out == admitted(rows@, previous, cap),
         out ==> final(bytes)@ == old(bytes)@ + image(rows@),
@@ -296,12 +296,12 @@ proof fn completed(rows: Seq<RestoreMark>, seen: Seq<RestoreMark>, rest: Seq<u8>
 pub(super) fn write(bytes: &mut Vec<u8>, rows: &[RestoreMark], previous: u64, cap: u64) -> bool {
     let mut at = 0u64;
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         reveal(image);
         assert(old(bytes)@ + image(rows@.take(0)) =~= old(bytes)@);
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= rows@.len(),
             ordered(rows@.take(i as int)),
@@ -311,7 +311,7 @@ pub(super) fn write(bytes: &mut Vec<u8>, rows: &[RestoreMark], previous: u64, ca
     ))]
     while i < rows.len() {
         let mark = rows[i];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let prefix = rows@.take(i as int);
             if ordered(rows@) {
@@ -327,7 +327,7 @@ pub(super) fn write(bytes: &mut Vec<u8>, rows: &[RestoreMark], previous: u64, ca
         at = mark.at;
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(rows@.take(i as int) =~= rows@);
         boundary(rows@, previous, cap);
@@ -335,7 +335,7 @@ pub(super) fn write(bytes: &mut Vec<u8>, rows: &[RestoreMark], previous: u64, ca
     closes(previous, cap, at)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Some(rows) ==> represents(rows@, bytes@, count, previous, cap),
         forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
@@ -345,7 +345,7 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
     let mut seen = Vec::with_capacity(if count < 64 { count } else { 64 });
     let mut rest = bytes;
     let mut at = 0u64;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         reveal(image);
         assert(image(seen@) + rest@ =~= bytes@);
@@ -355,7 +355,7 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
             assert(rows.take(0) =~= seen@);
         }
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             seen@.len() <= count, ordered(seen@), frontier(seen@) == at,
             bytes@ == image(seen@) + rest@,
@@ -365,7 +365,7 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
     ))]
     while seen.len() < count {
         let decoded = split(rest);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
                 implies (decoded matches Some((mark, tail))
@@ -375,7 +375,7 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
         }
         let (mark, tail) = decoded?;
         if mark.position < at { return None; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             extend(seen@, mark);
             append_image(seen@, mark);
@@ -385,7 +385,7 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
         at = mark.at;
         rest = tail;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         boundary(seen@, previous, cap);
         assert forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
@@ -394,12 +394,12 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
         }
     }
     if !rest.is_empty() || !closes(previous, cap, at) { return None; }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(bytes@ =~= image(seen@)); }
     Some(seen)
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn framed(seal: Seq<u8>, rows: Seq<RestoreMark>) -> Seq<u8> {
     evidence::field(seal) + (big_endian::bytes32(rows.len() as u32) + image(rows))
@@ -433,7 +433,7 @@ pub(super) proof fn recover_history(seal: Seq<u8>, rows: Seq<RestoreMark>)
 /// The newest authenticated restore remains opaque to the list
 /// codec. The caller opens its predecessor and cap in the database
 /// and replication scope before reading the older marks.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Some <==> evidence::complete(raw@) && evidence::remaining(raw@).len() >= 4,
         out matches Some((seal, count, body)) ==> {
@@ -449,7 +449,7 @@ pub(super) fn unpack(raw: &[u8]) -> Option<(&[u8], usize, &[u8])> {
     Some((seal, count as usize, body))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Some <==> seal@.len() <= u32::MAX && rows@.len() <= u32::MAX
             && admitted(rows@, previous, cap),
@@ -462,7 +462,7 @@ pub(super) fn pack(seal: &[u8], rows: &[RestoreMark], previous: u64, cap: u64) -
     evidence::append_field(&mut bytes, seal);
     evidence::append_length(&mut bytes, rows.len() as u32);
     if !write(&mut bytes, rows, previous, cap) { return None; }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         cost(rows@);
         recover_history(seal@, rows@);
@@ -474,7 +474,7 @@ pub(super) fn pack(seal: &[u8], rows: &[RestoreMark], previous: u64, cap: u64) -
     Some(bytes)
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn retained(
     full: Seq<RestoreMark>, cap: u64, kept: Seq<RestoreMark>,
@@ -514,7 +514,7 @@ proof fn surviving(full: Seq<RestoreMark>, cap: u64, kept: Seq<RestoreMark>)
 
 /// Reuse the opened list. A newly subsumed last mark never has to
 /// enter the vector, even temporarily.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires ordered(prior@), frontier(prior@) <= last.position, canonical(last),
     ensures
         out is Some <==> clear(history(prior@.push(last)), cap, 0),
@@ -522,7 +522,7 @@ proof fn surviving(full: Seq<RestoreMark>, cap: u64, kept: Seq<RestoreMark>)
             && admitted(kept@, last.at, cap),
 ))]
 pub(super) fn prune(mut prior: Vec<RestoreMark>, last: RestoreMark, cap: u64) -> Option<Vec<RestoreMark>> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         extend(prior@, last);
         let full = prior@.push(last);
@@ -534,7 +534,7 @@ pub(super) fn prune(mut prior: Vec<RestoreMark>, last: RestoreMark, cap: u64) ->
     }
     if last.at <= cap {
         prior.push(last);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(prior@.take(prior@.len() as int) =~= prior@);
             assert forall|i: int| 0 <= i < prior@.len() implies (#[trigger] prior@[i]).at <= cap by {
@@ -546,14 +546,14 @@ pub(super) fn prune(mut prior: Vec<RestoreMark>, last: RestoreMark, cap: u64) ->
     }
     if last.position < cap { return None; }
     let project = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == span(*mark)))]
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == span(*mark)))]
         |mark: &RestoreMark| -> UndoneSpan { mark.span() }
     };
     let keep = UndoneSpan::retained_prefix(
         &prior, cap, project,
-        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(history(prior@)) },
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] verus_exec_expr! { Ghost(history(prior@)) },
     )?;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         let full = prior@.push(last);
         assert(full.take(keep as int) =~= prior@.take(keep as int));
@@ -573,7 +573,7 @@ pub(super) fn prune(mut prior: Vec<RestoreMark>, last: RestoreMark, cap: u64) ->
 
 /// What a head's restores say of one restore whose record is committed.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum RestoreShown {
     /// The head lists it.
     Listed,
@@ -584,7 +584,7 @@ pub enum RestoreShown {
     Absent,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn covered(full: Seq<RestoreMark>, mark: RestoreMark) -> bool {
     exists|i: int| 0 <= i < full.len() && (#[trigger] full[i]).position <= mark.position && mark.at < full[i].at
@@ -628,24 +628,24 @@ pub(super) proof fn covered_stays(
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a == b)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (a == b)))]
 fn same(a: RestoreMark, b: RestoreMark) -> bool {
     a.position == b.position && a.at == b.at && a.cap.0 == b.cap.0
 }
 
 /// Whether the head that lists `prior` and then `last` shows the restore of `mark`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Listed <==> prior@.push(last).contains(mark),
         out is Covered <==> !prior@.push(last).contains(mark) && covered(prior@.push(last), mark),
 ))]
 pub(super) fn shown(prior: &[RestoreMark], last: RestoreMark, mark: RestoreMark) -> RestoreShown {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(prior@.push(last)[prior@.len() as int] == last); }
     if same(last, mark) { return RestoreShown::Listed; }
     let mut covers = last.position <= mark.position && mark.at < last.at;
     let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= prior@.len(), last != mark,
             forall|j: int| 0 <= j < i ==> (#[trigger] prior@[j]) != mark,
@@ -657,13 +657,13 @@ pub(super) fn shown(prior: &[RestoreMark], last: RestoreMark, mark: RestoreMark)
     ))]
     while i < prior.len() {
         let row = prior[i];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(prior@.push(last)[i as int] == row); }
         if same(row, mark) { return RestoreShown::Listed; }
         if row.position <= mark.position && mark.at < row.at { covers = true; }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         let full = prior@.push(last);
         assert forall|j: int| 0 <= j < full.len() implies (#[trigger] full[j]) != mark by {
@@ -679,7 +679,7 @@ pub(super) fn shown(prior: &[RestoreMark], last: RestoreMark, mark: RestoreMark)
     if covers { RestoreShown::Covered } else { RestoreShown::Absent }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn projected_mark(link: RestoreLink) -> RestoreMark {
     RestoreMark {
@@ -692,7 +692,7 @@ pub(super) open spec fn projected_mark(link: RestoreLink) -> RestoreMark {
 /// Admission shares predecessor, version and clock order with the
 /// checkpoint fold. The signed log position advances independently.
 /// The stored predecessor can be subsumed after this check.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         held matches Some((rows, last, _)) ==> {
             &&& ordered(rows@) && frontier(rows@) <= last.cap.0

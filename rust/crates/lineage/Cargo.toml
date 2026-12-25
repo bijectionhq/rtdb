@@ -6,8 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 test-support = []
+verus = ["rtdb-budget/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 async-trait.workspace = true

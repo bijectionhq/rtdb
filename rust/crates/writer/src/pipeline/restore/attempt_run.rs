@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What this writer knows of the attempt's private segment.
@@ -104,7 +104,7 @@ pub struct AttemptRun<E> {
 type End<L, E> = Result<Ended<L>, Refusal<E>>;
 type Step<L, E> = Next<Ask, AttemptRun<E>, End<L, E>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the attempt. They have no definition, so whatever is proved holds for every history.
@@ -198,7 +198,7 @@ impl<L, E> Law<Ask, Told<L, E>, End<L, E>> for AttemptRun<E> {
 } // verus!
 
 /// The end of an attempt whose writer knows `known` of the segment, once the `work` before the append is over.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures knows(known) && (work is Recorded ==> recorded()) ==> leads::<Ask, Told<L, E>, End<L, E>, AttemptRun<E>>(out, known),
 ))]
 pub fn begin<L, E>(known: Known, work: Work<L, E>) -> Step<L, E> {
@@ -211,7 +211,7 @@ pub fn begin<L, E>(known: Known, work: Work<L, E>) -> Step<L, E> {
 }
 
 /// Returns the head to its base, unless the segment holds the record: that attempt stands.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         knows(known) ==> leads::<Ask, Told<L, E>, End<L, E>, AttemptRun<E>>(out, known),
         out matches Next::Ask(_, run) ==> run.rest() <= 3,
@@ -224,7 +224,7 @@ fn decline<L, E>(known: Known, why: Option<E>) -> Step<L, E> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<L, E> Plan<Ask, Told<L, E>, End<L, E>> for AttemptRun<E> {
     fn step(self, answer: Told<L, E>) -> Step<L, E> {
         let known = self.known;

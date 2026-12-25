@@ -20,6 +20,7 @@ use rtdb_typed::{
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drain_step;
 pub(super) use drain_step::FenceDrain;
 use drain_step::Turned;

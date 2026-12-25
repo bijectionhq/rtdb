@@ -16,6 +16,7 @@ use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, In
 
 use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept;
 
 /// Whether `error` says that the log holds another history than the applied one.

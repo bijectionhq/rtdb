@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// Whether a bounded segment-drop retry window must evict its highest-ranked entry as overflow.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WindowDecision {
     Keep,
     PopOverflow,
@@ -16,7 +17,8 @@ pub(crate) enum WindowDecision {
 
 /// Whether a live predecessor check rejects the extent, admits a log-beginning extent, or consults the journal.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum PredecessorAdmit {
     Invalid,
     BeginsLog,
@@ -25,7 +27,8 @@ pub(crate) enum PredecessorAdmit {
 
 /// What a single CAS attempt in `RetirementWrite::record` decided.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum RecordCasOutcome {
     Done(bool),
     Retry,
@@ -34,7 +37,8 @@ pub(crate) enum RecordCasOutcome {
 
 /// What a single step of `write_disposal_ready` decided from `Receipt`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ReadyWriteAction {
     Write,
     Stands,
@@ -43,7 +47,8 @@ pub(crate) enum ReadyWriteAction {
 
 /// What a terminal key sweep does when a page read fails mid-walk.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum SweepErrorAction {
     SaveCursor,
     KeepCursor,
@@ -51,7 +56,8 @@ pub(crate) enum SweepErrorAction {
 
 /// Whether a declared-loss log check settles from the journal or stays held.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum LostSettlement {
     Settled,
     Held,
@@ -59,7 +65,8 @@ pub(crate) enum LostSettlement {
 
 /// What a `retire_below_lost` candidate requires after reading its journal row.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum BelowLostStep {
     Skip,
     Drop,

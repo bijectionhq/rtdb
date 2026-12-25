@@ -12,6 +12,7 @@ use crate::errors::{
     REFUSED_CONFLICT, REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT, REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod word;
 
 /// What `refusal` says for good, as Logkeeper describes each of them. No wildcard, so a new one is read here first.

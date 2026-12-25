@@ -10,7 +10,7 @@
 
 use rtdb_effects::plan::{Next, Plan};
 use super::root_basis::{ParkCheck, ParkedHead, park_check};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {super::root_basis::flushed, rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What the head is written down for.
@@ -99,7 +99,7 @@ pub struct DrainRun<R> {
 type End<R, E> = Result<(u64, Option<R>), Refusal<E>>;
 type Step<R, E> = Next<Ask, DrainRun<R>, End<R, E>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the writer and its log. They have no definition, so whatever is proved holds for every history.
@@ -219,12 +219,12 @@ pub proof fn a_segment_goes_only_below_a_published_root<R>(run: DrainRun<R>, at:
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask, Told<R, E>, End<R, E>, DrainRun<R>>(out, why),
 ))]
 pub fn begin<R, E>(why: Why) -> Step<R, E> { Next::Ask(Ask::Flush, DrainRun { why, spare: FLUSHES, stage: Stage::Flushing }) }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<R, E> Plan<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {
     fn step(self, answer: Told<R, E>) -> Step<R, E> {
         let DrainRun { why, spare, stage } = self;

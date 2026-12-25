@@ -10,6 +10,7 @@ use crate::{record_effect::held_tables, request::{HeldCopies, HeldCopiesWork, he
 use super::super::adapter_resolve::{all_read, erasure::removal_ops, lower};
 use super::{*, author::Engine};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
 use order::{may_remove, may_write};
 

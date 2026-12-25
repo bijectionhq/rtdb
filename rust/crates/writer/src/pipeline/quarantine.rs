@@ -5,6 +5,7 @@ use rtdb_value::error::Result;
 
 use super::{WriterCore, admission::Admission, seat::Health};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound;
 
 impl WriterCore {

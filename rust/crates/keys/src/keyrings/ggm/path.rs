@@ -30,7 +30,8 @@ const _: () = assert!(OBJECT_BITS == 16 && PAGE_BITS == 16 && DEPTH == OBJECT_BI
 
 /// One step down a path.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Turn {
     /// The half that the path takes: zero is the lower, one the upper.
     pub(super) bit: u64,

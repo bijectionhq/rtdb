@@ -40,7 +40,8 @@ pub(crate) struct PacksKept { group: Settled }
 pub(crate) struct ConfirmedNow { group: Settled }
 
 /// The writer's acknowledged end reached the group's own end: its receipts may be answered.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Released { group: Settled }
 
 #[cfg(verus_keep_ghost)]
@@ -136,7 +137,8 @@ pub(crate) fn promotes(
 }
 
 /// How an applied group's receipts reach the writer's pipeline.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Clone, Copy, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Clone, Copy, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum PublicationKind {
     /// A frame reloads the writer's fold: the pipeline is rebuilt from the installed prefix.
     Reload,

@@ -20,13 +20,15 @@ pub(super) enum Round {
 ///
 /// It stays true, because a log only grows. It answers the request it was taken for and is not `Clone`. An await can come
 /// between it and the answer, so whoever then reads the prefix asks [`Self::held_by`] of that prefix.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct ReadThrough {
     database: DatabaseId,
     through: u64,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Confirm {
     /// The applied prefix holds the round's head.
     Answer(ReadThrough),

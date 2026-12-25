@@ -26,7 +26,9 @@ use rtdb_tx::replay::Committed;
 mod admission;
 pub mod fences;
 mod flow;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_budget;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_headroom;
 mod log_pressure;
 pub mod flush;
@@ -57,13 +59,16 @@ pub use fresh::ReadIndex;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod writer;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sequencer;
 pub mod turns;
 pub mod read_pins;
 use sequencer::{Grant, Sequencer};
 pub mod suspension;
 mod quarantine;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod receipt_evidence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refresh;
 mod replay;
 pub use flush::Parked;

@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// The answer to a replacement that asks to be named.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Naming {
     /// Nobody is named, so it is.
     Take,

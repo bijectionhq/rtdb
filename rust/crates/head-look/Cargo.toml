@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = ["logkeeper-contract/verus", "rtdb-value/verus"]
+
 [dependencies]
 logkeeper.workspace = true
 logkeeper-contract.workspace = true

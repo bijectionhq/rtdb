@@ -10,9 +10,13 @@ use rtdb_value::unit_digest::UnitDigest;
 use rtdb_typed::judge::judge_step::ReceiptStep;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod body;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod status;
 mod vacant;
 pub(super) use query::require;

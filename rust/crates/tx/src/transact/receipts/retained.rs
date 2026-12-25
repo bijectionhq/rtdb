@@ -14,7 +14,8 @@ use {rtdb_typed::judge::judge_step::agrees, vstd::prelude::*};
 
 /// A retained receipt row as a reader finds it. A redacted row still
 /// occupies its key but discloses no outcome, fingerprint or branch.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Retained<T> {
     Body(T),
     Redacted { position: u64, system_time: Timestamp },

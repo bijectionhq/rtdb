@@ -11,7 +11,8 @@ use vstd::prelude::*;
 ///
 /// It is true at the moment it was taken. A successor can fence the segment afterwards, so it is used for the request it
 /// was taken for and is not `Clone`.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadOwnedNow {
     database: DatabaseId,
 }

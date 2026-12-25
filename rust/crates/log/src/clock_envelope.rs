@@ -4,16 +4,16 @@
 //! only, and the bounds observed from authenticated keeper rounds, joined only. Checked by Verus (dependency area
 //! `packet_cover`).
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use logkeeper_contract::ClockBounds;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::clock_bounds::ClockBounds;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::algebra::join;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 /// The least bounds as wide as both, component by component.
 pub open spec fn joined(a: ClockBounds, b: ClockBounds) -> ClockBounds {
@@ -74,7 +74,7 @@ impl ClockEnvelope {
 }
 
 /// [`joined`]: the least bounds as wide as both.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == joined(a, b)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == joined(a, b)))]
 pub fn join(a: ClockBounds, b: ClockBounds) -> ClockBounds {
     ClockBounds {
         max_behind_us: if a.max_behind_us >= b.max_behind_us { a.max_behind_us } else { b.max_behind_us },
@@ -86,22 +86,22 @@ pub fn join(a: ClockBounds, b: ClockBounds) -> ClockBounds {
 /// The policy floor and the observed bounds of one pool's log. A single keeper's wider signed bounds widen the fleet
 /// envelope and never the policy floor; invalid bounds change nothing.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) struct ClockEnvelope {
     pub(crate) floor: ClockBounds,
     pub(crate) observed: Option<ClockBounds>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ClockEnvelope {
     /// The envelope of a pool configured with `configured`: the floor is the configuration, nothing observed yet.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.floor == configured, out.observed is None))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.floor == configured, out.observed is None))]
     pub(crate) fn new(configured: ClockBounds) -> Self {
         Self { floor: configured, observed: None }
     }
 
     /// Widens the policy floor to cover `required` when it is valid; returns the floor.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         final(self).floor == (if required.valid() { joined(old(self).floor, required) } else { old(self).floor }),
         final(self).observed == old(self).observed,
         out == final(self).floor,
@@ -115,7 +115,7 @@ impl ClockEnvelope {
 
     /// Records authenticated keeper-signed bounds when they are valid, joining them into what was observed, and leaves the
     /// floor; returns the fleet envelope.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         final(self).floor == old(self).floor,
         final(self).observed == (if observed.valid() {
             Some(match old(self).observed { Some(current) => joined(current, observed), None => observed })
@@ -135,7 +135,7 @@ impl ClockEnvelope {
     }
 
     /// The fleet envelope: the floor joined with what was observed.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.fleet()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.fleet()))]
     pub(crate) fn fleet_bounds(&self) -> ClockBounds {
         match self.observed {
             Some(observed) => join(self.floor, observed),
@@ -144,7 +144,7 @@ impl ClockEnvelope {
     }
 
     /// The fleet envelope once an authenticated keeper reading was observed, `None` before.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == (match self.observed { Some(observed) => Some(joined(self.floor, observed)), None => None }),
     ))]
     pub(crate) fn authenticated(&self) -> Option<ClockBounds> {

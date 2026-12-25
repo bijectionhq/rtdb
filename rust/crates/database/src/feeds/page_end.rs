@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// The first position at which something ends the feed. No page holds it or what follows it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FeedStop {
     pub at: u64,
     /// A drop of a table ends it, which the reader may be told by name.
@@ -19,7 +20,8 @@ pub struct FeedStop {
 
 /// What the reader of a page gets.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PageEnd {
     /// The groups of the page. `more`: they are not all that was asked for.
     Answers { more: bool },

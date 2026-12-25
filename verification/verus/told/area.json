@@ -1596,7 +1596,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
+          "find": "#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
           "replace": ""
         }
       ],

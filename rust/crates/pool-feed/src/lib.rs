@@ -38,7 +38,7 @@ use bytes::{Buf, BufMut, Bytes};
 use following::{Cancellation, End, FeedAct, FeedNews, Following};
 use futures::{FutureExt, future::BoxFuture};
 use logkeeper_contract::{
-    BatchSeal, DbRef, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
+    AcceptedPage, BatchSeal, DbRef, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
     SegmentGenesis, SegmentRef, chain_base, root_digest,
 };
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
@@ -50,10 +50,14 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_step;
 mod following;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_read;
 pub use head_read::{Claim, FeedPoint, HeadReads, HeadSweeps, OwnerWord};
 pub mod errors;
@@ -176,25 +180,50 @@ fn encode_length(out: &mut Vec<u8>, len: usize) -> Result<()> {
     Ok(())
 }
 
+fn take_u8(input: &mut &[u8]) -> Option<u8> {
+    match input.try_get_u8() {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+fn take_u32(input: &mut &[u8]) -> Option<u32> {
+    match input.try_get_u32() {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+fn take_u64(input: &mut &[u8]) -> Option<u64> {
+    match input.try_get_u64() {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+fn decode_one_cursor(input: &mut &[u8]) -> Option<RangeCursor> {
+    let birth_view = take_u64(input)?;
+    let start = decode_cursor_bytes(input)?;
+    let end = match take_u8(input)? {
+        0 => None,
+        1 => Some(decode_cursor_bytes(input)?),
+        _ => return None,
+    };
+    let at = decode_cursor_bytes(input)?;
+    Some(RangeCursor { range_id: RangeId { interval: FeedInterval { start, end }, birth_view }, at })
+}
+
 fn decode_cursors(input: &mut &[u8]) -> Option<Vec<RangeCursor>> {
-    let count = input.try_get_u32().ok()?;
+    let count = take_u32(input)?;
     let mut cursors = Vec::new();
     for _ in 0..count {
-        let birth_view = input.try_get_u64().ok()?;
-        let start = decode_cursor_bytes(input)?;
-        let end = match input.try_get_u8().ok()? {
-            0 => None,
-            1 => Some(decode_cursor_bytes(input)?),
-            _ => return None,
-        };
-        let at = decode_cursor_bytes(input)?;
-        cursors.push(RangeCursor { range_id: RangeId { interval: FeedInterval { start, end }, birth_view }, at });
+        cursors.push(decode_one_cursor(input)?);
     }
     Some(cursors)
 }
 
 fn decode_cursor_bytes(input: &mut &[u8]) -> Option<Vec<u8>> {
-    let len = input.try_get_u32().ok()? as usize;
+    let len = take_u32(input)? as usize;
     let (bytes, remaining) = input.split_at_checked(len)?;
     *input = remaining;
     Some(bytes.to_vec())
@@ -239,6 +268,28 @@ pub fn apply_more(
     Ok(next)
 }
 
+fn validate_successors(
+    ranges: &[RangeRef],
+    start_cursors: &[RangeCursor],
+) -> std::result::Result<(), String> {
+    if !feed_step::successors_header_valid(ranges.len(), start_cursors.len()) {
+        return Err(format!(
+            "Terminal Successors length mismatch: {} ranges vs {} start_cursors",
+            ranges.len(),
+            start_cursors.len()
+        ));
+    }
+    for (range_ref, cursor) in ranges.iter().zip(start_cursors.iter()) {
+        if !feed_step::successor_entry_valid(range_ref.range_id == cursor.range_id, range_ref.start_cursor == *cursor) {
+            return Err(format!(
+                "Terminal Successors cursor mismatch for range {:?}",
+                range_ref.range_id
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Pure step: replaces a drained predecessor with its interval-filtered successors using ONLY the
 /// exact `start_cursors` carried by the terminal [`RangePageEnd::Successors`] page.
 ///
@@ -251,28 +302,23 @@ pub fn expand_drained(
     ranges: &[RangeRef],
     start_cursors: &[RangeCursor],
 ) -> std::result::Result<FeedPosition, String> {
-    if ranges.len() != start_cursors.len() {
-        return Err(format!(
-            "Terminal Successors length mismatch: {} ranges vs {} start_cursors",
-            ranges.len(),
-            start_cursors.len()
-        ));
-    }
-    for (range_ref, cursor) in ranges.iter().zip(start_cursors.iter()) {
-        if range_ref.range_id != cursor.range_id || range_ref.start_cursor != *cursor {
-            return Err(format!(
-                "Terminal Successors cursor mismatch for range {:?}",
-                range_ref.range_id
-            ));
-        }
-    }
+    validate_successors(ranges, start_cursors)?;
     if !position.cursors.iter().any(|c| &c.range_id == drained_id) {
         return Err(format!("Drained range {:?} not live in FeedPosition", drained_id));
     }
 
     let mut next = position.clone();
     next.cursors.retain(|c| &c.range_id != drained_id);
+    enqueue_successors(&mut next, selection, start_cursors);
+    activate_successors(&mut next, selection);
+    Ok(next)
+}
 
+fn enqueue_successors(
+    next: &mut FeedPosition,
+    selection: &[FeedInterval],
+    start_cursors: &[RangeCursor],
+) {
     for cursor in start_cursors {
         if !intersects_selection(&cursor.range_id.interval, selection) {
             continue;
@@ -283,9 +329,6 @@ pub fn expand_drained(
             next.pending_merges.push(cursor.clone());
         }
     }
-
-    activate_successors(&mut next, selection);
-    Ok(next)
 }
 
 fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval]) {
@@ -369,6 +412,48 @@ pub enum FeedStanding {
     Ended(FeedEndKind),
 }
 
+fn head_shape(head: &Head) -> feed_step::HeadShape {
+    match head {
+        Head::Hot { .. } => feed_step::HeadShape::Hot,
+        Head::Cold(_) => feed_step::HeadShape::Cold,
+        Head::End { .. } => feed_step::HeadShape::End,
+    }
+}
+
+fn standing_tag(standing: FeedStanding) -> feed_step::StandingTag {
+    match standing {
+        FeedStanding::Serving => feed_step::StandingTag::Serving,
+        FeedStanding::Suspended => feed_step::StandingTag::Suspended,
+        FeedStanding::Resuming => feed_step::StandingTag::Resuming,
+        FeedStanding::Quarantined => feed_step::StandingTag::Quarantined,
+        FeedStanding::Ended(_) => feed_step::StandingTag::Ended,
+    }
+}
+
+fn classify_head_error(head: &Head) -> Anomaly {
+    let detail = match head {
+        Head::End { .. } => "An ended head came without how it ended",
+        Head::Hot { .. } | Head::Cold(_) => "A head without an End came as ended",
+    };
+    Anomaly::from_code(errors::POOL_FEED_CODEC, detail)
+}
+
+fn materialize_change(change: feed_step::ClassifiedChange, head: &Head, standing: FeedStanding) -> FeedChangeKind {
+    match change {
+        feed_step::ClassifiedChange::Ended => match standing {
+            FeedStanding::Ended(kind) => FeedChangeKind::Ended(kind),
+            _ => FeedChangeKind::Ended(FeedEndKind::Dropped),
+        },
+        feed_step::ClassifiedChange::Quarantined => FeedChangeKind::Quarantined,
+        feed_step::ClassifiedChange::Suspended => FeedChangeKind::Suspended,
+        feed_step::ClassifiedChange::Resuming => FeedChangeKind::Resuming,
+        feed_step::ClassifiedChange::Hot => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
+        feed_step::ClassifiedChange::Cold | feed_step::ClassifiedChange::RowDue => {
+            FeedChangeKind::Cold { through: head.recorded().0 }
+        }
+    }
+}
+
 /// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and projected standing. A head and a standing
 /// of which only one says that the database ended are refused, because a subscriber takes a drop for the proof that the data goes.
 pub fn classify_head(
@@ -377,27 +462,17 @@ pub fn classify_head(
     standing: &FeedStanding,
     previous_fired_root: Option<[u8; 32]>,
 ) -> Result<FeedChangeKind> {
-    let service_kind = match *standing {
-        FeedStanding::Ended(kind) if matches!(head, Head::End { .. }) => return Ok(FeedChangeKind::Ended(kind)),
-        FeedStanding::Ended(_) => return Err(Anomaly::from_code(errors::POOL_FEED_CODEC, "A head without an End came as ended")),
-        FeedStanding::Suspended => Some(FeedChangeKind::Suspended),
-        FeedStanding::Resuming => Some(FeedChangeKind::Resuming),
-        FeedStanding::Serving | FeedStanding::Quarantined => None,
-    };
-    let active_kind = match head {
-        Head::End { .. } => return Err(Anomaly::from_code(errors::POOL_FEED_CODEC, "An ended head came without how it ended")),
-        Head::Hot { .. } => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
-        Head::Cold(_) => FeedChangeKind::Cold { through: head.recorded().0 },
-    };
-    if *standing == FeedStanding::Quarantined {
-        return Ok(FeedChangeKind::Quarantined);
+    let row_due = annex.row_deadlines.fired.is_some() && annex.row_deadlines.fired != previous_fired_root;
+    let change = feed_step::classify_head_step(head_shape(head), standing_tag(*standing), row_due)
+        .ok_or_else(|| classify_head_error(head))?;
+    if let feed_step::ClassifiedChange::RowDue = change {
+        if let Some(fired_root) = annex.row_deadlines.fired
+            && previous_fired_root != Some(fired_root)
+        {
+            return Ok(FeedChangeKind::RowDue { fired_root });
+        }
     }
-    if let Some(fired_root) = annex.row_deadlines.fired
-        && previous_fired_root != Some(fired_root)
-    {
-        return Ok(FeedChangeKind::RowDue { fired_root });
-    }
-    Ok(service_kind.unwrap_or(active_kind))
+    Ok(materialize_change(change, head, *standing))
 }
 
 /// One classified head change delivered in a [`FeedPage`].
@@ -644,6 +719,18 @@ impl PoolFeed {
         Self { source }
     }
 
+    fn map_wait_outcome(
+        waited: std::result::Result<AdvanceWait, ReadRangeError>,
+    ) -> std::result::Result<AdvanceWait, FeedPollError> {
+        match waited {
+            Ok(waited) => Ok(waited),
+            // An expired cursor is repaired by the next read.
+            Err(ReadRangeError::CursorExpired { .. }) => Ok(AdvanceWait::Advanced),
+            Err(ReadRangeError::MalformedFrame { detail }) => Err(FeedPollError::MalformedFrame { detail }),
+            Err(ReadRangeError::KeeperRefused(refusal)) => Err(FeedPollError::KeeperRefused(refusal)),
+        }
+    }
+
     /// Waits until any live range of `position` advances past its cursor at its owner, or `bound`
     /// elapses. A position holding no live range has nothing to wait on, so it waits out `bound`
     /// before the next read looks its ranges up again.
@@ -661,13 +748,7 @@ impl PoolFeed {
         }
         let waits = position.cursors.iter().map(|cursor| self.source.await_advance(cursor, bound));
         let (waited, _, _) = futures::future::select_all(waits).await;
-        match waited {
-            Ok(waited) => Ok(waited),
-            // An expired cursor is repaired by the next read.
-            Err(ReadRangeError::CursorExpired { .. }) => Ok(AdvanceWait::Advanced),
-            Err(ReadRangeError::MalformedFrame { detail }) => Err(FeedPollError::MalformedFrame { detail }),
-            Err(ReadRangeError::KeeperRefused(refusal)) => Err(FeedPollError::KeeperRefused(refusal)),
-        }
+        Self::map_wait_outcome(waited)
     }
 
     /// Looks up the initial [`FeedPosition`] covering `interval` from the keeper advance source.
@@ -1107,20 +1188,29 @@ where
                 }
             }
             FeedAct::Pause { refusals } => {
-                let pause = config.initial_backoff.saturating_mul(1u32 << (refusals - 1).min(16)).min(config.max_backoff);
-                tokio::time::sleep(pause).await;
+                sleep_pause(*config, refusals).await;
                 FeedNews::Paused
             }
         }
     }
 }
 
+async fn sleep_pause(config: SubscriptionConfig, refusals: u32) {
+    let shift = feed_step::backoff_shift(refusals);
+    let pause = config.initial_backoff.saturating_mul(1u32 << shift).min(config.max_backoff);
+    tokio::time::sleep(pause).await;
+}
+
 impl<F> FeedDesk<F> {
     fn take_in(&mut self, page: FeedPage) -> FeedNews {
         let is_reset = matches!(page.continuity, Continuity::Reset { .. });
-        let caught_up = (page.changes.is_empty() && page.end == FeedPageEnd::CaughtUp) || is_reset;
         let horizon_advanced = page.horizons != self.horizons && page.horizons.values().any(OwnerWord::is_given);
-        let tells = !page.changes.is_empty() || is_reset || horizon_advanced;
+        let feed_step::PageDisposition { tells, caught_up } = feed_step::page_disposition(
+            page.changes.is_empty(),
+            page.end == FeedPageEnd::CaughtUp,
+            is_reset,
+            horizon_advanced,
+        );
         self.subscription.position = Some(page.position.clone());
         if tells {
             self.horizons.clone_from(&page.horizons);
@@ -1162,10 +1252,14 @@ impl PoolFeedVerifier {
     pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> ReadResult<()> {
         let db = rtdb_log::log_address::database(address);
         let log = self.log.database(db);
-        if &log.db != address || observed.head.pool != address.pool { return Err(Refusal::Corrupted); }
+        if !feed_step::head_binding_matches(&log.db == address, observed.head.pool == address.pool) {
+            return Err(Refusal::Corrupted);
+        }
         match &observed.head.value {
             Head::Hot { segment, writer, genesis } => {
-                if genesis.db != *address || genesis.id() != *segment || genesis.writer != *writer { return Err(Refusal::Corrupted); }
+                if !feed_step::hot_genesis_matches(genesis.db == *address, genesis.id() == *segment, genesis.writer == *writer) {
+                    return Err(Refusal::Corrupted);
+                }
                 self.verify_genesis(genesis)?;
             }
             Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
@@ -1178,10 +1272,7 @@ impl PoolFeedVerifier {
         })
     }
 
-    /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
-    /// [`Refusal::OtherReplication`]. What the segment names below it is of the same log, so only the parent of a fork can be of
-    /// another policy there.
-    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
+    fn check_genesis_policy_and_scope(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
         let policy = self.log.verifier.now().replication();
         policy.refuse_other(&genesis.members)?;
         if let Predecessor::Root {
@@ -1191,9 +1282,22 @@ impl PoolFeedVerifier {
             policy.refuse_other(&parent.genesis().members)?;
         }
         let verifier = self.log.verifier.as_ref();
-        if !genesis.well_formed_with_replication(verifier.now().replication()) || genesis.db.cell != self.log.scope.cell || genesis.db.pool != self.log.scope.pool {
+        if !feed_step::genesis_scope_valid(
+            genesis.well_formed_with_replication(verifier.now().replication()),
+            genesis.db.cell == self.log.scope.cell,
+            genesis.db.pool == self.log.scope.pool,
+        ) {
             return Err(Refusal::Corrupted);
         }
+        Ok(())
+    }
+
+    /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
+    /// [`Refusal::OtherReplication`]. What the segment names below it is of the same log, so only the parent of a fork can be of
+    /// another policy there.
+    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
+        self.check_genesis_policy_and_scope(genesis)?;
+        let verifier = self.log.verifier.as_ref();
         if !genesis.verify_kept_writer_binding(verifier) {
             return Err(Refusal::Corrupted);
         }
@@ -1204,61 +1308,93 @@ impl PoolFeedVerifier {
                 basis.check(&genesis.db, *through, chain, genesis.masking_base, None, verifier).is_ok()
             }
             Predecessor::Segment { id, base, members, end, chain, seal, fence, checkpoint, header: _ } => {
-                base.0.checked_sub(1).is_some_and(|before| {
-                    fence.check_for(*id, Lsn(before), members, verifier).ok() == Some((*end, *chain, true))
-                }) && seal.as_ref().is_none_or(|seal| seal.last == *end && seal.chain == *chain)
-                    && checkpoint.as_ref().is_none_or(|checkpoint| checkpoint.verify_evidence(verifier).is_ok())
+                let fenced = base.0.checked_sub(1).map(|before| fence.check_for(*id, Lsn(before), members, verifier));
+                let checkpoint_ok = checkpoint.as_ref().map(|checkpoint| checkpoint.verify_evidence(verifier).is_ok());
+                feed_step::segment_predecessor_continues(
+                    fenced_end_matches(fenced, *end, *chain),
+                    seal_matches_end(seal.as_ref().map(|seal| (seal.last, seal.chain)), *end, *chain),
+                    option_true(checkpoint_ok),
+                )
             }
         };
         if continues { Ok(()) } else { Err(Refusal::Corrupted) }
+    }
+
+    fn links_cold_split(previous: &logkeeper_contract::ColdImage, next: &Head) -> std::result::Result<(), IncompleteHistory> {
+        let logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis } = previous;
+        if let Head::End {
+            end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
+            cause: EndCause::Split { .. },
+        } = next
+            && !feed_step::cold_split_matches(
+                end == through,
+                ended_root.as_ref() == Some(root),
+                ended_chain == chain,
+                ended_basis == basis,
+                ended_masking == last_masking,
+            )
+        {
+            return Err(IncompleteHistory);
+        }
+        Ok(())
+    }
+
+    fn links_cold_to_hot(previous: &logkeeper_contract::ColdImage, next: &Head) -> std::result::Result<(), IncompleteHistory> {
+        let logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, root, basis } = previous;
+        let Head::Hot { genesis, .. } = next else { return Ok(()); };
+        let linked = match &genesis.predecessor {
+            Predecessor::Empty => matches!(basis, RootBasis::Empty),
+            Predecessor::Checkpoint(checkpoint) => basis.checkpoint() == Some(checkpoint.as_ref()),
+            Predecessor::Root { digest, through: cut, chain: digest_chain, basis: previous_basis } =>
+                feed_step::cold_root_predecessor_matches(*digest == root_digest(root), cut == through, digest_chain == chain, previous_basis == basis),
+            Predecessor::Segment { .. } => false,
+        };
+        if linked { Ok(()) } else { Err(IncompleteHistory) }
+    }
+
+    fn links_hot_head(
+        &self, previous: &SegmentGenesis, last: Option<VerifiedSeal>, next: &Head,
+    ) -> std::result::Result<bool, IncompleteHistory> {
+        let held = last.as_ref().filter(|seal| seal.end().segment == previous.id()).map(VerifiedSeal::seal);
+        let point = match next {
+            Head::Hot { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
+                match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
+                    Ok(end) => Some((end.last, end.chain)),
+                    Err(ContinuityRefusal::HeldBehind) => return Ok(false),
+                    Err(_) => return Err(IncompleteHistory),
+                }
+            }
+            Head::Hot { .. } => return Err(IncompleteHistory),
+            Head::Cold(..) | Head::End { .. } => next.checkpoint()
+                .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
+        };
+        match point {
+            Some((through, chain)) => check_hot_point(held, previous, through, chain),
+            None => Ok(true),
+        }
     }
 
     pub fn links_head(
         &self, previous: Option<Head>, last: Option<VerifiedSeal>, next: &Head, is_lost: bool,
     ) -> std::result::Result<bool, IncompleteHistory> {
         if is_lost { return Ok(true); }
-        if let Some(Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis })) = &previous
-            && let Head::End { end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
-                cause: EndCause::Split { .. } } = next
-            && (end != through || ended_root.as_ref() != Some(root) || ended_chain != chain
-                || ended_basis != basis || ended_masking != last_masking)
+        let seal_bound = last.as_ref().map(VerifiedSeal::seal).map(|seal| seal.commit.min(seal.last));
+        match &previous {
+            Some(Head::Cold(cold)) => {
+                Self::links_cold_split(cold, next)?;
+                Self::links_cold_to_hot(cold, next)?;
+            }
+            Some(Head::Hot { genesis, .. }) => {
+                if !self.links_hot_head(genesis, last, next)? {
+                    return Ok(false);
+                }
+            }
+            Some(Head::End { .. }) | None => {}
+        }
+        if let Some(bound) = seal_bound
+            && next.recorded() < bound
         {
             return Err(IncompleteHistory);
-        }
-        if let Some(Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, root, basis })) = &previous
-            && let Head::Hot { genesis, .. } = next
-        {
-            let linked = match &genesis.predecessor {
-                Predecessor::Empty => matches!(basis, RootBasis::Empty),
-                Predecessor::Checkpoint(checkpoint) => basis.checkpoint() == Some(checkpoint.as_ref()),
-                Predecessor::Root { digest, through: cut, chain: digest_chain, basis: previous_basis } =>
-                    *digest == root_digest(root) && cut == through && digest_chain == chain && previous_basis == basis,
-                Predecessor::Segment { .. } => false,
-            };
-            if !linked { return Err(IncompleteHistory); }
-        }
-        if let Some(Head::Hot { genesis: previous, .. }) = &previous {
-            let held = last.as_ref().filter(|seal| seal.end().segment == previous.id()).map(VerifiedSeal::seal);
-            let point = match next {
-                Head::Hot { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
-                    match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
-                        Ok(end) => Some((end.last, end.chain)),
-                        Err(ContinuityRefusal::HeldBehind) => return Ok(false),
-                        Err(_) => return Err(IncompleteHistory),
-                    }
-                }
-                Head::Hot { .. } => return Err(IncompleteHistory),
-                Head::Cold(..) | Head::End { .. } => next.checkpoint()
-                    .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
-            };
-            if let Some((through, chain)) = point {
-                let before = held.map_or_else(|| (previous.predecessor_end(), chain_base(previous.id())), |seal| (seal.last, seal.chain));
-                if before.0 < through { return Ok(false); }
-                if before != (through, chain) { return Err(IncompleteHistory); }
-            }
-        }
-        if let Some(seal) = last.as_ref().map(VerifiedSeal::seal) {
-            if next.recorded() < seal.commit.min(seal.last) { return Err(IncompleteHistory); }
         }
         Ok(true)
     }
@@ -1275,28 +1411,40 @@ impl PoolFeedVerifier {
         if feed_key != genesis.feed_key.as_bytes() { return Err(Refusal::Corrupted); }
         let target = VerifiedSeal::verify(genesis, seal).map_err(|_| Refusal::Corrupted)?;
         let segment_id = target.end().segment;
-        if matches!(&current, Some(Head::End { cause: EndCause::Lost { .. }, .. })) {
-            return Ok(SealStep::Duplicate);
+        if let Some(step) = non_hot_seal_step(&current, segment_id, seal) {
+            return Ok(step);
         }
-        if !matches!(&current, Some(Head::Hot { segment, .. }) if *segment == segment_id) {
-            return Ok(if current.as_ref().is_some_and(|head| head.recorded() >= seal.last) {
-                SealStep::Duplicate
-            } else {
-                SealStep::Wait
-            });
-        }
-        let mut end = if let Some(held) = prior.filter(|held| held.end().segment == segment_id) {
+        self.advance_hot_seal(prior, target, segment_id, genesis, seal).await
+    }
+
+    async fn advance_hot_seal(
+        &self,
+        prior: Option<VerifiedSeal>,
+        target: VerifiedSeal,
+        segment_id: logkeeper_contract::SegmentId,
+        genesis: &Arc<SegmentGenesis>,
+        seal: &BatchSeal,
+    ) -> ReadResult<SealStep> {
+        let end = if let Some(held) = prior.filter(|held| held.end().segment == segment_id) {
             let step = advance::classify(&held, &target).map_err(|_| Refusal::Corrupted)?;
             if step != SealStep::Wait { return Ok(step); }
             held.end()
         } else {
-            let initial = BatchEnd::genesis(genesis);
-            if seal.previous_last == initial.last && seal.previous == initial.chain {
-                return Ok(SealStep::Advance);
+            match genesis_seal_end(genesis, seal)? {
+                SealInit::Done(step) => return Ok(step),
+                SealInit::Bridge(end) => end,
             }
-            if initial.last >= seal.previous_last { return Err(Refusal::Corrupted); }
-            initial
         };
+        self.bridge_seal_gap(end, target, genesis, seal).await
+    }
+
+    async fn bridge_seal_gap(
+        &self,
+        mut end: BatchEnd,
+        target: VerifiedSeal,
+        genesis: &Arc<SegmentGenesis>,
+        seal: &BatchSeal,
+    ) -> ReadResult<SealStep> {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.as_ref().clone());
         loop {
@@ -1319,7 +1467,10 @@ impl PoolFeedVerifier {
     /// How far a time this node reads can lie from the one a keeper stamps at the same moment, in microseconds.
     pub fn clock_spread_us(&self) -> i64 {
         let bounds = self.log.fleet_clock_bounds();
-        i64::try_from(bounds.max_behind_us.saturating_add(bounds.max_ahead_us)).unwrap_or(i64::MAX)
+        match i64::try_from(bounds.max_behind_us.saturating_add(bounds.max_ahead_us)) {
+            Ok(spread) => spread,
+            Err(_) => i64::MAX,
+        }
     }
 
     /// The last batch a keeper quorum holds committed in `genesis`'s segment, `None` when it holds none or was dropped.
@@ -1332,36 +1483,127 @@ impl PoolFeedVerifier {
         }
     }
 
+    async fn read_time_window_page(
+        log: &rtdb_log::database_scope::DatabaseLog,
+        segment: &SegmentRef,
+        from: Lsn,
+        count: usize,
+        through: Lsn,
+    ) -> Result<Option<AcceptedPage>> {
+        let page = match log.segments.read(segment, from, count).await {
+            Ok(page) => page,
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(None),
+            Err(error) => return Err(rtdb_log::log_anomaly(error)),
+        };
+        if feed_step::time_at_page_exact(page.from.0, from.0, page.records.len(), count) {
+            return Ok(Some(page));
+        }
+        match log.segments.read(segment, through, 1).await {
+            Ok(page) if page.from == through && !page.records.is_empty() => Ok(Some(page)),
+            Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
+            Err(error) => Err(rtdb_log::log_anomaly(error)),
+        }
+    }
+
+    fn scan_page_for_batch_time(
+        log: &rtdb_log::database_scope::DatabaseLog,
+        segment: &SegmentRef,
+        page: AcceptedPage,
+    ) -> Result<Option<i64>> {
+        let segment = segment.clone();
+        for (at, _) in page.records.iter().rev() {
+            let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, *at, log.verifier.now().replication())?;
+            if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
+                return Ok(Some(time.0));
+            }
+        }
+        Ok(None)
+    }
+
     pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.clone());
         let floor = before.max(genesis.predecessor_end());
         let mut through = at;
-        while through > floor {
-            let from = Lsn((floor.0 + 1).max(through.0.saturating_sub(31)));
-            let count = (through.0 - from.0 + 1) as usize;
-            let mut page = match log.segments.read(&segment, from, count).await {
-                Ok(page) => page,
-                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
-                Err(error) => return Err(rtdb_log::log_anomaly(error)),
+        while let Some((from, count)) = feed_step::time_at_window(floor.0, through.0) {
+            let Some(page) = Self::read_time_window_page(&log, &segment, Lsn(from), count, through).await? else {
+                return Ok(WatchTime::Missing);
             };
-            if page.from != from || page.records.len() != count {
-                page = match log.segments.read(&segment, through, 1).await {
-                    Ok(page) if page.from == through && !page.records.is_empty() => page,
-                    Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
-                    Err(error) => return Err(rtdb_log::log_anomaly(error)),
-                };
-            }
             through = Lsn(page.from.0 - 1);
-            for (at, _) in page.records.iter().rev() {
-                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, *at, log.verifier.now().replication())?;
-                if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
-                    return Ok(WatchTime::Batch(time.0));
-                }
+            if let Some(time) = Self::scan_page_for_batch_time(&log, &segment, page)? {
+                return Ok(WatchTime::Batch(time));
             }
         }
         Ok(if floor == before { WatchTime::NoBatch } else { WatchTime::Missing })
     }
+}
+
+fn fenced_end_matches<E>(
+    fenced: Option<std::result::Result<(Lsn, [u8; 32], bool), E>>,
+    end: Lsn,
+    chain: [u8; 32],
+) -> bool {
+    matches!(fenced, Some(Ok(found)) if found == (end, chain, true))
+}
+
+fn seal_matches_end(seal: Option<(Lsn, [u8; 32])>, end: Lsn, chain: [u8; 32]) -> bool {
+    match seal {
+        Some((last, seal_chain)) => last == end && seal_chain == chain,
+        None => true,
+    }
+}
+
+fn option_true(value: Option<bool>) -> bool {
+    match value {
+        Some(ok) => ok,
+        None => true,
+    }
+}
+
+fn check_hot_point(
+    held: Option<&BatchSeal>,
+    previous: &SegmentGenesis,
+    through: Lsn,
+    chain: [u8; 32],
+) -> std::result::Result<bool, IncompleteHistory> {
+    let before = held.map_or_else(|| (previous.predecessor_end(), chain_base(previous.id())), |seal| (seal.last, seal.chain));
+    if before.0 < through { return Ok(false); }
+    if before != (through, chain) { return Err(IncompleteHistory); }
+    Ok(true)
+}
+
+enum SealInit {
+    Done(SealStep),
+    Bridge(BatchEnd),
+}
+
+fn non_hot_seal_step(
+    current: &Option<Head>,
+    segment_id: logkeeper_contract::SegmentId,
+    seal: &BatchSeal,
+) -> Option<SealStep> {
+    let is_lost_end = matches!(current, Some(Head::End { cause: EndCause::Lost { .. }, .. }));
+    if !is_lost_end && matches!(current, Some(Head::Hot { segment, .. }) if *segment == segment_id) {
+        return None;
+    }
+    let recorded_ge = current.as_ref().is_some_and(|head| head.recorded() >= seal.last);
+    Some(if feed_step::non_hot_seal_is_duplicate(is_lost_end, recorded_ge) {
+        SealStep::Duplicate
+    } else {
+        SealStep::Wait
+    })
+}
+
+fn genesis_seal_end(
+    genesis: &Arc<SegmentGenesis>,
+    seal: &BatchSeal,
+) -> ReadResult<SealInit> {
+    let initial = BatchEnd::genesis(genesis);
+    if seal.previous_last == initial.last && seal.previous == initial.chain {
+        return Ok(SealInit::Done(SealStep::Advance));
+    }
+    if initial.last >= seal.previous_last { return Err(Refusal::Corrupted); }
+    Ok(SealInit::Bridge(initial))
 }
 
 pub enum WatchTime {

@@ -471,7 +471,8 @@ impl<'b> Reader<'b> {
     pub fn bytes(&mut self) -> Option<&'b [u8]> { self.part(Kind::Bytes) }
 
     // Verus has no contract for `from_utf8`.
-    #[cfg(not(verus_keep_ghost))]
+    #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
     pub fn str(&mut self) -> Option<&'b str> {
         let mut ahead = Self(self.0);
         let text = std::str::from_utf8(ahead.part(Kind::Text)?).ok()?;
@@ -553,7 +554,8 @@ fn put_whole(out: &mut Vec<u8>, n: i64) {
 }
 
 /// Appends items to a vector.
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Writer(Vec<u8>);
 
 #[cfg(verus_keep_ghost)]

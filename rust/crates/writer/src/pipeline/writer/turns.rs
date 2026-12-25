@@ -15,14 +15,14 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// How the flush cut in flight bears on fresh submissions.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum CutBar {
     /// No cut is in flight.
     Idle,
@@ -31,10 +31,10 @@ pub enum CutBar {
     Blocking,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl CutBar {
     /// `blocks` says whether the cut in flight, if there is one, keeps fresh submissions out.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is Idle == (blocks is None),
         out is Blocking == (blocks == Some(true)),
     ))]
@@ -49,7 +49,7 @@ impl CutBar {
 
 /// What the plan of a turn found.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub struct Gates {
     pub cut: CutBar,
     /// The unpublished bytes are at their limit.
@@ -59,7 +59,7 @@ pub struct Gates {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Turns {
     Planning,
     Listening(Gates),
@@ -71,7 +71,7 @@ pub enum Turns {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum WriterSource {
     Revocations,
     Fences,
@@ -94,7 +94,7 @@ pub enum WriterSource {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum WriterEvent {
     /// A control or a submission waits from an earlier turn.
     Queued,
@@ -110,14 +110,14 @@ pub enum WriterEvent {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum WriterAct {
     Plan,
     Dispatch,
     Keep,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl Gates {
         pub open spec fn admits(self) -> bool {
@@ -143,10 +143,10 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Gates {
     /// Whether the writer takes a fresh submission.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.admits()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.admits()))]
     fn admit(self) -> bool {
         match self.cut {
             CutBar::Idle => true,
@@ -156,9 +156,9 @@ impl Gates {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Turns {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             // The writer listens only by the gates of a plan made after its last turn.
             out is Listening ==> self == out || self is Planning && event is Planned,
@@ -186,18 +186,18 @@ impl Turns {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ExclusiveCore for Turns {
     type Source = WriterSource;
     type Message = WriterEvent;
     type Act = WriterAct;
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures call_ensures(Turns::turn, (self, message), out)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures call_ensures(Turns::turn, (self, message), out)))]
     fn step(self, message: WriterEvent) -> Self {
         self.turn(message)
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures match *self {
         Turns::Planning => out == Posture::Acting(WriterAct::Plan),
         Turns::Listening(_) => out == Posture::<WriterAct>::Resting,
         Turns::Dispatching => out == Posture::Acting(WriterAct::Dispatch),
@@ -214,7 +214,7 @@ impl ExclusiveCore for Turns {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is Some == (*self matches Turns::Listening(gates) && gates.hears(source)),
         out matches Some(place) ==> place <= 14,
         source is Controls ==> (out matches Some(place) ==> place == 5),

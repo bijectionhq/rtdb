@@ -1,4 +1,5 @@
 pub mod request;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod settlement;
 pub mod submission;
 

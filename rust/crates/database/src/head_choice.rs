@@ -24,7 +24,8 @@ pub open spec fn nothing_to_come(last: Option<i64>, asked: i64) -> bool {
 
 /// The head of a statement as of a time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum InstantHead {
     /// The applied head already holds every commit up to the time.
     Applied,
@@ -70,7 +71,8 @@ pub(crate) fn retained_cut(at: ReadSelector) -> Option<Basis> {
 }
 
 /// What a node says of a database that it holds.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Health<F, R, W> {
     Failed(F),
     WritesStopped(R),

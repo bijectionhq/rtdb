@@ -15,14 +15,16 @@ use rtdb_value::{coord::Version, position::TransactionKey, timestamp::Timestamp}
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Grant {
     pub version: Version,
     pub time: GrantedTime,
     pub fit: WindowFit,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Fault {
     Order,
     Exhausted,
@@ -75,7 +77,8 @@ verus! {
 /// The least assignable tick encodes the previous time in one word.
 /// Only an empty batch can carry an exhausted clock into next().
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Batch {
     first: Version,
     bound: i64,

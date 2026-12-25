@@ -1,24 +1,35 @@
 mod annex_records;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod annex_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_walk;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod draft_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_step;
 mod installed_keepers;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod marks;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod own_log;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ownership;
 mod replaced;
 mod replaced_members;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_debt;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod revision;
 use installed_keepers::KeepersOnRecord;
 use replaced::{HeadObject, Replaced};

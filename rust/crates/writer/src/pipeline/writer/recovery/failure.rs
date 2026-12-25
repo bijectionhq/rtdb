@@ -11,7 +11,8 @@ use super::RecoveryCause;
 
 /// How a failed attempt left its batch, before the mapped anomaly or the seat's stand is read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AttemptFailureKind {
     Unsent,
     /// Nothing of the batch was appended, and the segment takes no later append: the writer rolls.
@@ -28,7 +29,8 @@ pub(super) enum AttemptFailureKind {
 
 /// Snapshot of seat and phase flags consulted when classifying a write failure.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct LocalResetContext {
     pub(super) has_prefix: bool,
     pub(super) has_seat: bool,
@@ -40,7 +42,8 @@ pub(super) struct LocalResetContext {
 
 /// The refusals that decide what becomes of the writer. Every other error is `Other`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RefusalKind {
     Quarantined,
     FlushPressure,
@@ -50,7 +53,8 @@ pub(super) enum RefusalKind {
 
 /// What becomes of the writer after a failed write attempt.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RecoveryDispositionKind {
     WithdrawQuarantined,
     LocalReset,
@@ -58,7 +62,8 @@ pub(super) enum RecoveryDispositionKind {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct FailureDisposition {
     pub(super) kind: RecoveryDispositionKind,
     pub(super) note_flush_pressure: bool,

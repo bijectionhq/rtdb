@@ -4,6 +4,7 @@
 use std::time::Duration;
 use logkeeper_contract::effects::Tick;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod flow_step;
 use flow_step::{arriving, averaged, cut_due, cut_threshold, free_room, group_window, how_many, rated};
 

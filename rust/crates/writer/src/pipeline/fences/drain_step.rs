@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// The drains of one lineage under this writer. A rebuild is named by the number of its id.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct FenceDrain {
     /// How many rebuilds began. An approval counts only while this is what it was at its read.
     pub(super) count: u64,
@@ -21,7 +22,8 @@ pub(crate) struct FenceDrain {
 }
 
 /// What a rebuild that begins or ends does to the drains.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Turned {
     /// Another rebuild runs, or none that could end.
     Refused,

@@ -14,7 +14,8 @@ use crate::{
 };
 
 /// A typed row effect of a guarded write, keyed by `(table, _id)` (Pass E §2, §3.6).
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RowEffect {
     Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
@@ -25,7 +26,8 @@ pub enum RowEffect {
 }
 
 /// A typed catalog effect of a guarded write (Pass E §2, §3.6).
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CatalogEffect {
     Declare { table: TableRef, change: Declaration },
 }
@@ -66,7 +68,8 @@ impl CatalogEffect {
 }
 
 /// The effects one branch of a guarded write applies: its catalog effects, then its row effects (Pass E §2, §3.2).
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Effects {
     pub catalog: Vec<CatalogEffect>,
     pub rows: Vec<RowEffect>,

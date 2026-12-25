@@ -21,7 +21,8 @@ pub fn move_head_precheck(same_pool: bool, is_cold: bool) -> bool {
 
 /// Presence check matching `annex.floor.position` against an optional signed home boundary.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FloorPresence {
     NoFloor,
     HasFloor,
@@ -77,7 +78,8 @@ pub fn move_lineage_bounds(
 
 /// Conflict classification when `annex_step::selects` rejects `commit_exact_control`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ControlRejection {
     Moving,
     HeadMoved,
@@ -112,7 +114,8 @@ pub fn control_rejection(
 
 /// Outcome classification when `admit_resume_seal` inspects the current head and envelope.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ResumeAdmit {
     ResumeRefused,
     Prepare,
@@ -195,7 +198,8 @@ pub fn publish_birth_eligible(is_created: bool, is_forked: bool) -> bool {
 
 /// Fit of one member list against the reader's replication policy.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PolicyFit {
     None,
     Here,
@@ -205,7 +209,8 @@ pub enum PolicyFit {
 
 /// Combined policy fit of the last segment and parked checkpoint of a head record.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CombinedFit {
     Here,
     Other,
@@ -240,7 +245,8 @@ pub fn combine_policy_fits(last: PolicyFit, parked: PolicyFit) -> CombinedFit {
 
 /// Decision for an `UnbornFenceReceipt` found in `read_head_slot`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReceiptSlotAction {
     Malformed,
     Busy,

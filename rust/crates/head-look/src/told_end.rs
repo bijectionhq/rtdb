@@ -18,7 +18,8 @@ use vstd::prelude::*;
 
 /// The cause that a head states for its End.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndKind {
     /// A terminal seal. `named` says that its order named what carries the data on.
     Terminal { named: bool },
@@ -29,7 +30,8 @@ pub enum EndKind {
 
 /// What was read of the head.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndRead {
     /// No End was read: the head lives, is absent or was not read.
     Silent,
@@ -43,7 +45,8 @@ pub enum EndRead {
 
 /// The record of a declared loss.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LossRead {
     Unrecorded,
     /// Declared, and not known to be sealed.
@@ -53,7 +56,8 @@ pub enum LossRead {
 
 /// What the kept record of an ended database says of the caller.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AudienceRead {
     /// It keeps no audience.
     Unrecorded,
@@ -64,7 +68,8 @@ pub enum AudienceRead {
 
 /// What the name of the database says now.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum NameRead {
     /// It has no record, or one of a move or a retirement under way.
     Idle,
@@ -79,7 +84,8 @@ pub enum NameRead {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ToldEnd {
     /// The database ended, and nothing tells how.
     Unknown,
@@ -94,7 +100,8 @@ pub enum ToldEnd {
 
 /// What a look at the head found, for a statement about the end.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum HeadLook {
     /// The head, or the order that its End selected, could not be read.
     Unread,
@@ -106,7 +113,8 @@ pub enum HeadLook {
 
 /// What a record beside the head says of the end.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeptEnd {
     Unrecorded,
     /// `same_facts` says that everything else that both the record and the head tell is equal.
@@ -114,7 +122,8 @@ pub enum KeptEnd {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SignedCause {
     Dropped,
     Ended,
@@ -123,7 +132,8 @@ pub enum SignedCause {
 
 /// What a pool answers to the question how a database ended.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndStatement {
     /// The caller may not hear of the database, or no database was ever born under the id. Both have one answer.
     Unknown,
@@ -138,7 +148,8 @@ pub enum EndStatement {
 
 /// The version and the position of an End on a head.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct EndPlace {
     pub head_version: u64,
     pub position: u64,
@@ -146,7 +157,8 @@ pub struct EndPlace {
 
 /// The place of the End that a statement names. `None` is not compared.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct NamedPlace {
     pub head_version: Option<u64>,
     pub position: Option<u64>,
@@ -154,7 +166,8 @@ pub struct NamedPlace {
 
 /// What a look at the head alone says of a database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OwnLook {
     /// Nothing is known. A missing object is here as well, because without the right to list S3 refuses it like a forbidden one.
     Unreadable,

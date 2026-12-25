@@ -37,8 +37,10 @@ mod boundary;
 mod census;
 mod import;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_step;
 mod projection;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sealed_step;
 
 use projection::{Projection, Selection};

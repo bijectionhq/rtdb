@@ -7,7 +7,8 @@ use vstd::prelude::*;
 
 /// Outcome of judging a pre-resolved candidate against the retained conflict window.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WindowVerdict {
     /// No read in the candidate's read set was touched by intervening decisions.
     Clean,

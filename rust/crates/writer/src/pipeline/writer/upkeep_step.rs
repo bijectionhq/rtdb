@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// How far a sealed segment is on its way to recovery history.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Shipped {
     /// It was never sent.
     Never,
@@ -36,7 +37,8 @@ pub(super) fn ships_before(chosen: Option<Shipped>, next: Shipped, earlier: bool
 
 /// What the writer knows between two publications that waited for a flush cut.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Gap {
     /// The next publication lets foreground writes go ahead of it.
     pub(super) yields: bool,

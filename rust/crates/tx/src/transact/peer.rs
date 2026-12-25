@@ -9,6 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::{ClientAdmission, ClientAdmissionTag, GuardedWrite};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod part;
 
 const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/3\0";

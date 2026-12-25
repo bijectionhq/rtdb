@@ -7,8 +7,9 @@ use vstd::prelude::*;
 
 /// What one genesis member still holds, as far as the row knows.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(rename_all = "snake_case"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum MemberBytes {
     /// No answer proves the member holds nothing of the segment.
     Owed,
@@ -20,7 +21,8 @@ pub enum MemberBytes {
 
 /// One observation that a release pass can make about one member.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MemberEvidence {
     /// The segment's key is tombstoned in both regions. It says nothing about the member's disk.
     KeyTombstoned,
@@ -75,7 +77,8 @@ pub fn settle_member(before: MemberBytes, evidence: MemberEvidence) -> MemberByt
 
 /// What follows for the row of a dropped segment whose key is gone, once the answers of its members are written in.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RowNext {
     /// Every member settled, so the row goes.
     Delete,

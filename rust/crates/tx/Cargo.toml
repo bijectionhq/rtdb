@@ -6,8 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[package.metadata.verus]
+verify = true
+
 [features]
 test-support = ["rtdb-fold-persisted/test-support"]
+verus = ["logkeeper-contract/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-typed/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
 rtdb-domain.workspace = true

@@ -12,22 +12,24 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_tx::transact::Receipt;
 use rtdb_value::coord::Cut;
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::pipeline::receipt_evidence::{ReceiptsNow, Recorded};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// A receipt that may leave the writer.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Answer(Receipt);
 
 /// The database and version the prefix the writer applied reaches, with the databases whose history that prefix continues.
 /// Apply takes only acknowledged entries, so every version of that database at or below it is acknowledged. It stays true:
 /// the applied prefix is only extended, and a database never changes its ancestors.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct AcknowledgedEnd<'a> { cut: Cut, ancestors: &'a [Ancestor] }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<'a> AcknowledgedEnd<'a> {
     /// Reads the applied state itself, and is the only maker. An opened root can reach a version past its last frame, so
     /// this is the state's own cut and not the version of the last frame.
@@ -137,7 +139,7 @@ impl Answer {
 }
 
 /// An answer is read as its receipt and never written as one.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl std::ops::Deref for Answer {
     type Target = Receipt;
 
@@ -145,7 +147,7 @@ impl std::ops::Deref for Answer {
 }
 
 /// Verus area `receipt_evidence` proves when the evidence opens a stored receipt. The type checker alone carries it here.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Answer {
     pub(in crate::pipeline) fn recorded(stored: Recorded<Receipt>, current: &ReceiptsNow) -> rtdb_value::error::Result<Self> {
         stored.answer(current).map(Self)

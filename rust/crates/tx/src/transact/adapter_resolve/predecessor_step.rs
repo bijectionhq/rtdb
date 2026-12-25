@@ -76,7 +76,8 @@ pub fn ends_in(expires: i64, after: i64, through: Option<i64>) -> bool {
 }
 
 /// Where an edit of a row lies, for a guard that read the row at a basis.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EditAt {
     /// At or before the basis, so the guard has seen it.
     Before,
@@ -181,7 +182,8 @@ pub fn unless_it_waits<T, E, F: FnOnce(&E) -> bool>(read: Result<T, E>, waits: F
 }
 
 /// How an `absent` guard that pins no `_id` seeks its rows.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GuardSeek {
     /// The `units` entries of the unit its filter requires, at every place.
     Units(Vec<u8>),
@@ -211,7 +213,8 @@ pub fn seek_of(governed: bool, unit: Option<Vec<u8>>, ends: Option<(Option<i64>,
 }
 
 /// What a hold does with one version that carries its unit.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Copied {
     /// Two readings of the version differ, so the hold can keep neither.
     Contradicted,

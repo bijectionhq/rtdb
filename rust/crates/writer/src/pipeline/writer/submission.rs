@@ -9,9 +9,13 @@ use super::stages::{reply, sparse};
 use super::submission_time::{BurstTime, FrontierEvent};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod burst_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod burst_stage;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_budget;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_span;
 use burst_stage::BurstStage;
 use group_budget::{GroupBudget, Intake, estimate_bytes};

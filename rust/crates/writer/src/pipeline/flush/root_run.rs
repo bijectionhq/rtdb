@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What tells one root from every other.
@@ -74,7 +74,7 @@ pub struct RootRun<S> {
 
 type Step<S, E> = Next<Ask<S>, RootRun<S>, Result<Option<u64>, Refusal<E>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the log and the ledgers at hand. They have no definition, so whatever is proved holds for every history.
@@ -176,7 +176,7 @@ pub proof fn a_root_that_is_owed_a_job_stays_withheld<S>(run: RootRun<S>, at: u6
 }
 
 /// Cuts up to `attempts` roots, one after the other, until one is appended.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>, RootRun<S>>(out, ()),
         out matches Next::Ask(_, run) ==> run.rest().0 < attempts,
@@ -187,7 +187,7 @@ pub fn begin<S, E>(attempts: usize) -> Step<S, E> {
 }
 
 /// Publishes a root whose object is written already, or none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires holds(stored, root),
     ensures leads::<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>, RootRun<S>>(out, ()),
 ))]
@@ -195,7 +195,7 @@ pub fn begin_stored<S, E>(stored: S, root: Named) -> Step<S, E> {
     Next::Ask(Ask::Judge { root }, RootRun { spare: 0, stage: Stage::Judging { stored, root } })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<S, E> Plan<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>> for RootRun<S> {
     fn step(self, answer: Told<S, E>) -> Step<S, E> {
         let RootRun { spare, stage } = self;

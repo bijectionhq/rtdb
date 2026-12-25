@@ -89,7 +89,7 @@ impl PublicKey {
     }
 
     pub fn from_raw(algorithm: SignatureAlgorithm, raw: &[u8]) -> Result<Self> {
-        if raw.len() > 65 {
+        if !crate::sign_step::raw_key_fits(raw.len()) {
             return Err(refused("The public key is too long"));
         }
         let mut spki = Vec::with_capacity(algorithm.der_prefix().len() + raw.len());

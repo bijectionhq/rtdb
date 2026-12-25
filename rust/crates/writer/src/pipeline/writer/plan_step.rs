@@ -17,7 +17,8 @@ pub(super) fn allows_append_witness(force_stamped: bool, batchable: bool, open_t
 
 /// What a planned append carries for deciding whether deadline decode may be skipped.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct PlainPutFacts {
     pub(super) no_expiries: bool,
     pub(super) no_head_removals: bool,
@@ -48,7 +49,8 @@ pub(super) fn skips_deadline_decode(facts: PlainPutFacts) -> bool {
 
 /// How a queued submission relates to an unsettled prefix during maintenance admission.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum MaintenanceClass {
     /// Does not require a settled prefix here (writes, shutdown, move, or controls handled elsewhere).
     Immediate,
@@ -60,7 +62,8 @@ pub(super) enum MaintenanceClass {
 
 /// What maintenance admission does with a submission.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum MaintenanceDecision {
     Dispatch,
     ReplyNone,
@@ -90,7 +93,8 @@ pub(super) fn admit_maintenance_step(class: MaintenanceClass, settled: bool) -> 
 
 /// Whether a finishing cut may hand off directly to a successor cut or must drain.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CutSchedule {
     Drain,
     IfDue,
@@ -124,7 +128,8 @@ pub(super) fn step_cut_schedule(waiting_empty: bool, requested: CutSchedule) -> 
 
 /// Side-effect flags after a flush cut step finishes.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct CutEffects {
     pub(super) record_overlap: bool,
     pub(super) note_space: bool,

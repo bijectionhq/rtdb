@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What the run asks for. `W` is the record.
@@ -50,7 +50,7 @@ pub struct CommitRun<W> {
 
 type Step<W, P, E> = Next<Ask<W>, CommitRun<W>, Result<P, Refusal<E>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub ghost struct Goal {
@@ -127,7 +127,7 @@ pub proof fn an_erase_is_appended_only_under_its_due<W>(run: CommitRun<W>, recor
 }
 
 /// Starts the commit of `record`. `erases` says whether it can owe a ledger entry.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask<W>, Told<W, P, E>, Result<P, Refusal<E>>, CommitRun<W>>(out, Goal { erases }),
 ))]
 pub fn begin<W, P, E>(record: W, erases: bool) -> Step<W, P, E> {
@@ -138,7 +138,7 @@ pub fn begin<W, P, E>(record: W, erases: bool) -> Step<W, P, E> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<W, P, E> Plan<Ask<W>, Told<W, P, E>, Result<P, Refusal<E>>> for CommitRun<W> {
     fn step(self, answer: Told<W, P, E>) -> Step<W, P, E> {
         let CommitRun { erases, stage } = self;

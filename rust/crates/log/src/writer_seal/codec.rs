@@ -4,10 +4,10 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) type Language = spec_fn(Seq<u8>) -> bool;
 
@@ -89,7 +89,7 @@ pub(super) proof fn unique(g: Seq<u8>, h: Seq<u8>, a: BatchSeal, b: BatchSeal)
 }
 
 /// Reuse the genesis allocation and refuse a record that cannot fit a Rust byte vector.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.is_some() == (0 < genesis@.len() && genesis@.len() + BATCH_SEAL_BYTES <= isize::MAX),
     out matches Some(wire) ==> wire@ == bytes(genesis@, *batch)
         && wire@.len() == genesis@.len() + BATCH_SEAL_BYTES,
@@ -99,16 +99,16 @@ pub(super) fn finish(mut genesis: Vec<u8>, batch: &BatchSeal) -> Option<Vec<u8>>
     if genesis.is_empty() || len > isize::MAX as usize {
         return None;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     let original = verus_exec_expr! { Ghost(genesis@) };
     batch.put(&mut genesis);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(genesis@ =~= bytes(original@, *batch)); }
     Some(genesis)
 }
 
 /// The parser receives precisely the bytes before the fixed-width seal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         forall|p: &[u8]| #[trigger] parse.requires((p,)),
         forall|p: &[u8], r: Option<G>| #[trigger] parse.ensures((p,), r) ==> r.is_some() == valid@(p@),
@@ -120,13 +120,13 @@ pub(super) fn finish(mut genesis: Vec<u8>, batch: &BatchSeal) -> Option<Vec<u8>>
         },
 ))]
 pub(super) fn decode<G, F: Fn(&[u8]) -> Option<G>>(
-    wire: &[u8], parse: F, #[cfg(verus_keep_ghost)] valid: Ghost<Language>,
+    wire: &[u8], parse: F, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] valid: Ghost<Language>,
 ) -> Option<(G, BatchSeal)> {
     if wire.len() <= BATCH_SEAL_BYTES { return None; }
     let (genesis, batch) = wire.split_at(wire.len() - BATCH_SEAL_BYTES);
     let g = parse(genesis)?;
     let b = BatchSeal::decode(batch)?;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(genesis@ =~= prefix(wire@));
         assert(parse.ensures((genesis,), Some(g)));
@@ -139,7 +139,7 @@ pub(super) fn decode<G, F: Fn(&[u8]) -> Option<G>>(
 
 // Compose both production routines. The variable-width dependency supplies
 // its exact acceptance language and recovers the submitted genesis object.
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) fn round_trip<G, F: Fn(&[u8]) -> Option<G>>(
     genesis: Vec<u8>, batch: BatchSeal, parse: F, Ghost(valid): Ghost<Language>, Ghost(value): Ghost<G>,

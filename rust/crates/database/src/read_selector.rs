@@ -18,10 +18,11 @@ use rtdb_value::coord::Version;
 
 /// The point a statement's [`ReadSelector`] asks the cell to resolve against its held head.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReadPoint {
     /// The node's current held head (`Latest` when `floor` is `None`, `AtLeast(p)` when `floor` is `Some(p)`).
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Head,
     /// A confirmed linearizable head from the writer.
     Linearizable,
@@ -34,7 +35,8 @@ pub enum ReadPoint {
 
 /// Which cut a statement asks for.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadSelector {
     pub floor: Option<Basis>,
     pub point: ReadPoint,

@@ -10,7 +10,8 @@
 use vstd::prelude::*;
 
 /// Content for the head `H`, read from it or staged over it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[must_use = "nothing is published until it is sent"]
 pub struct Staged<H, T> {
     over: H,
@@ -51,7 +52,7 @@ impl<H, T> Staged<H, T> {
     pub(crate) fn into_parts(self) -> (H, T) { (self.over, self.value) }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<H, T> Staged<H, T> {
     /// The content, to change in place. The head stays.
     pub(crate) fn value_mut(&mut self) -> &mut T { &mut self.value }

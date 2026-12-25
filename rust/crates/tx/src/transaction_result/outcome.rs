@@ -8,14 +8,16 @@ use vstd::prelude::*;
 use rtdb_format::diagnostic::RetainedAnomaly;
 use rtdb_value::{coord::DatabaseId, position::TransactionKey};
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SubmittedTx {
     pub database: DatabaseId,
     /// The writer decides a session's write before the submission returns.
     pub result: TransactionResult,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TransactionResult { Committed { tx_key: TransactionKey }, Aborted { tx_key: TransactionKey, error: Option<RetainedAnomaly> } }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

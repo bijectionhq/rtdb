@@ -9,7 +9,8 @@ use logkeeper_contract::{Checkpoint, DbRef, Lsn};
 use vstd::prelude::*;
 
 /// A checkpoint that the root register selects and whose stored object holds exactly its cut.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TrimCut { checkpoint: Checkpoint }
 
 #[cfg(verus_keep_ghost)]

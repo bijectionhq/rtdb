@@ -10,7 +10,8 @@ use super::retirement::{self, Row, SegmentRetirementState};
 
 /// What the row of a segment says before anything else is read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Opening {
     Dropped,
     /// No generation is left for another send.
@@ -22,7 +23,8 @@ pub(super) enum Opening {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Gate {
     StillNeeded,
     /// Nothing is sent. An earlier send is followed to its end.

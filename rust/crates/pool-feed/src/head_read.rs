@@ -15,14 +15,16 @@ use vstd::prelude::*;
 
 /// How far one database has come: its head's version and the last position committed under it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FeedPoint {
     pub version: u64,
     pub committed: u64,
 }
 
 /// The last point a head read saw that the follower had not been given.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadReads {
     seen: Option<FeedPoint>,
     /// The previous read gave no head.
@@ -32,13 +34,15 @@ pub struct HeadReads {
 /// What a keeper range owner said about the completeness of its range, in Unix microseconds. The owner can lie or be
 /// behind, so only [`HeadSweeps::claim`] uses it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct OwnerWord(Option<i64>);
 
 /// That the follower was given every change of some databases acknowledged by a time. The databases are those the follower
 /// was resumed with and those named by its first pages. It says nothing of any other database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Claim {
     through_us: i64,
     pages: u64,
@@ -46,7 +50,8 @@ pub struct Claim {
 
 /// One read of every followed head.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 struct Sweep {
     at_us: i64,
     pages: u64,
@@ -55,7 +60,8 @@ struct Sweep {
 }
 
 /// The reads of every followed head, taken together. Times are Unix microseconds.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadSweeps {
     /// What the last sweep that found nothing missing showed.
     proved: Option<Claim>,
@@ -121,7 +127,8 @@ fn covers(held: FeedPoint, other: FeedPoint) -> bool {
     other.version <= held.version && other.committed <= held.committed
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Default for HeadReads {
     fn default() -> Self { Self::new() }
 }
@@ -172,7 +179,8 @@ impl HeadReads {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Default for HeadSweeps {
     fn default() -> Self { Self::new() }
 }

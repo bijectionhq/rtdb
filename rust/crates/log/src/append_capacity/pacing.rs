@@ -6,11 +6,11 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::budget::count_admits_one;
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::budget::count_admits_one;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, prelude::*};
 
 /// Floor on the per-seat in-flight byte budget so small groups still double-buffer while
@@ -20,7 +20,7 @@ pub const MIN_INFLIGHT_BYTES: u64 = 262_144;
 const BASELINE_NANOS: u64 = 10_000_000_000;
 
 /// What one seat has in flight.
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 pub(super) struct Occupied {
     pub(super) groups: usize,
     pub(super) bytes: u64,
@@ -68,7 +68,7 @@ pub(super) struct Pace {
     pub(super) base: Option<Baseline>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub(super) open spec fn more(held: u64, bytes: u64) -> u64 {
@@ -115,23 +115,23 @@ proof fn a_whole_part(x: int, n: int, out: u64)
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires n > 0,
     ensures is_whole(out, x as int, n as int),
 ))]
 pub(super) fn whole(x: u128, n: u128) -> u64 {
     let exact = x / n;
     let out = if exact > u64::MAX as u128 { u64::MAX } else { exact as u64 };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { a_whole_part(x as int, n as int, out); }
     out
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if a < b { b } else { a }))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == if a < b { b } else { a }))]
 fn larger(a: u64, b: u64) -> u64 { if a < b { b } else { a } }
 
 /// The bytes per second of a round that carried `bytes` in `nanos`, and at least one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires nanos > 0,
     ensures
         out >= 1,
@@ -141,19 +141,19 @@ fn larger(a: u64, b: u64) -> u64 { if a < b { b } else { a } }
 fn rate(bytes: u64, nanos: u64) -> u64 {
     let exact = whole(bytes as u128 * 1_000_000_000, nanos as u128);
     let out = larger(exact, 1);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert((exact + 1) * nanos <= (out + 1) * nanos) by (nonlinear_arith) requires exact <= out, nanos > 0; }
     out
 }
 
 /// The bytes that a pipe of this rate holds in one round, and at least one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out >= 1,
     out > 1 ==> out * 1_000_000_000 <= rate * nanos,
     out < u64::MAX ==> rate * nanos < (out + 1) * 1_000_000_000,
 ))]
 fn held_by_pipe(rate: u64, nanos: u64) -> u64 {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(0 <= rate * nanos <= 0xffff_ffff_ffff_ffff * 0xffff_ffff_ffff_ffff) by (nonlinear_arith)
             requires 0 <= rate <= 0xffff_ffff_ffff_ffff, 0 <= nanos <= 0xffff_ffff_ffff_ffff;
@@ -162,11 +162,11 @@ fn held_by_pipe(rate: u64, nanos: u64) -> u64 {
 }
 
 /// A quarter more than `bytes`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out >= bytes / 4, bytes <= u64::MAX / 5 ==> out == 5 * bytes / 4))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out >= bytes / 4, bytes <= u64::MAX / 5 ==> out == 5 * bytes / 4))]
 fn quarter_more(bytes: u64) -> u64 { bytes.saturating_mul(5) / 4 }
 
 /// The highest rate still believed after a round of rate `seen`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.rate >= seen,
     out.at + 10_000_000_000 > now,
     held matches Some(peak) ==> (peak.at + 10_000_000_000 > now ==> out.rate >= peak.rate),
@@ -180,19 +180,19 @@ fn peak_after(held: Option<Peak>, seen: u64, now: u64) -> Peak {
 }
 
 /// The full second of a time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out * 1_000_000_000 <= nanos < (out + 1) * 1_000_000_000))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out * 1_000_000_000 <= nanos < (out + 1) * 1_000_000_000))]
 pub(super) fn second_of(nanos: u64) -> u64 { nanos / 1_000_000_000 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Claim {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == less(now as int, self.sent as int)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == less(now as int, self.sent as int)))]
     pub(super) fn elapsed(&self, now: u64) -> u64 { now.saturating_sub(self.sent) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Occupied {
     /// Takes a slot for `bytes`, or changes nothing. An empty seat always takes one, whatever its size.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is Some <==> pace.admits_beside(*old(self)),
         out is None ==> *final(self) == *old(self),
         out matches Some(claim) ==> {
@@ -223,7 +223,7 @@ impl Occupied {
     }
 
     /// Gives back the slot and the bytes of an ended claim.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         final(self).groups == less(old(self).groups as int, 1),
         final(self).bytes == less(old(self).bytes as int, claim.charge as int),
     ))]
@@ -233,10 +233,10 @@ impl Occupied {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Pace {
     /// The limits before any reply: `cap` groups, and the least bytes. `append` is the most that one append carries.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.within(), out.cap == cap, out.budget == 262_144, !out.probing, out.base is None, out.peak is None,
     ))]
     pub(super) fn new(cap: usize, append: usize) -> Self {
@@ -248,13 +248,13 @@ impl Pace {
     /// never waits on an empty pipe; otherwise not in ProbeRTT, one more slot under the hard `cap` (Logkeeper
     /// `Budget.slots`), and room left under the byte budget. The byte budget is admitted before the group's size is
     /// known, so in-flight bytes may pass it by the last admitted group: a pacing bound, not a hard cap.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.admits_beside(Occupied { groups, bytes })))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.admits_beside(Occupied { groups, bytes })))]
     pub(super) fn admits(&self, groups: usize, bytes: u64) -> bool {
         groups == 0 || (!self.probing && count_admits_one(groups, self.cap) && bytes < self.budget)
     }
 
     /// Moves the limits. Any change makes the claims before it stale.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         final(self).probing == probing, final(self).budget == budget,
         final(self).generation == old(self).generation <==> old(self).same_limits(*final(self)),
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
@@ -268,7 +268,7 @@ impl Pace {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         final(self).generation != old(self).generation,
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
         final(self).budget == old(self).budget, final(self).probing == old(self).probing,
@@ -279,7 +279,7 @@ impl Pace {
     }
 
     /// Half the budget, and never less than the floor.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out >= 262_144,
         self.within() ==> out <= self.budget,
         self.budget > 262_144 ==> out < self.budget,
@@ -287,7 +287,7 @@ impl Pace {
     fn halved(&self) -> u64 { larger(self.budget / 2, MIN_INFLIGHT_BYTES) }
 
     /// `bytes` between the floor and the ceiling.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         self.within() ==> 262_144 <= out <= self.ceiling,
         self.within() && 262_144 <= bytes <= self.ceiling ==> out == bytes,
     ))]
@@ -298,7 +298,7 @@ impl Pace {
 
     /// The outcome of a round is unknown. The rest of the round is stale after that, even at the floor, so one failed
     /// round shrinks the budget once.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         old(self).within() ==> final(self).within(),
         final(self).cap == old(self).cap,
         claim.generation != old(self).generation ==> *final(self) == *old(self),
@@ -317,7 +317,7 @@ impl Pace {
     }
 
     /// The least round time is `rtt` now, and the budget is what a pipe of rate `peak` holds in it, and a quarter more.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         old(self).within() ==> final(self).within(),
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
         final(self).delivered == old(self).delivered,
@@ -333,7 +333,7 @@ impl Pace {
 
     /// A quorum holds the group of `claim`, after `elapsed`. A claim of older limits moves none. A round of twice the
     /// least time shrinks the budget, and only a round that filled the budget raises it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         old(self).within() ==> final(self).within(),
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
         final(self).delivered == more(old(self).delivered, claim.bytes),

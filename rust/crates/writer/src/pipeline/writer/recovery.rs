@@ -1,10 +1,15 @@
 //! Settles interrupted appends and restores the writer from its fenced durable prefix.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answers;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cursor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lasting;
 pub(in crate::pipeline) mod space;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod machine;
 pub(in crate::pipeline) use cursor::Serving;
 

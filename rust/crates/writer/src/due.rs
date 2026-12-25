@@ -18,7 +18,9 @@ use rtdb_value::{coord::Lsn, error::{Anomaly, Result}, id::TableRef, timestamp::
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod first_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod report_step;
 use first_step::fires_no_later;
 use report_step::{ReportStep, report_step};

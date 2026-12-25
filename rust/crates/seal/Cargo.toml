@@ -6,9 +6,13 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
 dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto"]
+verus = ["logkeeper-contract/verus", "rtdb-crypto/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-contract.workspace = true

@@ -15,7 +15,8 @@ pub(super) const CHAINED: u8 = 1;
 const EPOCH: usize = 37;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct BirthEvidence<'a> {
     pub(super) birth: &'a [u8],
     pub(super) restores: &'a [u8],

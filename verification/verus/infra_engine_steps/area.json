@@ -1,0 +1,1123 @@
+{
+  "summary": "Pure Verus-verified decision steps carved out of unit_store.rs, lineage.rs, and session/state.rs: recovery shipment and sealer admission, plaintext put and coalesced scan window routing, provider read/list verification, lineage expired-edge/root-pin/family-edge pagination, lost-record and closed-fork gating, and session characteristics/pinning/staging/commit transitions.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/unit_store.rs",
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/session/src/session/state.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::unit_store_step::recovery_ship_gate": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::recovery_record_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::unit_length_matches_header": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::chunk_open_continues": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::sealer_precheck": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::sealer_needs_claim_tag": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::use_tiered_view": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::valid_byte_range": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::peer_copy_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::put_space_action": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::put_occupied_admitted": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::scan_window_eligible": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::scan_range_valid": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::scan_ranges_contiguous": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::scan_window_complete": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::verify_read_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::list_dispatch": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::list_appends_manifest": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::unit_store_step::valid_register_slice": "rust/crates/unit-store/src/unit_store_step.rs",
+    "proof::lineage_step::expired_edge_step": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::pin_edge_gate": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_edges_limit": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_edges_precheck": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_page_valid": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_page_visits": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::live_child_matches": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::family_edges_next": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::birth_is_unrecorded": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::incoming_reference_lost": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::live_birth_has_signal": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::live_birth_link_check": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::lost_record_probe": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::lost_record_confirmed": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::register_loss_detected": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::closed_forks_gate": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::closed_fork_edge_blocks": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::recorded_forks_incomplete": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::recorded_fork_underway_visible": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::finish_edit_step": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::lineage_step::ended_parent_outcome": "rust/crates/lineage/src/lineage/lineage_step.rs",
+    "proof::session_state_step::characteristics_needs_live_clock": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::characteristics_is_noop": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::next_key_open": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::characteristics_target": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::effective_async_flag": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::classify_key_lookup": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::attach_recorded_tx_id": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::pin_clock_source": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::pin_fetch_action": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::read_basis_dispatch": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::fixed_pin_target": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::stage_apply_action": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::should_retry_linearizable": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::classify_submit_reply": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::submit_needs_default_tz": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::commit_action": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::resolve_commit_async": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::database_change_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::executes_as_autocommit": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::returning_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
+    "proof::laws::verify_read_outcome_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
+    "proof::laws::family_edges_limit_bounded": "verification/verus/infra_engine_steps/laws.rs",
+    "proof::laws::closed_forks_requires_exact_count": "verification/verus/infra_engine_steps/laws.rs",
+    "proof::laws::confirmed_stage_never_retries": "verification/verus/infra_engine_steps/laws.rs",
+    "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
+  },
+  "controls": {
+    "recovery_ship_gate_skips_family_check": {
+      "defect": "Recovery shipment ships an ineligible key family.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "} else if !family_ships {\n        RecoveryShipGate::InvalidFamily",
+          "replace": "} else if !family_ships {\n        RecoveryShipGate::Ship"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "recovery_ship_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_record_outcome_hides_error": {
+      "defect": "Recovery record verification treats unrelated errors as existing copy checks.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "} else if unlike_record {\n        RecoveryRecordOutcome::CheckExistingCopy",
+          "replace": "} else if unlike_record {\n        RecoveryRecordOutcome::SendCopy"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "recovery_record_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unit_length_matches_header_allows_longer": {
+      "defect": "Header length check accepts trailing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "observed_len == header_sealed_len\n}",
+          "replace": "observed_len >= header_sealed_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "unit_length_matches_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunk_open_continues_skips_punctured_check": {
+      "defect": "Chunk opening ignores all errors instead of only punctured keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "open_ok || key_punctured\n}",
+          "replace": "open_ok || !key_punctured\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "chunk_open_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealer_precheck_ignores_lineage": {
+      "defect": "Sealer precheck allows a keyring from a foreign lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "else if has_sealing && (!belongs_to_keys || !lineage_matches) {",
+          "replace": "else if has_sealing && !belongs_to_keys {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "sealer_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealer_needs_claim_tag_ignores_tag_presence": {
+      "defect": "Sealer attempts claim tagging even without a tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "is_claim && has_tag\n}",
+          "replace": "is_claim\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "sealer_needs_claim_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_tiered_view_reads_tiers_when_fresh": {
+      "defect": "Fresh view reads still consult node-local read tiers.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "has_tiers && !fresh\n}",
+          "replace": "has_tiers\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "use_tiered_view",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valid_byte_range_allows_past_end": {
+      "defect": "Byte range check ignores object length bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "start <= end && end <= length\n}",
+          "replace": "start <= end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "valid_byte_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "view_needs_header_check_skips_unproved_base": {
+      "defect": "View header verification is skipped when no base page opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "pub fn view_needs_header_check(base_opened: bool) -> bool {\n    !base_opened\n}",
+          "replace": "pub fn view_needs_header_check(base_opened: bool) -> bool {\n    base_opened\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "view_needs_header_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "peer_copy_outcome_keeps_unverified": {
+      "defect": "Unverified zone peer copy is kept instead of falling back.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "if verified {\n        PeerCopyOutcome::KeepAndReturn\n    } else {\n        PeerCopyOutcome::FallbackToProvider\n    }",
+          "replace": "if verified {\n        PeerCopyOutcome::KeepAndReturn\n    } else {\n        PeerCopyOutcome::KeepAndReturn\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "peer_copy_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_space_action_accepts_unit_space": {
+      "defect": "Plaintext put accepts unit/lease space instead of rejecting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "PutSpace::UnitOrLease => PutSpaceAction::RejectInvalid,",
+          "replace": "PutSpace::UnitOrLease => PutSpaceAction::PublishImmutable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "put_space_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_occupied_admitted_accepts_mismatch": {
+      "defect": "Occupied put succeeds even when existing bytes differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "created || (has_existing && bytes_match)\n}",
+          "replace": "created || has_existing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "put_occupied_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_window_eligible_allows_page_view": {
+      "defect": "Coalesced scan window runs on a page view.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "has_tiers && range_count >= 1 && is_sealed_family && !is_page_view\n}",
+          "replace": "has_tiers && range_count >= 1 && is_sealed_family\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "scan_window_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_range_valid_allows_empty_range": {
+      "defect": "Coalesced scan range accepts empty zero-length ranges.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "start < end && end <= length\n}",
+          "replace": "start <= end && end <= length\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "scan_range_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_ranges_contiguous_allows_gap": {
+      "defect": "Contiguous scan range check permits gaps between ranges.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "prev_end == next_start\n}",
+          "replace": "prev_end <= next_start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "scan_ranges_contiguous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_window_complete_allows_short_read": {
+      "defect": "Coalesced scan window accepts truncated sealed bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "observed_len == expected_len\n}",
+          "replace": "observed_len <= expected_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "scan_window_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "verify_read_outcome_accepts_bad_digest": {
+      "defect": "Digest verification accepts mismatched SHA-256.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "if digest_matches {\n                ReadVerifyOutcome::Ok\n            } else {\n                ReadVerifyOutcome::DigestMismatch\n            }",
+          "replace": "if digest_matches {\n                ReadVerifyOutcome::Ok\n            } else {\n                ReadVerifyOutcome::Ok\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "verify_read_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "list_dispatch_reads_all_on_unknown_dir": {
+      "defect": "Unknown directory falls back to listing all spaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "} else {\n        ListDispatch::EmptyUnknown\n    }",
+          "replace": "} else {\n        ListDispatch::AllSpaces\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "list_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "list_appends_manifest_without_manifest": {
+      "defect": "Listing appends manifest even when no archive manifest exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "has_directory && has_manifest\n}",
+          "replace": "has_directory\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "list_appends_manifest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valid_register_slice_allows_oob": {
+      "defect": "Register slice bounds check omits buffer length check.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "start <= end && end <= len\n}",
+          "replace": "start <= end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "function": "valid_register_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_edge_step_settles_unexpired": {
+      "defect": "Unexpired birth edges are treated as errors instead of skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "if !is_expired {\n        ExpiredEdgeStep::SkipUnexpired",
+          "replace": "if !is_expired {\n        ExpiredEdgeStep::IgnoreAbsent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "expired_edge_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pin_edge_gate_allows_closed_without_edge": {
+      "defect": "Root pin opens a new edge on a closed parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "if unlinked || (!has_edge && !membership_opens) {",
+          "replace": "if unlinked {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "pin_edge_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_edges_limit_drops_cap": {
+      "defect": "Family edges limit ignores max_page cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "if requested < max_page {\n        requested\n    } else {\n        max_page\n    }",
+          "replace": "if requested < max_page {\n        requested\n    } else {\n        requested\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "family_edges_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_edges_precheck_skips_pending_edit": {
+      "defect": "Family edges proceeds while a child edit is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "if has_pending_edit {\n        FamilyEdgesPrecheck::PendingEdit",
+          "replace": "if has_pending_edit {\n        FamilyEdgesPrecheck::ZeroLimit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "family_edges_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_page_valid_allows_repeated_cursor": {
+      "defect": "Family page validation accepts an identical continuation cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "entries_len <= limit && !(has_next && next_equals_after)\n}",
+          "replace": "entries_len <= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "family_page_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_page_visits_returns_zero": {
+      "defect": "Empty family page reports zero visits instead of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "if entries_len == 0 { 1 } else { entries_len }",
+          "replace": "if entries_len == 0 { 0 } else { entries_len }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "family_page_visits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "live_child_matches_includes_unlinked": {
+      "defect": "Live child matching includes unlinked children.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "!unlinked && parent_matches\n}",
+          "replace": "parent_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "live_child_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_edges_next_skips_pinned_count": {
+      "defect": "Family edges transitions to disposing without checking pinned edge count.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "else if matched == live_children && pinned == edges_len {",
+          "replace": "else if matched == live_children {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "family_edges_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_is_unrecorded_ignores_over": {
+      "defect": "Ended lineage register is treated as unrecorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "!over && !born\n}",
+          "replace": "!born\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "birth_is_unrecorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "incoming_reference_lost_ignores_refused": {
+      "defect": "Refused birth still reports a lost incoming reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "reference_missing && !birth_refused\n}",
+          "replace": "reference_missing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "incoming_reference_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "live_birth_has_signal_ignores_listed": {
+      "defect": "Live birth ignores child-list entries without a reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "has_written || listed\n}",
+          "replace": "has_written\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "live_birth_has_signal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "live_birth_link_check_walks_ended": {
+      "defect": "Live birth traverses leads_to even when child is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "else if born && !over {\n        LiveBirthLinkCheck::CheckLeadsTo",
+          "replace": "else if born {\n        LiveBirthLinkCheck::CheckLeadsTo"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "live_birth_link_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_record_probe_skips_borne_check": {
+      "defect": "List-entry loss probe runs on non-borne fate.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "else if found_absent && direct_parent && fate_borne {",
+          "replace": "else if found_absent && direct_parent {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "lost_record_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_record_confirmed_reports_refused": {
+      "defect": "Lost record is reported even when birth was refused for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "missing_confirmed && !birth_refused\n}",
+          "replace": "missing_confirmed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "lost_record_confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "register_loss_detected_without_unrecorded": {
+      "defect": "Register loss triggers even when the register is no longer unrecorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "born_of_none && (found_present || has_root) && still_unrecorded\n}",
+          "replace": "born_of_none && (found_present || has_root)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "register_loss_detected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_forks_gate_ignores_count_mismatch": {
+      "defect": "Closed forks check inspects edges despite live_children mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "else if has_pending_edit || born_count != live_children {",
+          "replace": "else if has_pending_edit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "closed_forks_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_fork_edge_blocks_ignores_invalid_uuid": {
+      "defect": "Invalid edge child UUID fails to block closed-fork completion.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "!valid_uuid || (!in_born && !child_unlinked)\n}",
+          "replace": "!in_born && !child_unlinked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "closed_fork_edge_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_forks_incomplete_fires_with_pending": {
+      "defect": "Recorded forks reports incomplete despite a pending child edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "!has_pending_edit && linked < live_children\n}",
+          "replace": "linked < live_children\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "recorded_forks_incomplete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_fork_underway_visible_shows_refused": {
+      "defect": "Under-way fork list shows a child whose birth was refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "!already_recorded && !birth_refused\n}",
+          "replace": "!already_recorded\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "recorded_fork_underway_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finish_edit_step_drops_moved_retry": {
+      "defect": "Moved child edit fails instead of retrying.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "} else if moved {\n        FinishEditStep::RetryMoved",
+          "replace": "} else if moved {\n        FinishEditStep::FailMalformed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "finish_edit_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ended_parent_outcome_allows_link": {
+      "defect": "Ended parent admits a link instead of rejecting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "find": "if is_link {\n        EndedParentOutcome::RejectUnlinked",
+          "replace": "if is_link {\n        EndedParentOutcome::AlreadyUnlinked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_step.rs",
+          "function": "ended_parent_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "characteristics_needs_live_clock_skips_rw": {
+      "defect": "Read-write characteristic declaration skips live-clock requirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "pub fn characteristics_needs_live_clock(declares_read_write: bool) -> bool {\n    declares_read_write\n}",
+          "replace": "pub fn characteristics_needs_live_clock(declares_read_write: bool) -> bool {\n    !declares_read_write\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "characteristics_needs_live_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "characteristics_is_noop_ignores_timezone": {
+      "defect": "Timezone-only SET TRANSACTION is treated as a no-op.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "!has_access && timezone_unchanged\n}",
+          "replace": "!has_access\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "characteristics_is_noop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_key_open_drops_previous_key": {
+      "defect": "Updating characteristics forgets an already-open retry key.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "prev_key_open || (is_read_write && declares_key)\n}",
+          "replace": "is_read_write && declares_key\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "next_key_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "characteristics_target_ignores_open_scope": {
+      "defect": "Updating scope opens a fresh transaction instead of updating in place.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if has_open_scope {\n        CharacteristicsTarget::UpdateScope",
+          "replace": "} else if has_open_scope {\n        CharacteristicsTarget::OpenFromScope"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "characteristics_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "effective_async_flag_defaults_true": {
+      "defect": "Unset asynchronous option defaults to true instead of false.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(v) => v,\n        None => false,",
+          "replace": "Some(v) => v,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "effective_async_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "classify_key_lookup_marks_not_applied_unread": {
+      "defect": "NotApplied lookup error stays Unread instead of Nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if not_applied {\n        KeyLookupClass::Nothing",
+          "replace": "} else if not_applied {\n        KeyLookupClass::Unread"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "classify_key_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attach_recorded_tx_id_ignores_key_open": {
+      "defect": "Recorded tx id attaches even after key is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "has_recorded && key_open\n}",
+          "replace": "has_recorded\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "attach_recorded_tx_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pin_clock_source_ignores_session_clock": {
+      "defect": "Session clock fails to take precedence over option clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if has_session_clock {\n        PinClockSource::SessionClock",
+          "replace": "if has_session_clock {\n        PinClockSource::OptionClock"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "pin_clock_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pin_fetch_action_ignores_prepare_only": {
+      "defect": "Prepare-only pin opens a full snapshot instead of a prepare basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if prepare_only {\n        PinFetchAction::FreshPrepare {",
+          "replace": "} else if prepare_only {\n        PinFetchAction::FreshSnapshot {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "pin_fetch_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_basis_dispatch_skips_staged": {
+      "defect": "Staged write transaction falls through to pinned read.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if is_staged {\n        ReadBasisDispatch::ReadStaged",
+          "replace": "if is_staged {\n        ReadBasisDispatch::ReusePinned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "read_basis_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fixed_pin_target_ignores_open_txn": {
+      "defect": "Fixed pin replaces an open reading transaction with a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if !txn_open {\n        FixedPinTarget::OpenNewPinned",
+          "replace": "} else if !txn_open {\n        FixedPinTarget::UpdateReadingPin"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "fixed_pin_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stage_apply_action_allows_unopened_returning": {
+      "defect": "RETURNING succeeds without an open staged write.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if returning {\n        StageApplyAction::MissingOpenForReturning",
+          "replace": "} else if returning {\n        StageApplyAction::NoOpUnopened"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "stage_apply_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "should_retry_linearizable_ignores_cancellation": {
+      "defect": "Cancelled write still retries at a linearizable basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "!confirmed_first && apply_failed && !work_cancelled && confirm_reopen\n}",
+          "replace": "!confirmed_first && apply_failed && confirm_reopen\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "should_retry_linearizable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "classify_submit_reply_marks_not_applied_unknown": {
+      "defect": "NotApplied submission reply is classified as Unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if not_applied {\n        SubmitReplyClass::NotApplied",
+          "replace": "} else if not_applied {\n        SubmitReplyClass::Unknown"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "classify_submit_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "submit_needs_default_tz_inverted": {
+      "defect": "Submission fills default timezone only when non-empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    default_tz_empty\n}",
+          "replace": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    !default_tz_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "submit_needs_default_tz",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_action_hides_overtaken": {
+      "defect": "Overtaken failed commit is reported as ordinary abort.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if overtaken {\n                CommitAction::FailOvertaken",
+          "replace": "if overtaken {\n                CommitAction::FailAborted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "commit_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resolve_commit_async_ignores_explicit": {
+      "defect": "Explicit commit mode override is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(v) => v,\n        None => option_async,",
+          "replace": "Some(_v) => option_async,\n        None => option_async,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "resolve_commit_async",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "database_change_gate_allows_open_unit": {
+      "defect": "Database change is permitted while an implicit unit is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if txn_open || has_unit {\n        DatabaseChangeGate::RejectNotIdle",
+          "replace": "} else if txn_open {\n        DatabaseChangeGate::RejectNotIdle"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "database_change_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "executes_as_autocommit_ignores_open_txn": {
+      "defect": "Open explicit transaction still runs as autocommit.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "auto_commit && !txn_open\n}",
+          "replace": "auto_commit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "executes_as_autocommit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "returning_gate_allows_retry_key": {
+      "defect": "RETURNING is admitted on a client-keyed write transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else if has_client_key {\n        ReturningGate::HasRetryKey",
+          "replace": "} else if has_client_key {\n        ReturningGate::Proceed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "function": "returning_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

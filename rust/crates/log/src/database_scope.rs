@@ -26,19 +26,27 @@ use crate::served::ClaimKeeper;
 /// Compare-and-set attempts an annex change makes over the heads competing annex writes leave before answering Busy.
 pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_step;
 mod dead_keys;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_step;
 mod head_acts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod older_keys;
 pub use key_step::GoneKey;
 pub use head_acts::HeadActs;
 use head_acts::Route;
 pub(crate) mod keeper_release;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod whole_chain;
 pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
 use keeper_release::OwnKeepers;

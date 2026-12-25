@@ -15,6 +15,7 @@ use rtdb_value::error::Result;
 
 use crate::{probe::node_probe_log, served::node_served_log};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach;
 
 use reach::{Act, Reach};

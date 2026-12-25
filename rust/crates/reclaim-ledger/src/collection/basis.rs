@@ -6,19 +6,19 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::{Checkpoint, Lsn};
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_log_release::trim_cut::{self, TrimCut};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::trim_cut::{self, TrimCut};
 
 use super::register::RootRegister;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{boundary::{answers, reaches}, register::{RegisteredEntry, allows}};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// How the root register protects the checkpoint a trim rests on.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub enum TrimEvidence {
     /// A root this log published. The register names its catalog, and its object too once one was sealed.
     Published { catalog: [u8; 32], checkpoint: Checkpoint },
@@ -29,7 +29,7 @@ pub enum TrimEvidence {
 /// A checkpoint that the register selects. Its object has not been opened yet.
 pub(super) struct Selected { checkpoint: Checkpoint }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 impl TrimEvidence {
     pub open spec fn named(self) -> Checkpoint {
@@ -139,10 +139,10 @@ impl TrimEvidence {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RootRegister {
     /// Whether this register covers the checkpoint `evidence` names. A pending root protects files and covers nothing.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.is_some() == evidence.selected_by(*self),
         out matches Some(selected) ==> selected.named() == evidence.named()
             && answers(self.covered@, Some(evidence.named().through.0)),
@@ -151,12 +151,12 @@ impl RootRegister {
         match evidence {
             TrimEvidence::Published { catalog, checkpoint } => {
                 let root = (checkpoint.through.0, catalog);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 let mut inspected = verus_exec_expr! { Ghost(0nat) };
-                if self.published_image(root, &checkpoint.root, #[cfg(verus_keep_ghost)] &mut inspected).is_none() {
+                if self.published_image(root, &checkpoint.root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_none() {
                     return None;
                 }
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     self.occurrence(root);
                     let i = choose|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root;
@@ -166,7 +166,7 @@ impl RootRegister {
             }
             TrimEvidence::Parked(checkpoint) => {
                 if !self.selects_seal(&checkpoint) { return None; }
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     self.seal_covers(checkpoint.through.0, checkpoint.root);
                     let i = choose|i: int| 0 <= i < self.covered@.len()
@@ -179,10 +179,10 @@ impl RootRegister {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Selected {
     /// The one call of [`trim_cut::held`]. `opened` is the cut that the checkpoint's stored object holds.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.is_some() == (opened.0 == self.named().through.0),
         out matches Some(cut) ==> cut.named() == self.named(),
     ))]

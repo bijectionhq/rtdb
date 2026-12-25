@@ -8,17 +8,18 @@ use vstd::prelude::*;
 use rtdb_domain::tenant::{ExplicitCeilings, TenantSelectors};
 use rtdb_history::lineage::Audience;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(tag = "state", rename_all = "snake_case", deny_unknown_fields))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(tag = "state", rename_all = "snake_case", deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum TenantAccess {
-    #[cfg_attr(not(verus_keep_ghost), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
     Hidden,
-    #[cfg_attr(not(verus_keep_ghost), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
     Open,
     Restricted {
         identities: TenantSelectors,
         /// The birth's explicit Erase and Export extensions for stable assigned keys of `identities`.
-        #[cfg_attr(not(verus_keep_ghost), serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty"))]
+        #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty"))]
         ceilings: ExplicitCeilings,
     },
 }

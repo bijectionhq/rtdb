@@ -7,6 +7,7 @@ use super::{ConsumedTo, ExtensionKind, SegmentLog, SegmentLogError, ScanError, r
 use reading::{Reading, Settled};
 use replay_order::Span;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reading;
 
 /// A decoded frame and the digest of the bytes it came from.

@@ -45,7 +45,7 @@ use rtdb_domain::{cell::{CellRange}};
 use rtdb_value::cell::{Cell};
 use tokio_util::sync::CancellationToken;
 
-use crate::feeds::{AdapterChanges, AdapterChangesRequest};
+use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
 
 /// The answer of each query at one cut, with the census register in force there, and when asked for, the SHA-256 of
 /// the stored frame committed at the cut's position (none at position zero, whose anchor is the genesis).
@@ -765,6 +765,61 @@ struct TypedDefinitionsMemo {
     by_cut: parking_lot::Mutex<BTreeMap<([u8; 16], u64, i64), CachedTypedDefinitions>>,
 }
 
+fn lookup_cached_definitions(
+    snap: &rtdb_fold_persisted::Snapshot,
+    pool: &rtdb_unit_store::cache::BufferPool,
+    cut_key: ([u8; 16], u64, i64),
+    tries_empty: bool,
+    memoizable: bool,
+) -> Option<CachedTypedDefinitions> {
+    if !adapter_read_step::definitions_cache_admitted(memoizable, rtdb_effects::buggify!("database::definitions_cache_miss")) {
+        return None;
+    }
+    let memo = snap.memo(TypedDefinitionsMemo::default);
+    let hit = memo.by_cut.lock().get(&cut_key).cloned();
+    hit.filter(|entry| {
+        let leases_valid = pool.budget().fill_generation() == entry.fill_generation
+                    && entry.leases.iter().all(|(key, lease)| lease.admits(pool, key));
+        adapter_read_step::cached_defs_entry_valid(tries_empty, entry.leases.is_empty(), leases_valid, leases_valid)
+    })
+}
+
+fn store_cached_definitions(
+    snap: &rtdb_fold_persisted::Snapshot,
+    pool: &rtdb_unit_store::cache::BufferPool,
+    defs_table: &TableRef,
+    cut_key: ([u8; 16], u64, i64),
+    definitions: &BTreeMap<TableName, Defined>,
+    charge_bytes: u64,
+) -> Result<()> {
+    let defs_tries = snap.trie_entries(defs_table)?;
+    let lease_state = if defs_tries.is_empty() {
+        Some((0, Vec::new()))
+    } else {
+        rtdb_fold_persisted::persisted::resident_trie_leases(pool, &defs_tries)
+    };
+    let (has_resident, leases_empty) = match &lease_state {
+        Some((_, leases)) => (true, leases.is_empty()),
+        None => (false, true),
+    };
+    if !adapter_read_step::memo_leases_admitted(defs_tries.is_empty(), has_resident, leases_empty) {
+        return Ok(());
+    }
+    if let Some((fill_generation, leases)) = lease_state {
+        let memo = snap.memo(TypedDefinitionsMemo::default);
+        let mut map = memo.by_cut.lock();
+        if adapter_read_step::definitions_memo_has_room(map.len(), map.contains_key(&cut_key), 8) {
+            map.insert(cut_key, CachedTypedDefinitions {
+                definitions: Arc::new(definitions.clone()),
+                charge_bytes,
+                fill_generation,
+                leases,
+            });
+        }
+    }
+    Ok(())
+}
+
 async fn open_typed_sections<'a>(
     head: &'a HeadAt<'a>, storage: &'a DatabaseFiles, scope: &'a ReaderScope,
     names: &BTreeSet<TableName>, admission: &mut ReadBudget,
@@ -783,23 +838,7 @@ async fn open_typed_sections<'a>(
     let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
     let defs_tries = snap.trie_entries(&defs_table)?;
     let memoizable_defs = head.fold().unresident([&defs_table]).is_empty() && snap.cold_archive(&defs_table).is_none();
-    let cached_defs = if memoizable_defs && !rtdb_effects::buggify!("database::definitions_cache_miss") {
-        let memo = snap.memo(TypedDefinitionsMemo::default);
-        let hit = memo.by_cut.lock().get(&cut_key).cloned();
-        hit.filter(|entry| {
-            if defs_tries.is_empty() {
-                entry.leases.is_empty()
-            } else {
-                !entry.leases.is_empty()
-                    && pool.budget().fill_generation() == entry.fill_generation
-                    && entry.leases.iter().all(|(key, lease)| lease.admits(pool, key))
-            }
-        })
-    } else {
-        None
-    };
-
-    let definitions = if let Some(entry) = cached_defs {
+    let definitions = if let Some(entry) = lookup_cached_definitions(snap, pool, cut_key, defs_tries.is_empty(), memoizable_defs) {
         admission.charge(entry.charge_bytes)?;
         (*entry.definitions).clone()
     } else {
@@ -807,24 +846,7 @@ async fn open_typed_sections<'a>(
         let definitions = registered(&captured, admission).await?;
         if memoizable_defs {
             let charged_delta = rtdb_typed::read::Admission::charged(admission).saturating_sub(charged_before);
-            let lease_state = if defs_tries.is_empty() {
-                Some((0, Vec::new()))
-            } else {
-                rtdb_fold_persisted::persisted::resident_trie_leases(pool, &defs_tries)
-                    .filter(|(_, leases)| !leases.is_empty())
-            };
-            if let Some((fill_generation, leases)) = lease_state {
-                let memo = snap.memo(TypedDefinitionsMemo::default);
-                let mut map = memo.by_cut.lock();
-                if map.len() < 8 || map.contains_key(&cut_key) {
-                    map.insert(cut_key, CachedTypedDefinitions {
-                        definitions: Arc::new(definitions.clone()),
-                        charge_bytes: charged_delta,
-                        fill_generation,
-                        leases,
-                    });
-                }
-            }
+            store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, charged_delta)?;
         }
         definitions
     };
@@ -847,6 +869,25 @@ pub(crate) struct SubjectPart {
     pub rows_scanned: u32,
 }
 
+async fn attach_owner_window<'a>(
+    source: &mut DurableSections<'a>,
+    owner: &'a HeadAt<'a>,
+    storage: &'a DatabaseFiles,
+    owner_cut: Cut,
+    names: &BTreeSet<TableName>,
+    window: Option<CellRange>,
+) -> Result<()> {
+    if let Some(window) = window {
+        require_read_owner(owner.fold(), owner_cut.basis)?;
+        let tables = names.iter().map(TableName::table_ref).collect();
+        source.range = OrderedRanges::open(owner, storage, owner_cut, &tables).await?;
+        source.head = owner;
+        source.cut = owner_cut;
+        source.owner_window = Some(window);
+    }
+    Ok(())
+}
+
 /// The physical window clips section entries and row hydration before pagination.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn family_subject_rows(
@@ -863,14 +904,7 @@ pub(crate) async fn family_subject_rows(
     let names = selection_tables(std::iter::once(&query.predicate));
     let (mut source, definitions) =
         open_typed_sections(home, storage, scope, &names, &mut budget).await?;
-    if let Some(window) = window {
-        require_read_owner(owner.fold(), owner_cut.basis)?;
-        let tables = names.iter().map(TableName::table_ref).collect();
-        source.range = OrderedRanges::open(owner, storage, owner_cut, &tables).await?;
-        source.head = owner;
-        source.cut = owner_cut;
-        source.owner_window = Some(window);
-    }
+    attach_owner_window(&mut source, owner, storage, owner_cut, &names, window).await?;
 
     let custody_edep = owner.owner_read_evidence().edep_at(cut.basis.version())?;
     let (place, after) = match after {
@@ -1103,6 +1137,38 @@ fn merge_zone_map_stats(
     dst.pages_decoded = dst.pages_decoded.saturating_add(src.pages_decoded);
 }
 
+fn apply_zone_map_access_filters(
+    mut query: rtdb_format::zone_map::ZoneMapQuery,
+    head: &CapturedHead,
+    table: &TableRef,
+    predicate: &Predicate,
+    visibility: Option<&Visibility>,
+    access: RowAccess<'_>,
+    cut: Cut,
+) -> rtdb_format::zone_map::ZoneMapQuery {
+    use rtdb_format::zone_map::LabelDomain;
+
+    match (visibility, access) {
+        (Some(vis), RowAccess::Labels(read_labels)) => {
+            let stable = adapter_read_step::zone_map_label_stable(
+                head.fold().snapshot().label_column(table) == Some(vis.column.as_str()),
+                head.fold().meta.visibility(table) == Some(vis),
+                head.fold().meta.definition_changed_between(table, cut.basis.version(), head.cut().basis),
+            );
+            if stable {
+                query = query.with_labels(LabelDomain::VisibilityLabel, read_labels.iter().cloned());
+            }
+        }
+        (_, RowAccess::All) => {
+            if let Some(places) = predicate.closed_places() {
+                query = query.with_places(places.iter().cloned());
+            }
+        }
+        _ => {}
+    }
+    query
+}
+
 /// Constructs a sound, salt-independent [`rtdb_format::zone_map::ZoneMapQuery`] from a typed
 /// query's place restrictions, reader IFC clearance scope, valid-time window, and active closed erasure units.
 pub(crate) fn build_zone_map_query(
@@ -1114,44 +1180,21 @@ pub(crate) fn build_zone_map_query(
     access: RowAccess<'_>,
     cut: Cut,
 ) -> rtdb_format::zone_map::ZoneMapQuery {
-    use rtdb_format::zone_map::{LabelDomain, ValidTimeRange, ZoneMapQuery};
+    use rtdb_format::zone_map::{ValidTimeRange, ZoneMapQuery};
     use rtdb_typed::filter::ValidSelect;
 
-    let mut query = ZoneMapQuery::unrestricted();
-
-    match (visibility, access) {
-        (Some(vis), RowAccess::Labels(read_labels)) => {
-            let stable_column = head.fold().snapshot().label_column(table) == Some(vis.column.as_str())
-                && head.fold().meta.visibility(table) == Some(vis)
-                && !head
-                    .fold()
-                    .meta
-                    .definition_changed_between(table, cut.basis.version(), head.cut().basis);
-            if stable_column {
-                query = query.with_labels(LabelDomain::VisibilityLabel, read_labels.iter().cloned());
-            }
-        }
-        (_, RowAccess::All) => {
-            if let Some(places) = predicate.closed_places() {
-                query = query.with_places(places.iter().cloned());
-            }
-        }
-        _ => {}
-    }
-
-    if defined.def.valid_time() {
+    let mut query = apply_zone_map_access_filters(ZoneMapQuery::unrestricted(), head, table, predicate, visibility, access, cut);
+    if adapter_read_step::zone_map_valid_range_active(defined.def.valid_time(), predicate.valid == ValidSelect::All) {
         // The predicate check refused a window that starts at the greatest instant, so every other window is a range.
         let window = predicate.valid.section_window();
-        if predicate.valid != ValidSelect::All && let Some(range) = ValidTimeRange::half_open(window.from, window.to) {
+        if let Some(range) = ValidTimeRange::half_open(window.from, window.to) {
             query = query.with_valid_range(range);
         }
     }
-
     let erasures = head.fold().snapshot().lineage_erasures();
     if erasures.has_closed_units() {
         query = query.with_closed_units(erasures.closed_units().collect());
     }
-
     query
 }
 
@@ -1267,14 +1310,15 @@ impl SectionSource for DurableSections<'_> {
         let meta = &head.meta;
         let through = self.cut.basis.position();
         let earliest = self.head.exact(self.storage, Basis::new(self.cut.basis.database_id(), after.0)).await?;
-        let time_floor = self.head.history_floor();
-        if rtdb_history::basis::before_time_floor(earliest.recorded_time, time_floor)
-            || after < self.head.floor_version()
-            || meta.restore_links().any(|link| link.marker.0 > after.0 && link.cap.0 < through)
-            || meta.definition_changed_between(&key.table, after, self.cut.basis)
-            || meta.definition_at_version(&key.table, after).is_none_or(|definition| definition.dropped || definition.generation != key.generation)
-            || !head.snapshot().lineage_erasures().is_empty()
-        {
+        let admitted = adapter_read_step::empty_range_history_admitted(
+            rtdb_history::basis::before_time_floor(earliest.recorded_time, self.head.history_floor()),
+            after < self.head.floor_version(),
+            meta.restore_links().any(|link| link.marker.0 > after.0 && link.cap.0 < through),
+            meta.definition_changed_between(&key.table, after, self.cut.basis),
+            meta.definition_at_version(&key.table, after).is_none_or(|definition| definition.dropped || definition.generation != key.generation),
+            !head.snapshot().lineage_erasures().is_empty(),
+        );
+        if !admitted {
             return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The hash interval has no complete retained definition and erase history"));
         }
         Ok(())
@@ -1314,7 +1358,7 @@ impl SectionSource for DurableSections<'_> {
         // Check the raw range length before ownership filtering. A truncated
         // owner range cannot certify the set of places at the captured cut.
         let complete_places = |length| {
-            if index == KeyIndex::Places && wanted.is_some_and(|wanted| length >= wanted) {
+            if !adapter_read_step::place_window_complete(index == KeyIndex::Places, length, wanted) {
                 return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
             }
             Ok(())
@@ -1583,25 +1627,25 @@ impl DurableSnapshotStats<'_> {
     fn has_active_erasure(&self, table_ref: &TableRef) -> bool {
         let snapshot = self.head.fold().snapshot();
         let erasures = snapshot.lineage_erasures();
-        if erasures.names_rows_of(table_ref)
-            || erasures.inherits_erase_of(table_ref)
-            || erasures.has_inherited_unit_masks()
-        {
-            return true;
+        match adapter_read_step::active_erasure_fast_path(
+            erasures.names_rows_of(table_ref),
+            erasures.inherits_erase_of(table_ref),
+            erasures.has_inherited_unit_masks(),
+            erasures.has_closed_units(),
+            snapshot.iter_segments(table_ref).next().is_some(),
+        ) {
+            adapter_read_step::ActiveErasureCheck::Active => true,
+            adapter_read_step::ActiveErasureCheck::Inactive => false,
+            adapter_read_step::ActiveErasureCheck::CheckTries => {
+                snapshot.trie_catalog().iter_tries(table_ref).any(|trie| {
+                    trie.may_contain_units(
+                        table_ref,
+                        erasures.closed_units().map(rtdb_value::unit_digest::UnitDigest),
+                    )
+                    .unwrap_or(true)
+                })
+            }
         }
-        if !erasures.has_closed_units() {
-            return false;
-        }
-        if snapshot.iter_segments(table_ref).next().is_some() {
-            return true;
-        }
-        snapshot.trie_catalog().iter_tries(table_ref).any(|trie| {
-            trie.may_contain_units(
-                table_ref,
-                erasures.closed_units().map(rtdb_value::unit_digest::UnitDigest),
-            )
-            .unwrap_or(true)
-        })
     }
 
     fn is_governed_or_restricted(&self, table_ref: &TableRef) -> bool {
@@ -1619,20 +1663,32 @@ impl DurableSnapshotStats<'_> {
         live: u64,
         total_rows: u64,
     ) -> Option<u64> {
-        if total_rows == 0 {
-            return Some(0);
-        }
-        // When unflushed live segments exceed flushed rows, head HLLs no longer reflect the
-        // majority of committed rows; fail closed rather than steering non-unique joins on stale sketches.
-        if flushed == 0 || live > flushed {
-            return None;
+        match adapter_read_step::hll_distinct_gate(total_rows, flushed, live) {
+            adapter_read_step::HllDistinctGate::Zero => return Some(0),
+            adapter_read_step::HllDistinctGate::Stale => return None,
+            adapter_read_step::HllDistinctGate::Estimate => {}
         }
         let bytes = sketches.get(column)?;
         let est = rtdb_format::hll::Hll::from_bytes(bytes.clone()).ok()?.estimate().round();
         if !est.is_finite() || est < 0.0 {
             return None;
         }
-        Some((est as u64).clamp(1, total_rows.max(1)))
+        Some(adapter_read_step::clamp_hll_estimate(est as u64, total_rows))
+    }
+
+    fn snapshot_row_counts(&self, table_ref: &TableRef, meta_row_count: Option<i64>) -> Option<(Option<u64>, u64, u64)> {
+        let flushed = match meta_row_count {
+            Some(count) => Some(u64::try_from(count).ok()?),
+            None => None,
+        };
+        let live: u64 = self.head.fold().snapshot()
+            .iter_segments(table_ref)
+            .try_fold(0u64, |acc, seg| acc.checked_add(u64::from(seg.row_count())))?;
+        if !adapter_read_step::column_distinct_counts_available(flushed.is_some(), live, self.definitions.is_some()) {
+            return None;
+        }
+        let total_rows = flushed.unwrap_or(0).checked_add(live)?;
+        Some((flushed, live, total_rows))
     }
 }
 
@@ -1762,7 +1818,7 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
             if ndv == 0 {
                 return None;
             }
-            Some((10_000u64 / ndv).clamp(1, 10_000) as u16)
+            Some(adapter_read_step::selectivity_bps_from_ndv(ndv))
         });
         RelationStats::from_catalog_sketch(
             self.cut,
@@ -1774,53 +1830,44 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
         )
     }
 
+    fn table_has_temporal_or_expiry(&self, table: &TableName) -> Option<bool> {
+        match self.definitions {
+            Some(defs) => {
+                let defined = defs.get(table)?;
+                Some(defined.def.valid_time() || defined.def.expires)
+            }
+            None => Some(false),
+        }
+    }
+
     fn table_column_distinct(
         &self,
         table: &TableName,
         column: &str,
         access: RowAccess<'_>,
     ) -> Option<u64> {
-        if access != RowAccess::All {
-            return None;
-        }
         let table_ref = table.table_ref();
-        if self.is_governed_or_restricted(&table_ref) {
-            return None;
-        }
-        if let Some(defs) = self.definitions {
-            let defined = defs.get(table)?;
-            if defined.def.valid_time() || defined.def.expires {
-                return None;
-            }
-        }
+        let has_temporal = self.table_has_temporal_or_expiry(table)?;
         let snapshot = self.head.fold().snapshot();
         let meta = snapshot.table_catalog().metadata(&table_ref);
-        if meta.is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some()) {
+        let eligible = adapter_read_step::column_distinct_eligible(
+            access == RowAccess::All,
+            self.is_governed_or_restricted(&table_ref),
+            has_temporal,
+            meta.is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some()),
+            self.cut == self.head.cut().basis.position(),
+            self.has_active_erasure(&table_ref),
+        );
+        if !eligible {
             return None;
         }
-        if self.cut != self.head.cut().basis.position() {
-            return None;
-        }
-        if self.has_active_erasure(&table_ref) {
-            return None;
-        }
-        let flushed = match meta {
-            Some(m) => Some(u64::try_from(m.row_count).ok()?),
-            None => None,
-        };
-        let live: u64 = snapshot
-            .iter_segments(&table_ref)
-            .try_fold(0u64, |acc, seg| acc.checked_add(u64::from(seg.row_count())))?;
-        if flushed.is_none() && live == 0 && self.definitions.is_none() {
-            return None;
-        }
-        let total_rows = flushed.unwrap_or(0).checked_add(live)?;
+        let (flushed, live, total_rows) = self.snapshot_row_counts(&table_ref, meta.map(|m| m.row_count))?;
         if column == ID {
             return Some(total_rows);
         }
         let meta = meta?;
         let sketches = snapshot.column_sketches(&table_ref)?;
-        if meta.sketches_dropped.is_some() && meta.hlls.is_empty() {
+        if !adapter_read_step::column_distinct_sketches_usable(meta.sketches_dropped.is_some(), meta.hlls.is_empty()) {
             return None;
         }
         Self::hll_distinct(sketches, column, flushed.unwrap_or(0), live, total_rows)
@@ -2014,6 +2061,43 @@ fn extract_columnar_units(event: &EventRef<'_>, table: &TableName) -> Result<Vec
     Ok(units.into_iter().collect())
 }
 
+fn extract_event_expiry(event: &EventRef<'_>, has_expires: bool) -> Result<Option<i64>> {
+    if !has_expires {
+        return Ok(None);
+    }
+    let Some((field, array, row)) = event.put_column(rtdb_typed::model::EXPIRES) else {
+        return Ok(None);
+    };
+    let cell = rtdb_columnar::ArrowCell { field, array, row };
+    if cell.is_null()? {
+        return Ok(None);
+    }
+    cell.timestamp_micros()
+        .map(Some)
+        .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "A stored expiry is not a timestamp"))
+}
+
+fn decode_columnar_cells(
+    event: &EventRef<'_>,
+    columns: &[rtdb_typed::model::ColumnDef],
+    needed_cols: &[bool],
+    charged: &mut usize,
+) -> Vec<Option<(Arc<arrow_schema::Field>, arrow_array::ArrayRef, usize)>> {
+    let mut cells_vec = Vec::with_capacity(columns.len());
+    for (column, needed) in columns.iter().zip(needed_cols) {
+        let cell = if *needed {
+            event.shared_put_column(&column.name).map(|(field, array, row)| {
+                *charged = charged.saturating_add(32);
+                (Arc::clone(field), Arc::clone(array), row)
+            })
+        } else {
+            None
+        };
+        cells_vec.push(cell);
+    }
+    cells_vec
+}
+
 fn columnar_put<'a>(
     defined: &'a Defined,
     visibility: Option<&'a Visibility>,
@@ -2034,39 +2118,11 @@ fn columnar_put<'a>(
             ));
         }
         let units = extract_columnar_units(event, &defined.def.table)?;
-        let expires = if defined.def.expires {
-            match event.put_column(rtdb_typed::model::EXPIRES) {
-                Some((field, array, row)) => {
-                    let cell = rtdb_columnar::ArrowCell { field, array, row };
-                    if cell.is_null()? {
-                        None
-                    } else {
-                        Some(cell.timestamp_micros().ok_or_else(|| {
-                            Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "A stored expiry is not a timestamp")
-                        })?)
-                    }
-                }
-                None => None,
-            }
-        } else {
-            None
-        };
+        let expires = extract_event_expiry(event, defined.def.expires)?;
         let written = cells::event_written_basis(event);
-        let mut cells_vec = Vec::with_capacity(defined.def.columns.len());
         let mut charged = key.len() + keyed_place.len() + id.len() + 64
             + units.iter().map(|u| u.len() + 24).sum::<usize>();
-        for (column, needed) in defined.def.columns.iter().zip(needed_cols) {
-            if !needed {
-                cells_vec.push(None);
-                continue;
-            }
-            if let Some((field, array, row)) = event.shared_put_column(&column.name) {
-                charged = charged.saturating_add(32);
-                cells_vec.push(Some((Arc::clone(field), Arc::clone(array), row)));
-            } else {
-                cells_vec.push(None);
-            }
-        }
+        let cells_vec = decode_columnar_cells(event, &defined.def.columns, needed_cols, &mut charged);
         Ok(Some(ColumnarPut {
             key: key.to_vec(),
             place: keyed_place.to_vec(),
@@ -2566,27 +2622,36 @@ fn build_column_from_slices(
     }
 }
 
-fn build_wire_batch_from_slices(
-    defined: &Defined,
-    slices: &[ColumnarSlice],
-    needed_cols: &[bool],
-    include_system_from: bool,
-) -> Result<arrow_array::RecordBatch> {
+fn build_origin_arrays(
+    origins_iter: impl Iterator<Item = AdapterOrigin> + Clone,
+) -> Result<(arrow_array::ArrayRef, arrow_array::ArrayRef)> {
+    use arrow_array::{FixedSizeBinaryArray, UInt64Array};
+
+    let origins: UInt64Array = origins_iter
+        .clone()
+        .map(|o| match o {
+            AdapterOrigin::Committed { position, .. } => position,
+            AdapterOrigin::Staged => 0,
+        })
+        .collect();
+    let origin_dbs = FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+        origins_iter.map(|o| match o {
+            AdapterOrigin::Committed { database, .. } => database,
+            AdapterOrigin::Staged => None,
+        }),
+        16,
+    )
+    .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, e.to_string()))?;
+    Ok((Arc::new(origins), Arc::new(origin_dbs)))
+}
+
+fn build_slice_header_columns(slices: &[ColumnarSlice], columns: &mut Vec<arrow_array::ArrayRef>) {
     use arrow_array::{
-        ArrayRef, BinaryArray, FixedSizeBinaryArray, RecordBatch, TimestampMicrosecondArray, UInt64Array,
+        BinaryArray, TimestampMicrosecondArray,
         builder::{BinaryBuilder, ListBuilder},
     };
     use arrow_schema::{DataType, Field};
 
-    let schema = if include_system_from {
-        read::arrow_read_schema_with_system_from(&defined.def)
-    } else {
-        read::arrow_read_schema(&defined.def)
-    };
-    if slices.is_empty() {
-        return Ok(RecordBatch::new_empty(schema));
-    }
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
     columns.push(Arc::new(slices.iter().map(|s| Some(s.put.id.as_slice())).collect::<BinaryArray>()));
     columns.push(Arc::new(slices.iter().map(|s| Some(s.put.place.as_slice())).collect::<BinaryArray>()));
     let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
@@ -2598,37 +2663,37 @@ fn build_wire_batch_from_slices(
     }
     columns.push(Arc::new(units.finish()));
     columns.push(Arc::new(
-        TimestampMicrosecondArray::from_iter(
-            slices.iter().map(|s| (s.valid != ValidTime::ALWAYS).then_some(s.valid.from)),
-        )
-        .with_timezone("UTC"),
+        TimestampMicrosecondArray::from_iter(slices.iter().map(|s| (s.valid != ValidTime::ALWAYS).then_some(s.valid.from)))
+            .with_timezone("UTC"),
     ));
-    columns.push(Arc::new(
-        TimestampMicrosecondArray::from_iter(slices.iter().map(|s| s.valid.to)).with_timezone("UTC"),
-    ));
-    columns.push(Arc::new(
-        TimestampMicrosecondArray::from_iter(slices.iter().map(|s| s.put.expires)).with_timezone("UTC"),
-    ));
+    columns.push(Arc::new(TimestampMicrosecondArray::from_iter(slices.iter().map(|s| s.valid.to)).with_timezone("UTC")));
+    columns.push(Arc::new(TimestampMicrosecondArray::from_iter(slices.iter().map(|s| s.put.expires)).with_timezone("UTC")));
+}
+
+fn build_wire_batch_from_slices(
+    defined: &Defined,
+    slices: &[ColumnarSlice],
+    needed_cols: &[bool],
+    include_system_from: bool,
+) -> Result<arrow_array::RecordBatch> {
+    use arrow_array::{ArrayRef, RecordBatch, TimestampMicrosecondArray};
+
+    let schema = if include_system_from {
+        read::arrow_read_schema_with_system_from(&defined.def)
+    } else {
+        read::arrow_read_schema(&defined.def)
+    };
+    if slices.is_empty() {
+        return Ok(RecordBatch::new_empty(schema));
+    }
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
+    build_slice_header_columns(slices, &mut columns);
     for ((col_idx, column), needed) in defined.def.columns.iter().enumerate().zip(needed_cols) {
         columns.push(build_column_from_slices(defined, col_idx, column, slices, *needed)?);
     }
-    let origins: UInt64Array = slices
-        .iter()
-        .map(|s| match s.origin {
-            AdapterOrigin::Committed { position, .. } => position,
-            AdapterOrigin::Staged => 0,
-        })
-        .collect();
-    columns.push(Arc::new(origins));
-    let origin_dbs = FixedSizeBinaryArray::try_from_sparse_iter_with_size(
-        slices.iter().map(|s| match s.origin {
-            AdapterOrigin::Committed { database, .. } => database,
-            AdapterOrigin::Staged => None,
-        }),
-        16,
-    )
-    .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, e.to_string()))?;
-    columns.push(Arc::new(origin_dbs));
+    let (origins, origin_dbs) = build_origin_arrays(slices.iter().map(|s| s.origin))?;
+    columns.push(origins);
+    columns.push(origin_dbs);
     if include_system_from {
         columns.push(Arc::new(
             TimestampMicrosecondArray::from_iter(slices.iter().map(|s| Some(s.version.system_from)))
@@ -2660,6 +2725,21 @@ fn mask_unprojected_columns(
         .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Projection batch error: {e}")))
 }
 
+async fn resolve_columnar_origin(
+    captured: &OrderedRanges<'_>,
+    own: [u8; 16],
+    written: Option<Basis>,
+    header: EventHeader,
+) -> Result<AdapterOrigin> {
+    match recorded_origin(own, written, header) {
+        Some(origin) => Ok(origin),
+        None => Ok(AdapterOrigin::Committed {
+            database: None,
+            position: captured.written_at(header.system_from).await?,
+        }),
+    }
+}
+
 async fn visit_columnar_versions(
     captured: &OrderedRanges<'_>,
     cut: Cut,
@@ -2675,24 +2755,77 @@ async fn visit_columnar_versions(
         let shown = timeline.take(timeline_edit(header, put.is_some()));
         let Some(put) = put else { continue; };
         if shown.is_empty() { continue; }
-        let origin = match recorded_origin(own, put.written, header) {
-            Some(origin) => origin,
-            None => AdapterOrigin::Committed {
-                database: None,
-                position: captured.written_at(header.system_from).await?,
-            },
-        };
+        let origin = resolve_columnar_origin(captured, own, put.written, header).await?;
         let put = Arc::new(put);
         for (from, to) in shown {
-            let valid = if valid_time {
-                ValidTime::stored(from, to)
-            } else {
-                ValidTime::ALWAYS
-            };
+            let valid = if valid_time { ValidTime::stored(from, to) } else { ValidTime::ALWAYS };
             visit(header.version().into(), Arc::clone(&put), valid, origin)?;
         }
     }
     Ok(())
+}
+
+fn push_columnar_slice(
+    key: &[u8],
+    version: VersionId,
+    put: Arc<ColumnarPut>,
+    valid: ValidTime,
+    origin: AdapterOrigin,
+    remaining_slices: &mut usize,
+    slices: &mut Vec<ColumnarSlice>,
+    budget: &mut ReadBudget,
+) -> Result<()> {
+    if put.key != *key {
+        return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Columnar history belongs to another key"));
+    }
+    *remaining_slices = adapter_read_step::consume_slice_budget(*remaining_slices).ok_or_else(|| {
+        Anomaly::from_code(
+            rtdb_value::errors::ROW_PAGE_UNBOUNDED,
+            "The row window has too many surviving valid-time slices",
+        )
+    })?;
+    // The fetch charged the put, which every slice shares. A slice adds its own slot and key.
+    budget.charge((std::mem::size_of::<ColumnarSlice>() + put.key.len()) as u64)?;
+    slices.push(ColumnarSlice { key: put.key.clone(), version, put, valid, origin });
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn collect_columnar_entries(
+    source: &DurableSections<'_>,
+    defined: &Defined,
+    walk: &mut PrimaryWalk<'_>,
+    entries: Vec<(EntityId, Vec<ProjectedEvent<ColumnarPut>>)>,
+    remaining_slices: &mut usize,
+    slices: &mut Vec<ColumnarSlice>,
+    budget: &mut ReadBudget,
+) -> Result<bool> {
+    let live_at = source.cut.system_time.0;
+    for (id, events) in entries {
+        let EntityId::Binary(key) = &id else { return Err(not_typed(&defined.def.table)); };
+        let counted = events.iter().any(|e| e.put.as_ref().is_some_and(|p| p.live_at(live_at)));
+        let held = slices.len();
+        let visited = visit_columnar_versions(
+            &source.range, source.cut, source.cut.system_time, defined.def.valid_time(), events,
+            |version, put, valid, origin| push_columnar_slice(key, version, put, valid, origin, remaining_slices, slices, budget),
+        ).await;
+        match visited {
+            // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
+            Err(error) if is_unbounded(&error) && walk.end_before(key) => {
+                slices.truncate(held);
+                return Ok(true);
+            }
+            visited => visited?,
+        }
+        walk.observe(key, counted)?;
+    }
+    Ok(false)
+}
+
+fn finalize_columnar_slices(plan: &read::PrimaryColumnarPlan<'_>, slices: &mut Vec<ColumnarSlice>) -> Result<()> {
+    slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
+    slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
+    plan.check_order(slices.iter().map(|slice| (slice.key.as_slice(), slice.valid.from)))
 }
 
 /// One window of a columnar page: the slices of its keys that the page may show, in the page's order.
@@ -2712,73 +2845,27 @@ async fn columnar_window(
     let predicate = plan.predicate();
     let table = defined.def.table.table_ref();
     let mut allowance = RowWindowAllowance::new(walk.limit());
-    let mut remaining_slices = plan.limit().saturating_add(1024);
+    let mut remaining_slices = adapter_read_step::slice_budget_limit(plan.limit());
     let mut slices = Vec::new();
     let counts = |events: &[ProjectedEvent<ColumnarPut>]| {
-        events.iter().any(|event| {
-            event.put.as_ref().is_some_and(|put| put.live_at(source.cut.system_time.0))
-        })
+        events.iter().any(|event| event.put.as_ref().is_some_and(|put| put.live_at(source.cut.system_time.0)))
     };
-
     let zone_map = build_zone_map_query(source.head, &table, defined, predicate, visibility, access, source.cut);
     let zone_map_ref = (!zone_map.is_unrestricted()).then_some(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-
-    'page: while let Some((range, remaining)) = walk.current() {
+    while let Some((range, remaining)) = walk.current() {
         let keys = byte_range(range.keys.clone())?;
         let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let found = source.range.seek_projected(
-            &table,
-            &[seek],
-            predicate.valid,
-            shown_from(defined, predicate.valid, source.cut),
-            &counts,
-            Some(&mut allowance),
-            zone_map_ref,
-            Some(&mut local_stats),
-            budget,
-            columnar_put(defined, visibility, access, needed_cols),
-            columnar_put_bytes,
-        )
-        .await?;
+            &table, &[seek], predicate.valid, shown_from(defined, predicate.valid, source.cut),
+            &counts, Some(&mut allowance), zone_map_ref, Some(&mut local_stats), budget,
+            columnar_put(defined, visibility, access, needed_cols), columnar_put_bytes,
+        ).await?;
         let [entries]: [_; 1] = found.entries.try_into().map_err(|_| {
             Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Primary seek did not return exactly one range")
         })?;
-        for (id, events) in entries {
-            let EntityId::Binary(key) = &id else { return Err(not_typed(&defined.def.table)); };
-            let (held, counted) = (slices.len(), counts(&events));
-            let visited = visit_columnar_versions(
-                &source.range,
-                source.cut,
-                source.cut.system_time,
-                defined.def.valid_time(),
-                events,
-                |version, put, valid, origin| {
-                    if put.key != *key {
-                        return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Columnar history belongs to another key"));
-                    }
-                    remaining_slices = remaining_slices.checked_sub(1).ok_or_else(|| {
-                        Anomaly::from_code(
-                            rtdb_value::errors::ROW_PAGE_UNBOUNDED,
-                            "The row window has too many surviving valid-time slices",
-                        )
-                    })?;
-                    // The fetch charged the put, which every slice shares. A slice adds its own slot and key.
-                    budget.charge((std::mem::size_of::<ColumnarSlice>() + put.key.len()) as u64)?;
-                    slices.push(ColumnarSlice { key: put.key.clone(), version, put, valid, origin });
-                    Ok(())
-                },
-            )
-            .await;
-            match visited {
-                // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
-                Err(error) if is_unbounded(&error) && walk.end_before(key) => {
-                    slices.truncate(held);
-                    break 'page;
-                }
-                visited => visited?,
-            }
-            walk.observe(key, counted)?;
+        if collect_columnar_entries(source, defined, walk, entries, &mut remaining_slices, &mut slices, budget).await? {
+            break;
         }
         if !found.exhausted {
             walk.end();
@@ -2788,11 +2875,74 @@ async fn columnar_window(
     }
     source.record_zone_map_stats(local_stats);
     source.record_base_table_access(local_stats.pages_decoded, slices.len() as u64, !slices.is_empty());
-
-    slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
-    slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
-    plan.check_order(slices.iter().map(|slice| (slice.key.as_slice(), slice.valid.from)))?;
+    finalize_columnar_slices(plan, &mut slices)?;
     Ok(slices)
+}
+
+fn filter_columnar_prefix(
+    batch: &arrow_array::RecordBatch,
+    output_end: usize,
+    mask: Option<&arrow_buffer::BooleanBuffer>,
+) -> Result<arrow_array::RecordBatch> {
+    let prefix = batch.slice(0, output_end);
+    match mask.map(|bits| bits.slice(0, output_end)) {
+        Some(bits) if adapter_read_step::columnar_filter_needed(bits.count_set_bits(), output_end) => {
+            let filter = arrow_array::BooleanArray::new(bits, None);
+            arrow_select::filter::filter_record_batch(&prefix, &filter)
+                .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar filter error: {e}")))
+        }
+        _ => Ok(prefix),
+    }
+}
+
+fn concat_columnar_parts(parts: Vec<arrow_array::RecordBatch>) -> Result<arrow_array::RecordBatch> {
+    match <[_; 1]>::try_from(parts) {
+        Ok([whole]) => Ok(whole),
+        Err(parts) => {
+            let schema = parts.first().ok_or_else(|| broken_read("A columnar page read no window"))?.schema();
+            arrow_select::concat::concat_batches(&schema, &parts)
+                .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar page error: {e}")))
+        }
+    }
+}
+
+fn release_unused_window_charge(
+    slices: &[ColumnarSlice],
+    output_end: usize,
+    mask: Option<&arrow_buffer::BooleanBuffer>,
+    window_charge: u64,
+    budget: &mut ReadBudget,
+) {
+    let kept = slices.iter().take(output_end).enumerate()
+        .filter(|(row, _)| mask.is_none_or(|bits| bits.value(*row)))
+        .fold(0u64, |bytes, (_, slice)| {
+            let slot = std::mem::size_of::<ColumnarSlice>().saturating_add(slice.key.len());
+            bytes.saturating_add(slot.saturating_add(columnar_put_bytes(&slice.put)) as u64)
+        });
+    read::Admission::release(budget, window_charge.saturating_sub(kept));
+}
+
+fn record_window_erasure(
+    track_erasure: bool,
+    erasure: &mut rtdb_typed::recorded_answer::AnswerErasure,
+    table: &TableRef,
+    slices: &[ColumnarSlice],
+    examined_end: usize,
+    budget: &mut ReadBudget,
+) -> Result<()> {
+    if track_erasure {
+        for slice in slices.iter().take(examined_end) {
+            read::PrimaryColumnarPlan::record_erasure(erasure, table, slice.version, &slice.put.units, budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn append_columnar_part(parts: &mut Vec<arrow_array::RecordBatch>, limited: arrow_array::RecordBatch) {
+    if adapter_read_step::columnar_batch_part_kept(parts.is_empty(), limited.num_rows()) {
+        parts.retain(|part| part.num_rows() > 0);
+        parts.push(limited);
+    }
 }
 
 /// The page of `first`, window after window until one ends it. Only a reader whom a label restricts reads more than one.
@@ -2826,48 +2976,17 @@ async fn eval_primary_columnar(
         let window_charge = read::Admission::charged(budget).saturating_sub(charged);
         let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols, plan.include_system_from())?;
         let window = plan.prefix(&batch, walk)?;
-        let (output_end, examined_end) = (window.output_end, window.examined_end);
-        examined = examined.saturating_add(examined_end as u64);
-        if track_erasure {
-            for slice in slices.iter().take(examined_end) {
-                read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, slice.version, &slice.put.units, budget)?;
-            }
-        }
-
-        let prefix = batch.slice(0, output_end);
-        let limited = match window.mask.as_ref().map(|bits| bits.slice(0, output_end)) {
-            Some(bits) if bits.count_set_bits() != output_end => {
-                let filter = arrow_array::BooleanArray::new(bits, None);
-                arrow_select::filter::filter_record_batch(&prefix, &filter)
-                    .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar filter error: {e}")))?
-            }
-            _ => prefix,
-        };
-        if parts.is_empty() || limited.num_rows() > 0 {
-            parts.retain(|part| part.num_rows() > 0);
-            parts.push(limited);
-        }
+        examined = examined.saturating_add(window.examined_end as u64);
+        record_window_erasure(track_erasure, &mut erasure, &table, &slices, window.examined_end, budget)?;
+        let limited = filter_columnar_prefix(&batch, window.output_end, window.mask.as_ref())?;
+        append_columnar_part(&mut parts, limited);
         let Some(next) = window.next_window(plan) else {
             break window.finish(track_erasure.then_some(erasure))?;
         };
-        // The rows that the page did not take are gone, so a page holds one window at a time.
-        let kept = slices.iter().take(output_end).enumerate()
-            .filter(|(row, _)| window.mask.as_ref().is_none_or(|bits| bits.value(*row)))
-            .fold(0u64, |bytes, (_, slice)| {
-                let slot = std::mem::size_of::<ColumnarSlice>().saturating_add(slice.key.len());
-                bytes.saturating_add(slot.saturating_add(columnar_put_bytes(&slice.put)) as u64)
-            });
-        read::Admission::release(budget, window_charge.saturating_sub(kept));
+        release_unused_window_charge(&slices, window.output_end, window.mask.as_ref(), window_charge, budget);
         following = Some(next);
     };
-    let limited = match <[_; 1]>::try_from(parts) {
-        Ok([whole]) => whole,
-        Err(parts) => {
-            let schema = parts.first().ok_or_else(|| broken_read("A columnar page read no window"))?.schema();
-            arrow_select::concat::concat_batches(&schema, &parts)
-                .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar page error: {e}")))?
-        }
-    };
+    let limited = concat_columnar_parts(parts)?;
     let projected = mask_unprojected_columns(limited, &defined.def, first.project())?;
     Ok((read::ColumnarRows { batch: projected, resume }, row_erasure, examined))
 }
@@ -2918,6 +3037,57 @@ pub fn project_event_batch_columnar(
     mask_unprojected_columns(result, &defined.def, project)
 }
 
+fn decode_wire_row_columns(
+    def: &rtdb_typed::model::TableDef,
+    batch: &arrow_array::RecordBatch,
+    row_idx: usize,
+) -> Result<BTreeMap<String, rtdb_typed::model::Value>> {
+    let mut columns = BTreeMap::new();
+    for (col_idx, col) in def.columns.iter().enumerate() {
+        let field = batch.schema_ref().field(6 + col_idx);
+        let array = batch.column(6 + col_idx).as_ref();
+        let value = cell_to_typed_value(&col.ty, rtdb_columnar::ArrowCell { field, array, row: row_idx })?;
+        if !value.is_null() {
+            columns.insert(col.name.clone(), value);
+        }
+    }
+    Ok(columns)
+}
+
+fn decode_wire_origin(
+    origin_pos: u64,
+    origin_dbs: &arrow_array::FixedSizeBinaryArray,
+    row_idx: usize,
+) -> Result<AdapterOrigin> {
+    use arrow_array::Array;
+
+    let bad = || Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Invalid wire columnar batch");
+    let origin_db = if origin_dbs.is_null(row_idx) {
+        None
+    } else {
+        Some(origin_dbs.value(row_idx).try_into().map_err(|_| bad())?)
+    };
+    if adapter_read_step::wire_origin_is_staged(origin_pos) {
+        Ok(AdapterOrigin::Staged)
+    } else {
+        Ok(AdapterOrigin::Committed { database: origin_db, position: origin_pos })
+    }
+}
+
+fn decode_wire_valid_time(
+    vfrom: &arrow_array::TimestampMicrosecondArray,
+    vto: &arrow_array::TimestampMicrosecondArray,
+    row_idx: usize,
+) -> Result<ValidTime> {
+    use arrow_array::Array;
+
+    let bad = || Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Invalid wire columnar batch");
+    match ((!vfrom.is_null(row_idx)).then(|| vfrom.value(row_idx)), (!vto.is_null(row_idx)).then(|| vto.value(row_idx))) {
+        (None, None) => Ok(ValidTime::ALWAYS),
+        (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or_else(bad),
+    }
+}
+
 /// Decodes a final post-filter, post-limit wire-schema `RecordBatch` to `Vec<AdapterRow>` (used only when
 /// `Guard::Answer` recording needs a canonical answer digest).
 fn decode_wire_batch_to_rows(
@@ -2945,30 +3115,9 @@ fn decode_wire_batch_to_rows(
     for i in 0..batch.num_rows() {
         let row_units = units.value(i);
         let row_units = row_units.as_any().downcast_ref::<BinaryArray>().ok_or_else(bad)?;
-        let valid = match ((!vfrom.is_null(i)).then(|| vfrom.value(i)), (!vto.is_null(i)).then(|| vto.value(i))) {
-            (None, None) => ValidTime::ALWAYS,
-            (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or_else(bad)?,
-        };
-        let mut columns = BTreeMap::new();
-        for (col_idx, col) in def.columns.iter().enumerate() {
-            let field = batch.schema_ref().field(6 + col_idx);
-            let array = batch.column(6 + col_idx).as_ref();
-            let value = cell_to_typed_value(&col.ty, rtdb_columnar::ArrowCell { field, array, row: i })?;
-            if !value.is_null() {
-                columns.insert(col.name.clone(), value);
-            }
-        }
-        let origin_pos = origins.value(i);
-        let origin_db = if origin_dbs.is_null(i) {
-            None
-        } else {
-            Some(origin_dbs.value(i).try_into().map_err(|_| bad())?)
-        };
-        let origin = if origin_pos == 0 {
-            AdapterOrigin::Staged
-        } else {
-            AdapterOrigin::Committed { database: origin_db, position: origin_pos }
-        };
+        let valid = decode_wire_valid_time(vfrom, vto, i)?;
+        let columns = decode_wire_row_columns(def, batch, i)?;
+        let origin = decode_wire_origin(origins.value(i), origin_dbs, i)?;
         rows.push((
             Row {
                 id: ids.value(i).to_vec(),
@@ -3007,39 +3156,34 @@ struct TypedCoveringPlan {
     indexed_visibility_column: Option<String>,
 }
 
-fn filter_all_referenced_columns(filter: &rtdb_typed::filter::Filter, out: &mut BTreeSet<String>) {
+fn record_filter_column(column: &rtdb_typed::filter::Column, out: &mut BTreeSet<String>) {
     use rtdb_index::coverage::{COL_EXPIRES, COL_ID, COL_UNITS, COL_VALID_FROM, COL_VALID_TO};
-    use rtdb_typed::filter::{Column, Filter};
-    let mut record = |column: &Column| match column {
+    use rtdb_typed::filter::Column;
+    match column {
         Column::Id => { out.insert(COL_ID.to_owned()); }
         Column::Units => { out.insert(COL_UNITS.to_owned()); }
         Column::ValidFrom => { out.insert(COL_VALID_FROM.to_owned()); }
         Column::ValidTo => { out.insert(COL_VALID_TO.to_owned()); }
         Column::Expires => { out.insert(COL_EXPIRES.to_owned()); }
         Column::Field(name) => { out.insert(name.clone()); }
-    };
+    }
+}
+
+fn filter_all_referenced_columns(filter: &rtdb_typed::filter::Filter, out: &mut BTreeSet<String>) {
+    use rtdb_typed::filter::Filter;
     match filter {
         Filter::Compare { column, .. }
         | Filter::In { column, .. }
         | Filter::Prefix { column, .. }
         | Filter::IsNull(column)
-        | Filter::Contains { column, .. } => record(column),
-        Filter::Keyset { order, .. } => {
-            for key in order {
-                record(&key.column);
-            }
-        }
-        Filter::And(terms) | Filter::Or(terms) => {
-            for term in terms {
-                filter_all_referenced_columns(term, out);
-            }
-        }
+        | Filter::Contains { column, .. } => record_filter_column(column, out),
+        Filter::Keyset { order, .. } => order.iter().for_each(|key| record_filter_column(&key.column, out)),
+        Filter::And(terms) | Filter::Or(terms) => terms.iter().for_each(|term| filter_all_referenced_columns(term, out)),
         Filter::Not(inner) => filter_all_referenced_columns(inner, out),
-        Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. } => {
-            if let Some(residual) = residual {
-                filter_all_referenced_columns(residual, out);
-            }
+        Filter::PlaceSet { residual: Some(r), .. } | Filter::PlaceSetUnion { residual: Some(r), .. } => {
+            filter_all_referenced_columns(r, out)
         }
+        Filter::PlaceSet { residual: None, .. } | Filter::PlaceSetUnion { residual: None, .. } => {}
     }
 }
 
@@ -3066,6 +3210,28 @@ fn ordered_field_to_typed_value(field: rtdb_value::index_key::OrderedField) -> r
         OrderedField::Timestamp(v) => TV::Timestamp(v),
         OrderedField::Id(v) => TV::Id(v),
     }
+}
+
+fn decode_projected_columns(
+    defined: &Defined,
+    event: &EventRef<'_>,
+    needed_columns: &[(&rtdb_typed::model::ColumnDef, bool)],
+    written_pos: Option<u64>,
+) -> Result<BTreeMap<String, rtdb_typed::model::Value>> {
+    let mut columns = BTreeMap::new();
+    for &(column, has_backfill) in needed_columns {
+        let value = if has_backfill && defined.predates(&column.name, written_pos) {
+            column.backfill.clone().unwrap_or(rtdb_typed::model::Value::Null)
+        } else if let Some((field, array, row)) = event.put_column(&column.name) {
+            cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array, row })?
+        } else {
+            rtdb_typed::model::Value::Null
+        };
+        if !value.is_null() {
+            columns.insert(column.name.clone(), value);
+        }
+    }
+    Ok(columns)
 }
 
 /// Direct projected typed-row decoder for late materialization: decodes ONLY `needed_cols`
@@ -3098,38 +3264,9 @@ fn projected_typed_put<'a>(
             ));
         }
         let units: BTreeSet<Vec<u8>> = extract_columnar_units(event, &defined.def.table)?.into_iter().collect();
-        let expires = if defined.def.expires {
-            match event.put_column(rtdb_typed::model::EXPIRES) {
-                Some((field, array, row)) => {
-                    let cell = rtdb_columnar::ArrowCell { field, array, row };
-                    if cell.is_null()? {
-                        None
-                    } else {
-                        Some(cell.timestamp_micros().ok_or_else(|| {
-                            Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "A stored expiry is not a timestamp")
-                        })?)
-                    }
-                }
-                None => None,
-            }
-        } else {
-            None
-        };
+        let expires = extract_event_expiry(event, defined.def.expires)?;
         let written = cells::event_written_basis(event);
-        let written_pos = written.map(|b| b.position());
-        let mut columns = BTreeMap::new();
-        for &(column, has_backfill) in &needed_columns {
-            let value = if has_backfill && defined.predates(&column.name, written_pos) {
-                column.backfill.clone().unwrap_or(rtdb_typed::model::Value::Null)
-            } else if let Some((field, array, row)) = event.put_column(&column.name) {
-                cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array, row })?
-            } else {
-                rtdb_typed::model::Value::Null
-            };
-            if !value.is_null() {
-                columns.insert(column.name.clone(), value);
-            }
-        }
+        let columns = decode_projected_columns(defined, event, &needed_columns, written.map(|b| b.position()))?;
         Ok(Some((
             Row {
                 id: id.to_vec(),
@@ -3463,24 +3600,13 @@ fn plan_typed_covering_query(
     })
 }
 
-fn build_wire_batch_from_rows(
-    def: &rtdb_typed::model::TableDef,
-    rows: &[AdapterRow],
-    project: Option<&rtdb_typed::query::Projection>,
-) -> Result<arrow_array::RecordBatch> {
+fn build_row_header_columns(rows: &[AdapterRow], columns: &mut Vec<arrow_array::ArrayRef>) {
     use arrow_array::{
-        ArrayRef, BinaryArray, FixedSizeBinaryArray, RecordBatch, TimestampMicrosecondArray, UInt64Array,
+        BinaryArray, TimestampMicrosecondArray,
         builder::{BinaryBuilder, ListBuilder},
-        new_null_array,
     };
     use arrow_schema::{DataType, Field};
-    use rtdb_typed::model::Value as TV;
 
-    let schema = read::arrow_read_schema(def);
-    if rows.is_empty() {
-        return Ok(RecordBatch::new_empty(schema));
-    }
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
     columns.push(Arc::new(rows.iter().map(|(r, _)| Some(r.id.as_slice())).collect::<BinaryArray>()));
     columns.push(Arc::new(rows.iter().map(|(r, _)| Some(r.place.as_slice())).collect::<BinaryArray>()));
     let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
@@ -3492,46 +3618,39 @@ fn build_wire_batch_from_rows(
     }
     columns.push(Arc::new(units.finish()));
     columns.push(Arc::new(
-        TimestampMicrosecondArray::from_iter(
-            rows.iter().map(|(r, _)| (r.valid != ValidTime::ALWAYS).then_some(r.valid.from)),
-        )
-        .with_timezone("UTC"),
+        TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| (r.valid != ValidTime::ALWAYS).then_some(r.valid.from)))
+            .with_timezone("UTC"),
     ));
-    columns.push(Arc::new(
-        TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| r.valid.to)).with_timezone("UTC"),
-    ));
-    columns.push(Arc::new(
-        TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| r.expires)).with_timezone("UTC"),
-    ));
+    columns.push(Arc::new(TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| r.valid.to)).with_timezone("UTC")));
+    columns.push(Arc::new(TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| r.expires)).with_timezone("UTC")));
+}
+
+fn build_wire_batch_from_rows(
+    def: &rtdb_typed::model::TableDef,
+    rows: &[AdapterRow],
+    project: Option<&rtdb_typed::query::Projection>,
+) -> Result<arrow_array::RecordBatch> {
+    use arrow_array::{ArrayRef, RecordBatch, new_null_array};
+    use rtdb_typed::model::Value as TV;
+
+    let schema = read::arrow_read_schema(def);
+    if rows.is_empty() {
+        return Ok(RecordBatch::new_empty(schema));
+    }
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
+    build_row_header_columns(rows, &mut columns);
     let null = TV::Null;
     for col in &def.columns {
         if project.is_some_and(|p| !p.keeps(&col.name)) {
             columns.push(new_null_array(&read::arrow_data_type(&col.ty), rows.len()));
             continue;
         }
-        let vals: Vec<&TV> = rows
-            .iter()
-            .map(|(r, _)| r.columns.get(&col.name).unwrap_or(&null))
-            .collect();
+        let vals: Vec<&TV> = rows.iter().map(|(r, _)| r.columns.get(&col.name).unwrap_or(&null)).collect();
         columns.push(append_typed_value_to_array(&col.ty, &vals)?);
     }
-    let origins: UInt64Array = rows
-        .iter()
-        .map(|(_, o)| match o {
-            AdapterOrigin::Committed { position, .. } => *position,
-            AdapterOrigin::Staged => 0,
-        })
-        .collect();
-    columns.push(Arc::new(origins));
-    let origin_dbs = FixedSizeBinaryArray::try_from_sparse_iter_with_size(
-        rows.iter().map(|(_, o)| match o {
-            AdapterOrigin::Committed { database, .. } => *database,
-            AdapterOrigin::Staged => None,
-        }),
-        16,
-    )
-    .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, e.to_string()))?;
-    columns.push(Arc::new(origin_dbs));
+    let (origins, origin_dbs) = build_origin_arrays(rows.iter().map(|(_, o)| *o))?;
+    columns.push(origins);
+    columns.push(origin_dbs);
     RecordBatch::try_new(schema, columns)
         .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Index-only batch mismatch: {e}")))
 }

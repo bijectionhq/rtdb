@@ -1107,8 +1107,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "        #[cfg(verus_keep_ghost)] &mut inspected,\n    )\n",
-          "replace": "        #[cfg(verus_keep_ghost)] &mut inspected,\n    ) / 2\n"
+          "find": "        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected,\n    )\n",
+          "replace": "        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected,\n    ) / 2\n"
         }
       ],
       "expect": [
@@ -4824,8 +4824,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
-          "find": "let end = past(entries, first, #[cfg(verus_keep_ghost)] &mut inspected);",
-          "replace": "let n = past(entries, first, #[cfg(verus_keep_ghost)] &mut inspected);\n    let end = if n < entries.len() { n + 1 } else { n };"
+          "find": "let end = past(entries, first, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected);",
+          "replace": "let n = past(entries, first, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected);\n    let end = if n < entries.len() { n + 1 } else { n };"
         }
       ],
       "expect": [
@@ -5492,8 +5492,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() { return; }",
-          "replace": "if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() || !self.covered.is_empty() { return; }"
+          "find": "if self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some() { return; }",
+          "replace": "if self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some() || !self.covered.is_empty() { return; }"
         }
       ],
       "expect": [
@@ -5650,8 +5650,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "    winner\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>",
-          "replace": "    None\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>"
+          "find": "    winner\n    }\n\n    #[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out =>",
+          "replace": "    None\n    }\n\n    #[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out =>"
         }
       ],
       "expect": [
@@ -5757,8 +5757,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "        if !register.valid_entries() {\n            #[cfg(verus_keep_ghost)]",
-          "replace": "        if false {\n            #[cfg(verus_keep_ghost)]"
+          "find": "        if !register.valid_entries() {\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]",
+          "replace": "        if false {\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]"
         }
       ],
       "expect": [
@@ -5808,7 +5808,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "\n                || self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()",
+          "find": "\n                || self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some()",
           "replace": ""
         }
       ],
@@ -6068,7 +6068,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()\n",
+          "find": "self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))] &mut inspected).is_some()\n",
           "replace": "false\n"
         }
       ],
@@ -6622,8 +6622,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
-          "find": "out.push(record);\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|at: u64|",
-          "replace": "#[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|at: u64|"
+          "find": "out.push(record);\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            assert forall|at: u64|",
+          "replace": "#[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            assert forall|at: u64|"
         }
       ],
       "expect": [

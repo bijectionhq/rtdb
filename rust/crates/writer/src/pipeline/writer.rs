@@ -1,21 +1,32 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod asked;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attempt_error;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod beacon_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod park_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_turn;
 mod confirmed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_action;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_attempt;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_slot;
 mod decisions;
 mod erase_hold;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod inquiry;
 mod leave;
 mod maintenance_authority;
 mod ports;
 mod publication;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod publication_step;
 mod publication_told;
 mod publish_run;
@@ -24,12 +35,15 @@ mod commit_run;
 pub(super) mod record_sections;
 mod recovery;
 mod revocations;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod route_step;
 mod stages;
 mod submission;
 mod submission_time;
 mod turns;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod upkeep_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_time;
 
 use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
@@ -1738,6 +1752,7 @@ fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
 mod append;
 mod router_pass;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submitted;
 #[cfg(test)]
 mod future_size_tests;

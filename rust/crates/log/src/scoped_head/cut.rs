@@ -10,7 +10,8 @@ use logkeeper_contract::{Digest32, Lsn};
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RecordedCut {
     pub time_micros: Option<i64>,
     pub frame_digest: Option<Digest32>,

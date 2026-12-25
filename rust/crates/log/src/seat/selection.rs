@@ -1,9 +1,9 @@
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) type Base<T> = spec_fn(T) -> u64;
 pub(super) type Link<T> = spec_fn(T) -> Option<(u128, u128)>;
@@ -41,7 +41,7 @@ pub(super) proof fn unique<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>
 /// Walk owned predecessor links back to `from`. The two endpoints are
 /// excluded, so a direct roll has an empty slice. The first intervening
 /// segment can still certify a predecessor that has left the read tail.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     with Ghost(project): Ghost<Link<T>>
     requires
         forall |entry: &T| #[trigger] link.requires((entry,)),
@@ -59,10 +59,10 @@ pub(super) proof fn unique<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>
 ))]
 pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     from: u128, active: &T, tail: &'a [T], link: F,
-    #[cfg(verus_keep_ghost)] visited: &mut Ghost<nat>,
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] visited: &mut Ghost<nat>,
 ) -> Option<&'a [T]> {
     let first = link(active);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         *visited = Ghost(1nat);
         assert(link.ensures((active,), first));
@@ -70,7 +70,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     }
     let (_, mut wanted) = first?;
     let mut i = tail.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= tail@.len(),
             visited@ + i == tail@.len() + 1,
@@ -88,7 +88,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
         let next = if i == 0 { None } else {
             let entry = &tail[i - 1];
             let value = link(entry);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 *visited = Ghost(visited@ + 1);
                 assert(link.ensures((entry,), value));
@@ -99,12 +99,12 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
         match next {
             Some((id, parent)) if id == wanted => {
                 i -= 1;
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(connected(from, *active, tail@, project, i as int)); }
                 wanted = parent;
             }
             _ => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall |k: int| !(#[trigger] path(from, *active, tail@, project, k)) by {
                         if path(from, *active, tail@, project, k) {
@@ -120,7 +120,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
             }
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(path(from, *active, tail@, project, i as int));
         assert forall |j: int| #[trigger] path(from, *active, tail@, project, j) implies i == j by {
@@ -132,7 +132,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
 
 /// Search the fixed stand from newest to oldest. A fenced segment ends
 /// immediately before its own successor, even when a later segment is empty.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     with Ghost(project): Ghost<Base<T>>
     requires
         forall |entry: &T| #[trigger] base.requires((entry,)),
@@ -157,14 +157,14 @@ pub(super) fn select<'a, T, F: Fn(&T) -> u64>(
     at: u64, active: &'a T, tail: &'a [T], base: F,
 ) -> Option<(&'a T, Option<u64>)> {
     let mut next = base(active);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(base.ensures((active,), next));
         assert(next == project(*active));
     }
     if next <= at { return Some((active, None)); }
     let mut i = tail.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= tail@.len(),
             at < project(*active),
@@ -179,7 +179,7 @@ pub(super) fn select<'a, T, F: Fn(&T) -> u64>(
         i -= 1;
         let candidate = &tail[i];
         let start = base(candidate);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(base.ensures((candidate,), start));
             assert(start == project(*candidate));
@@ -192,7 +192,7 @@ pub(super) fn select<'a, T, F: Fn(&T) -> u64>(
 
 /// How a seat answers for the end of a segment it rolled off.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum PriorRoll {
     /// The end its own roll off the segment recovered.
     Ended(u64),
@@ -205,7 +205,7 @@ pub(super) enum PriorRoll {
 /// A seat that saw a fence answers fenced before anything else: no end it recovered stands once another writer may have
 /// sealed past it. Otherwise it answers the end its own roll recovered while it holds that roll (`rolled`), an unknown
 /// outcome for a segment it owns but holds no roll of, and a fence for any other segment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         fenced ==> out is Fenced,
         !fenced ==> match rolled {

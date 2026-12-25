@@ -13,7 +13,8 @@ use rtdb_value::ending::WriteState;
 /// A full seat can accept another claim after one landing. A refusal may reflect
 /// a failed predecessor, so drain the entire suffix before trying that claim again.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: burst_step
 pub(super) enum SendGate {
     Open,
@@ -23,7 +24,8 @@ pub(super) enum SendGate {
 
 /// How a group in flight ended, from the first one that failed on.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: burst_step
 pub(super) enum Ended {
     /// No member of the log holds any of it, and its sealed frames can be sent again.

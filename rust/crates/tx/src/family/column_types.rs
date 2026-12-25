@@ -8,9 +8,9 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_typed::model::{decimal_digits, ColumnType, FieldType};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_typed::model::MAX_DECIMAL_PRECISION;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use crate::family::proto::{typed_column_type::{Decimal, Fields, Kind}, Empty, TypedColumnType, TypedFieldType};
@@ -23,7 +23,7 @@ const NO_SCALE: &str = "A tx outcome record leaves out the scale of a decimal co
 const NO_DECIMAL: &str = "A decimal column requires 1 to 38 digits and scale at most precision";
 const NO_WIDTH: &str = "A tx outcome record's vector width is out of its type's range";
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// Whether a stored type means `ty`.
@@ -85,7 +85,7 @@ pub open spec fn field_says_nothing(message: TypedFieldType) -> bool {
 }
 
 /// `ty` as a submission stores it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures says(out, *ty) decreases *ty))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures says(out, *ty) decreases *ty))]
 pub(super) fn column_type(ty: &ColumnType) -> TypedColumnType {
     let kind = match ty {
         ColumnType::Bool => Kind::Bool(Empty {}),
@@ -102,7 +102,7 @@ pub(super) fn column_type(ty: &ColumnType) -> TypedColumnType {
         ColumnType::List(of) => Kind::List(Box::new(column_type(&**of))),
         ColumnType::Struct(of) => {
             let fields = field_types(of);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|i: int| 0 <= i < fields.len() implies field_says(#[trigger] fields[i], of[i]) by {}
             }
@@ -113,7 +113,7 @@ pub(super) fn column_type(ty: &ColumnType) -> TypedColumnType {
 }
 
 /// The fields of a struct, each in its place.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out.len() == of.len(),
         forall|i: int| 0 <= i < out.len() ==> field_says(#[trigger] out[i], of[i]),
@@ -122,7 +122,7 @@ pub(super) fn column_type(ty: &ColumnType) -> TypedColumnType {
 fn field_types(of: &Vec<FieldType>) -> Vec<TypedFieldType> {
     let mut fields: Vec<TypedFieldType> = Vec::with_capacity(of.len());
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= of.len(),
             fields.len() == at,
@@ -131,7 +131,7 @@ fn field_types(of: &Vec<FieldType>) -> Vec<TypedFieldType> {
     ))]
     while at < of.len() {
         let field = &of[at];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(decreases_to!(*of => of[at as int])); }
         fields.push(TypedFieldType {
             name: Some(field.name.clone()), column_type: Some(column_type(&field.ty)), nullable: Some(field.nullable),
@@ -142,7 +142,7 @@ fn field_types(of: &Vec<FieldType>) -> Vec<TypedFieldType> {
 }
 
 /// The type that a stored one means. The text says what a refused one lacks.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Ok(ty) ==> says(*message, ty) && counted(ty),
         out is Err ==> forall|ty: ColumnType| counted(ty) ==> !#[trigger] says(*message, ty),
@@ -177,7 +177,7 @@ pub(super) fn column_type_said(message: &TypedColumnType) -> Result<ColumnType, 
         Kind::List(item) => match column_type_said(&**item) {
             Ok(of) => Ok(ColumnType::List(Box::new(of))),
             Err(lack) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|ty: ColumnType| counted(ty) implies !#[trigger] says(*message, ty) by {
                         if let ColumnType::List(of) = ty {
@@ -191,14 +191,14 @@ pub(super) fn column_type_said(message: &TypedColumnType) -> Result<ColumnType, 
         },
         Kind::Struct(fields) => match field_types_said(&fields.fields) {
             Ok(of) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|i: int| 0 <= i < fields.fields.len() implies field_says(#[trigger] fields.fields[i], of[i]) by {}
                 }
                 Ok(ColumnType::Struct(of))
             }
             Err(lack) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let i = choose|i: int| 0 <= i < fields.fields.len() && field_says_nothing(#[trigger] fields.fields[i]);
                     assert forall|ty: ColumnType| counted(ty) implies !#[trigger] says(*message, ty) by {
@@ -217,7 +217,7 @@ pub(super) fn column_type_said(message: &TypedColumnType) -> Result<ColumnType, 
 }
 
 /// The fields that stored ones mean, each in its place. It refuses where one of them means nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Ok(of) ==> of.len() == fields.len()
             && forall|i: int| 0 <= i < of.len() ==> field_says(fields[i], #[trigger] of[i]) && counted(of[i].ty),
@@ -227,7 +227,7 @@ pub(super) fn column_type_said(message: &TypedColumnType) -> Result<ColumnType, 
 fn field_types_said(fields: &Vec<TypedFieldType>) -> Result<Vec<FieldType>, &'static str> {
     let mut of: Vec<FieldType> = Vec::with_capacity(fields.len());
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= fields.len(),
             of.len() == at,
@@ -236,12 +236,12 @@ fn field_types_said(fields: &Vec<TypedFieldType>) -> Result<Vec<FieldType>, &'st
     ))]
     while at < fields.len() {
         let field = &fields[at];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(decreases_to!(*fields => fields[at as int])); }
         match field_type_said(field) {
             Ok(field) => of.push(field),
             Err(lack) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(field_says_nothing(fields[at as int])); }
                 return Err(lack);
             }
@@ -252,7 +252,7 @@ fn field_types_said(fields: &Vec<TypedFieldType>) -> Result<Vec<FieldType>, &'st
 }
 
 /// The field that a stored one means. It lacks its name first, then its type, then whether it may be null.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Ok(field) ==> field_says(*message, field) && counted(field.ty),
         out is Err ==> field_says_nothing(*message),

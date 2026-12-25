@@ -4,6 +4,7 @@ use super::*;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_log::FreshCut;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prefix_step;
 use prefix_step::{Answers, Asked};
 

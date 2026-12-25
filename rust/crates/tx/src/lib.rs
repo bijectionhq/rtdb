@@ -9,6 +9,7 @@ pub mod floor;
 pub mod founder_authority;
 pub(crate) mod model;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claim_step;
 pub mod decide;
 pub mod family;
@@ -16,9 +17,12 @@ pub mod ledger;
 pub mod scheduled_operation;
 pub mod resolution;
 pub mod transact;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_label_step;
 mod text_erase;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_name_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_place_step;
 pub mod text_room;
 pub mod request;

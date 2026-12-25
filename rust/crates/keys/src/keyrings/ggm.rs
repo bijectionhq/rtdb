@@ -7,11 +7,15 @@
 //! `OBJECT_BITS + PAGE_BITS` = 32 nodes of 41 bytes (1,312 bytes), and an object puncture at most 16 (656 bytes).
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod apart;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod path;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tiles;
 
 use std::{collections::BTreeSet, sync::{Arc, OnceLock}};

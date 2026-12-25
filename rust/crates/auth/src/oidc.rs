@@ -21,6 +21,7 @@ use crate::{
 use proof_step::Left;
 
 mod jwt;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proof_step;
 
 #[derive(Clone, Debug)]

@@ -12,7 +12,8 @@ use vstd::prelude::*;
 /// The committed head of `database` that one fresh round answered on this seat's own segment, with the epoch the seat
 /// writes it at. The log reached this head at this epoch for good. That no later epoch exists was true at the round only.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FreshEnd {
     database: DatabaseId,
     segment: u128,
@@ -23,7 +24,8 @@ pub struct FreshEnd {
 /// The end through which Logkeeper settled every append of a segment of `database` whose outcome was unknown: the last
 /// position of the quorum round that held them, or the end the next segment's genesis names. No later recovery of the segment ends below it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SettledEnd {
     database: DatabaseId,
     segment: u128,

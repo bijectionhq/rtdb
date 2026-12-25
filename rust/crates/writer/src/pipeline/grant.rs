@@ -17,13 +17,16 @@ use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_tx::request::RequestKind;
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod scope_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seat_grant;
 use scope_step::{ScopeVerdict, scope_verdict};
 pub use seat_grant::{Narrowing, SeatGrant, WriterAdmission};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 #[serde(deny_unknown_fields)]
 pub struct ScopeRef {
     pub database_id: Db,

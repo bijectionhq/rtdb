@@ -9,14 +9,14 @@
 use std::collections::BTreeSet;
 
 use super::register::{CoveredRoot, RegisteredRoot, RootRegister};
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::root_history::RootHistory;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{
     boundary::{extended, newest_decides, reaches}, coverage::{self, RootHistory}, register::RegisteredEntry,
     winners::{self, carried, replayed},
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, std_specs::btree::btree_set_inv};
 
 /// Every way to change a register.
@@ -67,7 +67,7 @@ pub(super) struct Edited {
 /// between the two calls. A writer of a later epoch can. So it licenses no edit: [`RootRegister::edited`] decides again on
 /// the register it changes, and answers a stale admission with [`Refused::Fenced`] or [`Refused::Regressed`]. A stale
 /// admission costs a sealed head that is not registered, never a covered root.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub struct ParkAdmission {
     database: u128,
     epoch: u64,
@@ -79,14 +79,14 @@ pub struct ParkAdmission {
 /// Only a landed edit gives it, so a root object is put after its registration ([`super::CollectionRecords::stage_boundary`],
 /// [`super::CollectionRecords::register_writer_roots`]). A later edit can let the root go, so the put asks the register again
 /// once it has its claim.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub struct StagedRoot {
     database: u128,
     epoch: u64,
     root: RegisteredRoot,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 impl<'a> RootEdit<'a> {
     // What a caller holds already. A history keeps its winners in order,
@@ -146,16 +146,16 @@ impl StagedRoot {
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Edited {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.held()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out == self.held()))]
     pub(super) fn register(&self) -> &RootRegister { &self.next }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.replied()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.replied()))]
     pub(super) fn answer(&self) -> Option<RegisteredRoot> { self.answer }
 
     /// The evidence that this register holds `root`, for once it is stored.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.is_some() == self.held().holding(root),
         out matches Some(staged) ==> staged.of() == (database, epoch, root),
     ))]
@@ -164,15 +164,15 @@ impl Edited {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl StagedRoot {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.of().0))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.of().0))]
     pub fn database(&self) -> u128 { self.database }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.of().1))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.of().1))]
     pub fn epoch(&self) -> u64 { self.epoch }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.of().2))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.of().2))]
     pub fn root(&self) -> RegisteredRoot { self.root }
 }
 
@@ -195,21 +195,21 @@ impl RootEdit<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ParkAdmission {
     /// Whether the writer of `epoch` asked for it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.at().1 == epoch)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.at().1 == epoch)))]
     pub fn belongs_to(&self, epoch: u64) -> bool { self.epoch == epoch }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.at() == (database, epoch, through))))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.at() == (database, epoch, through))))]
     pub(super) fn names(&self, database: u128, epoch: u64, through: u64) -> bool {
         self.database == database && self.belongs_to(epoch) && self.through == through
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RootRegister {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Ok(admission) ==> {
             &&& admission.at() == (database, epoch, through)
             &&& self.epoch <= epoch && !self.newer(through)
@@ -225,7 +225,7 @@ impl RootRegister {
     }
 
     /// Decides `edit` on the register observed for this write.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.consistent(), edit.offered(),
         ensures
             out matches Ok(edited) ==> {
@@ -244,7 +244,7 @@ impl RootRegister {
     ))]
     pub(super) fn edited(self, epoch: u64, edit: RootEdit<'_>) -> Result<Edited, Refused> {
         let mut next = self;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         let prior = verus_exec_expr! { Ghost(next) };
         if !next.permits(epoch) { return Err(Refused::Fenced); }
         let held = next.newest_cut();
@@ -254,7 +254,7 @@ impl RootRegister {
                     if next.epoch != 0 && !next.holds(root) { return Err(Refused::Released); }
                 }
                 let (taken, answer) = next.for_writer(epoch, history, newest, staging, required);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     winners::sourced(prior@.covered@, prior@.epoch == epoch, history.covered@,
                         winners::demands(required@, newest, staging), taken.covered@);
@@ -264,13 +264,13 @@ impl RootRegister {
             }
             RootEdit::Stage(root) => {
                 let answer = next.stage(epoch, root);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { extended(prior@.covered@, next.covered@); }
                 answer
             }
             RootEdit::Boundary { record, requires_stage } => {
                 let answer = next.boundary(epoch, record, requires_stage);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     if answer.is_some() { prior@.promotion_consistent(&next, epoch, record); }
                     extended(prior@.covered@, next.covered@);
@@ -287,7 +287,7 @@ impl RootRegister {
                 None
             }
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             newest_decides(prior@.covered@, held, next.covered@);
             assert forall|i: int| 0 <= i < next.covered@.len() implies

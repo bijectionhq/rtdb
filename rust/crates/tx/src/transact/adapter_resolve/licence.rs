@@ -15,7 +15,8 @@ use rtdb_typed::client_write::gate::Owner;
 
 /// Whose decision the frame records.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum By {
     /// The operations of a submission.
     Batch,
@@ -29,7 +30,8 @@ pub(super) enum By {
 
 /// What a write does to stored rows.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Change {
     Put,
     Erase,
@@ -50,7 +52,8 @@ pub(super) enum Change {
 
 /// What explains a change that a frame holds.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Licence {
     /// An operation, a page of the writer, or a table that the judge writes on its own account.
     Given,
@@ -62,7 +65,8 @@ pub(super) enum Licence {
 
 /// When a record is checked.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Occasion {
     /// The log does not hold the record yet, so a refusal costs one write.
     BeforeAppend,
@@ -72,7 +76,8 @@ pub enum Occasion {
 
 /// What a check does about one change.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Ruling { Pass, Report, Refuse }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -90,7 +95,8 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
 
 /// What the operations of an arm say about one row, in what they ask for by its key, its table and its units.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Asks {
     /// An operation names the row by its key and asks for this change.
     pub(super) row: bool,

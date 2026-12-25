@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// What a decision's write of a placed row does there, which decides whether it may key the row at a second place.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: keyed_row
 pub(crate) enum PlacedWrite {
     Put,
@@ -23,7 +24,7 @@ pub(crate) enum PlacedWrite {
 
 /// Where a decision keyed one placed row, by its iid.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
 // lean-link: keyed_row
 pub(crate) struct PlacedRow<I> {
     /// The place the row lies at as the decision stands.

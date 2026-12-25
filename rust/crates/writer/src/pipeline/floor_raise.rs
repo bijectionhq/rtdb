@@ -14,6 +14,7 @@ use rtdb_value::{coord::Version, error::Remedy, timestamp::Timestamp};
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise_step;
 use raise_step::{clamps_further, needs_record, raise_end, unfinished};
 

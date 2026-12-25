@@ -1,0 +1,288 @@
+//! Pure verified decision steps carved from `keys/src/keyrings.rs`.
+//!
+//! Covers key-home error and refusal classification, batch edit/fold prechecks and
+//! compare-and-swap completion routing, registration conflict completion, initial-lease
+//! refresh checks, swap-floor normalization, leaf-puncture merge dominance, and read mode dispatch.
+//!
+//! `verification/verus/auth_db_engine_steps` mounts this file and `rust/crates/keys` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Tag mirroring every variant of `keyhome::Error` for pure error/refusal classification.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum HomeErrorTag {
+    Punctured,
+    Denied,
+    Unavailable,
+    Unsettled,
+    Busy,
+    Conflict,
+    Corrupt,
+    Diverged,
+    Unsupported,
+    Versioned,
+    Invalid,
+    NotFound,
+    Refused,
+}
+
+/// Coarse storage error class produced by `home_error`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum HomeErrorClass {
+    Availability,
+    Integrity,
+    Protocol,
+}
+
+/// Pure refusal classification mirroring `swap_answer::HomeRefusal`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum HomeRefusalClass {
+    Missing,
+    Retired,
+    Busy,
+    Unanswered,
+    Other,
+}
+
+/// Precheck gate before mutating a keyring with a batch of edits or folds.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum BatchEditGate {
+    NoEdits,
+    ForeignKeyring,
+    Proceed,
+}
+
+/// Outcome dispatch after a keyring compare-and-swap update (`erase` or `fold`).
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum UpdateFinishAction {
+    Committed,
+    SwapClosed,
+    SuccessorMoved,
+    KeyError,
+}
+
+/// Outcome dispatch after a keyring registration update (`UnitKeyrings::register`).
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RegisterFinishAction {
+    Ok,
+    ConflictingObject,
+    KeyringError,
+}
+
+/// Keyring read mode dispatch.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum KeyringReadStep {
+    Leased,
+    Fresh,
+}
+
+/// Action on unnamed ordinals during `UnitKeyrings::withdraw`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum UnnamedWithdrawAction {
+    PunctureUnnamed,
+    KeepUnnamed,
+}
+
+/// Classifies a key-home error into availability, integrity, or protocol groups.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Availability <==> (
+            tag is Unavailable || tag is Unsettled || tag is Busy || tag is Conflict
+        ),
+        out is Integrity <==> (
+            tag is Corrupt || tag is Diverged || tag is Unsupported || tag is Versioned || tag is Invalid
+        ),
+        out is Protocol <==> (
+            tag is Punctured || tag is Denied || tag is NotFound || tag is Refused
+        ),
+))]
+pub fn home_error_class(tag: HomeErrorTag) -> HomeErrorClass {
+    match tag {
+        HomeErrorTag::Unavailable | HomeErrorTag::Unsettled | HomeErrorTag::Busy | HomeErrorTag::Conflict => {
+            HomeErrorClass::Availability
+        }
+        HomeErrorTag::Corrupt
+        | HomeErrorTag::Diverged
+        | HomeErrorTag::Unsupported
+        | HomeErrorTag::Versioned
+        | HomeErrorTag::Invalid => HomeErrorClass::Integrity,
+        HomeErrorTag::Punctured | HomeErrorTag::Denied | HomeErrorTag::NotFound | HomeErrorTag::Refused => {
+            HomeErrorClass::Protocol
+        }
+    }
+}
+
+/// Maps a key-home error tag to its swap-closure refusal class.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Missing <==> tag is NotFound,
+        out is Retired <==> tag is Punctured,
+        out is Busy <==> tag is Busy,
+        out is Unanswered <==> (tag is Unavailable || tag is Unsettled),
+        out is Other <==> !(tag is NotFound || tag is Punctured || tag is Busy || tag is Unavailable || tag is Unsettled),
+))]
+pub fn home_refusal_class(tag: HomeErrorTag) -> HomeRefusalClass {
+    match tag {
+        HomeErrorTag::NotFound => HomeRefusalClass::Missing,
+        HomeErrorTag::Punctured => HomeRefusalClass::Retired,
+        HomeErrorTag::Busy => HomeRefusalClass::Busy,
+        HomeErrorTag::Unavailable | HomeErrorTag::Unsettled => HomeRefusalClass::Unanswered,
+        _ => HomeRefusalClass::Other,
+    }
+}
+
+/// Precheck for `UnitKeyrings::fold` and batch keyring mutations.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is NoEdits <==> is_empty,
+        out is ForeignKeyring <==> !is_empty && has_foreign,
+        out is Proceed <==> !is_empty && !has_foreign,
+))]
+pub fn batch_edit_precheck(is_empty: bool, has_foreign: bool) -> BatchEditGate {
+    if is_empty {
+        BatchEditGate::NoEdits
+    } else if has_foreign {
+        BatchEditGate::ForeignKeyring
+    } else {
+        BatchEditGate::Proceed
+    }
+}
+
+/// Outcome routing after `Keyrings::update` for keyring fold/edit swaps.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is SuccessorMoved <==> !is_ok && is_conflict && has_moved,
+        out is KeyError <==> !is_ok && !(is_conflict && has_moved),
+        out is SwapClosed <==> is_ok && is_swap_closed,
+        out is Committed <==> is_ok && !is_swap_closed,
+))]
+pub fn update_finish_action(
+    is_ok: bool,
+    is_swap_closed: bool,
+    is_conflict: bool,
+    has_moved: bool,
+) -> UpdateFinishAction {
+    if !is_ok {
+        if is_conflict && has_moved {
+            UpdateFinishAction::SuccessorMoved
+        } else {
+            UpdateFinishAction::KeyError
+        }
+    } else if is_swap_closed {
+        UpdateFinishAction::SwapClosed
+    } else {
+        UpdateFinishAction::Committed
+    }
+}
+
+/// Outcome routing after `UnitKeyrings::register`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> is_ok,
+        out is ConflictingObject <==> !is_ok && is_conflict && has_conflict_name,
+        out is KeyringError <==> !is_ok && !(is_conflict && has_conflict_name),
+))]
+pub fn register_finish_action(
+    is_ok: bool,
+    is_conflict: bool,
+    has_conflict_name: bool,
+) -> RegisterFinishAction {
+    if is_ok {
+        RegisterFinishAction::Ok
+    } else if is_conflict && has_conflict_name {
+        RegisterFinishAction::ConflictingObject
+    } else {
+        RegisterFinishAction::KeyringError
+    }
+}
+
+/// Exact nanosecond comparison deciding whether an initial keyring lease expired before return.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (now_secs > until_secs || (now_secs == until_secs && now_nanos >= until_nanos)),
+))]
+pub fn initial_lease_needs_refresh(
+    now_secs: u64,
+    now_nanos: u32,
+    until_secs: u64,
+    until_nanos: u32,
+) -> bool {
+    now_secs > until_secs || (now_secs == until_secs && now_nanos >= until_nanos)
+}
+
+/// Routes a keyring lookup to leased cache or uncached fresh read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Leased <==> is_leased,
+        out is Fresh <==> !is_leased,
+))]
+pub fn keyring_read_mode(is_leased: bool) -> KeyringReadStep {
+    if is_leased {
+        KeyringReadStep::Leased
+    } else {
+        KeyringReadStep::Fresh
+    }
+}
+
+/// Decides whether `UnitKeyrings::withdraw` punctures unnamed ordinals.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is PunctureUnnamed <==> is_withdrawn,
+        out is KeepUnnamed <==> !is_withdrawn,
+))]
+pub fn withdraw_unnamed_action(is_withdrawn: bool) -> UnnamedWithdrawAction {
+    if is_withdrawn {
+        UnnamedWithdrawAction::PunctureUnnamed
+    } else {
+        UnnamedWithdrawAction::KeepUnnamed
+    }
+}
+
+/// Normalizes an optional swap-closed generation floor (0 when no floor is set).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == match floor { Some(v) => v, None => 0u64 },
+))]
+pub fn closed_floor_or_zero(floor: Option<u64>) -> u64 {
+    match floor {
+        Some(v) => v,
+        None => 0,
+    }
+}
+
+/// Merging two leaf punctures yields `Whole` iff either side is `Whole`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (left_whole || right_whole),
+))]
+pub fn leaf_puncture_merge_is_whole(left_whole: bool, right_whole: bool) -> bool {
+    left_whole || right_whole
+}
+
+/// Whether `PublicationKeys::publish` has a created keyring to register on the key home.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (is_created && has_entries_or_created),
+))]
+pub fn publication_publish_active(is_created: bool, has_entries_or_created: bool) -> bool {
+    is_created && has_entries_or_created
+}

@@ -7,6 +7,12 @@ license.workspace = true
 publish.workspace = true
 description = "RTDB pool feed: the pool change feed over Logkeeper's head-advance stream"
 
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = ["logkeeper-contract/verus", "rtdb-history/verus", "rtdb-value/verus"]
+
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true

@@ -1,6 +1,8 @@
 use rtdb_value::{error::Result, time::Interval};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod span;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod written;
 pub(crate) use span::{expires_at, least_start, lives_until};
 pub use written::{ValidTime, ValidTimeBound, Written, written};

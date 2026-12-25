@@ -16,14 +16,16 @@ use super::quorum_step;
 pub(super) const MAX_SEGMENTS: usize = 16;
 
 /// A quorum's votes for the batch of one segment that ends at `last`. Nothing is proved until `HeldVotes::check`.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Kept<V> {
     pub last: Lsn,
     pub votes: V,
 }
 
 /// One database's stored sets, the segment stored last at the end.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Ledger<V> {
     pub(crate) sets: Vec<(SegmentId, Kept<V>)>,
 }

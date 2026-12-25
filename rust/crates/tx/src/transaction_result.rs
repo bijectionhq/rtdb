@@ -1,6 +1,7 @@
 use rtdb_format::ipc::funded::RetainedBytes;
 use rtdb_value::{error::{Anomaly, Result}, position::TxId};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod outcome;
 pub use outcome::{SubmittedTx, TransactionResult};
 

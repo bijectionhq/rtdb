@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// What a notice of a committed batch asks of a replica.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Notice {
     /// Nothing: the notice is of another database, or no quorum stands behind it.
     Ignored,
@@ -41,7 +42,8 @@ pub(super) fn notice(trusted: bool, same_segment: Option<bool>, lsn: u64, applie
 
 /// How a read of the log failed.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ReadFailure {
     /// A successor writer fenced the segment.
     Fenced,
@@ -50,7 +52,8 @@ pub(super) enum ReadFailure {
 
 /// How the replica goes on after a read of the log.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum TurnEnd {
     Follows,
     /// It follows no further, because the writer commits elsewhere now.

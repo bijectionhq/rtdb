@@ -43,6 +43,15 @@ use crate::digest_step::digest_is;
 use crate::damaged::StoredKind;
 use crate::recovery_point::{Reached, Recorded, Shipment};
 use crate::retirement::mutation_family;
+use crate::unit_store_step::{
+    ListDispatch, PeerCopyOutcome, PutSpace, PutSpaceAction, ReadVerifyKind, ReadVerifyOutcome,
+    RecoveryRecordOutcome, RecoveryShipGate, SealerPrecheck, chunk_open_continues,
+    list_appends_manifest, list_dispatch, peer_copy_outcome, put_occupied_admitted,
+    put_space_action, recovery_record_outcome, recovery_ship_gate, scan_range_valid,
+    scan_ranges_contiguous, scan_window_complete, scan_window_eligible, sealer_needs_claim_tag,
+    sealer_precheck, unit_length_matches_header, use_tiered_view, valid_byte_range,
+    valid_register_slice, verify_read_outcome, view_needs_header_check,
+};
 use crate::{
     SealedPages, StoredUnit,
     object_store::{ScanRange, ScanRead},
@@ -379,30 +388,42 @@ impl UnitStore {
     /// Sends the original stored bytes of an object that a checked recovery image reaches, once they are the bytes that the
     /// object's name records. Bytes that are not are never sent, and only a whole copy of an earlier shipment then holds
     /// the object. A sealed family retains its existing unit header and ciphertext.
+    async fn ship_recovery_loaded(&self, history: &dyn RecoveryCopies, reached: &Reached, stored: Bytes) -> Result<Shipment> {
+        let Reached { key, recorded } = reached;
+        let held = self.hold_to_record(key, recorded, &stored).await;
+        let (hold_ok, unlike) = match &held {
+            Ok(()) => (true, false),
+            Err(error) => (false, unlike_record(error)),
+        };
+        match (recovery_record_outcome(hold_ok, unlike), held) {
+            (RecoveryRecordOutcome::SendCopy, Ok(())) => {
+                let shipment = self.send_copy(history, key, stored).await?;
+                if matches!(shipment, Shipment::Held) { self.sent.add(reached); }
+                Ok(shipment)
+            }
+            (RecoveryRecordOutcome::CheckExistingCopy, Err(error)) => {
+                let error = self.damaged.found(key, StoredKind::Object, error.into());
+                Ok(if self.copy_is_recorded(history, key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) })
+            }
+            (_, Err(error)) => Err(error),
+            (_, Ok(())) => Err(Error::InvalidKey(key.to_string())),
+        }
+    }
+
     pub fn ship_recovery_object<'a>(&'a self, reached: &'a Reached) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Shipment>> + Send + 'a>> {
         Box::pin(async move {
-            let Reached { key, recorded } = reached;
-            let Some(history) = &self.recovery_history else {
-                return self.require_local_history(key).await.map(|()| Shipment::Held);
-            };
-            if !KeyFamily::of(key)?.ships_to_recovery() {
-                return Err(Error::InvalidKey(key.to_string()));
-            }
-            let read_ctx = self.read_ctx.current();
-            let Some(stored) = found(self.inner.read_object(key, ObjectRead::Fresh, &read_ctx).await)? else {
-                return Ok(Shipment::Missing(Error::MissingObject(key.to_string()).into()));
-            };
-            match self.hold_to_record(key, recorded, &stored).await {
-                Ok(()) => {
-                    let shipment = self.send_copy(history.as_ref(), key, stored).await?;
-                    if matches!(shipment, Shipment::Held) { self.sent.add(reached); }
-                    Ok(shipment)
+            let Reached { key, .. } = reached;
+            let family_ships = if self.recovery_history.is_some() { KeyFamily::of(key)?.ships_to_recovery() } else { false };
+            match (recovery_ship_gate(self.recovery_history.is_some(), family_ships), &self.recovery_history) {
+                (RecoveryShipGate::LocalHistory, _) => self.require_local_history(key).await.map(|()| Shipment::Held),
+                (RecoveryShipGate::InvalidFamily, _) | (_, None) => Err(Error::InvalidKey(key.to_string())),
+                (RecoveryShipGate::Ship, Some(history)) => {
+                    let read_ctx = self.read_ctx.current();
+                    let Some(stored) = found(self.inner.read_object(key, ObjectRead::Fresh, &read_ctx).await)? else {
+                        return Ok(Shipment::Missing(Error::MissingObject(key.to_string()).into()));
+                    };
+                    self.ship_recovery_loaded(history.as_ref(), reached, stored).await
                 }
-                Err(error) if unlike_record(&error) => {
-                    let error = self.damaged.found(key, StoredKind::Object, error.into());
-                    Ok(if self.copy_is_recorded(history.as_ref(), key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) })
-                }
-                Err(error) => Err(error),
             }
         })
     }
@@ -483,23 +504,15 @@ impl UnitStore {
     /// something else.
     async fn open_what_is_left(&self, key: &ObjectKey, sealed: &[u8]) -> Result<()> {
         let header = UnitHeader::parse(key, sealed)?;
-        if sealed.len() as u64 != header.sealed_length() {
-            return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
+        if !unit_length_matches_header(sealed.len() as u64, header.sealed_length()) {
+            return Err(corrupt_length(key));
         }
         let (keyring, lease) = match self.range_lease(key, header.seal).await {
             Err(Error::KeyPunctured { .. }) => return Ok(()),
             leased => leased?,
         };
-        let truncated = || Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() };
         for chunk in 0..header.chunk_count() {
-            let chunks = chunk..chunk + 1;
-            let physical = header.physical(&chunks);
-            let bytes = usize::try_from(physical.start).ok().zip(usize::try_from(physical.end).ok())
-                .and_then(|(start, end)| sealed.get(start..end)).ok_or_else(truncated)?;
-            match header.open_chunks(unit::Opening::Cached(&keyring, &lease), key, chunks, bytes) {
-                Ok(_) | Err(Error::KeyPunctured { .. }) => {}
-                Err(error) => return Err(error),
-            }
+            open_remaining_chunk(&header, &keyring, &lease, key, chunk, sealed)?;
         }
         Ok(())
     }
@@ -680,20 +693,35 @@ impl UnitStore {
         self.untagged_sealing(Arc::new(PublicationKeys::new(Arc::clone(&self.keys), lineage)))
     }
 
+    fn sealing_flags(&self) -> (bool, bool, bool) {
+        match &self.sealing {
+            Some(sealing) => (true, sealing.keys.belongs_to(&self.keys), self.lineage.is_none_or(|id| id == sealing.keys.lineage())),
+            None => (false, false, true),
+        }
+    }
+
+    fn check_sealer_precheck(&self, key: &ObjectKey) -> Result<KeyFamily> {
+        let is_page_view = PageView::parse(key)?.is_some();
+        let (has_sealing, belongs_to_keys, lineage_matches) = self.sealing_flags();
+        let family = if is_page_view { None } else { Some(KeyFamily::of(key)?) };
+        match sealer_precheck(is_page_view, has_sealing, belongs_to_keys, lineage_matches, family.is_some_and(KeyFamily::sealed)) {
+            SealerPrecheck::InvalidKey => Err(Error::InvalidKey(key.to_string())),
+            SealerPrecheck::ForeignKeyring => Err(Error::ForeignKeyring { key: key.to_string() }),
+            SealerPrecheck::UnsealedFamily => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
+            SealerPrecheck::UntaggedUpload => Err(Error::UntaggedUpload { key: key.to_string() }),
+            SealerPrecheck::Ready => family.ok_or_else(|| Error::InvalidKey(key.to_string())),
+        }
+    }
+
     /// The publication `key` is sealed under, after tagging `key` when collection lists its family. Only a handle
     /// from [`UnitStore::sealing`] carries a tag, so every other store refuses those families.
     async fn sealer<'a>(&'a self, name: &'a UnitName) -> Result<Sealer<'a>> {
         let key = name.key();
-        if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
-        if let Some(sealing) = &self.sealing
-            && (!sealing.keys.belongs_to(&self.keys) || self.lineage.is_some_and(|id| id != sealing.keys.lineage()))
-        {
-            return Err(Error::ForeignKeyring { key: key.to_string() });
-        }
-        let family = KeyFamily::of(key)?;
-        if !family.sealed() { return Err(Error::UnsealedKeyFamily { key: key.to_string() }); }
+        let family = self.check_sealer_precheck(key)?;
         let Some(sealing) = &self.sealing else { return Err(Error::UntaggedUpload { key: key.to_string() }) };
-        if matches!(announcement(family), Announcement::Claim) && let Some(tag) = &sealing.tag {
+        if sealer_needs_claim_tag(matches!(announcement(family), Announcement::Claim), sealing.tag.is_some())
+            && let Some(tag) = &sealing.tag
+        {
             if !tag.covers(self) {
                 return Err(Error::UntaggedUpload { key: key.to_string() });
             }
@@ -847,18 +875,26 @@ impl UnitStore {
         self.read_view_prepared(view, Some(range), false).await
     }
 
+    async fn forget_view_tiers(tiers: &ReadTiers, view: &PageView) {
+        tiers.forget(view.base()).await;
+        for patch in view.pages().values() { tiers.forget(&patch.patch).await; }
+    }
+
+    fn view_tiers(&self, view: &PageView, fresh: bool) -> Option<&Arc<ReadTiers>> {
+        let tiers = self.tiers(view.base());
+        use_tiered_view(tiers.is_some(), fresh).then_some(tiers).flatten()
+    }
+
     async fn read_view_prepared(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<Bytes> {
-        let tiers = self.tiers(view.base()).filter(|_| !fresh);
-        if let Some(tiers) = tiers {
+        if let Some(tiers) = self.view_tiers(view, fresh) {
             match self.compose_view(view, range.clone(), false).await {
                 Ok((bytes, None)) => return Ok(bytes),
                 // Only patches opened, and the header that placed them is the copy's.
                 Ok((bytes, Some(placed_by))) => if self.header_of_source(UnitSource::View(view)).await? == placed_by { return Ok(bytes) },
                 Err(error) if stands(from_copy(&error)) => return Err(error),
-                Err(_) => {}
+                Err(_untrusted) => {}
             }
-            tiers.forget(view.base()).await;
-            for patch in view.pages().values() { tiers.forget(&patch.patch).await; }
+            Self::forget_view_tiers(tiers, view).await;
         }
         Ok(self.compose_view(view, range, true).await?.0)
     }
@@ -870,7 +906,7 @@ impl UnitStore {
         let length = base.header.plaintext_length();
         let range = range.unwrap_or(0..length);
         let invalid = || Error::InvalidRange { key: view.base().to_string(), start: range.start, end: range.end, length };
-        if range.start > range.end || range.end > length { return Err(invalid()); }
+        if !valid_byte_range(range.start, range.end, length) { return Err(invalid()); }
         let most = usize::try_from(range.end - range.start).map_err(|_| invalid())?;
         let mut bytes = zeroize::Zeroizing::new(Vec::new());
         let mut patches = HashMap::new();
@@ -906,7 +942,7 @@ impl UnitStore {
                 }
             }
         }
-        Ok((Bytes::from_owner(bytes), (!base_opened).then_some(base.header)))
+        Ok((Bytes::from_owner(bytes), view_needs_header_check(base_opened).then_some(base.header)))
     }
 
     /// The length of a view's base unit, with the limit that [`Self::head`] names.
@@ -944,6 +980,34 @@ impl UnitStore {
         }
     }
 
+    async fn open_expecting_peer(&self, tiers: &ReadTiers, key: &ObjectKey, expected: &[u8; 32]) -> Option<Leased> {
+        let sealed = tiers.peer(key).await?;
+        let opened = self.opened(key, &sealed, expected).await;
+        let verified = matches!(opened, Ok(Opened::Verified(_)));
+        match (peer_copy_outcome(verified), opened) {
+            (PeerCopyOutcome::KeepAndReturn, Ok(Opened::Verified(plaintext))) => {
+                tiers.keep(key, &sealed);
+                Some(plaintext)
+            }
+            _ => {
+                tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider");
+                None
+            }
+        }
+    }
+
+    async fn open_expecting_provider(&self, tiers: Option<&Arc<ReadTiers>>, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
+        let ctx = self.read_ctx.current();
+        let sealed = self.inner.read_object(key, ObjectRead::Whole, &ctx).await?;
+        match self.opened(key, &sealed, expected).await? {
+            Opened::Verified(plaintext) => {
+                if let Some(tiers) = tiers { tiers.keep(key, &sealed); }
+                Ok(plaintext)
+            }
+            Opened::Mismatched => Err(digest_mismatch(key)),
+        }
+    }
+
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn open_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
@@ -956,27 +1020,9 @@ impl UnitStore {
                     Ok(Opened::Mismatched) | Err(_) => tiers.forget(key).await,
                 }
             }
-            if let Some(sealed) = tiers.peer(key).await {
-                match self.opened(key, &sealed, expected).await {
-                    Ok(Opened::Verified(plaintext)) => {
-                        tiers.keep(key, &sealed);
-                        return Ok(plaintext);
-                    }
-                    _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
-                }
-            }
+            if let Some(plaintext) = self.open_expecting_peer(tiers, key, expected).await { return Ok(plaintext); }
         }
-        let ctx = self.read_ctx.current();
-        let sealed = self.inner.read_object(key, ObjectRead::Whole, &ctx).await?;
-        match self.opened(key, &sealed, expected).await? {
-            Opened::Verified(plaintext) => {
-                if let Some(tiers) = tiers {
-                    tiers.keep(key, &sealed);
-                }
-                Ok(plaintext)
-            }
-            Opened::Mismatched => Err(digest_mismatch(key)),
-        }
+        self.open_expecting_provider(tiers, key, expected).await
     }
 
     /// The tiered read [`ObjectRead::Sealed`] describes.
@@ -1339,6 +1385,22 @@ impl UnitStore {
         self.store_announced(key, self.inner.immutable.create(key, bytes)).await
     }
 
+    async fn put_in_space(&self, family: KeyFamily, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        match put_space_action(put_space_of(family.space())) {
+            PutSpaceAction::PublishImmutable => self.inner.immutable.publish(key, bytes).await.map(drop),
+            PutSpaceAction::CreateRegister => self.put_register(key, bytes).await,
+            PutSpaceAction::RejectInvalid => Err(Error::InvalidKey(key.to_string())),
+        }
+    }
+
+    async fn put_register(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        let created = matches!(self.inner.registers.create(key, bytes.clone()).await?, CreateOutcome::Created(_));
+        if put_occupied_admitted(created, false, false) { return Ok(()); }
+        let existing = self.inner.registers.get_tagged(key, &ReadContext::foreground()).await?;
+        let matches = existing.as_ref().is_some_and(|(stored, _)| *stored == bytes);
+        if put_occupied_admitted(false, existing.is_some(), matches) { Ok(()) } else { Err(Error::ConflictingObject(key.to_string())) }
+    }
+
     /// Publishes the plaintext-family object `key`, accepting an identical existing object as a completed retry; a
     /// key holding other bytes is `Error::ConflictingObject`.
     pub async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
@@ -1361,17 +1423,7 @@ impl UnitStore {
                 CreateOutcome::Occupied => Err(Error::ConflictingObject(key.to_string())),
             };
         }
-        match family.space() {
-            FamilySpace::Immutable => self.inner.immutable.publish(key, bytes).await.map(drop),
-            FamilySpace::Register => match self.inner.registers.create(key, bytes.clone()).await? {
-                CreateOutcome::Created(_) => Ok(()),
-                CreateOutcome::Occupied => match self.inner.registers.get_tagged(key, &ReadContext::foreground()).await? {
-                    Some((existing, _)) if existing == bytes => Ok(()),
-                    _ => Err(Error::ConflictingObject(key.to_string())),
-                },
-            },
-            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
-        }
+        self.put_in_space(family, key, bytes).await
     }
 
     /// Replaces the register `key` iff its tag is still `tag`.
@@ -1584,53 +1636,50 @@ impl UnitStore {
         Ok((reservation.finish(bytes)?, lease))
     }
 
+    async fn open_scan_range(
+        store: Arc<Self>, key: ObjectKey, length: u64, window: Option<Arc<ScanWindow>>,
+        ScanRange { range, reservation }: ScanRange,
+    ) -> Result<(RetainedBytes, Option<RangeLease>)> {
+        if let Some(window) = window {
+            reservation.check_range(&range)?;
+            match window.open(&store, &key, range.clone()).await {
+                Ok((bytes, lease)) => return Ok((reservation.finish(bytes)?, Some(lease))),
+                Err(error) if stands(from_copy(&error)) => return Err(error),
+                Err(_) => if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; },
+            }
+        }
+        store.get_reserved_scan_range_with_length(&key, length, range, reservation).await
+    }
+
     /// Reads each range in order under its own reservation. Adjacent ranges may share a sealed read;
     /// each range opens and checks its chunks only when the scan reaches it.
     pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<(RetainedBytes, Option<RangeLease>)>> {
         use futures::{StreamExt, stream};
         stream::once(async move {
-            let window = self.coalesced_scan_window(&read).await.ok().flatten().map(Arc::new);
-            stream::iter(read.ranges).then(move |ScanRange { range, reservation }| {
-                let key = read.key.clone();
-                let store = Arc::clone(&self);
-                let window = window.clone();
-                async move {
-                    if let Some(window) = window {
-                        reservation.check_range(&range)?;
-                        match window.open(&store, &key, range.clone()).await {
-                            Ok((bytes, lease)) => return Ok((reservation.finish(bytes)?, Some(lease))),
-                            Err(error) if stands(from_copy(&error)) => return Err(error),
-                            Err(_) => if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; },
-                        }
-                    }
-                    store.get_reserved_scan_range_with_length(&key, read.length, range, reservation).await
-                }
-            })
+            let window = match self.coalesced_scan_window(&read).await { Ok(w) => w.map(Arc::new), Err(_) => None };
+            let (key, length) = (read.key, read.length);
+            stream::iter(read.ranges).then(move |entry| Self::open_scan_range(Arc::clone(&self), key.clone(), length, window.clone(), entry))
         }).flatten().boxed()
     }
 
-    async fn coalesced_scan_window(&self, read: &ScanRead) -> Result<Option<ScanWindow>> {
+    async fn read_coalesced_window(&self, tiers: &ReadTiers, read: &ScanRead, window: Range<u64>) -> Result<Option<ScanWindow>> {
         let key = &read.key;
-        let Some(tiers) = self.tiers(key) else { return Ok(None); };
-        let [first, .., last] = read.ranges.as_slice() else { return Ok(None); };
-        if !sealed_family(key)? || PageView::parse(key)?.is_some() {
-            return Ok(None);
-        }
-        if read.ranges.iter().any(|entry| entry.range.start >= entry.range.end || entry.range.end > read.length)
-            || !read.ranges.iter().zip(read.ranges.iter().skip(1)).all(|(before, after)| before.range.end == after.range.start)
-        {
-            return Ok(None);
-        }
-        let window = first.range.start..last.range.end;
         let header = self.tiered(key, |source| Self::header(source, key)).await?;
-        let chunks = header.covering(key, &window)?;
-        let physical = header.physical(&chunks);
+        let physical = header.physical(&header.covering(key, &window)?);
         let Ok(bytes) = usize::try_from(physical.end - physical.start) else { return Ok(None); };
         let Ok(scratch) = read.scratch.reserve(bytes) else { return Ok(None); };
         let ctx = self.read_ctx.current().with_retained_owner(scratch.clone());
         let sealed = tiers.read_range(key, physical.clone(), &ctx).await?;
-        if sealed.len() != bytes { return Ok(None); }
+        if !scan_window_complete(sealed.len(), bytes) { return Ok(None); }
         Ok(Some(ScanWindow { header, physical_start: physical.start, sealed, _scratch: scratch }))
+    }
+
+    async fn coalesced_scan_window(&self, read: &ScanRead) -> Result<Option<ScanWindow>> {
+        let key = &read.key;
+        let tiers = self.tiers(key);
+        let eligible = scan_window_eligible(tiers.is_some(), read.ranges.len(), sealed_family(key)?, PageView::parse(key)?.is_some());
+        let (true, Some(tiers), Some(window)) = (eligible, tiers, contiguous_scan_span(&read.ranges, read.length)) else { return Ok(None); };
+        self.read_coalesced_window(tiers, read, window).await
     }
 }
 
@@ -1664,6 +1713,59 @@ impl ForkUploadSettler for UnitStore {
             _ => return Err(Error::InvalidKey(key.to_string())),
         };
         obligation.settle(&space).await
+    }
+}
+
+fn corrupt_length(key: &ObjectKey) -> Error {
+    Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() }
+}
+
+fn open_remaining_chunk(
+    header: &UnitHeader, keyring: &Keyring, lease: &RangeLease, key: &ObjectKey, chunk: u32, sealed: &[u8],
+) -> Result<()> {
+    let chunks = chunk..chunk + 1;
+    let physical = header.physical(&chunks);
+    let start = usize::try_from(physical.start).map_err(|_| corrupt_length(key))?;
+    let end = usize::try_from(physical.end).map_err(|_| corrupt_length(key))?;
+    let bytes = sealed.get(start..end).ok_or_else(|| corrupt_length(key))?;
+    let opened = header.open_chunks(unit::Opening::Cached(keyring, lease), key, chunks, bytes);
+    let (ok, punctured) = match &opened {
+        Ok(_) => (true, false),
+        Err(Error::KeyPunctured { .. }) => (false, true),
+        Err(_) => (false, false),
+    };
+    if chunk_open_continues(ok, punctured) { Ok(()) } else { opened.map(drop) }
+}
+
+fn put_space_of(space: FamilySpace) -> PutSpace {
+    match space {
+        FamilySpace::Immutable => PutSpace::Immutable,
+        FamilySpace::Register => PutSpace::Register,
+        FamilySpace::Unit | FamilySpace::Lease => PutSpace::UnitOrLease,
+    }
+}
+
+fn contiguous_scan_span(ranges: &[ScanRange], length: u64) -> Option<Range<u64>> {
+    let [first, .., last] = ranges else { return None };
+    let valid = ranges.iter().all(|e| scan_range_valid(e.range.start, e.range.end, length));
+    let contiguous = ranges.iter().zip(ranges.iter().skip(1)).all(|(a, b)| scan_ranges_contiguous(a.range.end, b.range.start));
+    (valid && contiguous).then_some(first.range.start..last.range.end)
+}
+
+fn verify_provider_read(key: &ObjectKey, read: ObjectRead<'_>, bytes: Bytes) -> Result<Bytes> {
+    let (kind, digest_ok, expected_len) = match read {
+        ObjectRead::Expecting(expected) => (ReadVerifyKind::Digest, sha256(&bytes) == *expected, 0),
+        ObjectRead::Sealed(expected) => (ReadVerifyKind::Digest, sha256(&bytes) == expected.sha256, 0),
+        ObjectRead::FreshExact(length) => (ReadVerifyKind::ExactLength, true, length),
+        _ => (ReadVerifyKind::None, true, 0),
+    };
+    match verify_read_outcome(kind, digest_ok, bytes.len(), expected_len) {
+        ReadVerifyOutcome::Ok => Ok(bytes),
+        ReadVerifyOutcome::DigestMismatch => Err(digest_mismatch(key)),
+        ReadVerifyOutcome::LengthMismatch => Err(Error::CorruptUnit {
+            key: key.to_string(),
+            reason: format!("expected {expected_len} bytes, got {}", bytes.len()),
+        }),
     }
 }
 
@@ -1773,64 +1875,25 @@ impl ProviderBackend {
         self.head(key, ctx).await
     }
 
+    async fn read_register(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+        let (all, _) = self.registers.get_tagged(key, ctx).await?.ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        let Some(r) = range else { return Ok(all); };
+        let invalid = || Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: all.len() as u64 };
+        let start = usize::try_from(r.start).map_err(|_| invalid())?;
+        let end = usize::try_from(r.end).map_err(|_| invalid())?;
+        if !valid_register_slice(start, end, all.len()) { return Err(invalid()); }
+        Ok(all.slice(start..end))
+    }
+
     pub(crate) async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>, ctx: &ReadContext) -> Result<Bytes> {
-        let range = match &read {
-            ObjectRead::Range(r) => Some(r.clone()),
-            _ => None,
-        };
+        let range = match &read { ObjectRead::Range(r) => Some(r.clone()), _ => None };
         let bytes = match KeyFamily::of(key)?.space() {
             FamilySpace::Unit => self.units.read(key, range, ctx).await?,
             FamilySpace::Immutable => self.immutable.read(key, range, ctx).await?,
             FamilySpace::Lease => self.leases.read(key, range, ctx).await?,
-            FamilySpace::Register => {
-                let (all, _) = self
-                    .registers
-                    .get_tagged(key, ctx)
-                    .await?
-                    .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-                match range {
-                    Some(r) => {
-                        let start = usize::try_from(r.start).map_err(|_| Error::InvalidRange {
-                            key: key.to_string(),
-                            start: r.start,
-                            end: r.end,
-                            length: all.len() as u64,
-                        })?;
-                        let end = usize::try_from(r.end).map_err(|_| Error::InvalidRange {
-                            key: key.to_string(),
-                            start: r.start,
-                            end: r.end,
-                            length: all.len() as u64,
-                        })?;
-                        if start > end || end > all.len() {
-                            return Err(Error::InvalidRange {
-                                key: key.to_string(),
-                                start: r.start,
-                                end: r.end,
-                                length: all.len() as u64,
-                            });
-                        }
-                        all.slice(start..end)
-                    }
-                    None => all,
-                }
-            }
+            FamilySpace::Register => self.read_register(key, range, ctx).await?,
         };
-        match read {
-            ObjectRead::Expecting(expected) if sha256(&bytes) != *expected => {
-                Err(digest_mismatch(key))
-            }
-            ObjectRead::Sealed(expected) if sha256(&bytes) != expected.sha256 => {
-                Err(digest_mismatch(key))
-            }
-            ObjectRead::FreshExact(length) if bytes.len() != length => {
-                Err(Error::CorruptUnit {
-                    key: key.to_string(),
-                    reason: format!("expected {length} bytes, got {}", bytes.len()),
-                })
-            }
-            _ => Ok(bytes),
-        }
+        verify_provider_read(key, read, bytes)
     }
 
     pub(crate) async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
@@ -1841,27 +1904,33 @@ impl ProviderBackend {
         }
     }
 
+    async fn list_all_spaces(&self, ctx: &ReadContext) -> Result<Vec<rtdb_blob::BlobMeta>> {
+        let mut entries = self.units.list_all(None, ctx).await?;
+        entries.extend(self.immutable.list_all(None, ctx).await?);
+        entries.extend(self.registers.list_all(None, ctx).await?);
+        entries.extend(self.leases.list_all(None, ctx).await?);
+        Ok(entries)
+    }
+
+    async fn list_directory_space(&self, space: FamilySpace, directory: &ObjectKey, ctx: &ReadContext) -> Result<Vec<rtdb_blob::BlobMeta>> {
+        match space {
+            FamilySpace::Unit => self.units.list_all(Some(directory), ctx).await,
+            FamilySpace::Immutable => self.immutable.list_all(Some(directory), ctx).await,
+            FamilySpace::Register => self.registers.list_all(Some(directory), ctx).await,
+            FamilySpace::Lease => self.leases.list_all(Some(directory), ctx).await,
+        }
+    }
+
     async fn list(&self, directory: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<StoredObject>> {
-        let entries = match directory {
-            Some(directory) => match KeyFamily::directory_space(directory) {
-                Some(FamilySpace::Unit) => self.units.list_all(Some(directory), ctx).await?,
-                Some(FamilySpace::Immutable) => self.immutable.list_all(Some(directory), ctx).await?,
-                Some(FamilySpace::Register) => self.registers.list_all(Some(directory), ctx).await?,
-                Some(FamilySpace::Lease) => self.leases.list_all(Some(directory), ctx).await?,
-                None => return Ok(Vec::new()),
-            },
-            None => {
-                let mut entries = self.units.list_all(None, ctx).await?;
-                entries.extend(self.immutable.list_all(None, ctx).await?);
-                entries.extend(self.registers.list_all(None, ctx).await?);
-                entries.extend(self.leases.list_all(None, ctx).await?);
-                entries
-            }
+        let space = directory.and_then(KeyFamily::directory_space);
+        let entries = match (list_dispatch(directory.is_some(), space.is_some()), directory, space) {
+            (ListDispatch::AllSpaces, _, _) => self.list_all_spaces(ctx).await?,
+            (ListDispatch::OneSpace, Some(dir), Some(space)) => self.list_directory_space(space, dir, ctx).await?,
+            _ => return Ok(Vec::new()),
         };
         let mut listed: Vec<_> = entries.into_iter().map(|meta| StoredObject { key: meta.key, size: meta.size }).collect();
-        if let Some(directory) = directory
-            && let Some(manifest) = KeyFamily::archive_manifest_in(directory)?
-        {
+        let manifest = directory.map(KeyFamily::archive_manifest_in).transpose()?.flatten();
+        if list_appends_manifest(directory.is_some(), manifest.is_some()) && let Some(manifest) = manifest {
             listed.extend(found(self.head(&manifest, ctx).await)?);
         }
         Ok(listed)

@@ -13,7 +13,8 @@ use super::RecoveryCause;
 
 /// Pure snapshot of the seated log's stand flags read at the start of prefix recovery.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct StandFlags {
     pub(super) unknown_seen: bool,
     pub(super) fence_seen: bool,
@@ -22,7 +23,8 @@ pub(super) struct StandFlags {
 
 /// Outcome of rolling the writer's segment during seat recovery.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RollOutcome {
     Rolled,
     UnknownWithUnknownSeen,
@@ -33,7 +35,8 @@ pub(super) enum RollOutcome {
 
 /// What a step came to, given to [`SeatRecoveryMachine::advance`].
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum StepOutcome {
     /// The unknown appends are settled, by a roll or on the segment the writer keeps.
     AppendRecovered { rolled: bool },
@@ -46,7 +49,8 @@ pub(super) enum StepOutcome {
 
 /// What the recovery does next.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum SeatRecoveryStep {
     RecoverAppend,
     CheckUnfenced,
@@ -61,7 +65,8 @@ pub(super) enum SeatRecoveryStep {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum SeatRecoveryPhase {
     AwaitingRecoverAppend,
     AwaitingUnfenced,
@@ -72,7 +77,8 @@ enum SeatRecoveryPhase {
 
 /// The recovery between two steps.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct SeatRecoveryMachine {
     cause: RecoveryCause,
     phase: SeatRecoveryPhase,

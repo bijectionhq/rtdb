@@ -16,10 +16,14 @@
 #![forbid(unsafe_code)]
 
 pub mod errors;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chunk_nonce;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod frame_step;
 mod frames;
 mod key_source;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod place;
 mod record;
 

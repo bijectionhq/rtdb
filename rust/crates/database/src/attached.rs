@@ -1,8 +1,11 @@
 //! The node-local attached database set and its placement identities.
 
 mod driver;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod open_limit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tenant_access;
 
 pub use driver::{LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit};

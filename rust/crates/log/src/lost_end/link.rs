@@ -54,7 +54,8 @@ pub enum Declared {
 
 /// Evidence that a database may take its first seat as far as a loss is concerned. Only [`link`] and [`Linked::no_loss`] make
 /// one, and the seat takes it by value, so a path that never asks does not compile.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Linked(());
 
 impl Linked {

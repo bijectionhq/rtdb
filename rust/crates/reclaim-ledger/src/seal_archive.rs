@@ -19,10 +19,12 @@ use uuid::Uuid;
 use super::receipt_seals;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept;
 pub use kept::{KeptRecords, SegmentRange};
 use kept::{Entry, first_missing, whole_prefix, whole_through};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
 use index_step::Place;
 mod stored;

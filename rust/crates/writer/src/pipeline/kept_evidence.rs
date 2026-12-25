@@ -17,6 +17,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use rtdb_reclaim_ledger::seal_archive::Archive;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stock_step;
 use stock_step::{Stock, measured, owes_measure, raised};
 

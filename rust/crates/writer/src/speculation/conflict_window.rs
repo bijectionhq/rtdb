@@ -4,7 +4,9 @@
 //! and the speculative generation liveness token. Retry slots live with pending writes.
 //! Holds no `TransactState`, no `HeadState`, and performs no async I/O.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_step;
 
 use std::collections::{BTreeMap, VecDeque};

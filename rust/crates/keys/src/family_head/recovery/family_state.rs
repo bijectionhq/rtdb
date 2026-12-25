@@ -250,27 +250,43 @@ impl FamilyState {
             .unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] })
     }
 
-    fn check(&self) -> Result<()> {
-        if !self.issuer_marks.is_sorted_by(|a, b| a.issuer < b.issuer)
-            || self.issuer_marks.iter().any(|mark| mark.issuer.is_nil())
-            || !self.retired_effects.is_sorted_by(|a, b| a < b)
-            || !self.closures.is_sorted_by(|a, b| {
-                (a.link.before.issuer, a.link.position) < (b.link.before.issuer, b.link.position)
-            })
-        {
-            return Err(fault("A family state has invalid ordering"));
-        }
+    fn check_closure_chain(&self) -> Result<(bool, std::collections::BTreeMap<Uuid, IssuerMark>)> {
         let mut newest = std::collections::BTreeMap::new();
         for closure in &self.closures {
             let after = closure.check()?;
-            if newest.insert(after.issuer, after).is_some_and(|previous: IssuerMark| previous != closure.link.before) {
-                return Err(fault("A family state's closures do not chain within their issuer"));
+            let prev = newest.insert(after.issuer, after);
+            let ok = super::witness_step::closure_chain_continues(
+                prev.is_some(),
+                prev.is_some_and(|previous: IssuerMark| previous == closure.link.before),
+            );
+            if !ok {
+                return Ok((false, newest));
             }
         }
-        if newest.values().any(|after| !self.issuer_marks.contains(after)) {
-            return Err(fault("A family state's marks disagree with the closures it applied"));
+        Ok((true, newest))
+    }
+
+    fn check(&self) -> Result<()> {
+        let order_valid = super::witness_step::family_state_order_valid(
+            self.issuer_marks.is_sorted_by(|a, b| a.issuer < b.issuer),
+            self.issuer_marks.iter().any(|mark| mark.issuer.is_nil()),
+            self.retired_effects.is_sorted_by(|a, b| a < b),
+            self.closures.is_sorted_by(|a, b| {
+                (a.link.before.issuer, a.link.position) < (b.link.before.issuer, b.link.position)
+            }),
+        );
+        let (chain_valid, newest) = if order_valid {
+            self.check_closure_chain()?
+        } else {
+            (false, std::collections::BTreeMap::new())
+        };
+        let marks_ok = newest.values().all(|after| self.issuer_marks.contains(after));
+        match super::witness_step::family_state_verdict(order_valid, chain_valid, marks_ok) {
+            super::witness_step::FamilyStateVerdict::InvalidOrder => Err(fault("A family state has invalid ordering")),
+            super::witness_step::FamilyStateVerdict::BrokenChain => Err(fault("A family state's closures do not chain within their issuer")),
+            super::witness_step::FamilyStateVerdict::MarkMismatch => Err(fault("A family state's marks disagree with the closures it applied")),
+            super::witness_step::FamilyStateVerdict::Valid => Ok(()),
         }
-        Ok(())
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {

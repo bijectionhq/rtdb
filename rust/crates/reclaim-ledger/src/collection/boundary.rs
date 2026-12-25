@@ -8,16 +8,16 @@ use std::collections::BTreeSet;
 
 use super::register::{CoveredRoot, RegisteredEntry, RegisteredRoot, RootRegister};
 use super::validation::before;
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::root_history::RootHistory;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{coverage::{self, RootHistory}, validation::{self, ascending, precedes}, winners::positions};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::register::Coverage;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) open spec fn positioned(entries: Seq<RegisteredEntry>) -> bool {
     &&& forall|i: int| 0 <= i < entries.len() ==> #[trigger] entries[i].admissible()
@@ -624,17 +624,17 @@ impl RootRegister {
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RootRegister {
     /// Only writerless observations can be absent from an otherwise complete log.
     /// A sealed winner predating the hot projection survives a racing publication.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires self.resumable(*old(history)),
         ensures self.restores(*old(history), *final(history)),
     ))]
     pub fn resume_seals(&self, history: &mut RootHistory) {
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.covered@.len(), self.consistent(),
                 self.resumed(old(history).covered@, history.covered@, i as int),
@@ -642,14 +642,14 @@ impl RootRegister {
             decreases self.covered@.len() - i,
         ))]
         while i < self.covered.len() {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             let before = verus_exec_expr! { Ghost(history.covered@) };
             if let Some(installed) = self.covered[i].seal() { history.resume_seal(installed); }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { self.resume_step(old(history).covered@, before@, history.covered@, i as int); }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|at: u64| #[trigger] coverage::lookup(history.covered@, at)
                 == self.recovered(old(history).covered@, at) by {
@@ -661,33 +661,33 @@ impl RootRegister {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.epoch <= epoch)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.epoch <= epoch)))]
     pub(super) fn permits(&self, epoch: u64) -> bool { self.epoch <= epoch }
 
     /// Whether a head sealed at `at` would reach every cut this register covers: exactly when [`Self::park`] at `at`
     /// keeps the newest one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.newer(at)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == !self.newer(at)))]
     pub(super) fn admits_park(&self, at: u64) -> bool { self.winner(at, true).is_ok() }
 
     /// Whether a recovery may replay from the listed object of `root`: this register holds the root pending or
     /// publishes it, or publishes one past it. Any other listed root is an upload its writer gave up, which
     /// collection deletes file by file and whose object goes after its pages.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.supplied(root)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.supplied(root)))]
     pub fn supplies(&self, root: RegisteredRoot) -> bool {
         self.holds(root) || self.winner(root.0, true).is_err()
     }
 
     /// Whether this register holds the files of `root`: pending or published. Collection deletes no file of such a root.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holding(root)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.holding(root)))]
     pub fn holds(&self, root: RegisteredRoot) -> bool {
         if self.pending_slot(root).is_some() { return true; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         let mut inspected = verus_exec_expr! { Ghost(0nat) };
-        self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()
+        self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_some()
     }
 
     /// The newest covered cut. Covered roots ascend, so it is stored last.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures newest_of(self.covered@, out)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures newest_of(self.covered@, out)))]
     pub(super) fn newest_cut(&self) -> Option<u64> {
         let n = self.covered.len();
         if n == 0 { None } else { Some(self.covered[n - 1].root.0) }
@@ -695,7 +695,7 @@ impl RootRegister {
 
     /// Whether this register still covers a root at or beyond `held`, the newest cut covered before an edit. That
     /// decides it for every cut covered then ([`reaches`], by `newest_decides`).
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.consistent(),
         ensures out == answers(self.covered@, held),
     ))]
@@ -705,7 +705,7 @@ impl RootRegister {
             (Some(_), None) => false,
             (Some(held), Some(kept)) => held <= kept,
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let new = self.covered@;
             if held is Some && new.len() > 0 {
@@ -723,7 +723,7 @@ impl RootRegister {
         out
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires self.consistent(), old(next).consistent(), old(next).pending@.len() == 0,
             btree_set_inv(required),
         ensures
@@ -737,10 +737,10 @@ impl RootRegister {
         &self, next: &mut Self, required: &BTreeSet<u64>,
         newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
     ) {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { super::projection::key_order(); }
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.pending@.len(), self.consistent(), next.consistent(),
                 next.covered@ == old(next).covered@, next.epoch == old(next).epoch,
@@ -752,13 +752,13 @@ impl RootRegister {
         ))]
         while i < self.pending.len() {
             let root = self.pending[i];
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             let before = verus_exec_expr! { Ghost(*next) };
             let needed = required.contains(&root.0);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq(required, &root.0, needed); }
             if needed || newest == Some(root) || staging == Some(root) { next.hold(root); }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(self.pending@.take(i + 1) =~= self.pending@.take(i as int).push(root));
                 assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
@@ -772,12 +772,12 @@ impl RootRegister {
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(self.pending@.take(i as int) =~= self.pending@); }
     }
 
     /// Reconcile both requested uploads against the winners of this projection.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.consistent(), self.epoch <= epoch, positioned(covered@), btree_set_inv(required),
         ensures
             out.0.epoch == epoch, out.0.consistent(), out.0.covered@ == covered@,
@@ -795,13 +795,13 @@ impl RootRegister {
     ) -> (Self, Option<RegisteredRoot>) {
         let mut next = Self { epoch, covered, pending: Vec::new() };
         if self.epoch == epoch { self.carry_pending(&mut next, required, newest, staging); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         let carried = verus_exec_expr! { Ghost(next) };
         let winner = match newest { Some(root) => next.protect(root), None => None };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         let selected = verus_exec_expr! { Ghost(next) };
         if let Some(root) = staging { next.hold(root); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             if let Some(root) = newest { carried@.same_winner(&next, root.0); }
             assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
@@ -824,7 +824,7 @@ impl RootRegister {
 
     /// Parking replaces the writer's obligations with one installed head. It
     /// keeps the newest cut exactly when no covered root lies past that head.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(self).epoch <= epoch, record.well_formed(),
         ensures
             final(self).epoch == epoch,
@@ -843,7 +843,7 @@ impl RootRegister {
         self.pending.clear();
         self.covered.clear();
         self.covered.push(record.recorded());
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(self.covered@ =~= seq![record.observation()]);
             self.position_of(0);
@@ -865,14 +865,14 @@ impl RootRegister {
 
     // Only boundary operations refuse a newer cut. Hot writers also
     // protect older bases. The first equal position decides both cases.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.is_err() == (boundary && self.newer(at)),
         out matches Ok(held) ==> held == self.occupant(at),
     ))]
     fn winner(&self, at: u64, boundary: bool) -> Result<Option<RegisteredRoot>, ()> {
         let mut incumbent = None;
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.covered@.len(),
                 boundary ==> forall|j: int| 0 <= j < i ==> self.covered@[j].root.0 <= at,
@@ -883,33 +883,33 @@ impl RootRegister {
         while i < self.covered.len() {
             let held = self.covered[i].root;
             if boundary && held.0 > at {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(self.covered@[i as int].root.0 > at); }
                 return Err(());
             }
             if held.0 == at && incumbent.is_none() {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { self.selected(at, i as int); }
                 if !boundary { return Ok(Some(held)); }
                 incumbent = Some(held);
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             if incumbent.is_none() { assert forall|j: int| !self.first_at(at, j) by {} }
         }
         Ok(incumbent)
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.is_some() == self.withheld(root),
         out matches Some(i) ==> i < self.pending@.len() && self.pending_at(root, i as int),
         out.is_none() ==> self.unstage(root) == self.pending@,
     ))]
     fn pending_slot(&self, root: RegisteredRoot) -> Option<usize> {
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.pending@.len(),
                 forall|j: int| 0 <= j < i ==> self.pending@[j] != root,
@@ -917,20 +917,20 @@ impl RootRegister {
         ))]
         while i < self.pending.len() {
             if self.pending[i] == root {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(self.pending@[i as int] == root); }
                 return Some(i);
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert forall|j: int| !self.pending_at(root, j) by {} }
         None
     }
 
     /// Withhold a root's files unless it is already published. The hold
     /// goes to its one place in the stored list, and a repeat changes nothing.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(self).consistent(),
         ensures
             final(self).consistent(),
@@ -941,13 +941,13 @@ impl RootRegister {
                 (old(self).withheld(r) || (r == root && old(self).lookup(root).is_none())),
     ))]
     fn hold(&mut self, root: RegisteredRoot) {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         let mut inspected = verus_exec_expr! { Ghost(0nat) };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { self.publication_occupies(root); }
-        if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() { return; }
+        if self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_some() { return; }
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.pending@.len(), *self == *old(self),
                 forall|k: int| 0 <= k < i ==> precedes(#[trigger] self.pending@[k], root),
@@ -955,7 +955,7 @@ impl RootRegister {
         ))]
         while i < self.pending.len() && before(self.pending[i], root) { i += 1; }
         if i < self.pending.len() && !before(root, self.pending[i]) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 validation::compared(self.pending@[i as int], root);
                 assert(self.pending@[i as int] == root);
@@ -963,7 +963,7 @@ impl RootRegister {
             }
             return;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|k: int| i <= k < self.pending@.len() implies
                 precedes(root, #[trigger] self.pending@[k]) by {
@@ -972,7 +972,7 @@ impl RootRegister {
             validation::placed(self.pending@, i as int, root);
         }
         self.pending.insert(i, root);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) ==
                 (old(self).withheld(r) || r == root) by {
@@ -983,7 +983,7 @@ impl RootRegister {
     }
 
     /// Every staging decision retains a rival's files without publishing it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).consistent(),
         ensures
             final(self).consistent(), out == old(self).occupant(root.0),
@@ -998,7 +998,7 @@ impl RootRegister {
         winner
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).epoch <= epoch, old(self).consistent(),
         ensures
             out.is_none() == old(self).newer(root.0),
@@ -1011,10 +1011,10 @@ impl RootRegister {
     pub(super) fn stage(&mut self, epoch: u64, root: RegisteredRoot) -> Option<RegisteredRoot> {
         let Ok(winner) = self.winner(root.0, true) else { return None; };
         self.hold(root);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         let held = verus_exec_expr! { Ghost(*self) };
         self.epoch = epoch;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) == held@.withheld(r) by {}
         }
@@ -1023,7 +1023,7 @@ impl RootRegister {
 
     /// A staged proposal needs its exact same-epoch hold or incumbent.
     /// A verified wake can restore a predecessor without a staging write.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).epoch <= epoch,
         ensures
             out.is_some() == old(self).authorized(epoch, record.root, requires_stage),
@@ -1043,7 +1043,7 @@ impl RootRegister {
         self.epoch = epoch;
         if winner.is_some() { return winner; }
         if let Some(i) = pending {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { old(self).removable(record.root, i as int); }
             self.pending.remove(i);
         }

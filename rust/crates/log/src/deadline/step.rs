@@ -12,7 +12,8 @@ use {vstd::prelude::*, vstd::std_specs::cmp::*};
 
 /// Roots `to`, computed from the roots `from`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Step<T> {
     from: T,
     to: T,
@@ -20,7 +21,8 @@ pub struct Step<T> {
 
 /// What a head answers to a step.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Placed<T> {
     /// The head takes these roots.
     Names(T),

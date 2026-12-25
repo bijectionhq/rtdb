@@ -16,6 +16,7 @@ use std::time::Duration;
 /// How long past a refusal's excess the hold waits for the erase's retry, judged on keeper-witnessed lower bounds.
 pub(super) const ERASE_HOLD_GRACE: Duration = Duration::from_secs(1);
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_step;
 pub(super) use hold_step::EraseHold;
 use hold_step::{Seen, next};

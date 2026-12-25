@@ -2,11 +2,9 @@ use std::marker::PhantomData;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{PublicKey, SignatureAlgorithm, Signer, der_step, envelope_step::{self, Claimed, envelope, signed_bytes}};
+use crate::{PublicKey, SignatureAlgorithm, Signer, der_step, envelope_step::{self, Claimed, envelope, signed_bytes}, sign_step};
 pub use crate::signing_domain::SigningDomain;
 
-const COSE_ES256: i32 = -7;
-const COSE_EDDSA: i32 = -8;
 const MAX_ENVELOPE_OVERHEAD: usize = 256;
 
 pub trait Signable: Sized {
@@ -51,7 +49,7 @@ impl<T: Signable> Prepared<T> {
 
     /// Attaches a DER-encoded P-256 ECDSA signature as its fixed-width COSE equivalent.
     pub fn attach_der(&self, signature: &[u8]) -> Result<Signed<T>> {
-        if self.algorithm != SignatureAlgorithm::EcdsaP256Sha256 {
+        if !sign_step::der_signature_allowed(self.algorithm == SignatureAlgorithm::EcdsaP256Sha256) {
             return Err(invalid());
         }
         let raw = der_step::raw_signature(signature).ok_or_else(invalid)?;
@@ -68,7 +66,7 @@ impl<T: Signable> Signed<T> {
 
     pub fn prepare(value: &T, algorithm: SignatureAlgorithm) -> Result<Prepared<T>> {
         let payload = value.encode_cbor();
-        if payload.len() > T::MAX_PAYLOAD_BYTES {
+        if !sign_step::payload_fits(payload.len(), T::MAX_PAYLOAD_BYTES) {
             return Err(invalid());
         }
         let header = protected(algorithm, T::DOMAIN);
@@ -88,7 +86,7 @@ impl<T: Signable> Signed<T> {
     }
 
     fn check_size(len: usize) -> Result<()> {
-        if len > T::MAX_PAYLOAD_BYTES.saturating_add(MAX_ENVELOPE_OVERHEAD) {
+        if !sign_step::envelope_fits(len, T::MAX_PAYLOAD_BYTES, MAX_ENVELOPE_OVERHEAD) {
             return Err(invalid());
         }
         Ok(())
@@ -105,7 +103,7 @@ impl<T: Signable> Signed<T> {
     /// Returns the canonical COSE_Sign1 envelope with a detached payload.
     pub fn into_detached(self) -> Result<Vec<u8>> {
         let parts = envelope_step::parts(&self.bytes, false).ok_or_else(invalid)?;
-        if parts.payload.is_none_or(|payload| payload.len() > T::MAX_PAYLOAD_BYTES) {
+        if !sign_step::detached_payload_fits(parts.payload.map(<[u8]>::len), T::MAX_PAYLOAD_BYTES) {
             return Err(invalid());
         }
         Ok(envelope(parts.header, None, parts.signature))
@@ -116,7 +114,7 @@ impl<T: Signable> Signed<T> {
         let parts = envelope_step::parts(detached, true).ok_or_else(invalid)?;
         let signature: &[u8; 64] = parts.signature.try_into().map_err(|_| invalid())?;
         let payload = value.encode_cbor();
-        if payload.len() > T::MAX_PAYLOAD_BYTES {
+        if !sign_step::payload_fits(payload.len(), T::MAX_PAYLOAD_BYTES) {
             return Err(invalid());
         }
         Self::from_envelope(parts.header, &payload, signature)
@@ -130,7 +128,7 @@ impl<T: Signable> Signed<T> {
     /// rather than the bare Sig_structure: a Logkeeper segment writer key signing a writer-tenure statement
     /// (`logkeeper/tenure/v1\0`). A signature over the bare Sig_structure, or under another context, does not verify.
     pub fn verify_in_context(&self, key: &PublicKey, context: &[u8]) -> Result<T> {
-        if context.is_empty() {
+        if !sign_step::signing_context_valid(context.len()) {
             return Err(invalid());
         }
         self.opened(key, |statement| [context, statement.as_slice()].concat())
@@ -178,10 +176,7 @@ impl<T: Signable> PartialEq for Signed<T> {
 impl<T: Signable> Eq for Signed<T> {}
 
 fn protected(algorithm: SignatureAlgorithm, domain: SigningDomain) -> Vec<u8> {
-    let alg = match algorithm {
-        SignatureAlgorithm::EcdsaP256Sha256 => COSE_ES256,
-        SignatureAlgorithm::Ed25519 => COSE_EDDSA,
-    };
+    let alg = sign_step::cose_algorithm_code(matches!(algorithm, SignatureAlgorithm::EcdsaP256Sha256));
     envelope_step::header_of(alg, domain.as_str())
 }
 

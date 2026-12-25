@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
@@ -51,7 +51,7 @@ pub enum StampRun {
 type End<E> = Result<(), Refusal<E>>;
 type Step<E> = Next<Ask, StampRun, End<E>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the stamp. They have no definition, so whatever is proved holds for every history.
@@ -124,12 +124,12 @@ impl<E> Law<Ask, Told<E>, End<E>> for StampRun {
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, StampRun>(out, ()),
 ))]
 pub fn begin<E>() -> Step<E> { Next::Ask(Ask::Receipt, StampRun::Receipt) }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for StampRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self, answer) {

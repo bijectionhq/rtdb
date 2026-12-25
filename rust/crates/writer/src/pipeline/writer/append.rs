@@ -1,6 +1,8 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stamped;
 
 use std::convert::Infallible;

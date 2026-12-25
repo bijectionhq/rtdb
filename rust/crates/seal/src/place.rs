@@ -13,7 +13,7 @@ use {rtdb_value::framing::{count_word, framed_layout}, vstd::prelude::*};
 
 /// The parts of a place, encoded.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub(crate) struct Place {
     encoded: Vec<u8>,
 }

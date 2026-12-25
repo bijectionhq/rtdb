@@ -5,19 +5,19 @@
 #![allow(unexpected_cfgs)]
 
 use super::register::{RegisteredRoot, RootRegister};
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::big_endian as word;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::boundary::positioned;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::head_word as word;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 // Position and all four words of the catalog, without a second digest.
 type Identity = (u64, u64, u64, u64, u64);
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 spec fn key(root: RegisteredRoot) -> Identity {
     let d = root.1@;
@@ -162,13 +162,13 @@ pub(super) proof fn placed(s: Seq<RegisteredRoot>, i: int, root: RegisteredRoot)
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == key(root)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == key(root)))]
 fn words(root: RegisteredRoot) -> Identity {
     let (a, rest) = word::split(&root.1).unwrap();
     let (b, rest) = word::split(rest).unwrap();
     let (c, rest) = word::split(rest).unwrap();
     let (d, _) = word::split(rest).unwrap();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(root.1@.skip(8).skip(8) =~= root.1@.skip(16));
         assert(root.1@.skip(16).skip(8) =~= root.1@.skip(24));
@@ -176,7 +176,7 @@ fn words(root: RegisteredRoot) -> Identity {
     (root.0, a, b, c, d)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == precedes(a, b)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == precedes(a, b)))]
 pub(super) fn before(a: RegisteredRoot, b: RegisteredRoot) -> bool {
     let x = words(a);
     let y = words(b);
@@ -184,14 +184,14 @@ pub(super) fn before(a: RegisteredRoot, b: RegisteredRoot) -> bool {
         && (x.3 < y.3 || (x.3 == y.3 && x.4 < y.4)))))))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RootRegister {
     /// Each stored root must follow its neighbour, so a repeated or
     /// competing entry refuses the register. No pending root is covered.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.consistent()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.consistent()))]
     pub(super) fn valid_entries(&self) -> bool {
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.covered@.len(),
                 forall|j: int| 0 <= j < i ==> #[trigger] self.covered@[j].admissible(),
@@ -202,7 +202,7 @@ impl RootRegister {
         while i < self.covered.len() {
             let record = self.covered[i];
             if !record.valid_entry() || (i > 0 && self.covered[i - 1].root.0 >= record.root.0) {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     if positioned(self.covered@) {
                         assert(self.covered@[i as int].admissible());
@@ -214,7 +214,7 @@ impl RootRegister {
             i += 1;
         }
         let mut j = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 j <= self.pending@.len(), positioned(self.covered@),
                 forall|x: int, y: int| 0 <= x < y < j ==>
@@ -225,14 +225,14 @@ impl RootRegister {
         ))]
         while j < self.pending.len() {
             let root = self.pending[j];
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             let mut inspected = verus_exec_expr! { Ghost(0nat) };
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { self.occurrence(root); }
             if (j > 0 && !before(self.pending[j - 1], root))
-                || self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()
+                || self.publication(root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_some()
             {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     if ascending(self.pending@) && j > 0 {
                         assert(precedes(self.pending@[j - 1], self.pending@[j as int]));
@@ -240,7 +240,7 @@ impl RootRegister {
                 }
                 return false;
             }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|x: int, y: int| 0 <= x < y < j + 1 implies
                     precedes(#[trigger] self.pending@[x], #[trigger] self.pending@[y]) by {
@@ -255,7 +255,7 @@ impl RootRegister {
     /// The register and write identity stored bytes carry: the writer's encoding of a consistent register, the only
     /// register a reader ever takes from a stored root register. Bytes that encode no register, or only an inconsistent
     /// one, read as nothing. `RTDB.System.Multi.NativeOpening.Projected` takes the store's register from this answer.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some((register, write)) ==> data@ == register.encoded(write) && register.consistent(),
         out is None ==> forall|register: RootRegister, write: [u8; 16]|
             #[trigger] register.encoded(write) == data@ ==> !register.consistent(),
@@ -263,7 +263,7 @@ impl RootRegister {
     pub(super) fn stored(data: &[u8]) -> Option<(Self, [u8; 16])> {
         let (register, write) = Self::from_bytes(data)?;
         if !register.valid_entries() {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|other: RootRegister, peer: [u8; 16]|
                     #[trigger] other.encoded(peer) == data@ implies !other.consistent() by {

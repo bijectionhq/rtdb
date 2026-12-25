@@ -53,7 +53,9 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard, Notify};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod breaks;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod settle_step;
 
 /// How long a position stays served once its claim is kept.

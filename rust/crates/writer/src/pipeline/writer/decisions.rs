@@ -7,6 +7,7 @@
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{

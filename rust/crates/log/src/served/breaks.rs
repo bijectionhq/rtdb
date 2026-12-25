@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// An open or an append of the served log that began and has not succeeded.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Break<C> {
     /// Which one of this process: a later break has another number, so an observer never takes two for one.
     pub number: u64,

@@ -1,21 +1,35 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_order;
 mod feed;
 mod adapter_read;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_read_step;
 #[cfg(any(test, feature = "test-support"))]
 pub use adapter_read::engine_equivalence;
 mod adapter_changes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clear_history;
 mod definitions;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod line_point;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod noted_erases;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_end;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_span;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_start;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range_change;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_change;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_commit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_events;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.

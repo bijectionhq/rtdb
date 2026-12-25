@@ -9,13 +9,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum End {
     /// The subscriber or its owner wants no more pages.
     Cancelled,
@@ -26,7 +26,7 @@ pub(crate) enum End {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Phase {
     Reading,
     /// `caught_up`: the page left nothing to read at once.
@@ -37,7 +37,7 @@ pub(crate) enum Phase {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) struct Following {
     phase: Phase,
     /// The refusals since the last page that was read, delivered and waited on.
@@ -48,11 +48,11 @@ pub(crate) struct Following {
 
 /// The owner's cancellation, the only source.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) struct Cancellation;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum FeedNews {
     Cancelled,
     /// `tells`: the subscriber has to see the page.
@@ -68,7 +68,7 @@ pub(crate) enum FeedNews {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum FeedAct {
     Read,
     Deliver,
@@ -78,7 +78,7 @@ pub(crate) enum FeedAct {
     Pause { refusals: u32 },
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl ExclusiveLaw for Following {
         closed spec fn holds(&self) -> bool {
@@ -100,15 +100,15 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Following {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.holds(), out.reads(), out.limit() == most))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.holds(), out.reads(), out.limit() == most))]
     pub(crate) fn new(most: u32) -> Self {
         Self { phase: Phase::Reading, refusals: 0, most }
     }
 
     /// How the subscription ended.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ended_by(), (out is Some) == self.has_ended()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.ended_by(), (out is Some) == self.has_ended()))]
     pub(crate) fn end(&self) -> Option<End> {
         match self.phase {
             Phase::Ended(end) => Some(end),
@@ -116,7 +116,7 @@ impl Following {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             self.holds() ==> out.holds(),
             out.limit() == self.limit(),
@@ -157,7 +157,7 @@ impl Following {
     }
 
     /// The page is taken in. Its refusals are forgotten once nothing more is asked of the keeper for it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             self.holds() ==> out.holds(), out.limit() == self.limit(), !out.has_ended(),
             out == (if caught_up { Following { phase: Phase::Waiting, ..self } }
@@ -171,7 +171,7 @@ impl Following {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             self.holds() ==> out.holds(), out.limit() == self.limit(), out.ended_by() == Some(end),
             out.refused() == self.refused(),
@@ -181,7 +181,7 @@ impl Following {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ExclusiveCore for Following {
     type Source = Cancellation;
     type Message = FeedNews;

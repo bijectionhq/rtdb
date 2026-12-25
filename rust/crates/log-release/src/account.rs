@@ -15,5 +15,7 @@ pub struct AccountedHistory { database: Uuid, through: Lsn }
 pub fn by_archive(database: Uuid, through: Lsn) -> AccountedHistory { AccountedHistory { database, through } }
 
 impl AccountedHistory {
-    pub fn covers(&self, database: Uuid, through: Lsn) -> bool { self.database == database && through <= self.through }
+    pub fn covers(&self, database: Uuid, through: Lsn) -> bool {
+        crate::account_step::covers(self.database == database, through.0, self.through.0)
+    }
 }

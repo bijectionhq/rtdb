@@ -15,6 +15,7 @@ use rtdb_value::coord::Version;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stride;
 
 pub use stride::VERSION_CEILING_STRIDE;

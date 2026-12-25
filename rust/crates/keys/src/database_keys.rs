@@ -6,6 +6,7 @@ use rtdb_reclaim::CondemnedSeries;
 use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_runs;
 use series_runs::{Ask, EndRefusal, MintRefusal, Told};
 

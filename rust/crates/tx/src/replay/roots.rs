@@ -151,7 +151,8 @@ pub(crate) fn journals(applied_at: u64, through: u64, head: u64, same: bool) -> 
 
 /// Why replay refuses a publication's facts, in the order replay reports them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Refused {
     Unpositioned,
     RowsLive,

@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Outcome, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What the run asks of the writer. `T` is what the caller asked for, and `D` the decision that is ready to be sent.
@@ -67,7 +67,7 @@ pub enum PublishRun<T, R> {
 
 type Step<T, R, D, E> = Next<Ask<T, D>, PublishRun<T, R>, Result<R, Refusal<E>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the publication at hand. They have no definition, so whatever is proved holds for every log.
@@ -159,14 +159,14 @@ impl<T, R, D, E> Law<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for Publis
 }
 
 /// Starts with the lookup, whatever an earlier run left behind.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>, PublishRun<T, R>>(out, ()),
         out matches Next::Ask(ask, _) && ask is Lookup,
 ))]
 pub fn begin<T, R, D, E>(terms: T) -> Step<T, R, D, E> { Next::Ask(Ask::Lookup, PublishRun::Looking { terms }) }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<T, R, D, E> Plan<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for PublishRun<T, R> {
     fn step(self, answer: Told<R, D, E>) -> Step<T, R, D, E> {
         match (self, answer) {

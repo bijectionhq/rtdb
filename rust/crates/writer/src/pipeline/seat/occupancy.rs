@@ -12,7 +12,8 @@ use vstd::prelude::*;
 /// ends in [`Self::Vacated`] or [`Self::HandedOff`], or keeps it [`Self::Occupied`] by a writer that retries its own
 /// recovery.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SeatOccupancy {
     /// A writer at this epoch holds the seat: serving, or recovering an interrupted write, which it retries in the
     /// background while it holds the seat.
@@ -68,7 +69,8 @@ impl SeatOccupancy {
 
 /// How far the fence of a move got that a writer sends to its own segment.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: seat_machine
 pub enum FenceSent {
     NotSent,
@@ -109,7 +111,8 @@ pub fn fence_follows(applied: u64, fenced: u64, named: bool) -> bool {
 /// the seat at most once: the writer a withdrawal consumes is the only one that ever served its epoch, and the seat never
 /// serves that epoch again. This is the seat's half of `RTDB.System.SuccessorCut.Final` (Verus `final_acknowledgement`).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: seat_machine
 pub struct SeatEpochs {
     pub(super) served: Option<u64>,

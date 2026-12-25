@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// What the newest witnessed time says of a group that is about to be sent.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Timely {
     Goes,
     /// A record of the group has to be on the log before a time that has passed.

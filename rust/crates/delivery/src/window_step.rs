@@ -12,7 +12,8 @@ use vstd::prelude::*;
 /// The part of a window on the clock that counts a suspend: open from `from` until just before `until`. That clock starts
 /// again with the host, so a reading below `from` is of another boot.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Span {
     pub from: u128,
     pub until: u128,

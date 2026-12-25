@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act. `H` is the row as it was read, with the answers written in.
@@ -61,7 +61,7 @@ pub struct ReleaseRowRun {
 pub type End<F> = Result<bool, Unfinished<F>>;
 pub type Turn<H, F> = Next<Act<H>, ReleaseRowRun, End<F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the segment at hand. They have no definition, so whatever is proved holds for every history.
@@ -121,7 +121,7 @@ impl<H, F> Law<Act<H>, Told<H, F>, End<F>> for ReleaseRowRun {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H>, Told<H, F>, End<F>, ReleaseRowRun>(out, ()),
         out == asked::<H, F>(Act::Read, Stage::Reading),
@@ -130,10 +130,10 @@ pub fn begin<H, F>() -> Turn<H, F> {
     Next::Ask(Act::Read, ReleaseRowRun { stage: Stage::Reading })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ReleaseRowRun {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H>, Told<H, F>, End<F>, ReleaseRowRun>(out, ()),
@@ -168,7 +168,7 @@ impl ReleaseRowRun {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, F> Plan<Act<H>, Told<H, F>, End<F>> for ReleaseRowRun {
     fn step(self, answer: Told<H, F>) -> Turn<H, F> {
         self.on(answer)

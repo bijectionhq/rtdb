@@ -5,6 +5,7 @@
 //! once per attempt, after the exact-retry dedupe and the structural lane check and before arm judgment.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod class_step;
 use class_step::arm_class;
 pub use class_step::SourceClass;

@@ -133,6 +133,7 @@ impl Witnessed {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadline;
 pub use deadline::WitnessedDeadline;
 

@@ -1,12 +1,18 @@
 //! Native authentication, rights-based authorization, and capability admission.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod auth_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod login_step;
 mod oidc;
 mod password;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod policy_step;
 pub mod chain;
 pub mod errors;
@@ -223,10 +229,15 @@ impl MethodRule {
     /// The rule as it reads for a caller at `address`, which is none where it is not known.
     fn seen_from(&self, address: Option<IpAddr>) -> login_step::Rule<'_> {
         use login_step::Place;
-        let place = match (&self.remote_address, address) {
-            (None, _) => Place::Anywhere,
-            (Some(_), None) => Place::Unknown,
-            (Some(block), Some(address)) => if block.contains(address) { Place::Inside } else { Place::Outside },
+        let contains = match (&self.remote_address, address) {
+            (Some(block), Some(address)) => block.contains(address),
+            _ => false,
+        };
+        let place = match auth_step::remote_place_kind(self.remote_address.is_some(), address.is_some(), contains) {
+            auth_step::RemotePlaceKind::Anywhere => Place::Anywhere,
+            auth_step::RemotePlaceKind::Unknown => Place::Unknown,
+            auth_step::RemotePlaceKind::Inside => Place::Inside,
+            auth_step::RemotePlaceKind::Outside => Place::Outside,
         };
         login_step::Rule { user: self.user.as_deref().map(str::as_bytes), place, gives: false }
     }
@@ -252,14 +263,8 @@ impl AddressBlock {
         };
         // Java turns IPv4-mapped IPv6 into plain IPv4, so `::ffff:10.0.0.0/8` is 10.0.0.0/8 and `::ffff:0:0/96` is malformed.
         let network = address.parse::<IpAddr>().map_err(|_| malformed())?.to_canonical();
-        let maximum = if network.is_ipv4() { 32 } else { 128 };
-        let prefix_length = match prefix {
-            None => maximum,
-            Some(prefix) if (1..=3).contains(&prefix.len()) && prefix.bytes().all(|byte| byte.is_ascii_digit()) => {
-                prefix.parse::<u8>().ok().filter(|length| *length <= maximum).ok_or_else(malformed)?
-            }
-            Some(_) => return Err(malformed()),
-        };
+        let prefix_length = auth_step::resolve_prefix_length(network.is_ipv4(), prefix.map(str::as_bytes))
+            .ok_or_else(malformed)?;
         Ok(Self { text: text.to_owned(), network, prefix_length })
     }
 
@@ -268,8 +273,12 @@ impl AddressBlock {
     }
 
     pub fn contains(&self, address: IpAddr) -> bool {
+        let canonical = address.to_canonical();
+        if !auth_step::address_block_family_match(self.network.is_ipv4(), canonical.is_ipv4()) {
+            return false;
+        }
         let prefix = u128::from(self.prefix_length);
-        match (self.network, address.to_canonical()) {
+        match (self.network, canonical) {
             (IpAddr::V4(network), IpAddr::V4(address)) =>
                 login_step::in_block(u32::from(network).into(), u32::from(address).into(), 32, prefix),
             (IpAddr::V6(network), IpAddr::V6(address)) => login_step::in_block(network.into(), address.into(), 128, prefix),
@@ -462,6 +471,43 @@ impl AccessPolicy {
 }
 
 impl AuthConfig {
+    fn mode_kind(&self) -> auth_step::AuthModeKind {
+        match self {
+            Self::Disabled => auth_step::AuthModeKind::Disabled,
+            Self::SingleRootUser { .. } => auth_step::AuthModeKind::SingleRoot,
+            Self::InsecureLocalRoot => auth_step::AuthModeKind::InsecureLocalRoot,
+            Self::UserList { .. } => auth_step::AuthModeKind::UserList,
+            Self::OpenIdConnect(_) => auth_step::AuthModeKind::OpenIdConnect,
+        }
+    }
+
+    fn collect_user_list_policy_ids(
+        realm: &rtdb_domain::names::CellName,
+        users: &BTreeMap<String, LocalAccount>,
+        grants: &BTreeMap<String, BTreeMap<String, PolicyGrant>>,
+        ids: &mut Vec<[u8; 32]>,
+    ) -> Result<()> {
+        use rtdb_domain::tenant::TenantSelector;
+
+        for (user, grants) in grants {
+            let account = users.get(user).ok_or_else(|| Anomaly::from_code(crate::errors::USER_NAME,
+                format!("The grants name '{user}', which is no listed local account")))?;
+            let actor = TenantSelector::Local { realm: realm.clone(), subject: user.clone(), incarnation: account.incarnation };
+            ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
+        }
+        ids.extend(users.iter().map(|(user, account)| local_incarnation_id(realm, user, account.incarnation)));
+        Ok(())
+    }
+
+    fn collect_oidc_policy_ids(config: &OidcConfig, ids: &mut Vec<[u8; 32]>) {
+        use rtdb_domain::tenant::TenantSelector;
+
+        for (subject, grants) in &config.grants {
+            let actor = TenantSelector::Oidc { issuer: config.issuer_url.clone(), subject: subject.clone() };
+            ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
+        }
+    }
+
     /// The canonical digest of the configured access policy this configuration grants in `realm`: the sorted
     /// configured grant ids of every configured account and the incarnation of every local account. Secrets, method
     /// rules and the node do not enter it, so every node of a cell with the same grants and accounts computes the same
@@ -471,35 +517,23 @@ impl AuthConfig {
     pub fn policy_digest(&self, realm: &rtdb_domain::names::CellName) -> Result<[u8; 32]> {
         use rtdb_domain::tenant::TenantSelector;
 
-        let local = |subject: &str, incarnation| TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned(), incarnation };
         let mut ids = Vec::new();
-        match self {
-            Self::Disabled => {}
-            Self::SingleRootUser { .. } | Self::InsecureLocalRoot => {
-                ids.extend(AccessPolicy::superuser()?.grant_ids(&local(ROOT_USERNAME, AccountIncarnation::ROOT)));
+        match (auth_step::policy_digest_route(self.mode_kind()), self) {
+            (auth_step::PolicyDigestRoute::Empty, _) => {}
+            (auth_step::PolicyDigestRoute::Superuser, _) => {
+                let root = TenantSelector::Local { realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT };
+                ids.extend(AccessPolicy::superuser()?.grant_ids(&root));
             }
-            Self::UserList { users, grants, .. } => {
-                for (user, grants) in grants {
-                    let account = users.get(user).ok_or_else(|| Anomaly::from_code(crate::errors::USER_NAME,
-                        format!("The grants name '{user}', which is no listed local account")))?;
-                    ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&local(user, account.incarnation)));
-                }
-                ids.extend(users.iter().map(|(user, account)| local_incarnation_id(realm, user, account.incarnation)));
+            (auth_step::PolicyDigestRoute::UserList, Self::UserList { users, grants, .. }) => {
+                Self::collect_user_list_policy_ids(realm, users, grants, &mut ids)?;
             }
-            Self::OpenIdConnect(config) => {
-                for (subject, grants) in &config.grants {
-                    let actor = TenantSelector::Oidc { issuer: config.issuer_url.clone(), subject: subject.clone() };
-                    ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
-                }
+            (auth_step::PolicyDigestRoute::OpenIdConnect, Self::OpenIdConnect(config)) => {
+                Self::collect_oidc_policy_ids(config, &mut ids);
             }
+            _ => {}
         }
         ids.sort_unstable();
-        let mut hash = Sha256::new_with_prefix(b"rtdb.authz/configured-policy/v1\0");
-        hash.update((ids.len() as u64).to_be_bytes());
-        for id in ids {
-            hash.update(id);
-        }
-        Ok(hash.finalize().into())
+        Ok(hash_policy_ids(&ids))
     }
 
     /// The configured access policy of `actor` in `realm`, if this configuration names that account: for a local account,
@@ -508,20 +542,56 @@ impl AuthConfig {
     fn account_policy(&self, realm: &rtdb_domain::names::CellName, actor: &rtdb_domain::tenant::TenantSelector) -> Result<Option<AccessPolicy>> {
         use rtdb_domain::tenant::TenantSelector;
 
-        Ok(match (self, actor) {
-            (Self::SingleRootUser { .. } | Self::InsecureLocalRoot, TenantSelector::Local { realm: named, subject, incarnation })
-                if named == realm && subject == ROOT_USERNAME && *incarnation == AccountIncarnation::ROOT => Some(AccessPolicy::superuser()?),
-            (Self::UserList { users, grants, .. }, TenantSelector::Local { realm: named, subject, incarnation })
-                if named == realm && users.get(subject).is_some_and(|account| account.incarnation == *incarnation) =>
-            {
+        let (actor_kind, realm_eq, subject_is_root, incarnation_is_root, user_match, issuer_eq) = match actor {
+            TenantSelector::Local { realm: named, subject, incarnation } => {
+                let user_match = match self {
+                    Self::UserList { users, .. } => users.get(subject).is_some_and(|a| a.incarnation == *incarnation),
+                    _ => false,
+                };
+                (auth_step::ActorKind::Local, named == realm, subject == ROOT_USERNAME, *incarnation == AccountIncarnation::ROOT, user_match, false)
+            }
+            TenantSelector::Oidc { issuer, .. } => {
+                let issuer_eq = match self {
+                    Self::OpenIdConnect(config) => *issuer == config.issuer_url,
+                    _ => false,
+                };
+                (auth_step::ActorKind::Oidc, false, false, false, false, issuer_eq)
+            }
+            _ => (auth_step::ActorKind::Other, false, false, false, false, false),
+        };
+        let lookup = auth_step::account_policy_kind(
+            self.mode_kind(), actor_kind, realm_eq, subject_is_root, incarnation_is_root, user_match, issuer_eq,
+        );
+        self.resolve_account_policy(lookup, actor)
+    }
+
+    fn resolve_account_policy(
+        &self,
+        lookup: auth_step::AccountPolicyLookup,
+        actor: &rtdb_domain::tenant::TenantSelector,
+    ) -> Result<Option<AccessPolicy>> {
+        use rtdb_domain::tenant::TenantSelector;
+
+        Ok(match (lookup, self, actor) {
+            (auth_step::AccountPolicyLookup::Superuser, _, _) => Some(AccessPolicy::superuser()?),
+            (auth_step::AccountPolicyLookup::UserGrant, Self::UserList { grants, .. }, TenantSelector::Local { subject, .. }) => {
                 grants.get(subject).map(|grants| AccessPolicy::for_account(Some(grants)))
             }
-            (Self::OpenIdConnect(config), TenantSelector::Oidc { issuer, subject }) if *issuer == config.issuer_url => {
+            (auth_step::AccountPolicyLookup::OidcGrant, Self::OpenIdConnect(config), TenantSelector::Oidc { subject, .. }) => {
                 config.grants.get(subject).map(|grants| AccessPolicy::for_account(Some(grants)))
             }
             _ => None,
         })
     }
+}
+
+fn hash_policy_ids(ids: &[[u8; 32]]) -> [u8; 32] {
+    let mut hash = Sha256::new_with_prefix(b"rtdb.authz/configured-policy/v1\0");
+    hash.update((ids.len() as u64).to_be_bytes());
+    for id in ids {
+        hash.update(id);
+    }
+    hash.finalize().into()
 }
 
 /// The cell's effective configured policy, admitted only as the verified preimage of the configured revision the
@@ -919,33 +989,54 @@ impl Authenticator {
         }
     }
 
+    fn auth_mode_kind(&self) -> auth_step::AuthModeKind {
+        match &self.authentication {
+            Authentication::Disabled => auth_step::AuthModeKind::Disabled,
+            Authentication::SingleRootUser { .. } => auth_step::AuthModeKind::SingleRoot,
+            Authentication::InsecureLocalRoot => auth_step::AuthModeKind::InsecureLocalRoot,
+            Authentication::UserList { .. } => auth_step::AuthModeKind::UserList,
+            Authentication::OpenIdConnect(_) => auth_step::AuthModeKind::OpenIdConnect,
+        }
+    }
+
+    async fn prove_user_list_password(
+        users: &BTreeMap<String, LocalAccount>,
+        passwords: &password::PasswordAdmission,
+        user: &str,
+        password: &str,
+    ) -> Result<ProvedAccount> {
+        let listed = users.get(user);
+        // A name that is not listed costs a check too, so the time of the answer does not tell which names are.
+        let Some(checked) = listed.or_else(|| users.values().next()) else { return Err(password_failed(user)) };
+        let verified = passwords.verify(&checked.password, password).await?;
+        if auth_step::user_list_password_admits(listed.is_some(), verified)
+            && let Some(account) = listed
+        {
+            let identity = AccountIdentity::Local { name: UserName::new(user)?, incarnation: Some(account.incarnation) };
+            return Ok(ProvedAccount { identity, refresh: None, entry: None });
+        }
+        Err(password_failed(user))
+    }
+
     /// Checks a password and no login rule. A listener asks [`Self::password_login`].
     async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
-        match &self.authentication {
-            Authentication::SingleRootUser { password: configured } => {
+        match (auth_step::password_auth_route(self.auth_mode_kind()), &self.authentication) {
+            (auth_step::PasswordAuthRoute::SingleRoot, Authentication::SingleRootUser { password: configured }) => {
                 let expected = Sha256::digest(configured.expose().as_bytes());
                 let supplied = Sha256::digest(password.as_bytes());
-                if bool::from(expected.as_slice().ct_eq(supplied.as_slice())) && user == ROOT_USERNAME {
+                if auth_step::single_root_password_admits(bool::from(expected.as_slice().ct_eq(supplied.as_slice())), user == ROOT_USERNAME) {
                     Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None, entry: None })
                 } else {
                     Err(password_failed(user))
                 }
             }
-            Authentication::UserList { users, passwords, .. } => {
-                let listed = users.get(user);
-                // A name that is not listed costs a check too, so the time of the answer does not tell which names are.
-                let Some(checked) = listed.or_else(|| users.values().next()) else { return Err(password_failed(user)) };
-                let verified = passwords.verify(&checked.password, password).await?;
-                if let Some(account) = listed
-                    && verified
-                {
-                    let identity = AccountIdentity::Local { name: UserName::new(user)?, incarnation: Some(account.incarnation) };
-                    return Ok(ProvedAccount { identity, refresh: None, entry: None });
-                }
-                Err(password_failed(user))
+            (auth_step::PasswordAuthRoute::UserList, Authentication::UserList { users, passwords, .. }) => {
+                Self::prove_user_list_password(users, passwords, user, password).await
             }
-            Authentication::OpenIdConnect(provider) => provider.authenticate_password(user, password).await,
-            Authentication::Disabled | Authentication::InsecureLocalRoot => Err(password_failed(user)),
+            (auth_step::PasswordAuthRoute::OpenIdConnect, Authentication::OpenIdConnect(provider)) => {
+                provider.authenticate_password(user, password).await
+            }
+            _ => Err(password_failed(user)),
         }
     }
 
@@ -1246,41 +1337,55 @@ impl Principal {
         Self::admit(Authority::Capability { bearer: ChainBearer::KeyOnly, capability }, memory)
     }
 
-    fn admit(authority: Authority, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let heap = match &authority {
-            Authority::Configured { account, policy, entry, .. } => {
-                account.memory_bytes().saturating_add(policy.memory_bytes()).saturating_add(entry.as_ref().map_or(0, Entry::memory_bytes))
+    fn coverage_memory_bytes(coverage: &Coverage) -> usize {
+        match coverage {
+            Coverage::Cell => 0,
+            Coverage::KeyRanges { ranges } => ranges.iter().fold(0usize, |bytes, range| {
+                let entry = auth_step::key_range_memory_bytes(range.start().len(), range.end().map_or(0, <[u8]>::len));
+                bytes.saturating_add(entry)
+            }),
+            Coverage::Database { birth_key, labels, .. } => {
+                let label_bytes = match labels {
+                    LabelCoverage::All => 0,
+                    LabelCoverage::Only(scope) => scope
+                        .read
+                        .iter()
+                        .chain(scope.write.iter())
+                        .fold(0usize, |bytes, label| bytes.saturating_add(auth_step::label_entry_memory_bytes(label.capacity()))),
+                };
+                birth_key.capacity().saturating_add(label_bytes)
             }
+        }
+    }
+
+    fn authority_heap_bytes(authority: &Authority) -> usize {
+        match authority {
+            Authority::Configured { account, policy, entry, .. } => auth_step::configured_heap_bytes(
+                account.memory_bytes(),
+                policy.memory_bytes(),
+                entry.as_ref().map_or(0, Entry::memory_bytes),
+            ),
             Authority::Capability { bearer, capability } => {
                 let bearer_bytes = match bearer {
-                    ChainBearer::Account(account) =>
-                        account.identity.memory_bytes().saturating_add(account.entry.as_ref().map_or(0, Entry::memory_bytes)),
+                    ChainBearer::Account(account) => auth_step::configured_heap_bytes(
+                        account.identity.memory_bytes(),
+                        0,
+                        account.entry.as_ref().map_or(0, Entry::memory_bytes),
+                    ),
                     ChainBearer::KeyOnly => 0,
                 };
-                let coverage_bytes = match capability.coverage() {
-                    Coverage::Cell => 0,
-                    Coverage::KeyRanges { ranges } => ranges.iter().fold(0usize, |bytes, range| {
-                        bytes
-                            .saturating_add(range.start().len())
-                            .saturating_add(range.end().map_or(0, <[u8]>::len))
-                            .saturating_add(48)
-                    }),
-                    Coverage::Database { birth_key, labels, .. } => {
-                        let label_bytes = match labels {
-                            LabelCoverage::All => 0,
-                            LabelCoverage::Only(scope) => scope
-                                .read
-                                .iter()
-                                .chain(scope.write.iter())
-                                .fold(0usize, |bytes, label| bytes.saturating_add(label.capacity()).saturating_add(32)),
-                        };
-                        birth_key.capacity().saturating_add(label_bytes)
-                    }
-                };
-                bearer_bytes.saturating_add(coverage_bytes).saturating_add(capability.signed_chain().len()).saturating_add(256)
+                auth_step::capability_heap_bytes(
+                    bearer_bytes,
+                    Self::coverage_memory_bytes(capability.coverage()),
+                    capability.signed_chain().len(),
+                )
             }
-        };
-        let bytes = heap.checked_add(std::mem::size_of::<Self>()).ok_or_else(|| {
+        }
+    }
+
+    fn admit(authority: Authority, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let heap = Self::authority_heap_bytes(&authority);
+        let bytes = auth_step::principal_allocation_bytes(heap, std::mem::size_of::<Self>()).ok_or_else(|| {
             Anomaly::from_code(crate::errors::PRINCIPAL_ALLOCATION, "Principal allocation exceeds addressable memory")
         })?;
         let reservation = memory.reserve(bytes)?;

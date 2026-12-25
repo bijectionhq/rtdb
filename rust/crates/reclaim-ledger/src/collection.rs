@@ -63,12 +63,15 @@ mod basis;
 mod boundary;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod codec;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_step;
 mod edit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;
 mod opening;
 mod parked;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod readback;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod register;
@@ -910,10 +913,12 @@ pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod create_doubt;
 use create_doubt::{CREATES, CreateDoubt, Next};
 mod demand_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
 pub use disposal_step::DisposalEnd;
 use disposal_step::{Completion, Receipt};
@@ -923,29 +928,38 @@ use object_names::Joined;
 mod ending;
 pub use ending::StoredEnding;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_gate;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_leases;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_sweep;
 pub use key_leases::LeaseScope;
 #[cfg(test)]
 use key_leases::MAX_RETIRED_KEY_LEASES;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late_claim;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late_key;
 mod late_writes;
 mod lease_edit_run;
 pub use late_writes::LateWrites;
 mod loss_holds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod object_names;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release;
 mod release_row_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retirement;
 mod send_drop_run;
 mod staged_payload;

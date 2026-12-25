@@ -10,6 +10,7 @@ use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasure_to_an_older_server};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_frontier;
 
 use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};

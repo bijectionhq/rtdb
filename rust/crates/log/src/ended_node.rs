@@ -25,6 +25,7 @@ use crate::scoped_head::ScopedHeadRegisters;
 use crate::served::{Revocations, node_served_log, settle_step};
 use covered_end::covered_end;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod covered_end;
 
 /// How many steps along the lineages one settlement takes. Each reads up to `MAX_LINEAGE_WALK` segments.

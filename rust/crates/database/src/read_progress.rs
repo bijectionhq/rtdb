@@ -1,5 +1,6 @@
 mod wake_step;
 mod watch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod watched;
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};

@@ -26,7 +26,8 @@ pub(super) struct NewestRoot {
 
 /// What an idle writer does about its newest root.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum IdleRoot {
     /// A table was flushed past the root, so a root of the catalog alone does not follow it.
     Behind,

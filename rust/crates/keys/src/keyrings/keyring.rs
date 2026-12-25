@@ -28,9 +28,11 @@ use super::{
     ring_step::{self, Bind, Created, Landed, Look},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_step;
 mod format;
 mod rotation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 use commit_step::{BaseStep, Unanswered};

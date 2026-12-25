@@ -20,6 +20,7 @@ use std::time::Duration;
 use logkeeper_contract::{Lsn, effects::Tick};
 use rtdb_log::roll_bytes;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relief_step;
 use relief_step::{LoadFacts, quiet_probe_goes, relieved};
 pub(super) use relief_step::Relief;

@@ -13,7 +13,8 @@ use rtdb_value::{
 use vstd::prelude::*;
 
 /// A transaction's identity is the retry word within its optional receipt namespace.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TxKey {
     pub namespace: Option<[u8; 32]>,
     pub key: RetryIdentity,

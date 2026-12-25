@@ -19,17 +19,25 @@ pub use keyhome::{Key32, L_KEY, LeaseClock};
 use swap_answer::HomeRefusal;
 
 mod custody;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edit_step;
 mod ggm;
 mod keyring;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyrings_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_users;
 pub(crate) mod leases;
 use leases::{Leases, ends_by, runs};
 mod lineage_secrets;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ordinal_step;
 mod page;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ring_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod swap_answer;
 
 pub use ggm::{Leaf, PAGE_BITS};
@@ -75,22 +83,76 @@ pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     home_error(object.to_string(), error)
 }
 
-fn home_error(key: String, error: keyhome::Error) -> Error {
+fn home_availability_tag(error: &keyhome::Error) -> Option<keyrings_step::HomeErrorTag> {
+    match error {
+        keyhome::Error::Unavailable(_) => Some(keyrings_step::HomeErrorTag::Unavailable),
+        keyhome::Error::Unsettled(_) => Some(keyrings_step::HomeErrorTag::Unsettled),
+        keyhome::Error::Busy(_) => Some(keyrings_step::HomeErrorTag::Busy),
+        keyhome::Error::Conflict => Some(keyrings_step::HomeErrorTag::Conflict),
+        _ => None,
+    }
+}
+
+fn home_integrity_tag(error: &keyhome::Error) -> Option<keyrings_step::HomeErrorTag> {
+    match error {
+        keyhome::Error::Corrupt(_) => Some(keyrings_step::HomeErrorTag::Corrupt),
+        keyhome::Error::Diverged(_) => Some(keyrings_step::HomeErrorTag::Diverged),
+        keyhome::Error::Unsupported(_) => Some(keyrings_step::HomeErrorTag::Unsupported),
+        keyhome::Error::Versioned(_) => Some(keyrings_step::HomeErrorTag::Versioned),
+        keyhome::Error::Invalid(_) => Some(keyrings_step::HomeErrorTag::Invalid),
+        _ => None,
+    }
+}
+
+fn home_error_tag(error: &keyhome::Error) -> keyrings_step::HomeErrorTag {
+    if let Some(tag) = home_availability_tag(error).or_else(|| home_integrity_tag(error)) {
+        return tag;
+    }
+    match error {
+        keyhome::Error::Punctured => keyrings_step::HomeErrorTag::Punctured,
+        keyhome::Error::Denied { .. } => keyrings_step::HomeErrorTag::Denied,
+        keyhome::Error::NotFound(_) => keyrings_step::HomeErrorTag::NotFound,
+        _ => keyrings_step::HomeErrorTag::Refused,
+    }
+}
+
+fn home_availability_error(key: String, error: keyhome::Error) -> Error {
+    match error {
+        keyhome::Error::Unavailable(message) => Error::Remote { key, message },
+        keyhome::Error::Unsettled(message) => Error::KeyHomeUnsettled { key, message },
+        keyhome::Error::Busy(message) => Error::KeyHomeBusy { key, message },
+        keyhome::Error::Conflict => Error::KeyHomeConflict { key },
+        other => Error::KeyHomeInvalid { key, reason: other.to_string() },
+    }
+}
+
+fn home_integrity_error(key: String, error: keyhome::Error) -> Error {
+    match error {
+        keyhome::Error::Corrupt(reason) | keyhome::Error::Diverged(reason) => Error::KeyHomeDamaged { key, reason },
+        keyhome::Error::Unsupported(reason) => Error::Unsupported(reason),
+        keyhome::Error::Versioned(bucket) => Error::Unsupported(format!("Key-home bucket {bucket} retains versions")),
+        keyhome::Error::Invalid(reason) => Error::KeyHomeInvalid { key, reason },
+        other => Error::KeyHomeInvalid { key, reason: other.to_string() },
+    }
+}
+
+fn home_protocol_error(key: String, error: keyhome::Error) -> Error {
     match error {
         keyhome::Error::Punctured => Error::KeyPunctured { key },
         keyhome::Error::Denied { operation, object } => Error::PermissionDenied {
             key: object, message: format!("The key home denied {operation}"),
         },
-        keyhome::Error::Unavailable(message) => Error::Remote { key, message },
-        keyhome::Error::Unsettled(message) => Error::KeyHomeUnsettled { key, message },
-        keyhome::Error::Busy(message) => Error::KeyHomeBusy { key, message },
-        keyhome::Error::Conflict => Error::KeyHomeConflict { key },
-        keyhome::Error::Corrupt(reason) | keyhome::Error::Diverged(reason) => Error::KeyHomeDamaged { key, reason },
-        keyhome::Error::Unsupported(reason) => Error::Unsupported(reason),
-        keyhome::Error::Versioned(bucket) => Error::Unsupported(format!("Key-home bucket {bucket} retains versions")),
-        keyhome::Error::Invalid(reason) => Error::KeyHomeInvalid { key, reason },
         keyhome::Error::NotFound(_) => Error::UnitKeyMissing { key },
         keyhome::Error::Refused { code, detail } => Error::KeyHomeRefused { key, code, detail },
+        other => Error::KeyHomeInvalid { key, reason: other.to_string() },
+    }
+}
+
+fn home_error(key: String, error: keyhome::Error) -> Error {
+    match keyrings_step::home_error_class(home_error_tag(&error)) {
+        keyrings_step::HomeErrorClass::Availability => home_availability_error(key, error),
+        keyrings_step::HomeErrorClass::Integrity => home_integrity_error(key, error),
+        keyrings_step::HomeErrorClass::Protocol => home_protocol_error(key, error),
     }
 }
 
@@ -99,12 +161,12 @@ fn keyring_error(ring: KeyringId, error: keyhome::Error) -> Error {
 }
 
 fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
-    match error {
-        keyhome::Error::NotFound(_) => HomeRefusal::Missing,
-        keyhome::Error::Punctured => HomeRefusal::Retired,
-        keyhome::Error::Busy(_) => HomeRefusal::Busy,
-        keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) => HomeRefusal::Unanswered,
-        _ => HomeRefusal::Other,
+    match keyrings_step::home_refusal_class(home_error_tag(error)) {
+        keyrings_step::HomeRefusalClass::Missing => HomeRefusal::Missing,
+        keyrings_step::HomeRefusalClass::Retired => HomeRefusal::Retired,
+        keyrings_step::HomeRefusalClass::Busy => HomeRefusal::Busy,
+        keyrings_step::HomeRefusalClass::Unanswered => HomeRefusal::Unanswered,
+        keyrings_step::HomeRefusalClass::Other => HomeRefusal::Other,
     }
 }
 
@@ -245,7 +307,7 @@ impl UnitKeyrings {
     pub async fn swap_closed_through(&self, ring: KeyringId) -> Result<u64> {
         let name = keyring_name(ring.keyring);
         match self.keyrings.closed_through(ring.lineage, &name).await {
-            Ok(floor) => Ok(floor.unwrap_or(0)),
+            Ok(floor) => Ok(keyrings_step::closed_floor_or_zero(floor)),
             Err(error) if swap_answer::proves_no_floor(home_refusal(&error)) => Ok(0),
             Err(error) => Err(keyring_error(ring, error)),
         }
@@ -376,9 +438,9 @@ impl UnitKeyrings {
                 ordinals.iter().try_for_each(|&ordinal| keyring.puncture_object(ordinal))?;
                 if ring_step::withdrawn(!ordinals.is_empty(), unnamed == Unnamed::Withdrawn) { gone.insert(object.clone()); }
             }
-            match unnamed {
-                Unnamed::Withdrawn => keyring.puncture_unnamed(),
-                Unnamed::Kept => Ok(()),
+            match keyrings_step::withdraw_unnamed_action(unnamed == Unnamed::Withdrawn) {
+                keyrings_step::UnnamedWithdrawAction::PunctureUnnamed => keyring.puncture_unnamed(),
+                keyrings_step::UnnamedWithdrawAction::KeepUnnamed => Ok(()),
             }
         }).await.map_err(|error| keyring_error(ring, error))?;
         Ok(gone)
@@ -446,48 +508,70 @@ impl UnitKeyrings {
         Ok(committed)
     }
 
+    fn apply_leaf_fold(keyring: &mut Keyring, fold: &LeafFold, moved: &mut Option<(ObjectKey, u32)>) -> keyhome::Result<()> {
+        let leaf = Leaf { object: u32::from(fold.seal.object), page: fold.page };
+        let landed = keyring.successors(leaf).eq(fold.next.iter());
+        match edit_step::successor_step(landed, keyring.successors(leaf).eq(fold.over.iter())) {
+            SuccessorStep::Keep => Ok(()),
+            SuccessorStep::Write => keyring.replace_successors(leaf, &fold.next),
+            SuccessorStep::Refuse => {
+                *moved = Some((fold.object.clone(), fold.page));
+                Err(keyhome::Error::Conflict)
+            }
+        }
+    }
+
+    fn finish_keyring_update(
+        first_object: &ObjectKey,
+        updated: keyhome::Result<UpdateOutcome>,
+        moved: Option<(ObjectKey, u32)>,
+    ) -> Result<KeyringCommit> {
+        let is_ok = updated.is_ok();
+        let is_swap_closed = matches!(updated, Ok(UpdateOutcome::SwapClosed { .. }));
+        let is_conflict = matches!(updated, Err(keyhome::Error::Conflict));
+        match (keyrings_step::update_finish_action(is_ok, is_swap_closed, is_conflict, moved.is_some()), updated, moved) {
+            (keyrings_step::UpdateFinishAction::SuccessorMoved, _, Some((object, page))) => {
+                Err(Error::SuccessorMoved { key: object.to_string(), page })
+            }
+            (keyrings_step::UpdateFinishAction::SwapClosed, Ok(UpdateOutcome::SwapClosed { closed_through }), _) => {
+                Err(Error::SwapGenerationClosed { key: first_object.to_string(), closed_through })
+            }
+            (keyrings_step::UpdateFinishAction::Committed, Ok(UpdateOutcome::Committed(committed)), _) => Ok(committed),
+            (_, Err(error), _) => Err(key_error(first_object, error)),
+            _ => Err(Error::KeyHomeConflict { key: first_object.to_string() }),
+        }
+    }
+
     /// Applies `folds`, every one of them to an object of `ring`, in one compare-and-swap of that keyring. Each puts its
     /// successors in the place of exactly the ones it was built from. Otherwise nothing is written and the fold refuses
     /// [`Error::SuccessorMoved`]. One that already landed is kept, so a retry writes nothing new.
     pub async fn fold(&self, ring: KeyringId, folds: &[LeafFold]) -> Result<KeyringCommit> {
-        let Some(first) = folds.first() else { return Ok(KeyringCommit::NoEdits) };
-        if let Some(stray) = folds.iter().find(|fold| fold.seal.ring() != ring) {
-            return Err(Error::ForeignKeyring { key: stray.object.to_string() });
+        let stray = folds.iter().find(|fold| fold.seal.ring() != ring);
+        match keyrings_step::batch_edit_precheck(folds.is_empty(), stray.is_some()) {
+            keyrings_step::BatchEditGate::NoEdits => return Ok(KeyringCommit::NoEdits),
+            keyrings_step::BatchEditGate::ForeignKeyring => {
+                if let Some(stray) = stray {
+                    return Err(Error::ForeignKeyring { key: stray.object.to_string() });
+                }
+            }
+            keyrings_step::BatchEditGate::Proceed => {}
         }
+        let Some(first) = folds.first() else { return Ok(KeyringCommit::NoEdits) };
         let slot = self.leases.slot(ring);
         let _guard = slot.lock().await;
         slot.clear();
         let mut moved = None;
         let updated = self.keyrings.update(ring.lineage, &keyring_name(ring.keyring), Mutation::Maintenance, |keyring| {
-            for fold in folds {
-                let leaf = Leaf { object: u32::from(fold.seal.object), page: fold.page };
-                let landed = keyring.successors(leaf).eq(fold.next.iter());
-                match edit_step::successor_step(landed, keyring.successors(leaf).eq(fold.over.iter())) {
-                    SuccessorStep::Keep => {}
-                    SuccessorStep::Write => keyring.replace_successors(leaf, &fold.next)?,
-                    SuccessorStep::Refuse => {
-                        moved = Some((fold.object.clone(), fold.page));
-                        return Err(keyhome::Error::Conflict);
-                    }
-                }
-            }
-            Ok(())
+            folds.iter().try_for_each(|fold| Self::apply_leaf_fold(keyring, fold, &mut moved))
         }).await;
-        match (updated, moved) {
-            (Err(keyhome::Error::Conflict), Some((object, page))) => Err(Error::SuccessorMoved { key: object.to_string(), page }),
-            (Err(error), _) => Err(key_error(&first.object, error)),
-            (Ok(UpdateOutcome::SwapClosed { closed_through }), _) => {
-                Err(Error::SwapGenerationClosed { key: first.object.to_string(), closed_through })
-            }
-            (Ok(UpdateOutcome::Committed(committed)), _) => Ok(committed),
-        }
+        Self::finish_keyring_update(&first.object, updated, moved)
     }
 
     /// The keyring `seal` names, read as `read` says.
     async fn keyring(&self, object: &ObjectKey, seal: UnitSeal, read: KeyringRead) -> Result<Arc<Keyring>> {
-        match read {
-            KeyringRead::Leased => Ok(self.lease(object, seal).await?.0),
-            KeyringRead::Fresh => Ok(Arc::new(self.fresh(object, seal).await?)),
+        match keyrings_step::keyring_read_mode(matches!(read, KeyringRead::Leased)) {
+            keyrings_step::KeyringReadStep::Leased => Ok(self.lease(object, seal).await?.0),
+            keyrings_step::KeyringReadStep::Fresh => Ok(Arc::new(self.fresh(object, seal).await?)),
         }
     }
 
@@ -587,9 +671,20 @@ impl UnitKeyrings {
                 }
             }
         }).await;
-        match (result, conflict) {
-            (Err(keyhome::Error::Conflict), Some(name)) => Err(Error::ConflictingObject(name)),
-            (result, _) => result.map_err(|error| keyring_error(ring, error)),
+        Self::finish_register(ring, result, conflict)
+    }
+
+    fn finish_register(ring: KeyringId, result: keyhome::Result<()>, conflict: Option<String>) -> Result<()> {
+        let action = keyrings_step::register_finish_action(
+            result.is_ok(),
+            matches!(result, Err(keyhome::Error::Conflict)),
+            conflict.is_some(),
+        );
+        match (action, result, conflict) {
+            (keyrings_step::RegisterFinishAction::Ok, _, _) => Ok(()),
+            (keyrings_step::RegisterFinishAction::ConflictingObject, _, Some(name)) => Err(Error::ConflictingObject(name)),
+            (_, Err(error), _) => Err(keyring_error(ring, error)),
+            _ => Ok(()),
         }
     }
 
@@ -845,12 +940,15 @@ impl LeafPuncture {
     }
 
     pub fn merge(self, other: Self) -> Self {
+        if keyrings_step::leaf_puncture_merge_is_whole(matches!(self, Self::Whole), matches!(other, Self::Whole)) {
+            return Self::Whole;
+        }
         match (self, other) {
-            (Self::Whole, _) | (_, Self::Whole) => Self::Whole,
             (Self::Pages(mut left), Self::Pages(right)) => {
                 left.union_with(right);
                 Self::Pages(left)
             }
+            _ => Self::Whole,
         }
     }
 }
@@ -1081,29 +1179,43 @@ impl PublicationKeys {
                 };
                 (ordinal, true)
             } else {
-                let until = self.keyrings.now().saturating_add(L_KEY);
-                let failed = |error| key_error(object, error);
-                self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
-                let keyring = Keyring::new(self.keyrings.entropy().as_ref()).map_err(failed)?;
-                let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(ring.keyring), keyring).await.map_err(failed)?;
-                objects.created = true;
-                let ordinal = match allocated {
-                    Some(ordinal) => ordinal,
-                    None => self.reserve(&mut objects, object, ring).await?,
-                };
-                let (keyring, until) = if self.keyrings.now() >= until {
-                    let assigned = self.keyrings.fresh_assignment(object, seal_for(ordinal)).await?;
-                    (assigned.keyring, assigned.until)
-                } else {
-                    (Arc::new(held), until)
-                };
-                return Ok(AssignedKeyring { seal: seal_for(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) });
+                return self.create_initial_keyring(&mut objects, object, ring, allocated).await;
             }
         };
         debug_assert!(created);
         let seal = seal_for(ordinal);
         let (keyring, until) = self.keyrings.lease(object, seal).await?;
         Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.keyrings.clock()) })
+    }
+
+    async fn create_initial_keyring(
+        &self,
+        objects: &mut Objects,
+        object: &ObjectKey,
+        ring: KeyringId,
+        allocated: Option<u16>,
+    ) -> Result<AssignedKeyring> {
+        let seal_for = |object| UnitSeal { lineage: ring.lineage, keyring: ring.keyring, object };
+        let until = self.keyrings.now().saturating_add(L_KEY);
+        let failed = |error| key_error(object, error);
+        self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
+        let keyring = Keyring::new(self.keyrings.entropy().as_ref()).map_err(failed)?;
+        let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(ring.keyring), keyring).await.map_err(failed)?;
+        objects.created = true;
+        let ordinal = match allocated {
+            Some(ordinal) => ordinal,
+            None => self.reserve(objects, object, ring).await?,
+        };
+        let now = self.keyrings.now();
+        let (keyring, until) = if keyrings_step::initial_lease_needs_refresh(
+            now.as_secs(), now.subsec_nanos(), until.as_secs(), until.subsec_nanos(),
+        ) {
+            let assigned = self.keyrings.fresh_assignment(object, seal_for(ordinal)).await?;
+            (assigned.keyring, assigned.until)
+        } else {
+            (Arc::new(held), until)
+        };
+        Ok(AssignedKeyring { seal: seal_for(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) })
     }
 
     /// Reserves `object`'s ordinal on this shared keyring in the key home and remembers it for this publication.
@@ -1148,7 +1260,7 @@ impl PublicationKeys {
     /// Whatever this publication writes under a beaten name afterwards takes a new ordinal.
     pub async fn publish(&self) -> Result<()> {
         let mut objects = self.objects.lock().await;
-        if !objects.created {
+        if !keyrings_step::publication_publish_active(objects.created, true) {
             return Ok(());
         }
         let names = objects.ordinals.iter()

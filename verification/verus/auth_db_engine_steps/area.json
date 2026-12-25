@@ -1,0 +1,1127 @@
+{
+  "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, keys/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and database/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
+  "caller_sources": [
+    "rust/crates/auth/src/lib.rs",
+    "rust/crates/keys/src/family_head/recovery/witness.rs",
+    "rust/crates/keys/src/family_head/recovery/family_state.rs",
+    "rust/crates/keys/src/keyrings.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::auth_step::cidr_prefix_max": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::parse_cidr_prefix": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::resolve_prefix_length": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::account_policy_kind": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::single_root_password_admits": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::user_list_password_admits": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::password_auth_route": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::principal_allocation_bytes": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::configured_heap_bytes": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::capability_heap_bytes": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::policy_digest_route": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::key_range_memory_bytes": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::label_entry_memory_bytes": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::remote_place_kind": "rust/crates/auth/src/auth_step.rs",
+    "proof::witness_step::record_size_admitted": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::park_binding_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::parked_record_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::barrier_census_valid": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::loss_already_covered": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::exposure_scope_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::give_up_exposure_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::publish_precheck": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::barrier_record_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::publication_record_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::immutable_create_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::next_revision_number": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::family_state_order_valid": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::closure_chain_continues": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::family_state_verdict": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::keyrings_step::home_error_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::home_refusal_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::batch_edit_precheck": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::update_finish_action": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::register_finish_action": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::initial_lease_needs_refresh": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::keyring_read_mode": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::withdraw_unnamed_action": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::closed_floor_or_zero": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::leaf_puncture_merge_is_whole": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::publication_publish_active": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::adapter_read_step::definitions_cache_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::cached_defs_entry_valid": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::definitions_memo_has_room": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::empty_range_history_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::zone_map_label_stable": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::zone_map_valid_range_active": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::place_window_complete": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::memo_leases_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::active_erasure_fast_path": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::hll_distinct_gate": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::clamp_hll_estimate": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::column_distinct_eligible": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::column_distinct_counts_available": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::column_distinct_sketches_usable": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::selectivity_bps_from_ndv": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::slice_budget_limit": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::consume_slice_budget": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::wire_origin_is_staged": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::columnar_filter_needed": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::columnar_batch_part_kept": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::laws::cidr_prefix_v4_fits_v6": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::laws::disabled_modes_refuse_password_route": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::laws::parked_advance_is_strict_and_monotone": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::laws::give_up_blocks_foreign_scope": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::laws::home_error_classes_are_disjoint": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::laws::update_finish_moved_requires_failed_conflict": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::laws::active_erasure_outcomes_partition": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::laws::selectivity_bps_floors_at_one": "verification/verus/auth_db_engine_steps/laws.rs"
+  },
+  "controls": {
+    "cidr_prefix_max_wrong_v4": {
+      "defect": "IPv4 max prefix returns 128.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "{\n    if is_ipv4 { 32 } else { 128 }\n}",
+          "replace": "{\n    if is_ipv4 { 128 } else { 128 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "cidr_prefix_max",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parse_cidr_prefix_accepts_empty": {
+      "defect": "Prefix parser ignores length > 3 bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "if len == 0 || len > 3 {\n        return None;\n    }",
+          "replace": "if len == 0 {\n        return None;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "parse_cidr_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resolve_prefix_length_wrong_default": {
+      "defect": "Bare address defaults to 0 instead of max_prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "None => Some(max_prefix),",
+          "replace": "None => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "resolve_prefix_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "account_policy_kind_skips_realm_check": {
+      "defect": "Single-root policy ignores realm match.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "if realm_eq && subject_is_root && incarnation_is_root {",
+          "replace": "if subject_is_root && incarnation_is_root {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "account_policy_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_root_password_ignores_user": {
+      "defect": "Single-root password admits non-root user.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "{\n    digest_eq && is_root_user\n}",
+          "replace": "{\n    digest_eq\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "single_root_password_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "user_list_password_ignores_listed": {
+      "defect": "User-list password admits unlisted user.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "{\n    is_listed && verified\n}",
+          "replace": "{\n    verified\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "user_list_password_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "password_auth_route_enables_insecure_local": {
+      "defect": "InsecureLocalRoot routes to SingleRoot password auth.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "AuthModeKind::Disabled | AuthModeKind::InsecureLocalRoot => PasswordAuthRoute::Disabled,",
+          "replace": "AuthModeKind::Disabled => PasswordAuthRoute::Disabled,\n        AuthModeKind::InsecureLocalRoot => PasswordAuthRoute::SingleRoot,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "password_auth_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "principal_allocation_bytes_drops_self_size": {
+      "defect": "Principal allocation drops size_of::<Self>().",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(heap + self_size)",
+          "replace": "Some(heap)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "principal_allocation_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "configured_heap_bytes_drops_entry": {
+      "defect": "Configured heap charge ignores entry_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "if ab <= usize::MAX - entry_bytes {\n        ab + entry_bytes\n    } else {\n        usize::MAX\n    }",
+          "replace": "ab"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "configured_heap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capability_heap_bytes_drops_overhead": {
+      "defect": "Capability heap charge drops fixed 256 overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "if s2 <= usize::MAX - 256 {\n        s2 + 256\n    } else {\n        usize::MAX\n    }",
+          "replace": "s2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "capability_heap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "policy_digest_route_disabled_superuser": {
+      "defect": "Disabled auth routes to Superuser policy digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "AuthModeKind::Disabled => PolicyDigestRoute::Empty,",
+          "replace": "AuthModeKind::Disabled => PolicyDigestRoute::Superuser,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "policy_digest_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_range_memory_bytes_drops_overhead": {
+      "defect": "Key range memory charge drops 48-byte overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "if s <= usize::MAX - 48 {\n        s + 48\n    } else {\n        usize::MAX\n    }",
+          "replace": "s"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "key_range_memory_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "label_entry_memory_bytes_drops_overhead": {
+      "defect": "Label entry memory charge drops 32-byte overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "if capacity <= usize::MAX - 32 {\n        capacity + 32\n    } else {\n        usize::MAX\n    }",
+          "replace": "capacity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "label_entry_memory_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "address_block_family_always_true": {
+      "defect": "Address block matches across IPv4/IPv6 families.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "{\n    network_is_ipv4 == address_is_ipv4\n}",
+          "replace": "{\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "address_block_family_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "remote_place_kind_unknown_inside": {
+      "defect": "Unknown transport address treated as Inside.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "} else if !has_address {\n        RemotePlaceKind::Unknown",
+          "replace": "} else if !has_address {\n        RemotePlaceKind::Inside"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "remote_place_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_size_admitted_strict_lt": {
+      "defect": "Record size rejects exact max_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    len <= max_bytes\n}",
+          "replace": "{\n    len < max_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "record_size_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_binding_ignores_through": {
+      "defect": "Park binding ignores covered position match.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    same_database && same_through\n}",
+          "replace": "{\n    same_database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "park_binding_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parked_record_step_allows_regression": {
+      "defect": "Parked record step allows bucket epoch regression.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "} else if held_epoch > new_epoch\n        || held_revision > new_revision",
+          "replace": "} else if held_revision > new_revision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "parked_record_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "barrier_census_ignores_order": {
+      "defect": "Barrier census ignores database sort order.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    cell_nonempty && databases_sorted && no_unread_overlap && all_parked_admitted\n}",
+          "replace": "{\n    cell_nonempty && no_unread_overlap && all_parked_admitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "barrier_census_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_already_covered_ignores_expiry": {
+      "defect": "Loss coverage ignores requested expiry bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    same_loss && current_expiry >= requested_expiry\n}",
+          "replace": "{\n    same_loss\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "loss_already_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exposure_scope_ignores_source": {
+      "defect": "Exposure scope check ignores source database.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    same_cell && same_operation && same_source\n}",
+          "replace": "{\n    same_cell && same_operation\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "exposure_scope_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "give_up_exposure_skips_scope_guard": {
+      "defect": "Exposure relinquishment ignores foreign scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "if has_named && !scope_matches {\n        GiveUpStep::CorruptScope",
+          "replace": "if false && has_named && !scope_matches {\n        GiveUpStep::CorruptScope"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "give_up_exposure_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_precheck_skips_digest": {
+      "defect": "Publish precheck ignores digest mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "if !digest_eq {\n        PublishPrecheck::BadDigest",
+          "replace": "if false && !digest_eq {\n        PublishPrecheck::BadDigest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "publish_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "barrier_record_ignores_cell": {
+      "defect": "Barrier record check ignores cell match.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    same_cell && same_barrier\n}",
+          "replace": "{\n    same_barrier\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "barrier_record_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_record_ignores_writer": {
+      "defect": "Publication record check ignores writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    same_database && same_writer\n}",
+          "replace": "{\n    same_database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "publication_record_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "immutable_create_step_diverged_matches": {
+      "defect": "Diverged immutable item treated as Matched.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "} else if same_bytes {\n        ImmutableCreateOutcome::Matched\n    } else {\n        ImmutableCreateOutcome::Diverged",
+          "replace": "} else if same_bytes {\n        ImmutableCreateOutcome::Matched\n    } else {\n        ImmutableCreateOutcome::Matched"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "immutable_create_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_revision_number_no_increment": {
+      "defect": "Next revision fails to advance current.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "Some(current + 1)",
+          "replace": "Some(current)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "next_revision_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_state_order_allows_nil_issuer": {
+      "defect": "FamilyState ordering admits nil issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    marks_sorted && !has_nil_issuer && effects_sorted && closures_sorted\n}",
+          "replace": "{\n    marks_sorted && effects_sorted && closures_sorted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "family_state_order_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closure_chain_ignores_mismatch": {
+      "defect": "Closure chain ignores mismatch against previous mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "{\n    !has_previous || previous_matches_before\n}",
+          "replace": "{\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "closure_chain_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_state_verdict_skips_marks": {
+      "defect": "FamilyState verdict ignores mark mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "} else if !all_marks_present {\n        FamilyStateVerdict::MarkMismatch",
+          "replace": "} else if !all_marks_present {\n        FamilyStateVerdict::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "family_state_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_error_class_conflict_protocol": {
+      "defect": "Conflict misclassified as Protocol instead of Availability.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "HomeErrorTag::Unavailable | HomeErrorTag::Unsettled | HomeErrorTag::Busy | HomeErrorTag::Conflict => {\n            HomeErrorClass::Availability",
+          "replace": "HomeErrorTag::Unavailable | HomeErrorTag::Unsettled | HomeErrorTag::Busy => {\n            HomeErrorClass::Availability\n        }\n        HomeErrorTag::Conflict => {\n            HomeErrorClass::Protocol"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "home_error_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_refusal_class_punctured_other": {
+      "defect": "Punctured error misclassified as Other.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "HomeErrorTag::Punctured => HomeRefusalClass::Retired,",
+          "replace": "HomeErrorTag::Punctured => HomeRefusalClass::Other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "home_refusal_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_edit_precheck_ignores_foreign": {
+      "defect": "Batch edit precheck admits foreign keyring.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "} else if has_foreign {\n        BatchEditGate::ForeignKeyring",
+          "replace": "} else if has_foreign {\n        BatchEditGate::Proceed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "batch_edit_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "update_finish_action_conflict_without_moved": {
+      "defect": "Conflict without moved leaf reports SuccessorMoved.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "if is_conflict && has_moved {\n            UpdateFinishAction::SuccessorMoved",
+          "replace": "if is_conflict {\n            UpdateFinishAction::SuccessorMoved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "update_finish_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "register_finish_action_ignores_conflict": {
+      "defect": "Register finish ignores conflict name.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "} else if is_conflict && has_conflict_name {\n        RegisterFinishAction::ConflictingObject",
+          "replace": "} else if is_conflict && has_conflict_name {\n        RegisterFinishAction::KeyringError"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "register_finish_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "initial_lease_needs_refresh_strict_gt": {
+      "defect": "Initial lease refresh ignores equality at exact deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "{\n    now_secs > until_secs || (now_secs == until_secs && now_nanos >= until_nanos)\n}",
+          "replace": "{\n    now_secs > until_secs || (now_secs == until_secs && now_nanos > until_nanos)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "initial_lease_needs_refresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyring_read_mode_swapped": {
+      "defect": "Keyring read mode swaps Leased and Fresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "if is_leased {\n        KeyringReadStep::Leased",
+          "replace": "if is_leased {\n        KeyringReadStep::Fresh"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "keyring_read_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "withdraw_unnamed_action_keeps_withdrawn": {
+      "defect": "Withdrawn unnamed mode keeps unnamed ordinals.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "if is_withdrawn {\n        UnnamedWithdrawAction::PunctureUnnamed",
+          "replace": "if is_withdrawn {\n        UnnamedWithdrawAction::KeepUnnamed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "withdraw_unnamed_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_floor_or_zero_drops_value": {
+      "defect": "Swap floor returns 0 even when Some.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "Some(v) => v,\n        None => 0,",
+          "replace": "Some(_) => 0,\n        None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "closed_floor_or_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaf_puncture_merge_requires_both_whole": {
+      "defect": "Leaf puncture merge requires both Whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "{\n    left_whole || right_whole\n}",
+          "replace": "{\n    left_whole && right_whole\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "leaf_puncture_merge_is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_publish_ignores_created": {
+      "defect": "Publish runs even when keyring was not created.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "{\n    is_created && has_entries_or_created\n}",
+          "replace": "{\n    has_entries_or_created\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "publication_publish_active",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "definitions_cache_ignores_buggify": {
+      "defect": "Definitions cache ignores buggify miss flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    memoizable && !buggify_miss\n}",
+          "replace": "{\n    memoizable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "definitions_cache_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cached_defs_entry_ignores_leases": {
+      "defect": "Cached definitions skip lease admission check.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "    } else {\n        !leases_empty && generation_matches && all_leases_admit\n    }",
+          "replace": "    } else {\n        !leases_empty && generation_matches\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "cached_defs_entry_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "definitions_memo_ignores_cap": {
+      "defect": "Memo allows unbounded growth.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    map_len < max_entries || contains_key\n}",
+          "replace": "{\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "definitions_memo_has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_range_history_allows_erasures": {
+      "defect": "Empty range history ignores active erasures.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "        && !def_invalid\n        && !has_erasures\n}",
+          "replace": "        && !def_invalid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "empty_range_history_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_map_label_ignores_def_change": {
+      "defect": "Zone-map label stability ignores definition change.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    col_matches && vis_matches && !def_changed\n}",
+          "replace": "{\n    col_matches && vis_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "zone_map_label_stable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_map_valid_range_on_select_all": {
+      "defect": "Valid range filter applied on SelectAll.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    has_valid_time && !is_select_all\n}",
+          "replace": "{\n    has_valid_time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "zone_map_valid_range_active",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_window_complete_allows_truncated": {
+      "defect": "Place window admits length == wanted truncation.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "Some(w) => length < w,",
+          "replace": "Some(w) => length <= w,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "place_window_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memo_leases_admitted_allows_empty": {
+      "defect": "Memo leases admitted when resident leases are empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    tries_empty || (has_resident && !leases_empty)\n}",
+          "replace": "{\n    tries_empty || has_resident\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "memo_leases_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "active_erasure_fast_path_skips_live_segs": {
+      "defect": "Closed units with live segments skip Active.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "} else if has_live_segments {\n        ActiveErasureCheck::Active",
+          "replace": "} else if has_live_segments {\n        ActiveErasureCheck::Inactive"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "active_erasure_fast_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hll_distinct_gate_allows_stale_live": {
+      "defect": "HLL gate accepts stale sketches when live > flushed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "} else if flushed == 0 || live > flushed {\n        HllDistinctGate::Stale",
+          "replace": "} else if flushed == 0 {\n        HllDistinctGate::Stale"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "hll_distinct_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clamp_hll_estimate_allows_zero": {
+      "defect": "HLL clamp returns 0 on zero estimate.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "if estimate < 1 {\n        1",
+          "replace": "if estimate < 1 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "clamp_hll_estimate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "column_distinct_eligible_ignores_cut": {
+      "defect": "Column distinct allows historical cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "        && cut_matches_head\n        && !has_active_erasure\n}",
+          "replace": "        && !has_active_erasure\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "column_distinct_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "column_distinct_counts_ignores_live": {
+      "defect": "Counts availability ignores live rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    has_flushed || live > 0 || has_definitions\n}",
+          "replace": "{\n    has_flushed || has_definitions\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "column_distinct_counts_available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "column_distinct_sketches_allows_dropped": {
+      "defect": "Dropped empty sketches treated as usable.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    !(sketches_dropped && hlls_empty)\n}",
+          "replace": "{\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "column_distinct_sketches_usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selectivity_bps_allows_zero": {
+      "defect": "Selectivity floors at 0 instead of 1 bps.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "if raw < 1 {\n        1",
+          "replace": "if raw < 1 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "selectivity_bps_from_ndv",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slice_budget_limit_drops_headroom": {
+      "defect": "Slice budget drops 1024 headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "if plan_limit <= usize::MAX - 1024 {\n        plan_limit + 1024\n    } else {\n        usize::MAX\n    }",
+          "replace": "plan_limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "slice_budget_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "consume_slice_budget_no_decrement": {
+      "defect": "Consume slice budget does not decrement remaining.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "Some(remaining - 1)",
+          "replace": "Some(remaining)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "consume_slice_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wire_origin_is_staged_inverted": {
+      "defect": "Nonzero origin treated as staged.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    origin_pos == 0\n}",
+          "replace": "{\n    origin_pos != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "wire_origin_is_staged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "columnar_filter_needed_inverted": {
+      "defect": "Filter skipped when set_bits != output_end.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    set_bits != output_end\n}",
+          "replace": "{\n    set_bits == output_end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "columnar_filter_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "columnar_batch_part_kept_drops_first_empty": {
+      "defect": "Drops initial empty schema batch when parts is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "find": "{\n    parts_empty || num_rows > 0\n}",
+          "replace": "{\n    num_rows > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "function": "columnar_batch_part_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// The inputs the sequencer used to assign a decision time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct GrantedTime {
     pub predecessor: Option<Timestamp>,
     pub request: TimeReq,
@@ -32,14 +33,16 @@ impl GrantedTime {
 /// The time that a grant assigns at the head it was judged against. Only [`GrantedTime::at_head`] makes one, so no
 /// decision can take the time of a grant that its head has passed.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct AssignedTime {
     grant: GrantedTime,
     time: Timestamp,
 }
 
 /// Why a grant gives a decision no time.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Ungranted {
     /// The head already holds a decision later than the grant's predecessor.
     Uncovered,
@@ -48,7 +51,8 @@ pub(crate) enum Ungranted {
 
 /// The coordinates that change together when rebinding a prepared submit.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct FrameOrder {
     pub(crate) predecessor_position: Version,
     pub(crate) predecessor_time: Option<Timestamp>,

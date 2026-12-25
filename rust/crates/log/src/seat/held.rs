@@ -12,7 +12,8 @@ use vstd::prelude::*;
 /// database and epoch and from the last packet's own end.
 ///
 /// It is perishable: a fence, a withdrawal or an append of unknown outcome ends it. The step it permits consumes it.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PacketsHeldNow {
     database: DatabaseId,
     epoch: WriterEpoch,

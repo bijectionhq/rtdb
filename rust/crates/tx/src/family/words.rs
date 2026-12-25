@@ -15,7 +15,7 @@ use rtdb_typed::submit::{Branch, DeadlineMinimumArm, HistoryWindow, Instant, Ver
 use rtdb_value::id::{PlacementClass, TableRef};
 use rtdb_value::logical::TimeUnit;
 use rtdb_value::timestamp::Timestamp;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use crate::family::proto::{
@@ -24,7 +24,7 @@ use crate::family::proto::{
     valid_select::Kind as SelectKind, CompareOp, Empty,
 };
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub open spec fn column_says(kind: ColumnKind) -> Column {
@@ -123,25 +123,25 @@ pub open spec fn placement_says(kind: PlacementKind, class: PlacementClass) -> b
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.schema == Some(named.schema), out.name == Some(named.name)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.schema == Some(named.schema), out.name == Some(named.name)))]
 pub(crate) fn table(named: &TableName) -> proto::TypedTable {
     proto::TypedTable { schema: Some(named.schema.clone()), name: Some(named.name.clone()) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.schema == Some(named.schema), out.table == Some(named.table)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.schema == Some(named.schema), out.table == Some(named.table)))]
 pub(crate) fn table_ref(named: &TableRef) -> proto::TableRef {
     proto::TableRef { schema: Some(named.schema.clone()), table: Some(named.table.clone()) }
 }
 
 /// The version and the ordinal are two counts beside each other, and each keeps its name.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.system_from == Some(version.system_from.0), out.ordinal == Some(version.ordinal), out.version == Some(version.version),
 ))]
 pub(super) fn version_at(version: &VersionAt) -> proto::VersionAt {
     proto::VersionAt { system_from: Some(version.system_from.0), ordinal: Some(version.ordinal), version: Some(version.version) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.kind is Some, column_says(out.kind->0) == *of))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.kind is Some, column_says(out.kind->0) == *of))]
 pub(super) fn column(of: &Column) -> proto::TypedColumn {
     let kind = match of {
         Column::Id => ColumnKind::Id(Empty {}),
@@ -154,7 +154,7 @@ pub(super) fn column(of: &Column) -> proto::TypedColumn {
     proto::TypedColumn { kind: Some(kind) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == column_says(kind)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == column_says(kind)))]
 pub(super) fn column_said(kind: ColumnKind) -> Column {
     match kind {
         ColumnKind::Id(_) => Column::Id,
@@ -166,7 +166,7 @@ pub(super) fn column_said(kind: ColumnKind) -> Column {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures compare_says(out) == Some(op)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures compare_says(out) == Some(op)))]
 pub(super) fn compare(op: Compare) -> i32 {
     match op {
         Compare::Eq => CompareOp::Eq as i32,
@@ -178,7 +178,7 @@ pub(super) fn compare(op: Compare) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == compare_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == compare_says(code)))]
 pub(super) fn compare_said(code: i32) -> Option<Compare> {
     if code == CompareOp::Eq as i32 { return Some(Compare::Eq); }
     if code == CompareOp::Ne as i32 { return Some(Compare::Ne); }
@@ -189,7 +189,7 @@ pub(super) fn compare_said(code: i32) -> Option<Compare> {
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures side_says(out) == Some(of)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures side_says(out) == Some(of)))]
 pub(super) fn side(of: KeysetSide) -> i32 {
     match of {
         KeysetSide::After => proto::KeysetSide::After as i32,
@@ -197,14 +197,14 @@ pub(super) fn side(of: KeysetSide) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == side_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == side_says(code)))]
 pub(super) fn side_said(code: i32) -> Option<KeysetSide> {
     if code == proto::KeysetSide::After as i32 { return Some(KeysetSide::After); }
     if code == proto::KeysetSide::Through as i32 { return Some(KeysetSide::Through); }
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures overflow_says(out) == Some(of)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures overflow_says(out) == Some(of)))]
 pub(super) fn overflow(of: Overflow) -> i32 {
     match of {
         Overflow::Refuse => proto::Overflow::Refuse as i32,
@@ -212,14 +212,14 @@ pub(super) fn overflow(of: Overflow) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == overflow_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == overflow_says(code)))]
 pub(super) fn overflow_said(code: i32) -> Option<Overflow> {
     if code == proto::Overflow::Refuse as i32 { return Some(Overflow::Refuse); }
     if code == proto::Overflow::Clamp as i32 { return Some(Overflow::Clamp); }
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures expiry_says(out) == Some(policy)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures expiry_says(out) == Some(policy)))]
 pub(super) fn on_expire(policy: OnExpire) -> i32 {
     match policy {
         OnExpire::Drop => ExpiryWord::Drop as i32,
@@ -227,14 +227,14 @@ pub(super) fn on_expire(policy: OnExpire) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == expiry_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == expiry_says(code)))]
 pub(super) fn on_expire_said(code: i32) -> Option<OnExpire> {
     if code == ExpiryWord::Drop as i32 { return Some(OnExpire::Drop); }
     if code == ExpiryWord::Fold as i32 { return Some(OnExpire::Fold); }
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures branch_says(out) == Some(of)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures branch_says(out) == Some(of)))]
 pub(crate) fn branch(of: Branch) -> i32 {
     match of {
         Branch::Primary => proto::Branch::Primary as i32,
@@ -242,14 +242,14 @@ pub(crate) fn branch(of: Branch) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == branch_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == branch_says(code)))]
 pub(super) fn branch_said(code: i32) -> Option<Branch> {
     if code == proto::Branch::Primary as i32 { return Some(Branch::Primary); }
     if code == proto::Branch::Alternative as i32 { return Some(Branch::Alternative); }
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures minimum_arm_says(out) == Some(arm)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures minimum_arm_says(out) == Some(arm)))]
 pub(super) fn minimum_arm(arm: DeadlineMinimumArm) -> i32 {
     match arm {
         DeadlineMinimumArm::Absolute => MinimumArm::Absolute as i32,
@@ -257,14 +257,14 @@ pub(super) fn minimum_arm(arm: DeadlineMinimumArm) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == minimum_arm_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == minimum_arm_says(code)))]
 pub(super) fn minimum_arm_said(code: i32) -> Option<DeadlineMinimumArm> {
     if code == MinimumArm::Absolute as i32 { return Some(DeadlineMinimumArm::Absolute); }
     if code == MinimumArm::CommitRelative as i32 { return Some(DeadlineMinimumArm::CommitRelative); }
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures loss_says(out) == Some(reason)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures loss_says(out) == Some(reason)))]
 pub(super) fn loss(reason: LossReason) -> i32 {
     match reason {
         LossReason::BelowFloor => Reason::BelowFloor as i32,
@@ -274,7 +274,7 @@ pub(super) fn loss(reason: LossReason) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == loss_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == loss_says(code)))]
 pub(super) fn loss_said(code: i32) -> Option<LossReason> {
     if code == Reason::BelowFloor as i32 { return Some(LossReason::BelowFloor); }
     if code == Reason::Inherited as i32 { return Some(LossReason::Inherited); }
@@ -283,7 +283,7 @@ pub(super) fn loss_said(code: i32) -> Option<LossReason> {
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures time_unit_says(out) == Some(unit)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures time_unit_says(out) == Some(unit)))]
 pub(super) fn time_unit(unit: TimeUnit) -> i32 {
     match unit {
         TimeUnit::Second => proto::TimeUnit::Second as i32,
@@ -293,7 +293,7 @@ pub(super) fn time_unit(unit: TimeUnit) -> i32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == time_unit_says(code)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == time_unit_says(code)))]
 pub(super) fn time_unit_said(code: i32) -> Option<TimeUnit> {
     if code == proto::TimeUnit::Second as i32 { return Some(TimeUnit::Second); }
     if code == proto::TimeUnit::Millisecond as i32 { return Some(TimeUnit::Millisecond); }
@@ -302,7 +302,7 @@ pub(super) fn time_unit_said(code: i32) -> Option<TimeUnit> {
     None
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.kind is Some, instant_says(out.kind->0) == of))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.kind is Some, instant_says(out.kind->0) == of))]
 pub(super) fn instant(of: Instant) -> proto::Instant {
     proto::Instant {
         kind: Some(match of {
@@ -312,7 +312,7 @@ pub(super) fn instant(of: Instant) -> proto::Instant {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == instant_says(kind)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == instant_says(kind)))]
 pub(super) fn instant_said(kind: InstantKind) -> Instant {
     match kind {
         InstantKind::At(at) => Instant::At(at),
@@ -320,7 +320,7 @@ pub(super) fn instant_said(kind: InstantKind) -> Instant {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.kind is Some, window_says(out.kind->0, of)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.kind is Some, window_says(out.kind->0, of)))]
 pub(crate) fn window(of: HistoryWindow) -> proto::HistoryWindow {
     proto::HistoryWindow {
         kind: Some(match of {
@@ -334,7 +334,7 @@ pub(crate) fn window(of: HistoryWindow) -> proto::HistoryWindow {
 }
 
 /// The window that `kind` says. `between` reads the one with two sides, which it may refuse.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|sides: history_window::Between| call_requires(between, (sides,)),
     ensures match kind {
         history_window::Kind::Between(sides) => call_ensures(between, (sides,), out),
@@ -352,7 +352,7 @@ pub(super) fn window_said<E, F: FnOnce(history_window::Between) -> Result<Histor
 }
 
 /// `time` writes a valid time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|valid: ValidTime| call_requires(time, (valid,)),
     ensures match valid {
         ValidSelect::All => out.kind matches Some(SelectKind::All(_)),
@@ -373,7 +373,7 @@ pub(super) fn valid_select<F: FnOnce(ValidTime) -> proto::TypedValidTime>(valid:
 }
 
 /// `time` reads a valid time, or refuses it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|wire: proto::TypedValidTime| call_requires(time, (wire,)),
     ensures match kind {
         SelectKind::All(_) => out is Ok && out->Ok_0 == ValidSelect::All,
@@ -399,7 +399,7 @@ pub(super) fn valid_select_said<E, F: FnOnce(proto::TypedValidTime) -> Result<Va
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.kind is Some, placement_says(out.kind->0, *class)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.kind is Some, placement_says(out.kind->0, *class)))]
 pub(crate) fn placement(class: &PlacementClass) -> proto::PlacementClass {
     proto::PlacementClass {
         kind: Some(match class {
@@ -412,7 +412,7 @@ pub(crate) fn placement(class: &PlacementClass) -> proto::PlacementClass {
 }
 
 /// The class that `kind` says. `group` reads a group, which it may refuse.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|wire: proto::PlacementGroup| call_requires(group, (wire,)),
     ensures match kind {
         PlacementKind::Group(wire) => call_ensures(group, (wire,), out),

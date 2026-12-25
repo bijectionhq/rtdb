@@ -19,9 +19,13 @@ pub mod family_head;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 pub use family_head::recovery::Generation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_state;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_key_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kek_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_run;
 pub mod keyrings;
 pub mod lineage;

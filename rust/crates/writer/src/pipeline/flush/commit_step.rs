@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// Whether prepared work still belongs to the state it is committed in.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Standing {
     /// The cut that the work was prepared for is no longer the pending one, so the work is discarded.
     Stale,
@@ -21,7 +22,8 @@ pub enum Standing {
 
 /// The answer to one prepared table group, in the order the checks are made.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: table_commit
 pub enum TableStep {
     /// The cut the group was prepared for is no longer the pending one, so the work is discarded.

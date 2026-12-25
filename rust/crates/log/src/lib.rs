@@ -17,28 +17,35 @@ mod clock_envelope;
 pub mod wall_gap;
 pub use authority::AppendAuthority;
 pub mod end_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ends;
 pub mod errors;
 mod fresh;
 pub mod held_votes;
 pub mod database_scope;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scope_step;
 mod given_up;
 pub mod segment_log;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod segment_step;
 pub mod limits;
 pub mod refusal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod region_answer;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod uncovered;
 pub mod restorable_floor;
 pub mod recovery_history;
 mod retry;
 pub mod head_annex;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod head_step;
 pub mod staged;
 pub mod version_ceiling;
 pub mod scoped_head;
 pub mod seat;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod seat_step;
 pub mod segment_continuity;
 pub mod served;
@@ -97,6 +104,7 @@ pub mod memory;
 
 pub mod seal_pack;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod search_window;
 pub mod sealed_frame;
 

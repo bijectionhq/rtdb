@@ -20,7 +20,8 @@ const HEADER_SIZE: usize = 16;
 // Metadata preceding the base and working byte strings.
 const FIXED: usize = 21 + HEADER_SIZE + 32 + 4;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct PendingRestore<'a> {
     pub(super) retry: [u8; 32],
     pub(super) base: &'a [u8],
@@ -594,7 +595,8 @@ pub(crate) fn empty(base: u64, end: u64) -> bool {
 /// What a quorum fence of a restore's private segment decides about the
 /// attempt that reserved it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RestoreEnd {
     /// No record is there, and the fence lets none in later.
     Empty,

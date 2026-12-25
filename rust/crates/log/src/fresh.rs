@@ -22,6 +22,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::{QuorumHead, checked_head, log_anomaly};
 pub use joining::{Join, join};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod joining;
 
 /// Where a fresh read answers.

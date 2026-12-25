@@ -34,7 +34,8 @@ pub struct Places<K, H> {
 
 /// What a change does to the posting itself.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Edge {
     Began,
     Ended,
@@ -475,7 +476,8 @@ pub fn idle<K, H>(p: &Places<K, H>) -> bool { p.whole == 0 && p.names.is_empty()
 
 /// What a touch says before any name is translated.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Wake {
     Yes,
     /// Only a watched name can lie at the address.

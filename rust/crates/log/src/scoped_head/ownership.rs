@@ -166,7 +166,8 @@ fn binds(hot: HotHead, seat: SeatName) -> bool {
 
 /// Evidence that one observed head names a seat at its epoch. Only [`Named::read`] and [`Named::learn`] form it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Named {
     epoch: u64,
 }
@@ -174,7 +175,8 @@ pub struct Named {
 /// The epoch a seat holds its tenure at, which a head must record to name it. The seat forms it from the epoch it was
 /// opened at, never from the head it is compared with: that comparison would hold for every head.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeldTenure {
     pub(super) epoch: u64,
     /// Whether the register records epochs. An unscoped one has none to compare, and the segment alone tells tenures apart.

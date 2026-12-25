@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// What a writer does after its roll failed.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AfterFailure {
     /// The seat holds no capability and writes no more.
     Lost,

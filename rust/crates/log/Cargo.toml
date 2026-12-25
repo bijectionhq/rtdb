@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 # The in-process keeper set (`memory::in_process*`): Logkeeper's production `KeeperStore` over temporary media.
 # Only an embedding that hosts an ephemeral cell (rtdb-ffi through `rtdb-host/memory`) and tests enable it.
@@ -14,6 +17,7 @@ memory = ["dep:rtdb-scratch"]
 # Deterministic simulation and tests enable it; no production build does.
 sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
 test-fixtures = ["sim", "rtdb-log-release/test-fixtures"]
+verus = ["logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 serde.workspace = true

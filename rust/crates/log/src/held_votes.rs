@@ -21,8 +21,10 @@ use crate::DatabaseLog;
 use ledger::MAX_SEGMENTS;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quorum_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ledger;
 
 /// The longest one fence waits for its segment's votes to be collected and stored.

@@ -24,14 +24,19 @@ pub mod family_state;
 pub mod custody;
 pub mod image;
 pub mod replaced;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bucket_step;
 mod cose;
 mod destroyed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_step;
 mod opened;
 mod shipped;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod succession_step;
 mod verified;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(super) mod witness_step;
 pub use opened::EligibleBucket;
 pub use shipped::{confirm_shipped_cut, confirm_unchanged_cut};
 
@@ -1144,6 +1149,7 @@ fn invalid_bucket() -> Anomaly { fault("Invalid recovery bucket coordinates or p
 fn fault(message: &'static str) -> Anomaly { Anomaly::from_code(KEY_HOME_FAULT, message) }
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settlement;
 
 #[cfg(test)]

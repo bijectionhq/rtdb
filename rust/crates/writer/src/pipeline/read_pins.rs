@@ -11,6 +11,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pin_step;
 use pin_step::{Held, join, leave};
 

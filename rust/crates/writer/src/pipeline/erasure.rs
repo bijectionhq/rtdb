@@ -14,6 +14,7 @@ use cover_step::{Arming, Job};
 use owed_run::{Ask, Refusal, Told};
 
 mod adoption;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cover_step;
 mod finish_run;
 pub(super) use adoption::{ProbeProgress, ProbeRound};

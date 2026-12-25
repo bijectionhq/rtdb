@@ -13,32 +13,33 @@ use crate::transaction_api::settlement::Outcome;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Receipt {
     pub key: RetryIdentity,
     pub basis: Basis,
     pub system_time: Timestamp,
     pub outcome: Outcome,
     pub replayed: bool,
-    #[cfg_attr(not(verus_keep_ghost), serde(default))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default))]
     pub erasure: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
-    #[cfg_attr(not(verus_keep_ghost), serde(default, skip_serializing_if = "Option::is_none"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "Option::is_none"))]
     pub adapter: Option<rtdb_typed::submit::Evidence>,
     /// Request-local evidence of the common guard that refused an adapter submission.
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     pub reservation_guard: Option<rtdb_typed::submit::Guard>,
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
-    #[cfg_attr(not(verus_keep_ghost), serde(default))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default))]
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
     /// The admission evidence the writer committed with this decision's application events, released with the receipt
     /// of the write that committed them. Its record carries it in the entry's owner section; its receipt row holds the
     /// same bytes in the row's admission column, so a receipt read from the durable summary carries it.
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     pub admission: Option<rtdb_format::event::EventAdmission>,
     /// What the commitment in the decision's frame header binds besides the outcome, for a typed decision. Its record
     /// carries it in the entry's owner section and its receipt row in the row's decision column, as they carry the admission.
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     pub decision: Option<rtdb_typed::submit::decision::Binding>,
 }
 

@@ -15,6 +15,8 @@ pub mod damaged;
 pub mod recovery_point;
 pub mod plaintext_cache;
 pub mod unit_store;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unit_store_step;
 
 pub mod allocation;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

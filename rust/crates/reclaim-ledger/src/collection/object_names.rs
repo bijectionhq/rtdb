@@ -5,10 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::keyed::Contained;
 use rtdb_value::keyed::{Grouped, Members};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// What one record holds. `T` is an object with its kind, `K` its name, and `U` a name with its seal.
@@ -26,7 +26,7 @@ pub(super) struct Joined<S, R, V> {
     pub(super) seals: V,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub(super) type Names<T, K> = spec_fn(T) -> K;
@@ -80,12 +80,12 @@ proof fn one_more<T>(items: Seq<T>, at: int)
 }
 
 /// Puts every one of `items` into `into`.
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     ensures forall|x: T| #[trigger] final(into).has(x) == (old(into).has(x) || items@.contains(x)),
 ))]
 pub(super) fn take_in<T: Copy, S: Members<T>>(into: &mut S, items: &[T]) {
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= items@.len(),
             forall|x: T| #[trigger] into.has(x) == (old(into).has(x) || items@.take(at as int).contains(x)),
@@ -93,22 +93,22 @@ pub(super) fn take_in<T: Copy, S: Members<T>>(into: &mut S, items: &[T]) {
     ))]
     while at < items.len() {
         into.enter(items[at]);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { one_more(items@, at as int); }
         at += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(items@.take(items@.len() as int) =~= items@); }
 }
 
 /// Puts those of `items` into `into` that the root does not add. An object the root adds is never one it retires, whichever
 /// image of a root of roots dropped it (SHARD-v2 section 2, K11).
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     ensures forall|x: T| #[trigger] final(into).has(x) == (old(into).has(x) || (items@.contains(x) && !added.has(x))),
 ))]
 pub(super) fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], added: &S) {
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= items@.len(),
             forall|x: T| #[trigger] into.has(x) == (old(into).has(x) || (items@.take(at as int).contains(x) && !added.has(x))),
@@ -117,28 +117,28 @@ pub(super) fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], ad
     while at < items.len() {
         let item = items[at];
         if !added.holds(&item) { into.enter(item); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { one_more(items@, at as int); }
         at += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(items@.take(items@.len() as int) =~= items@); }
 }
 
 /// Whether no one of `items` is reserved.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires total(name),
     ensures out <==> forall|i: int| 0 <= i < items@.len() ==> !reserved.has(result_of(name)(#[trigger] items@[i])),
 ))]
 pub(super) fn none_reserved<T: Copy, K, R: Members<K>, F: Fn(T) -> K + Copy>(
     items: &[T], reserved: &R, name: F,
 ) -> bool {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     let by: Ghost<Names<T, K>> = verus_exec_expr! { Ghost(result_of(name)) };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { total_names(name); }
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= items@.len(), names(name, by@),
             forall|i: int| 0 <= i < at ==> !reserved.has((by@)(#[trigger] items@[i])),
@@ -154,7 +154,7 @@ pub(super) fn none_reserved<T: Copy, K, R: Members<K>, F: Fn(T) -> K + Copy>(
 
 /// The record that holds what `one` and `other` hold. An object that either adds is not retired. None if one adds what is
 /// reserved for its erase.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires total(name),
     ensures
         out matches Some(all) ==> {
@@ -170,7 +170,7 @@ pub(super) fn none_reserved<T: Copy, K, R: Members<K>, F: Fn(T) -> K + Copy>(
 pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
     one: Side<'_, T, K, U>, other: Side<'_, T, K, U>, name: F,
 ) -> Option<Joined<S, R, V>> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     let by: Ghost<Names<T, K>> = verus_exec_expr! { Ghost(result_of(name)) };
     let mut reserved = R::none();
     take_in(&mut reserved, one.reserved);
@@ -178,7 +178,7 @@ pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: G
     let first = none_reserved(one.added, &reserved, name);
     let second = none_reserved(other.added, &reserved, name);
     if !first || !second {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let items = if first { other.added@ } else { one.added@ };
             let i = choose|i: int| 0 <= i < items.len() && reserved.has((by@)(#[trigger] items[i]));
@@ -196,7 +196,7 @@ pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: G
     let mut seals = V::none();
     take_in(&mut seals, one.seals);
     take_in(&mut seals, other.seals);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|x: T| #[trigger] added.has(x) implies !reserved.has((by@)(x)) by {
             let items = if one.added@.contains(x) { one.added@ } else { other.added@ };
@@ -208,13 +208,13 @@ pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: G
 }
 
 /// Whether a pass may erase `objects` under this record. Each is a name that the record retires or seals, and none one that it adds.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out <==> forall|i: int| 0 <= i < objects@.len() ==>
         may_go.has(#[trigger] objects@[i]) && !added.has(objects@[i]),
 ))]
 fn all_may_go<K: Copy, S: Members<K>>(objects: &[K], may_go: &S, added: &S) -> bool {
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= objects@.len(),
             forall|i: int| 0 <= i < at ==> may_go.has(#[trigger] objects@[i]) && !added.has(objects@[i]),
@@ -229,7 +229,7 @@ fn all_may_go<K: Copy, S: Members<K>>(objects: &[K], may_go: &S, added: &S) -> b
 }
 
 /// Reserves `objects` for their erase, all or none. None if one of them may not go, and otherwise whether the record changed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Some <==> forall|i: int| 0 <= i < objects@.len() ==>
             may_go.has(#[trigger] objects@[i]) && !added.has(objects@[i]),
@@ -242,7 +242,7 @@ pub(super) fn reserve<K: Copy, S: Members<K>, R: Members<K>>(objects: &[K], may_
     if !all_may_go(objects, may_go, added) { return None; }
     let mut changed = false;
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= objects@.len(),
             forall|i: int| 0 <= i < objects@.len() ==> may_go.has(#[trigger] objects@[i]) && !added.has(objects@[i]),
@@ -254,7 +254,7 @@ pub(super) fn reserve<K: Copy, S: Members<K>, R: Members<K>>(objects: &[K], may_
     while at < objects.len() {
         let object = objects[at];
         let entered = reserved.enter(object);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             one_more(objects@, at as int);
             assert(objects@.contains(objects@[at as int]));
@@ -262,19 +262,19 @@ pub(super) fn reserve<K: Copy, S: Members<K>, R: Members<K>>(objects: &[K], may_
         if entered { changed = true; }
         at += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(objects@.take(objects@.len() as int) =~= objects@); }
     Some(changed)
 }
 
 /// Whether no name comes twice in `named`. The seal of a name cannot change between two tries.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out <==> forall|i: int, j: int| 0 <= i < j < named@.len() ==> #[trigger] named@[i] != #[trigger] named@[j],
 ))]
 pub(super) fn once_each<K: Copy, S: Grouped<K>>(named: &[K]) -> bool {
     let mut seen = S::none();
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= named@.len(),
             forall|k: K| #[trigger] seen.has(k) == named@.take(at as int).contains(k),
@@ -283,7 +283,7 @@ pub(super) fn once_each<K: Copy, S: Grouped<K>>(named: &[K]) -> bool {
     ))]
     while at < named.len() {
         let fresh = seen.enter(named[at]);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let before = named@.take(at as int);
             one_more(named@, at as int);

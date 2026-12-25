@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// Refusal category returned by `SegmentReads::read` during `SegmentLog::page`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PageReadKind {
     Ok,
     Punctured,
@@ -23,7 +24,8 @@ pub enum PageReadKind {
 
 /// Decision for handling the raw result of `SegmentReads::read`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PageReadStep {
     UsePage,
     TrimmedAfterEnd,
@@ -58,7 +60,8 @@ pub fn page_read_step(kind: PageReadKind, has_sealed_end: bool) -> PageReadStep 
 
 /// Decision when `trimmed_read` classifies a `Refusal::Trimmed` during `SegmentLog::page`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TrimmedPageStep {
     BelowFloor,
     ActiveEmpty,
@@ -92,7 +95,8 @@ pub fn page_matches_request(same_segment: bool, same_from: bool) -> bool {
 
 /// Placement classification for a verified stored frame header.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ExtensionPlace {
     Aligned,
     Uninstalled,
@@ -128,7 +132,8 @@ pub fn extension_place(
 
 /// Classification of an error returned by `RecordProtection::open`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OpenErrorAction {
     CommitmentFault,
     Unavailable,
@@ -166,7 +171,8 @@ pub fn idle_sample_matches(
 
 /// Validation verdict for a derived idle beacon timestamp against overflow and minimum floor.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum IdleFloorVerdict {
     Valid,
     Overflow,
@@ -204,7 +210,8 @@ pub fn idle_seal_valid(same_last: bool, seal_verified: bool) -> bool {
 
 /// Normalized refusal tag for mapping `logkeeper_contract::Refusal` into `SegmentLogError`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RefusalTag {
     Fenced,
     Expired,
@@ -233,7 +240,8 @@ pub enum RefusalTag {
 
 /// Target `SegmentLogError` class produced by `map_refusal_tag`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ErrorRowClass {
     Fenced,
     Expired,
@@ -316,7 +324,8 @@ pub fn map_refusal_tag(tag: RefusalTag) -> ErrorRowClass {
 
 /// Normalized `SegmentLogError` variant tag for anomaly code selection.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SegmentErrorTag {
     FencedOrUnauthorized,
     NotInScope,
@@ -340,7 +349,8 @@ pub enum SegmentErrorTag {
 
 /// Target RTDB error-code index for plain `SegmentLogError` variants.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SegmentCodeClass {
     WriterFenced,
     LogScope,

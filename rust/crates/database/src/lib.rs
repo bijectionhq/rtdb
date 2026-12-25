@@ -23,6 +23,7 @@ pub mod standing_holds;
 pub mod read_capture;
 pub mod read_files;
 pub mod read_progress;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod read_selector;
 pub mod read_tokens;
 pub mod retained_batches;
@@ -30,7 +31,9 @@ pub mod transaction;
 pub mod visibility;
 
 mod adapter;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_choice;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_source;
 mod read;
 pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};

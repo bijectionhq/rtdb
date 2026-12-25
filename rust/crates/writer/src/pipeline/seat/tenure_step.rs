@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// Why a writer rolls its segment in place.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum RollCause {
     /// The segment is at its lifetime or record count, or lost a member ([`super::SeatStatus::needs_reseal`]).
     Segment,
@@ -66,7 +67,8 @@ pub(crate) fn roll_starts(cause: RollCause, due: bool, cut_pending: bool, forced
 
 /// What the log said of the segment that a reader opens on, in a round after its head register was read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum EndHeard {
     /// The segment still takes the records of its database, and holds every one up to here.
     At(u64),

@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {super::walk::{base_of, below_own, holder_true, lost}, rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 use super::{descent::{BesideLost, Descent, beside_lost, carries_on, descend}, walk::Extent};
@@ -119,7 +119,7 @@ enum Found<S, E> {
     Lost(E),
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The segment holds the committed record at the position, and a keeper may still serve it. A segment that the collection
@@ -332,12 +332,12 @@ proof fn one_more_behind(walked: Seq<u128>, above: Option<u64>, place: Place)
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == exists|i: int| 0 <= i < walked@.len() && #[trigger] walked@[i] == id,
 ))]
 fn listed(walked: &[u128], id: u128) -> bool {
     let mut turn = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             turn <= walked@.len(),
             forall|i: int| 0 <= i < turn ==> #[trigger] walked@[i] != id,
@@ -351,7 +351,7 @@ fn listed(walked: &[u128], id: u128) -> bool {
 }
 
 /// Starts at the head of the log, on the way to `at`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask<S, K>, Told<S, K, E>, Result<Extent<S, E>, Refusal>, ExtentRead<S, K, E>>(out, at),
 ))]
 pub fn begin<S, K, E>(at: u64) -> Step<S, K, E> {
@@ -359,7 +359,7 @@ pub fn begin<S, K, E>(at: u64) -> Step<S, K, E> {
 }
 
 /// Arrives at a segment below `above`: it holds the position, or the way goes on below it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Next::Ask(_, plan) ==> plan.walked@.len() == walked@.len() + 1 && plan.walked@.len() <= usize::MAX
             && (plan.stage is Link || plan.stage is Record) && (found is Segment ==> plan.stage is Link),
@@ -378,11 +378,11 @@ fn arrive<S, K, E>(at: u64, walked: Vec<u128>, above: Option<u64>, place: Place,
             }
         })),
         Descent::Older => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { if arrives(at, walked@, above, place, found) { one_more_behind(walked@, above, place); } }
             let mut walked = walked;
             walked.push(place.id);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(walked.len() <= usize::MAX); }
             match found {
                 Found::Segment(segment) => Next::Ask(
@@ -399,7 +399,7 @@ fn arrive<S, K, E>(at: u64, walked: Vec<u128>, above: Option<u64>, place: Place,
 
 /// Opens the next segment on record that the descent hasn't passed. Behind the last one, the newest that opens carries the
 /// way on if it reaches the position.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Next::Ask(_, plan) ==> match plan.stage {
             Stage::Open { rest: later, unopened: others, .. } =>
@@ -415,13 +415,13 @@ fn open_next<S, K, E>(
     at: u64, walked: Vec<u128>, lost: Lost<E>, rest: VecDeque<Kept<K>>, newest: Option<Held<S>>,
     unopened: VecDeque<Unopened<K, E>>,
 ) -> Step<S, K, E> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost sound = searching(at, walked@, lost, None, rest@, newest, unopened@);
         let ghost all = rest@.len();
     }
     let mut left = rest;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             all == rest@.len(),
             sound == searching(at, walked@, lost, None, rest@, newest, unopened@),
@@ -432,10 +432,10 @@ fn open_next<S, K, E>(
         decreases left@.len(),
     ))]
     loop {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost before = left@; }
         let Some(kept) = left.pop_front() else { break };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(left@ =~= before.subrange(1, before.len() as int));
             if sound {
@@ -449,7 +449,7 @@ fn open_next<S, K, E>(
             let id = kept.id;
             return Next::Ask(Ask::Open { kept }, ExtentRead { at, walked, stage: Stage::Open { id, rest: left, lost, newest, unopened } });
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             if sound {
                 let i = choose|i: int| 0 <= i < walked@.len() && #[trigger] walked@[i] == kept.id;
@@ -467,7 +467,7 @@ fn open_next<S, K, E>(
 
 /// Asks the keepers of the next segment that doesn't open. Behind the last one, the positions below the lost segment are
 /// given up.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Next::Ask(_, plan) ==> plan.walked@ == walked@
             && (plan.stage matches Stage::Prove { rest: later, .. } && later@.len() < rest@.len()),
@@ -477,13 +477,13 @@ fn open_next<S, K, E>(
 fn prove_next<S, K, E>(
     at: u64, walked: Vec<u128>, lost: Lost<E>, rest: VecDeque<Unopened<K, E>>, evidence: Vec<E>,
 ) -> Step<S, K, E> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost sound = proving(at, walked@, lost, None, rest@, evidence@);
         let ghost all = rest@.len();
     }
     let (mut left, mut proofs) = (rest, evidence);
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             all == rest@.len(),
             sound == proving(at, walked@, lost, None, rest@, evidence@),
@@ -494,10 +494,10 @@ fn prove_next<S, K, E>(
         decreases left@.len(),
     ))]
     loop {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost before = left@; }
         let Some(unopened) = left.pop_front() else { break };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(left@ =~= before.subrange(1, before.len() as int));
             if sound {
@@ -525,7 +525,7 @@ fn prove_next<S, K, E>(
 }
 
 /// Takes in what the segment `id` said, and goes on to the next one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Next::Ask(_, plan) ==> match plan.stage {
             Stage::Open { rest: later, unopened: others, .. } => plan.walked@ == walked@
@@ -542,7 +542,7 @@ fn take_in<S, K, E>(
     at: u64, walked: Vec<u128>, id: u128, lost: Lost<E>, rest: VecDeque<Kept<K>>, newest: Option<Held<S>>,
     unopened: VecDeque<Unopened<K, E>>, opened: Opened<S, K, E>,
 ) -> Step<S, K, E> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost sound = searching(at, walked@, lost, Some(id), rest@, newest, unopened@) && opened_true(id, opened);
         let ghost before = unopened@;
@@ -558,7 +558,7 @@ fn take_in<S, K, E>(
             }
         },
         Opened::Retired(evidence) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 if sound {
                     assert(proves(evidence, at));
@@ -568,7 +568,7 @@ fn take_in<S, K, E>(
             others.push_back(Unopened::Gone(evidence));
         }
         Opened::Closed(keepers) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { if sound { one_more(before, Unopened::Closed(Kept { id, keepers }), at); } }
             others.push_back(Unopened::Closed(Kept { id, keepers }));
         }
@@ -576,10 +576,10 @@ fn take_in<S, K, E>(
     open_next(at, walked, lost, rest, furthest, others)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<S, K, E> Plan<Ask<S, K>, Told<S, K, E>, Result<Extent<S, E>, Refusal>> for ExtentRead<S, K, E> {
     fn step(self, answer: Told<S, K, E>) -> Step<S, K, E> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(self.walked.len() <= usize::MAX); }
         let ExtentRead { at, walked, stage } = self;
         match (stage, answer) {

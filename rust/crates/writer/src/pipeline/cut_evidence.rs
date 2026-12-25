@@ -22,16 +22,22 @@ use std::sync::Arc;
 mod birth_run;
 mod births_run;
 mod evidence_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod holder_step;
 mod home_archive;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod home_step;
 mod keep_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod link_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod own_birth;
 mod prefix_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pack_walk;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packs;
 mod puncture_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

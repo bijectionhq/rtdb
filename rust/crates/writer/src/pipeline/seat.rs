@@ -149,14 +149,22 @@ pub(super) struct SeatOpened {
     pub(super) at: Lsn,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mode;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening_step;
 mod recovery_cause;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod phase;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roll_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod serving;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tenure_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod warm_prefix;
 use opening_step::{Reached, clean_wake, passed_over, work};
 use roll_step::{AfterFailure, after_failure};
@@ -181,6 +189,7 @@ impl Occupant {
 /// recovered prefix; a phase with no writer holds whatever its [`Health`] says of the prefix.
 pub(super) type SeatPhase = phase::Phase<Committed, Anomaly, SeatOpened, super::Speculation, WriterMode>;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod occupancy;
 pub use occupancy::{SeatEpochs, SeatOccupancy};
 pub(super) use occupancy::{fence_follows, move_keeps_writer};

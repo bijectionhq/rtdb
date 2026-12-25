@@ -12,7 +12,8 @@ use rtdb_value::coord::DatabaseId;
 /// failover, a handoff, a move, a restore, an End or a declared loss, and equally this node winning back a database it
 /// released. Only the same writer's roll keeps the epoch, so an attachment reopened over a roll keeps its placement.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct AttachmentGeneration {
     pub database: DatabaseId,
     pub writer_epoch: u64,

@@ -12,13 +12,13 @@ pub(super) const CREATES: u32 = 3;
 /// The creates of one edit that were not answered, and that the register did not show since. Each can still land, for as long as
 /// the register is absent.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub(super) struct CreateDoubt {
     open: u32,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum Next {
     /// The edit is decided on what the read showed, and may send again.
     Decide,

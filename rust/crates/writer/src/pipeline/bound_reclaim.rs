@@ -12,6 +12,7 @@ use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
 
 use super::{Role, WriterCore, expiry::CLOCK_RETRY};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk_step;
 pub(super) use walk_step::{Walked, reads_on, walked};
 

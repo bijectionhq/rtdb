@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// What the key homes hold for a segment that the journal lists.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JournalledKey {
     /// No home holds a row for the key. The row may still be on its way.
     Missing,
@@ -20,7 +21,8 @@ pub enum JournalledKey {
 
 /// How the writer goes on with a segment that the journal lists.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JournalledDrop {
     /// Leave this segment and every newer one to a later pass.
     Stop,
@@ -37,7 +39,8 @@ pub enum JournalledDrop {
 /// Where one of the writer's older segments ends and the next one begins. `protected` says that the register keeps a root
 /// at `end`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Boundary {
     pub end: u64,
     pub protected: bool,

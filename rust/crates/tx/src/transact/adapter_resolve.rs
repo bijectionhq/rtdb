@@ -54,17 +54,25 @@ fn entity_id(id: &[u8]) -> EntityId {
     EntityId::Binary(id.to_vec())
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis_held;
 mod binding;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closing_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counted_erase;
 mod judgment;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod licence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod live_verdict;
 mod lowering;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod part_room;
 mod predecessor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predecessor_step;
 mod read_pieces;
 mod replay;
@@ -92,6 +100,7 @@ pub(crate) use replay::check_decision;
 
 pub(super) mod erasure;
 mod witness;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_line;
 mod deadlines;
 mod expiry;
@@ -99,6 +108,7 @@ mod receipt_admission;
 pub(super) use receipt_admission::retry_adapter;
 mod rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod whole_change;
 mod staged;
 

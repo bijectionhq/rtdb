@@ -11,7 +11,8 @@ use {vstd::prelude::*, vstd::std_specs::cmp::*};
 /// Recovery may exclude an uncertain send. A verified reply already
 /// committed, even while queued behind an earlier missing reply.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Retained<T> {
     Uncertain(T),
     Verified(T),

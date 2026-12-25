@@ -174,7 +174,9 @@ impl DatabaseLog {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release;
 
 fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) -> Result<bool, Refusal> {

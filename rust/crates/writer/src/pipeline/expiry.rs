@@ -2,6 +2,7 @@
 //! nominates from its own ordered deadline index; no owner walks a head's expiry index to serve).
 
 mod invitation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod invitation_step;
 mod owner;
 pub use invitation::ExpiryInvitation;

@@ -3,7 +3,9 @@ use logkeeper_contract::{
 };
 use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cold_install;
 
 use carried::{Carried, carried_end, held_agrees};

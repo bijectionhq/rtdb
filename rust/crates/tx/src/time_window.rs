@@ -79,7 +79,9 @@ pub fn erase_by(t_e: Timestamp, bound: Duration) -> Result<Timestamp, Anomaly> {
     ))
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening;
 pub use fit::{TimeWindow, WindowFit};
 

@@ -8,7 +8,8 @@ use vstd::prelude::*;
 /// How a write's reads were prepared. A second pass covers an acknowledgement racing the first.
 /// Further misses pin the ordered turn.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Preparation {
     Initial,
     Refreshed,
@@ -34,7 +35,8 @@ pub(super) struct Standing {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Route {
     /// It gets the answer of the write of its key that is being decided.
     Join,

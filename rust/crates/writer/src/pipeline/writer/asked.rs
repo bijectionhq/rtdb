@@ -17,7 +17,8 @@ use rtdb_value::error::Key;
 
 /// What a request asks of the writer, as far as the loss of its answer matters.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Asked {
     /// It has no key. Its loss is told as an unavailable writer, or as an ended one.
     Step,
@@ -29,7 +30,8 @@ pub(super) enum Asked {
 
 /// Where a request was lost.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Loss {
     /// The queue took no request. `ended` says that the writer was ended.
     Unsent { ended: bool, asked: Asked },

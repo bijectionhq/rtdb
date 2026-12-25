@@ -47,32 +47,52 @@ use rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, S
 use crate::log_entry::{DecodedEntry, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anchor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod chain;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint;
 #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "Verus proves that nothing here panics.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod charges;
 #[cfg(any(test, feature = "test-support"))]
 mod compared;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_index;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod newest_fact;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quiet;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roots;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packet;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_below;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod staged;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unseen;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod visit;
 use unseen::Unseen;
 pub use batch::StagedBatch;

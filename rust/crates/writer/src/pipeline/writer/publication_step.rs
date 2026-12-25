@@ -12,7 +12,8 @@ pub const LONGEST_LEASE: i64 = 30_000_000;
 
 /// Whether a staged part's lease is live at the time that the record gets.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Lapse {
     Live,
     /// The lease is over, and no record of the log says so yet. The log gets one before anybody is told.
@@ -68,7 +69,8 @@ pub fn closed_for(window: u64) -> u64 {
 
 /// The release that stands for a publication's key.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Released {
     /// Its caller abandoned the publication. Otherwise a lapse, an erase or a restore took the parts.
     pub by_caller: bool,
@@ -78,7 +80,8 @@ pub struct Released {
 
 /// What the key of a publication answers to its next Stage and Publish.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyAnswer {
     /// No part that was ever staged under the key is gone.
     Open,

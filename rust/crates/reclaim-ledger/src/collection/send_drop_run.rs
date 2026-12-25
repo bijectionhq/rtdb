@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act. `G` is the proof that the key is gone from both regions.
@@ -56,7 +56,7 @@ pub enum Told<G, F> {
 
 /// What the caller hears.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Sent {
     /// The key is gone, and the row says so.
     Dropped,
@@ -91,7 +91,7 @@ pub struct SendDropRun<F> {
 pub type End<F> = Result<Sent, Unfinished<F>>;
 pub type Turn<G, F> = Next<Act<G>, SendDropRun<F>, End<F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the segment at hand. They have no definition, so whatever is proved holds for every history.
@@ -190,7 +190,7 @@ impl<G, F> Law<Act<G>, Told<G, F>, End<F>> for SendDropRun<F> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<G>, Told<G, F>, End<F>, SendDropRun<F>>(out, ()),
         out == asked::<G, F>(Act::Admit, Stage::Admitting),
@@ -199,10 +199,10 @@ pub fn begin<G, F>() -> Turn<G, F> {
     Next::Ask(Act::Admit, SendDropRun { stage: Stage::Admitting })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F> SendDropRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<G>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<G>, Told<G, F>, End<F>, SendDropRun<F>>(out, ()),
@@ -260,7 +260,7 @@ impl<F> SendDropRun<F> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<G, F> Plan<Act<G>, Told<G, F>, End<F>> for SendDropRun<F> {
     fn step(self, answer: Told<G, F>) -> Turn<G, F> {
         self.on(answer)

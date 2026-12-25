@@ -15,7 +15,8 @@ use vstd::prelude::*;
 
 /// What a writer admits while its seat is not parking.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Admits {
     Batches,
     /// A park is flushing this seat: admission refuses new batches until it returns.

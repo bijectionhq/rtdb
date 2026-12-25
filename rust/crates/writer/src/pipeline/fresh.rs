@@ -13,6 +13,7 @@ use super::AppendAuthority;
 use confirm_step::{Confirm, Round};
 pub(crate) use confirm_step::ReadThrough;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod confirm_step;
 
 fn round_of(cut: FreshCut) -> Round {

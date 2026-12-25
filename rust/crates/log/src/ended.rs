@@ -10,6 +10,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 pub(crate) mod drop_read;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail_step;
 
 pub use drop_read::EndKind;

@@ -10,6 +10,7 @@ use tokio::sync::OnceCell;
 use ship_step::Stands;
 
 mod segments;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ship_step;
 pub use segments::SegmentShipper;
 

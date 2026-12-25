@@ -16,6 +16,7 @@ use crate::{
 pub mod erase_retirement;
 pub mod erase_seal;
 pub mod recovery;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retired_floor;
 mod stored;
 

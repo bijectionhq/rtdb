@@ -22,6 +22,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::{DeliveryCutoff, DeliveryGrant};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gate;
 pub mod stream;
 

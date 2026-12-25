@@ -6,11 +6,11 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use rtdb_fold_persisted::said_limits::{key_bound, key_bound_message, valid_at, valid_at_message, Ends as CountEnds, EndsTold};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_fold_persisted::said_limits::{bound_says as key_says, time_says};
 use rtdb_typed::submit::Instant;
 use rtdb_wire::told::reach::{reach, Reach};
@@ -81,7 +81,7 @@ pub(crate) struct LossCounts {
     pub(crate) unfound_omitted: Option<u64>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// What a stored bound of a removal says.
@@ -97,7 +97,7 @@ pub open spec fn bound_says(bound: Option<RetractBound>) -> Option<Reach<Instant
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bound_says(bound)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(bound)))]
 fn bound(bound: Option<RetractBound>) -> Option<Reach<Instant>> {
     let Some(RetractBound { kind }) = bound else { return None };
     match kind {
@@ -108,7 +108,7 @@ fn bound(bound: Option<RetractBound>) -> Option<Reach<Instant>> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures rtdb_wire::told::reach::says(bound_says(Some(out)), limit)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures rtdb_wire::told::reach::says(bound_says(Some(out)), limit)))]
 pub(crate) fn bound_message(limit: Option<Instant>) -> RetractBound {
     RetractBound {
         kind: Some(match reach(limit) {
@@ -120,13 +120,13 @@ pub(crate) fn bound_message(limit: Option<Instant>) -> RetractBound {
 }
 
 /// The stretch of a row's history that a stored removal takes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
 pub(crate) fn retract(wire: &Retract) -> Ends<Instant> {
     let Retract { table: _, place: _, id: _, from, to, units: _ } = wire;
     Ends { from: bound(*from), to: bound(*to) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.from == wire.from,
     out.to == (match wire.end {
         Some(typed_valid_time::End::Unbounded(_)) => Some(Reach::Everything),
@@ -146,7 +146,7 @@ pub(crate) fn valid_ends(wire: &TypedValidTime) -> ValidEnds {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.from == Some(from),
     to matches Some(to) ==> out.end == Some(typed_valid_time::End::To(to)),
     to is None ==> (out.end matches Some(typed_valid_time::End::Unbounded(_))),
@@ -162,7 +162,7 @@ pub(crate) fn valid_message(from: i64, to: Option<i64>) -> TypedValidTime {
 }
 
 /// The limits of a total. A bound that was lost is told apart from a total without one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.keeps_erased == wire.keeps_erased, out.overflow == wire.overflow, out.on_expire == wire.on_expire,
     out.bound is None <==> wire.limit is None,
     (out.bound matches Some(Reach::Everything)) <==> (wire.limit matches Some(Limit::Unbounded(_))),
@@ -181,7 +181,7 @@ pub(crate) fn total(wire: &Total) -> TotalForm<'_> {
 }
 
 /// The hold that a stored erase spares. An erase without one says so.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is None <==> wire.spared is None,
     (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),
     out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),
@@ -195,7 +195,7 @@ pub(crate) fn erase_hold(wire: &EraseUnits) -> Option<Reach<&LegalHold>> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.valid_from == wire.valid_from, out.valid_to == wire.valid_to, out.expires == wire.expires,
 ))]
 pub(crate) fn put_times(wire: &PutRow) -> PutTimes {
@@ -203,7 +203,7 @@ pub(crate) fn put_times(wire: &PutRow) -> PutTimes {
     PutTimes { valid_from: *valid_from, valid_to: *valid_to, expires: *expires }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.delta == wire.delta, out.min == wire.min, out.max == wire.max, out.expires == wire.expires,
 ))]
 pub(crate) fn add(wire: &BoundedAdd) -> AddFields {
@@ -214,7 +214,7 @@ pub(crate) fn add(wire: &BoundedAdd) -> AddFields {
     AddFields { delta: *delta, min: *min, max: *max, expires: *expires }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.delta == wire.delta, out.min_bound == wire.min_bound, out.max_bound == wire.max_bound,
 ))]
 pub(crate) fn delta(wire: &FieldDelta) -> DeltaFields {
@@ -222,14 +222,14 @@ pub(crate) fn delta(wire: &FieldDelta) -> DeltaFields {
     DeltaFields { delta: *delta, min_bound: *min_bound, max_bound: *max_bound }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
 pub(crate) fn binding_flags(wire: &BindingRef) -> BindingFlags {
     let BindingRef { place: _, subject: _, proposed_unit: _, must_exist, descendant: _, attach_only } = wire;
     BindingFlags { must_exist: *must_exist, attach_only: *attach_only }
 }
 
 /// What an erase left to the holds: the numbers that its status tells years later.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.omitted == wire.omitted, out.copies == wire.copies, out.outside == wire.outside,
     out.unfound_omitted == wire.unfound_omitted,
 ))]
@@ -246,7 +246,7 @@ pub(crate) struct CountFields {
     pub(crate) n: Option<u64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == wire.table, out.index == wire.index, out.n == wire.n,
     out.ends.lower == key_says(wire.lower), out.ends.upper == key_says(wire.upper), out.ends.valid_at == time_says(wire.valid_at),
 ))]
@@ -255,7 +255,7 @@ pub(crate) fn count(wire: CountRange) -> CountFields {
     CountFields { table, index, n, ends: EndsTold { lower: key_bound(lower), upper: key_bound(upper), valid_at: valid_at(time) } }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == Some(table), out.index == Some(index), out.n == Some(n),
     key_says(out.lower) == Some(ends.lower), key_says(out.upper) == Some(ends.upper), time_says(out.valid_at) == Some(ends.valid_at),
 ))]
@@ -274,13 +274,13 @@ pub(crate) struct WindowEnds {
     pub(crate) before: Option<i64>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.not_before == wire.not_before, out.before == wire.before))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.not_before == wire.not_before, out.before == wire.before))]
 pub(crate) fn window(wire: Window) -> WindowEnds {
     let Window { not_before, before } = wire;
     WindowEnds { not_before, before }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.not_before == ends.not_before, out.before == ends.before))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.not_before == ends.not_before, out.before == ends.before))]
 pub(crate) fn window_message(ends: WindowEnds) -> Window {
     let WindowEnds { not_before, before } = ends;
     Window { not_before, before }
@@ -312,7 +312,7 @@ pub(crate) struct WriteRow {
     pub(crate) adapter: Option<AdapterSubmission>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.key == wire.key, out.require == wire.require, out.window == wire.window, out.guards == wire.guards,
     out.then == wire.then, out.otherwise == wire.otherwise, out.requires == wire.requires, out.adapter == wire.adapter,
 ))]
@@ -321,7 +321,7 @@ pub(crate) fn write(wire: GuardedWrite) -> WriteFields {
     WriteFields { key, require, window, guards, then, otherwise, requires, adapter }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.key == Some(row.key), out.require == row.require, out.window == Some(row.window), out.guards == row.guards,
     out.then == Some(row.then), out.otherwise == Some(row.otherwise), out.requires == row.requires, out.adapter == row.adapter,
 ))]
@@ -381,7 +381,7 @@ pub(crate) struct StepRow {
     pub(crate) command: HoldCommand,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.id == wire.id, out.owner == wire.owner, out.basis == wire.basis, out.valid_at == wire.valid_at,
     out.expires_at == wire.expires_at, out.table == wire.table, out.row == wire.row,
     out.publication_written == wire.publication_written,
@@ -391,7 +391,7 @@ pub(crate) fn hold_retain(wire: HoldRetain) -> RetainFields {
     RetainFields { id, owner, basis, valid_at, expires_at, table, row, publication_written }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.id == Some(hold.id), out.owner == Some(hold.owner), out.basis == Some(hold.basis), out.valid_at == Some(hold.valid_at),
     out.expires_at == Some(hold.expires_at), out.table == Some(hold.table), out.row == Some(hold.row),
     out.publication_written == Some(hold.publication_written),
@@ -404,19 +404,19 @@ pub(crate) fn hold_retain_message(hold: RetainRow) -> HoldRetain {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.id == wire.id, out.owner == wire.owner))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.id == wire.id, out.owner == wire.owner))]
 pub(crate) fn hold_release(wire: HoldRelease) -> ReleaseFields {
     let HoldRelease { id, owner } = wire;
     ReleaseFields { id, owner }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.id == Some(hold.id), out.owner == Some(hold.owner)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.id == Some(hold.id), out.owner == Some(hold.owner)))]
 pub(crate) fn hold_release_message(hold: ReleaseRow) -> HoldRelease {
     let ReleaseRow { id, owner } = hold;
     HoldRelease { id: Some(id), owner: Some(owner) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.observed_at == wire.observed_at, out.floor == wire.floor, out.command == wire.command,
 ))]
 pub(crate) fn hold_step(wire: HoldStep) -> StepFields {
@@ -424,7 +424,7 @@ pub(crate) fn hold_step(wire: HoldStep) -> StepFields {
     StepFields { observed_at, floor, command }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.observed_at == Some(step.observed_at), out.floor == Some(step.floor), out.command == Some(step.command),
 ))]
 pub(crate) fn hold_step_message(step: StepRow) -> HoldStep {
@@ -471,7 +471,7 @@ pub(crate) struct HolderRow {
     pub(crate) custody: Vec<u8>,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == wire.table, out.places == wire.places, out.families == wire.families, out.valid == wire.valid,
     out.filter == wire.filter,
 ))]
@@ -480,7 +480,7 @@ pub(crate) fn guarded(wire: Predicate) -> SelectorFields {
     SelectorFields { table, places, families, valid, filter }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == Some(row.table), out.places == row.places, out.families == row.families, out.valid == Some(row.valid),
     out.filter == row.filter,
 ))]
@@ -489,7 +489,7 @@ pub(crate) fn guarded_message(row: SelectorRow) -> Predicate {
     Predicate { table: Some(table), places, families, valid: Some(valid), filter }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.id == wire.id, out.database == wire.database, out.position == wire.position, out.valid_from == wire.valid_from,
     out.valid_to == wire.valid_to, out.custody == wire.custody,
 ))]
@@ -498,7 +498,7 @@ pub(crate) fn holder(wire: Holder) -> HolderFields {
     HolderFields { id, database, position, valid_from, valid_to, custody }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.id == Some(row.id), out.database == Some(row.database), out.position == Some(row.position),
     out.valid_from == Some(row.valid_from), out.valid_to == row.valid_to, out.custody == Some(row.custody),
 ))]

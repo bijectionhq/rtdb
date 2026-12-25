@@ -229,6 +229,7 @@ const PAGE_SIZE: usize = logkeeper_contract::MAX_APPEND_RECORDS;
 const FRESH_ROUNDS: u8 = 3;
 /// How long a head read waits for a roll of its own seat. A roll that is stuck shows nothing about the head.
 const ROLL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod authority;
 pub use authority::ObservedAuthority;
 pub(crate) use authority::{Asked, Unfenced, holds_head, resends, unfenced};
@@ -237,40 +238,55 @@ mod groups;
 pub(crate) use groups::{APPEND_BYTES, claim_rows};
 pub mod commitment;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod charge;
 pub use charge::retained_charge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cover;
 use cover::advance_cover;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_step;
 mod entry;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
 use frame_step::{Opens, Place};
 pub use entry::Entry;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod nomination_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packet;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod prepared;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_frame;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod replay_order;
 mod consumed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_end;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod landing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod landed;
 use landed::StoppedCause;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packet_end;
 pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
 pub use retained::{Retained, RetainedEnd};
 mod sealed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
 pub(crate) use sealed::Claimed;
 pub use sealed::{SealedGroup, SealedRecord, SealedRows};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod round_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod served_step;
 mod scan;
 pub use scan::{FindTxError, Records, ScanError};

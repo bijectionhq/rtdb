@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::{Binding, KeyMaterial, KeySource, Sealed, chunk_nonce::{ChunkNonces, MAX_FRAME_CHUNKS, chunk_nonce}, place::chunk_place};
+use crate::{Binding, KeyMaterial, KeySource, Sealed, chunk_nonce::{ChunkNonces, chunk_nonce}, frame_step, place::chunk_place};
 
 const MAGIC: &[u8; 5] = b"RTDBF";
 /// Frame container wire format version.
@@ -104,16 +104,13 @@ pub struct FrameHeader {
 fn of_code(of: ChunkOf) -> Result<u16> {
     match of {
         ChunkOf::Page => Ok(0),
-        ChunkOf::Column(column) => column.checked_add(1)
+        ChunkOf::Column(column) => frame_step::column_code(column)
             .ok_or_else(|| invalid_frame("The frame column ordinal exceeds the chunk table encoding")),
     }
 }
 
 fn code_of(code: u16) -> ChunkOf {
-    match code {
-        0 => ChunkOf::Page,
-        column => ChunkOf::Column(column - 1),
-    }
+    if frame_step::code_is_page(code) { ChunkOf::Page } else { ChunkOf::Column(code - 1) }
 }
 
 /// What the fixed header declares, before any of it is checked against the chunk table.
@@ -142,11 +139,7 @@ fn parse_counts(prefix: &[u8]) -> Result<Counts> {
     let salt = field(&mut rest)?;
     let pages = u32::from_be_bytes(field(&mut rest)?);
     let chunks = u32::from_be_bytes(field(&mut rest)?);
-    if pages == 0
-        || u64::from(pages) > MAX_FRAME_PAGES
-        || u64::from(chunks) > MAX_FRAME_CHUNKS
-        || chunks < pages
-    {
+    if !frame_step::counts_valid(pages, chunks) {
         return Err(invalid_frame("The frame page or chunk counts exceed bounds"));
     }
     Ok(Counts { length, salt, pages, chunks: u64::from(chunks) })
@@ -160,21 +153,22 @@ pub fn frame_page_count(prefix: &[u8]) -> Result<u32> {
 /// Total header byte length (fixed header + chunk table) from at least [`FIXED_HEADER_BYTES`].
 pub fn frame_header_bytes(prefix: &[u8]) -> Result<usize> {
     let Counts { length, chunks, .. } = parse_counts(prefix)?;
-    let header = FIXED_HEADER_BYTES + chunks as usize * ENTRY_BYTES;
-    stored_length(header as u64, length, chunks)?;
-    Ok(header)
+    let header = frame_step::header_bytes_for(chunks)
+        .ok_or_else(|| invalid_frame("The stored frame length overflows"))?;
+    stored_length(header, length, chunks)?;
+    Ok(header as usize)
 }
 
 /// Total stored byte length of a [`Frames`] object from at least [`FIXED_HEADER_BYTES`].
 pub fn frame_stored_length(prefix: &[u8]) -> Result<u64> {
     let Counts { length, chunks, .. } = parse_counts(prefix)?;
-    stored_length(FIXED_HEADER_BYTES as u64 + chunks * ENTRY_BYTES as u64, length, chunks)
+    let header = frame_step::header_bytes_for(chunks)
+        .ok_or_else(|| invalid_frame("The stored frame length overflows"))?;
+    stored_length(header, length, chunks)
 }
 
 fn stored_length(header: u64, plaintext: u64, chunks: u64) -> Result<u64> {
-    chunks.checked_mul(GCM_TAG_BYTES as u64)
-        .and_then(|tags| header.checked_add(tags))
-        .and_then(|overhead| overhead.checked_add(plaintext))
+    frame_step::stored_length(header, plaintext, chunks)
         .ok_or_else(|| invalid_frame("The stored frame length overflows"))
 }
 
@@ -182,10 +176,7 @@ impl FrameHeader {
     fn build(layout: &PageLayout, salt: [u8; 16]) -> Result<Self> {
         let pages = u32::try_from(layout.page_count())
             .map_err(|_| invalid_frame("Frame page count exceeds u32"))?;
-        if pages == 0
-            || u64::from(pages) > MAX_FRAME_PAGES
-            || layout.chunk_count() as u64 > MAX_FRAME_CHUNKS
-        {
+        if !frame_step::layout_counts_valid(layout.page_count(), layout.chunk_count()) {
             return Err(invalid_frame("Frame layout exceeds page or chunk limits"));
         }
         let mut entries = Vec::with_capacity(layout.chunk_count());
@@ -229,12 +220,8 @@ impl FrameHeader {
         for &[a, b, c, d, high, low, starts_page] in table.as_chunks::<ENTRY_BYTES>().0 {
             let chunk_len = u32::from_be_bytes([a, b, c, d]);
             let code = u16::from_be_bytes([high, low]);
-            let current = match (starts_page, page) {
-                (1, None) => 0,
-                (1, Some(previous)) => previous + 1,
-                (0, Some(current)) => current,
-                _ => return Err(invalid_frame("A frame page boundary is malformed")),
-            };
+            let current = frame_step::next_entry_page(starts_page, page)
+                .ok_or_else(|| invalid_frame("A frame page boundary is malformed"))?;
             page = Some(current);
             entries.push(FrameEntry {
                 start,
@@ -246,7 +233,7 @@ impl FrameHeader {
                 .checked_add(u64::from(chunk_len))
                 .ok_or_else(|| invalid_frame("Frame chunk offsets overflow"))?;
         }
-        if start != length || entries.last().map(|entry| entry.page + 1) != Some(pages) {
+        if !frame_step::table_tiles(start, length, page, pages) {
             return Err(invalid_frame("A frame chunk table does not tile its plaintext"));
         }
         Ok(Self {
@@ -317,7 +304,7 @@ impl FrameHeader {
     }
 
     pub fn covering(&self, range: &Range<u64>) -> Result<Range<usize>> {
-        if range.start > range.end || range.end > self.length {
+        if !frame_step::plaintext_range_valid(range.start, range.end, self.length) {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_RANGE,
                 format!(
@@ -474,7 +461,7 @@ impl Frames {
         chunks: Range<usize>,
         sealed_chunks: &[u8],
     ) -> std::result::Result<Zeroizing<Vec<u8>>, FrameError<K::Error>> {
-        if chunks.start >= chunks.end || chunks.end > header.chunk_count() {
+        if !frame_step::chunk_range_valid(chunks.start, chunks.end, header.chunk_count()) {
             return Err(invalid_frame("The frame chunk range is outside its header").into());
         }
         open_chunks(keys, binding, header, chunks, sealed_chunks)

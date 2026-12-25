@@ -3,13 +3,13 @@
 
 use rtdb_typed::submit::erasure_at;
 use rtdb_value::coord::Version;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::erasure::{fields, operation, valid, wire};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, std_specs::btree::*};
 use std::collections::BTreeSet;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out.is_some() == (position.0 > 0 && ordinal <= u32::MAX && ids@.len() > 0
             && ids@[0]@ == wire(position.0, ordinal as u32)),
@@ -17,14 +17,14 @@ use std::collections::BTreeSet;
 ))]
 pub(super) fn take(ids: &[[u8; 16]], position: Version, ordinal: usize) -> Option<&[[u8; 16]]> {
     let (id, rest) = ids.split_first()?;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { fields(position.0, ordinal as u32); }
     let issued = erasure_at(*id, position)?;
     if issued as usize != ordinal { return None; }
     Some(rest)
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     pub(super) open spec fn bound(position: Version, id: [u8; 16]) -> bool {
         valid(id@) && crate::big_endian::value(id@) == position.0
@@ -61,7 +61,7 @@ verus! {
 
 /// A notice records each ordinal once, at the issuing version.
 /// Invalid or duplicated receipts fail the entire projection.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out.is_some() == legal(position, ids@, ids.len() as int),
         out matches Some(set) ==> btree_set_inv(&set) && set@.len() == ids.len()
@@ -70,7 +70,7 @@ verus! {
 pub(super) fn ordinals(position: Version, ids: &[[u8; 16]]) -> Option<BTreeSet<u32>> {
     let mut set = BTreeSet::new();
     let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= ids.len(), legal(position, ids@, i as int),
             btree_set_inv(&set), set@.len() == i,
@@ -79,10 +79,10 @@ pub(super) fn ordinals(position: Version, ids: &[[u8; 16]]) -> Option<BTreeSet<u
     ))]
     while i < ids.len() {
         let n = erasure_at(ids[i], position)?;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost old = set; }
         let fresh = set.insert(n);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq(&old, &set, n, fresh);
             step(position, ids@, i as int, n);

@@ -12,9 +12,12 @@ use crate::{
     lost_end::GivenUp,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod accounting;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod asked;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod descent;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod extent_read;

@@ -164,9 +164,10 @@ impl SegmentStart {
 
 /// What the reader knows of the segment a frame lies in: a seated reader knows its segments, another reader does not.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum FrameSegment {
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Unknown,
     /// The frame is not its segment's first. Keep the base to check the start of an own batch.
     Interior { base: Lsn },

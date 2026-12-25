@@ -39,20 +39,26 @@ pub(crate) mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effects;
 pub use effects::{CatalogEffect, Effects, RowEffect};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission;
 pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, HeldCopiesAhead, Untyped};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect_use;
 pub use effect_use::{Does, EffectUse};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod identity;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_order;
 pub use identity::TxKey;
 pub(crate) use identity::matches_cut;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt;
 pub use receipt::Receipt;
 
@@ -72,6 +78,7 @@ pub enum Decision {
     NeedReads(BTreeSet<ReadKey>),
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod granted;
 pub use granted::GrantedTime;
 pub(crate) use granted::{AssignedTime, FrameOrder, OrderFields, RecordOrder, Ungranted};

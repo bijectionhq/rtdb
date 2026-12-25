@@ -190,11 +190,121 @@ rust/crates/adapter-server/src/protocol/status.rs	write_of	shell	ingress_step::h
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)
+rust/crates/auth/src/lib.rs	account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	account_capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	account_member	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	account_policy	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	address_of	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admit	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admit_capability_chain	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admit_capability_chain_with_lookup	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admit_configured	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admit_login	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admits_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	auth_mode_kind	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	authenticate_default_trust	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	authentication_required	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	authority_heap_bytes	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	authorize_control	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	authorize_scoped	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	authorize_whole	shell	authorize_scoped and require_unrestricted_read decide; open callees: require_unrestricted_read (this file), authorize_scoped (this file)
+rust/crates/auth/src/lib.rs	build_capability_principal	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	capability_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	chain_requires_key	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	chosen	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	client_credentials	shell	require_secret_transport and resolve_client_credentials decide; open callees: require_secret_transport (this file), resolve_client_credentials (this file)
+rust/crates/auth/src/lib.rs	client_failed	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	collect_oidc_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	collect_user_list_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	configured_footprint	shell	authorize_whole decides
+rust/crates/auth/src/lib.rs	configured_named	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured_proved	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured_provenance	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured_read	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured_trusted	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured_user_names	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	configured_with_proof	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	contains	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	coverage_memory_bytes	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	covers_write	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	decision_visibility	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	decode_chain	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	fence_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	fence_actor_digest	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	fence_enrollment_read	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	for_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	from_tls	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	grant_id_on	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	grant_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	grants_some_footprint	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	has_one_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	hash_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	hides_rows	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	identity	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	into_answer_release	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	invalid_capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	is_capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	is_keyed_only	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	is_superuser	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	keyed	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	known_users	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	labels_on	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	let_account_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	let_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	lets_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	local_incarnation	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	local_incarnation_id	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	login_rules	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	may_handoff_writer	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	memory_bytes	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	method_for	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	mode_kind	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	name_trusted	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	named_stable_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	new	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	open	shell	passes the call to open_with without a cell; open callees: open_with (this file)
+rust/crates/auth/src/lib.rs	open_in_cell	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	open_with	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	parse	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	password_failed	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	password_login	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	policy_digest	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	position	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	prove_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	prove_user_list_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	proved_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	reader_scope	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	reads_some_footprint	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	receipt_namespace	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	require_chain_key	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	require_erasure	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	require_secret_transport	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	require_unrestricted_read	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	resolve_account_policy	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	resolve_client_credentials	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	resolve_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	revalidate	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	rights_on	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	root	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	seen_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	select	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	shown	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	stable_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	start_device_auth	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	subject	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	superuser	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	tenant_member	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	trust_outcome	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	try_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	unrecorded_write_admission	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	user_id	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	verified	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	verify_client_credentials	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	verify_password	shell	prove_password decides; the account is then configured; open callees: prove_password (this file)
+rust/crates/auth/src/lib.rs	with_control	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants; open callees: admit (this file)
 rust/crates/blob/src/io_region.rs	child	shell	passes the call to child_holding
 rust/crates/blob/src/io_region.rs	close_and_wait	shell	closes the region and waits for its tasks; open callees: close (this file)
@@ -623,10 +733,56 @@ rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
 rust/crates/cow-tree/src/lib.rs	reachable	shell	passes the root to reachable_many; open callees: reachable_many (this file)
 rust/crates/cow-tree/src/lib.rs	visit_all	shell	passes the call to visit_page; open callees: visit_page (this file)
+rust/crates/crypto/src/cbor.rs	str	shell	std::str::from_utf8 boundary over verified Reader::part(Kind::Text)
+rust/crates/crypto/src/row_iid.rs	derive	shell	HKDF-SHA256 derivation of RowIidKey subkey
+rust/crates/crypto/src/row_iid.rs	same_key	shell	constant-time key equality check via subtle::ConstantTimeEq
+rust/crates/crypto/src/sign.rs	algorithm	shell	delegates to public_key().algorithm()
+rust/crates/crypto/src/sign.rs	der_prefix	shell	returns static SPKI DER prefix bytes for SignatureAlgorithm
+rust/crates/crypto/src/sign.rs	der_signature	shell	returns static aws-lc-rs VerificationAlgorithm for SignatureAlgorithm
+rust/crates/crypto/src/sign.rs	deserialize	shell	serde Deserialize adapter delegating to PublicKey::from_raw
+rust/crates/crypto/src/sign.rs	digest	shell	computes SHA-256 digest of SPKI bytes
+rust/crates/crypto/src/sign.rs	from_raw	shell	checks raw key length via verified sign_step::raw_key_fits and delegates to from_spki
+rust/crates/crypto/src/sign.rs	from_spki	shell	checks canonical SPKI via verified der_step::is_key and validates curve point via aws-lc-rs
+rust/crates/crypto/src/sign.rs	from_x509_der	shell	extracts SPKI via verified der_step::certified_key and validates key
+rust/crates/crypto/src/sign.rs	is_keyed	shell	predicate checking ConnectionProof::Keyed
+rust/crates/crypto/src/sign.rs	key	shell	accessor projecting ConnectionProof::Keyed digest
+rust/crates/crypto/src/sign.rs	key_digest	shell	delegates to public_key().digest()
+rust/crates/crypto/src/sign.rs	key_form	shell	returns static KeyForm descriptor for SignatureAlgorithm
+rust/crates/crypto/src/sign.rs	raw	shell	slices raw public key bytes after algorithm DER prefix
+rust/crates/crypto/src/sign.rs	refused	shell	constructs SIGNATURE Anomaly
+rust/crates/crypto/src/sign.rs	serialize	shell	serde Serialize adapter for PublicKey
+rust/crates/crypto/src/sign.rs	spki	shell	returns cloned SPKI bytes from public_key()
+rust/crates/crypto/src/sign.rs	verify	shell	thin aws-lc-rs UnparsedPublicKey::verify boundary
+rust/crates/crypto/src/sign.rs	verify_cose_signature	shell	selects fixed-width aws-lc-rs algorithm and calls verify
 rust/crates/crypto/src/sign.rs	verify_der_signature	shell	verify decides under the algorithm of the key; open callees: verify (this file), der_signature (this file)
+rust/crates/crypto/src/signed.rs	attach	shell	checks payload size via verified sign_step::payload_fits and builds envelope via verified envelope_step::parts
+rust/crates/crypto/src/signed.rs	attach_der	shell	checks algorithm via verified sign_step::der_signature_allowed and converts DER via verified der_step::raw_signature
+rust/crates/crypto/src/signed.rs	check_size	shell	delegates envelope length bound to verified sign_step::envelope_fits
+rust/crates/crypto/src/signed.rs	decode_payload	shell	decodes CBOR payload and enforces round-trip canonical encoding
+rust/crates/crypto/src/signed.rs	eq	shell	compares raw Signed envelope bytes
 rust/crates/crypto/src/signed.rs	from_bytes	shell	check_size decides; open callees: check_size (this file)
 rust/crates/crypto/src/signed.rs	from_envelope	shell	check_size decides; open callees: check_size (this file)
+rust/crates/crypto/src/signed.rs	into_detached	shell	parses via verified envelope_step::parts, checks verified sign_step::detached_payload_fits and re-encodes detached
+rust/crates/crypto/src/signed.rs	invalid	shell	constructs SIGNATURE Anomaly
+rust/crates/crypto/src/signed.rs	opened	shell	extracts claim via verified envelope_step::claimed, verifies COSE signature and decodes canonical CBOR
+rust/crates/crypto/src/signed.rs	prepare	shell	encodes CBOR, checks size via verified sign_step::payload_fits and builds verified envelope_step::signed_bytes
+rust/crates/crypto/src/signed.rs	protected	shell	encodes COSE protected header via verified sign_step::cose_algorithm_code and envelope_step::header_of
 rust/crates/crypto/src/signed.rs	sign	shell	prepare decides; then the signer signs once and the signature is attached; open callees: prepare (this file), attach (this file)
+rust/crates/crypto/src/signed.rs	unverified_payload	shell	finds claim via verified envelope_step::claimed and decodes canonical payload
+rust/crates/crypto/src/signed.rs	verify	shell	delegates bare verification to opened
+rust/crates/crypto/src/signed.rs	verify_in_context	shell	validates context via verified sign_step::signing_context_valid and delegates to opened
+rust/crates/crypto/src/signing_domain.rs	as_str	shell	static macro-generated mapping from SigningDomain to domain string
+rust/crates/crypto/src/signing_domain.rs	begins	shell	const-eval prefix check enforcing compile-time domain prefix-freedom
+rust/crates/crypto/src/symmetric.rs	context	shell	thin FFI wrapper creating aws-lc-rs HMAC-SHA256 streaming context
+rust/crates/crypto/src/symmetric.rs	expand_sha256	shell	thin FFI wrapper over aws-lc-rs HKDF-SHA256 extract/expand
+rust/crates/crypto/src/symmetric.rs	hkdf_sha256	shell	thin wrapper over expand_sha256
+rust/crates/crypto/src/symmetric.rs	len	shell	const KeyType length adapter for aws-lc-rs HKDF
+rust/crates/crypto/src/symmetric.rs	new	shell	thin FFI constructor wrapping aws-lc-rs or aes-siv cipher
+rust/crates/crypto/src/symmetric.rs	open	shell	thin FFI wrapper over aws-lc-rs AES-256-GCM or aes-siv open
+rust/crates/crypto/src/symmetric.rs	seal	shell	thin FFI wrapper over aes-siv encrypt
+rust/crates/crypto/src/symmetric.rs	seal_in_place_append_tag	shell	thin FFI wrapper over aws-lc-rs AES-256-GCM seal
+rust/crates/crypto/src/symmetric.rs	sign	shell	thin FFI wrapper over aws-lc-rs HMAC-SHA256 sign
+rust/crates/crypto/src/symmetric.rs	update	shell	thin FFI wrapper updating aws-lc-rs HMAC-SHA256 streaming context
 rust/crates/database/src/adapter.rs	adapter_answer	shell	copies the fields of the answer that Receipt::into_answer gives
 rust/crates/database/src/adapter.rs	adapter_submit_ordered	shell	passes the submission to the writer and copies its answer; open callees: adapter_submit_with_fences (writer/src/pipeline/writer.rs)
 rust/crates/database/src/adapter.rs	publish_publication	shell	passes the publication to the writer and copies its answer; open callees: publish_publication_with_edep (writer/src/pipeline/writer/ports.rs)
@@ -651,12 +807,115 @@ rust/crates/database/src/feeds/adapter_changes.rs	event_at_or_before	shell	asks 
 rust/crates/database/src/feeds/adapter_changes.rs	point_of	shell	names the recorded position and the system time of the event; open callees: recorded_position (this file)
 rust/crates/database/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
 rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/feeds/adapter_read.rs	admit_empty_range_history	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	apply_zone_map_access_filters	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	attach_owner_window	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	bind_answers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	build_origin_arrays	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	build_row_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	build_slice_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	build_wire_batch_from_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	build_wire_batch_from_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	build_zone_map_query	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	byte_range	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	capture_indexed_interest	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	capture_indexed_registry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	cell	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	collect_columnar_entries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	columnar_float64	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	columnar_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	concat_columnar_parts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	confirm_answers	shell	confirms the batch of answers, if the read holds one
+rust/crates/database/src/feeds/adapter_read.rs	covering_entries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decode_columnar_cells	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decode_projected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decode_wire_batch_to_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decode_wire_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decode_wire_row_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decode_wire_valid_time	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decoded_entry_into_row	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	decoded_entry_to_row	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	entry_visibility_admitted	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	expiries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	extract_columnar_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	extract_event_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	family_subject_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	fast_path_plan_receipt	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	filter_all_referenced_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	filter_columnar_prefix	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	finalize_columnar_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	fronts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	generation	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	grant	shell	takes one grant and wraps it
+rust/crates/database/src/feeds/adapter_read.rs	grouped_carries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	has_active_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	hll_distinct	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	hold_answer	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	instant_selection	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	is_governed_or_restricted	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	is_unbounded	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	kept_erased_places	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	kept_erased_total	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	late_materialize_put_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	lookup_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	mask_unprojected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	merge_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	not_typed	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	not_typed_index	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	open_typed_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	ordered_field_to_typed_value	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	owned_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	owner_coverage	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	owner_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	plan_join_order_at	shell	plan_join_order_from_source chooses and validate_join_order_choice checks the choice; open callees: stats_access (typed/src/planning.rs), validate_join_order_choice (typed/src/planning.rs)
+rust/crates/database/src/feeds/adapter_read.rs	populate_table_zone_maps	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	prepare_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	projected_typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	push_columnar_slice	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	put_bytes	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	ranked_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	read_definition	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	read_typed	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	read_typed_at	shell	passes the call to read_typed_at_mode_inner without statistics; open callees: read_typed_at_mode_inner (this file)
+rust/crates/database/src/feeds/adapter_read.rs	read_typed_columnar	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	read_typed_columnar_bounded	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	read_typed_columnar_with_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	read_typed_with_index_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	read_typed_with_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	record_base_table_access	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	record_filter_column	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	record_index_scan	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	record_partial_adapter_work	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	record_window_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	record_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	recorded_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	registered	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	registry_definitions	shell	opens the definitions at the cut and passes them to registered; open callees: open (database/src/ordered_reads.rs or database/src/read_capture.rs), registered (this file)
+rust/crates/database/src/feeds/adapter_read.rs	release_unused_window_charge	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	resolve_columnar_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	routers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	row_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	seek_limited_ranges	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	seek_rank_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	selection_tables	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	shown_from	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	snapshot_row_counts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	stage_progress	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	store_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	table_has_any_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	table_has_temporal_or_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	text_statistics	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	text_statistics_label	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	timeline_edit	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of visibility_at_cut; open callees: visibility_at_cut (database/src/visibility.rs)
+rust/crates/database/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
 rust/crates/database/src/lib.rs	ensure_follower_runtime	shell	passes the call to follower_runtime and drops the bundle
@@ -764,12 +1023,38 @@ rust/crates/database/src/writes.rs	tx_status	shell	takes the answer of the write
 rust/crates/database/src/writes.rs	tx_status_anchored	shell	passes the call to tx_status_anchored_via without a route
 rust/crates/database/src/writes.rs	tx_status_at	shell	passes the call to tx_status_at_via without a route; open callees: tx_status_at_via (this file)
 rust/crates/database/src/writes.rs	tx_status_scoped	shell	takes the answer of the writer's receipt
+rust/crates/delivery/src/delivery.rs	answer_window	shell	samples monotonic and wall clocks for one GRANT_WINDOW
+rust/crates/delivery/src/delivery.rs	check	shell	checks lease and deadline liveness via verified delivery_step::delivery_check_ok and handoff_check_ok
+rust/crates/delivery/src/delivery.rs	covers	shell	delegates multi-arm cutoff coverage to verified delivery_step::deadline_covers
+rust/crates/delivery/src/delivery.rs	drop	shell	restores previous handoff slot under mutex on drop
+rust/crates/delivery/src/delivery.rs	earlier	shell	intersects deadline arms using verified Span::overlap and delivery_step::earlier_wall_pick
+rust/crates/delivery/src/delivery.rs	enter	shell	installs active handoff slot guard under mutex
+rust/crates/delivery/src/delivery.rs	expired	shell	constructs PLAINTEXT_DELIVERY_EXPIRED Anomaly
+rust/crates/delivery/src/delivery.rs	from_clock_sample	shell	computes wall and suspend cutoffs from one clock sample via verified Span::starting
+rust/crates/delivery/src/delivery.rs	from_sample	shell	dispatches SuspendSample variants to from_clock_sample or from_suspend_sample
+rust/crates/delivery/src/delivery.rs	from_suspend_sample	shell	computes monotonic-only cutoffs from one suspend sample via verified Span::starting
+rust/crates/delivery/src/delivery.rs	handoff_expired	shell	constructs TimedOut io::Error for expired socket handoff
+rust/crates/delivery/src/delivery.rs	holding	shell	records optional lease limit and appends held view
+rust/crates/delivery/src/delivery.rs	is_live	shell	checks remaining().is_some()
+rust/crates/delivery/src/delivery.rs	is_write_vectored	shell	delegates to inner AsyncWrite::is_write_vectored
+rust/crates/delivery/src/delivery.rs	limit	shell	samples lease cutoff and intersects with existing deadline and lease
+rust/crates/delivery/src/delivery.rs	limited_to	shell	builds a tighter deadline on the same clocks and intersects via earlier
 rust/crates/delivery/src/delivery.rs	poll_flush	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
 rust/crates/delivery/src/delivery.rs	poll_read	shell	passes the call to the inner stream
 rust/crates/delivery/src/delivery.rs	poll_shutdown	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
 rust/crates/delivery/src/delivery.rs	poll_write	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
 rust/crates/delivery/src/delivery.rs	poll_write_vectored	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
+rust/crates/delivery/src/delivery.rs	relay_witness	shell	caps RelayWitness from remaining() microseconds
+rust/crates/delivery/src/delivery.rs	relayed	shell	observes RelayAnchor and delegates hop allowance to verified rtdb_value::relay::hop_allowance
+rust/crates/delivery/src/delivery.rs	relayed_window	shell	samples monotonic clocks for one relayed GRANT_WINDOW
 rust/crates/delivery/src/delivery.rs	release_deadline	shell	DeliveryDeadline::from_sample decides; open callees: from_sample (this file)
+rust/crates/delivery/src/delivery.rs	remaining	shell	samples clocks and delegates remaining-time computation to verified window_step::time_left and delivery_step::ns_to_duration_parts
+rust/crates/delivery/src/delivery.rs	sampled	shell	samples clock arms and gates deadline openness via verified delivery_step::sampled_deadline_open
+rust/crates/delivery/src/delivery.rs	shares_clocks	shell	compares Arc clock pointer identities
+rust/crates/delivery/src/delivery.rs	suspend_cutoff	shell	samples monotonic suspend clock and delegates to verified window_step::Span::starting
+rust/crates/delivery/src/delivery.rs	take_region	shell	takes the stored RegionServed option
+rust/crates/delivery/src/delivery.rs	track_protected_cut	shell	reserves memory and pushes protected cut under mutex
+rust/crates/delivery/src/delivery.rs	track_release_check_until	shell	reserves memory and records first release check per subject under mutex
 rust/crates/deploy/src/providers.rs	bound_key_home	shell	opens the key home after confirm_pool_domain, which decides whether the domain is the pool's; open callees: data_pool (deploy/src/providers/registers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs), binding (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
 rust/crates/deploy/src/providers.rs	read	shell	one file read
@@ -1986,7 +2271,26 @@ rust/crates/grpc/src/server.rs	poll_shutdown	shell	shuts the stream down after c
 rust/crates/grpc/src/server.rs	poll_write	shell	writes to the stream after check, which tells whether the connection ended; open callees: check (this file)
 rust/crates/grpc/src/server.rs	run	shell	passes the router to the incoming connections; open callees: serve (this file)
 rust/crates/grpc/src/server.rs	shutdown	shell	one cancellation
+rust/crates/head-look/src/lib.rs	decode_birth_step	shell	decodes written birth via rtdb-log and projects into look_step::BirthDecode
+rust/crates/head-look/src/lib.rs	decode_settled_annex	shell	decodes HeadAnnex on settled heads and validates via verified look_step::annex_required_ok
+rust/crates/head-look/src/lib.rs	end_of	shell	extracts EndCause from Head and delegates to read_cause
+rust/crates/head-look/src/lib.rs	ended_report	shell	assembles HeadReport::Ended from verified classification and metadata
+rust/crates/head-look/src/lib.rs	exit_code	shell	projects BirthLook variant and delegates to verified look_step::birth_exit_code
+rust/crates/head-look/src/lib.rs	finish_fallback_birth	shell	materializes fallback BirthLook from verified look_step::BirthResolution
+rust/crates/head-look/src/lib.rs	finish_immediate_birth	shell	materializes BirthLook from verified look_step::BirthResolution
+rust/crates/head-look/src/lib.rs	head_look_and_place	shell	extracts HeadLook and EndPlace from decoded head state
 rust/crates/head-look/src/lib.rs	key	shell	asks head_key about the database
+rust/crates/head-look/src/lib.rs	look	shell	async object-store read wrapper delegating decoding to read and report
+rust/crates/head-look/src/lib.rs	look_at_birth	shell	async object-store read wrapper delegating decoding to read_birth
+rust/crates/head-look/src/lib.rs	lost_successor	shell	extracts optional successor Uuid from EndCause::Lost
+rust/crates/head-look/src/lib.rs	names_another	shell	delegates birth database comparison to verified look_step::birth_names_other
+rust/crates/head-look/src/lib.rs	new	shell	constructs AskedHead from validated CellId, DomainId and DatabaseId
+rust/crates/head-look/src/lib.rs	read	shell	decodes UnbornFenceReceipt or scoped head record and checks database identity
+rust/crates/head-look/src/lib.rs	read_birth	shell	dispatches birth decoding through verified look_step::birth_decode_immediate, birth_decode_damaged and birth_fallback_resolution
+rust/crates/head-look/src/lib.rs	read_cause	shell	projects EndCause into EndKind and delegates to verified told_end::read_end
+rust/crates/head-look/src/lib.rs	report	shell	orchestrates annex check, verified told_end::own_look and told_end::exit_code
+rust/crates/head-look/src/lib.rs	reported_kind	shell	projects EndRead through verified look_step::reported_kind_tag
+rust/crates/head-look/src/lib.rs	unread	shell	maps RegisterError variants to operator-facing message strings
 rust/crates/history/src/admission.rs	add	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
 rust/crates/history/src/admission.rs	add_lazy	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
 rust/crates/history/src/admission.rs	admissions	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
@@ -2451,19 +2755,103 @@ rust/crates/keys/src/family_head/recovery/custody.rs	create	shell	passes the sea
 rust/crates/keys/src/family_head/recovery/custody.rs	read_sealed	shell	reads one object from the medium of the bucket and region; open callees: medium (this file), require (keys/src/family_head/recovery/family_state.rs)
 rust/crates/keys/src/family_head/recovery/custody.rs	registration	shell	passes the body and the locator to canonical
 rust/crates/keys/src/family_head/recovery/destroyed.rs	of	shell	IrreversibleDeadline::judge of Logkeeper decides; only its verdict Past gives a destroyed bucket
+rust/crates/keys/src/family_head/recovery/family_state.rs	advance	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	applied	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	check	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	check_closure_chain	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	closure_interval	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	closure_key	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	committed_state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/keys/src/family_head/recovery/family_state.rs	create	shell	one conditional put; a lost put and any other error keep apart
+rust/crates/keys/src/family_head/recovery/family_state.rs	create_exact	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	decode	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	encode	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	erase	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	family_key	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	first_reaching	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	founded	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	founding	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	head	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	introduced	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	issuer_mark	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	new	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/keys/src/family_head/recovery/family_state.rs	prepare	shell	reads the state of the header and passes the header to create_exact; open callees: state (this file), create_exact (this file)
 rust/crates/keys/src/family_head/recovery/family_state.rs	prepare_successor	shell	stages the next state and passes its root to FamilyHeader::successor; open callees: stage (this file), successor (this file)
+rust/crates/keys/src/family_head/recovery/family_state.rs	read	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	read_closure	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/keys/src/family_head/recovery/family_state.rs	read_header	shell	reads one object; FamilyHeader::open and state decide whether it is the one asked for; open callees: require (this file), state (this file)
 rust/crates/keys/src/family_head/recovery/family_state.rs	read_registration	shell	reads one object from the medium; open callees: require (this file)
+rust/crates/keys/src/family_head/recovery/family_state.rs	recovery_state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	registered_shipments	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	repeated	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	require	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/keys/src/family_head/recovery/family_state.rs	root	shell	passes the encoded state to root_of
+rust/crates/keys/src/family_head/recovery/family_state.rs	root_of	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	settle	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	stage	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	successor	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	unavailable	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/keys/src/family_head/recovery/family_state.rs	write	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/keys/src/family_head/recovery/opened.rs	check	shell	passes the bucket, window and time to check_live_bucket, which decides; open callees: check_live_bucket (keys/src/family_head/recovery.rs)
+rust/crates/keys/src/family_head/recovery/witness.rs	admit_loss	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	advance_family_tip	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	advance_floor	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	apply_admitted_writer	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	barrier_parked_admitted	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	bucket_page	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	change_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	change_page	shell	runs the caller's step over the page that BucketPage::checked accepts; open callees: update (this file), checked (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	checked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	close_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	committed_at	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	compare_and_advance	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	compare_and_retire	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	covered_databases	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	create_immutable	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	create_item	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	decide_parked_record	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	decode	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	encode	shell	passes the value to canonical
+rust/crates/keys/src/family_head/recovery/witness.rs	enroll_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	enrolled_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	from	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	generation	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	give_up_exposure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	holds_epoch	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	latest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	link	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	live_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	live_buckets	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	live_buckets_of	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	loss_covered	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	names	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	newest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	newest_eligible	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	next_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	now	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	parked_cut	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	published_manifest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	read_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	read_family_revision	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	read_generation	shell	reads the writer generation of the enrolled cell; open callees: enrolled_cell (this file), generation (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	read_immutable	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	read_index	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	read_page	shell	reads one register; BucketPage::checked decides whether it is the page asked for; open callees: checked (this file), decode (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	read_pages	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	record_parked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	record_publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	record_tenure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	register_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	reserve_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	tenure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	tenure_evidence	shell	reads one register and decodes it; open callees: decode (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	update	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	view	shell	reads the record and the live buckets of a cell and copies them into a view; open callees: generation (this file), enrolled_cell (this file), live_buckets_of (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	writer_fenced	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	writer_loss_state	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	closure_interval	shell	passes the call on
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	committed_state	shell	reads the state of the header or passes the call on; open callees: recovery_state (keys/src/family_head/recovery/family_state.rs)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	family_tip	shell	reads the index of the family of a bucket; open callees: read_index (keys/src/family_head/recovery/witness.rs)
@@ -2471,20 +2859,77 @@ rust/crates/keys/src/family_head/recovery/witness/authority.rs	inherited_lineage
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (keys/src/family_head/recovery/witness.rs)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
+rust/crates/keys/src/keyrings.rs	adopt	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	apply_leaf_fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	assign	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	belongs_to	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	close_swaps	shell	passes the answer of the key home to closure_result; open callees: closure_result (this file)
+rust/crates/keys/src/keyrings.rs	closure_result	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	confirm_swaps	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	cover	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	create_initial_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	current	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	drop	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	ensure_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	entropy	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	expired_keyring_read	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	finish_keyring_update	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	finish_register	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	finish_retirement	shell	clears the lease under its lock and passes the ring to Keyrings::retire; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), retire (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	for_compartment	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	fresh	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	fresh_assignment	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	from_vec	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the end of the lease to runs, which decides
+rust/crates/keys/src/keyrings.rs	held	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_availability_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_availability_tag	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_error_tag	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_integrity_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_integrity_tag	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_protocol_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_refusal	shell	maps an error of the key home to the case that swap_answer and ring_step decide on
+rust/crates/keys/src/keyrings.rs	iter	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
+rust/crates/keys/src/keyrings.rs	keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
+rust/crates/keys/src/keyrings.rs	leased	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	live	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	lost_pages	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	merge	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	monotonic	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	named_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
+rust/crates/keys/src/keyrings.rs	new	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	now	shell	reads the clock
+rust/crates/keys/src/keyrings.rs	number	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	object_successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	on_expiry	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	page_successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	pages	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	primary_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	publish	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	puncture	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	puncture_object	shell	clears the lease under its lock and passes the puncture to update_in_step; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), ring (this file), clear (keys/src/keyrings/leases.rs), update_in_step (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	punctures	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	read_to_lease	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	recorded_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
+rust/crates/keys/src/keyrings.rs	regions	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	register	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	renewed	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	reserve	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	reserve_ordinal	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	retire	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	ring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	settle	shell	passes the answer of the key home to regions; open callees: regions (this file), settle (keys/src/keyrings/keyring.rs)
 rust/crates/keys/src/keyrings.rs	successor	shell	fetches the keyring and passes the leaf to successor_for; open callees: keyring (this file)
 rust/crates/keys/src/keyrings.rs	successor_for	shell	passes the leaf to Keyring::successor_for; open callees: successor_for (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings.rs	successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	swap_closed_through	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	with_clock	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	withdraw	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings/keyring.rs	add_successor	shell	rotation::add_successor decides; open callees: add_successor (keys/src/keyrings/keyring/rotation.rs)
 rust/crates/keys/src/keyrings/keyring.rs	close_swaps	shell	passes the bound to close_through of the key home
 rust/crates/keys/src/keyrings/keyring.rs	closed_through	shell	reads the closed bound of one stored keyring
@@ -2526,25 +2971,147 @@ rust/crates/keys/src/service.rs	for_service	shell	passes the service and its des
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
 rust/crates/lang/src/context.rs	check_cancelled	shell	the cancellation's check decides; open callees: check (this file)
 rust/crates/lang/src/context.rs	reserve	shell	the budget decides
+rust/crates/lineage/src/lineage.rs	acquire_filtered_copy	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	add_underway_recorded_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	admit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	advance_family_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	apply_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	as_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	begin_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	begin_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	birth_admitted	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	birth_cuts	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	birth_path	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	birth_refused	shell	refused_for_good of the membership decides; open callees: membership (this file)
+rust/crates/lineage/src/lineage.rs	birth_root_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	birth_root_references	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	birth_told	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	birth_undecided	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	births_without_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	borrows_from	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	cancel	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	chain_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	child_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	child_entry	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	children_page	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	close_birth_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	close_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	close_to_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	close_to_readers	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	collect_family_page_members	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	confirm_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	confirm_lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	contains	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	continues	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	cross	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	decide	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	decide_child_edit_end	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	decode	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	default	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	delete_birth_root	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/lineage/src/lineage.rs	delete_child_entries	shell	two deletes of the child's entries; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/lineage/src/lineage.rs	descendants	shell	passes the call to custody::scope; open callees: scope (lineage/src/lineage/custody.rs)
 rust/crates/lineage/src/lineage.rs	disposing_children	shell	passes the call to indexed
+rust/crates/lineage/src/lineage.rs	drop_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	edge_blocks_closed_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	edge_key	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	edges	shell	takes the edges of the manifest
+rust/crates/lineage/src/lineage.rs	edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	encode	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	enter_import	shell	passes the call to custody::register
+rust/crates/lineage/src/lineage.rs	exists	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	family_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	family_edges_cursor	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	family_edges_incomplete	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	fence_forks	shell	passes the floor to custody::fence, which decides
+rust/crates/lineage/src/lineage.rs	finish_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	forget_child	shell	passes the call to change_child; open callees: change_child (this file)
+rust/crates/lineage/src/lineage.rs	forget_ended_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	forget_unborn	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	fork	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	fork_at	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	fork_pin_moved	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	forked_from	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	forks_of_closed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	fresh_uuid	shell	draws one id
+rust/crates/lineage/src/lineage.rs	has_child	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	has_live_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	has_owner_references	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	has_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	hold_disposing_child	shell	registers the child and then writes its entry
+rust/crates/lineage/src/lineage.rs	incoming_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	incoming_birth_catalog	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	incoming_birth_unrecorded_flags	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	indexed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	indexed_with_limit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_closed_and_free	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_current	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_expired_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_founder	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_live_birth_linked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	is_open	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	joins	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	key	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	leads_to	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	lineage	shell	one read; decode decides what the bytes hold; open callees: decode (this file)
+rust/crates/lineage/src/lineage.rs	links_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	live_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	live_birth_catalogs	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	live_birth_catalogs_page	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	loss_links	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	malformed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	member_seen	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	membership	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	names_fork	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	open_birth_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	open_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	open_loss_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	opens_no_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	parent	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	parent_conflict	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	pinned	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	probe_register_lost	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	probe_secondary_lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	reach_limit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	read	shell	one tagged read of the manifest
+rust/crates/lineage/src/lineage.rs	read_beside_loss	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	record_child	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	record_expired_edge_outcome	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	record_loss	shell	passes the parent to record_parent; open callees: record_parent (this file)
+rust/crates/lineage/src/lineage.rs	recorded_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	recorded_links	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	recorded_parent	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	reference_birth_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	refuse_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	release_birth_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	release_disposing_child	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/lineage/src/lineage.rs	remove	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	require_birth_open	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	require_fork_cut	shell	custody::require_cut decides; open callees: require_cut (lineage/src/lineage/custody.rs)
 rust/crates/lineage/src/lineage.rs	require_recorded	shell	Descent::require decides over the recorded manifest; open callees: require (this file)
+rust/crates/lineage/src/lineage.rs	root_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	run_child_edit_act	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	settle_child_edit	shell	finishes the edit that the manifest names, if there is one; open callees: finish_child_edit (this file)
+rust/crates/lineage/src/lineage.rs	settle_expired_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	settle_one_expired_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	spend	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	spend_unheld	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	stands_without_a_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	still_linked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	swap	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	through_losses	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	unfinished_birth_on	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	unlinked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	unrecorded	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	valid_time	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	with_ancestors	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	withdraw_birth_root	shell	passes the call to delete_birth_root
+rust/crates/lineage/src/lineage.rs	withdraw_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/lineage/src/lineage.rs	written_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage/custody.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)
 rust/crates/lineage/src/lineage/custody.rs	fence	shell	passes the edit to update, which decides; open callees: update (this file)
 rust/crates/lineage/src/lineage/custody.rs	register	shell	passes the edit to update, which decides; open callees: update (this file)
@@ -2558,6 +3125,7 @@ rust/crates/lineage/src/lineage_secrets.rs	found	shell	passes the database to wr
 rust/crates/lineage/src/lineage_secrets.rs	holds	shell	passes the founder to the key home and translates its error; open callees: held (lineage/src/lineage/hold_fence/gate.rs), key_home_error (this file)
 rust/crates/lineage/src/lineage_secrets.rs	lineage_secret	shell	passes the database to secret
 rust/crates/lineage/src/lineage_secrets.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
+rust/crates/log-release/src/account.rs	covers	shell	delegates archive coverage check to verified account_step::covers
 rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
 rust/crates/log/src/database_scope.rs	adopt_fork	shell	end_step::fenced decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	adopt_fork_with_deadlines	shell	end_step::fenced decides; thin async I/O shell over log ports
@@ -3235,8 +3803,67 @@ rust/crates/outbound/src/egress.rs	admit_url	shell	Destination::parse_http and c
 rust/crates/outbound/src/http_client.rs	admit_origin	shell	admit_url decides; open callees: admit_url (outbound/src/infrastructure.rs)
 rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refusal ends the stream through fail
 rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
+rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
+rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
+rust/crates/pool-feed/src/lib.rs	activate_successors	shell	activates pending_merges unblocked by live ranges in sorted range_id order
+rust/crates/pool-feed/src/lib.rs	advance_hot_seal	shell	classifies prior seal via verified advance::classify or initializes from genesis
+rust/crates/pool-feed/src/lib.rs	apply_more	shell	advances one live RangeCursor after validate_more_range
+rust/crates/pool-feed/src/lib.rs	bridge_seal_gap	shell	pages keeper seals and advances through verified advance::bridge
+rust/crates/pool-feed/src/lib.rs	carry_out	shell	executes one FeedAct chosen by verified Following actor core
+rust/crates/pool-feed/src/lib.rs	check_genesis_policy_and_scope	shell	checks replication policy and validates genesis scope via verified feed_step::genesis_scope_valid
+rust/crates/pool-feed/src/lib.rs	check_hot_point	shell	verifies held cursor reaches certified continuation end and chain
+rust/crates/pool-feed/src/lib.rs	check_seal_step	shell	verifies genesis and seal then dispatches via non_hot_seal_step and advance_hot_seal
+rust/crates/pool-feed/src/lib.rs	classify_head	shell	classifies committed head transition via verified feed_step::classify_head_step
+rust/crates/pool-feed/src/lib.rs	classify_head_error	shell	constructs POOL_FEED_CODEC Anomaly for head/standing mismatch
+rust/crates/pool-feed/src/lib.rs	clock_spread_us	shell	sums fleet clock bounds saturating to i64::MAX
 rust/crates/pool-feed/src/lib.rs	current_head	shell	one observation of the head
+rust/crates/pool-feed/src/lib.rs	decode	shell	decodes v2 binary or v1 JSON FeedPosition bytes
+rust/crates/pool-feed/src/lib.rs	decode_advances	shell	filters selected KeeperAdvances, decodes HeadAnnex and classifies via classify_head
+rust/crates/pool-feed/src/lib.rs	decode_cursor_bytes	shell	decodes length-prefixed byte vector
+rust/crates/pool-feed/src/lib.rs	decode_cursors	shell	decodes count-prefixed RangeCursor vector
+rust/crates/pool-feed/src/lib.rs	decode_one_cursor	shell	decodes one RangeCursor from wire buffer
+rust/crates/pool-feed/src/lib.rs	default	shell	constructs default bounded SubscriptionConfig
+rust/crates/pool-feed/src/lib.rs	encode	shell	encodes v2 FeedPosition tag and cursor lists
+rust/crates/pool-feed/src/lib.rs	encode_cursor_bytes	shell	encodes length-prefixed byte slice
+rust/crates/pool-feed/src/lib.rs	encode_cursors	shell	encodes length-prefixed RangeCursor vector
+rust/crates/pool-feed/src/lib.rs	encode_length	shell	encodes big-endian u32 length prefix
+rust/crates/pool-feed/src/lib.rs	enqueue_successors	shell	queues in-selection terminal successors into pending_merges without duplicates
+rust/crates/pool-feed/src/lib.rs	expand_drained	shell	replaces drained range with validated successors via validate_successors, enqueue_successors and activate_successors
+rust/crates/pool-feed/src/lib.rs	fenced_end_matches	shell	checks fence verification result tuple against expected end and chain
+rust/crates/pool-feed/src/lib.rs	genesis_seal_end	shell	checks initial seal continuity against segment genesis BatchEnd
+rust/crates/pool-feed/src/lib.rs	head_shape	shell	projects Head variant to verified feed_step::HeadShape
+rust/crates/pool-feed/src/lib.rs	initial_position_from_lookup	shell	validates and deduplicates lookup RangeRefs intersecting selection
+rust/crates/pool-feed/src/lib.rs	intersects_selection	shell	checks whether an interval intersects any selected interval
+rust/crates/pool-feed/src/lib.rs	into_anomaly	shell	maps FeedEnd variants to canonical Anomaly codes
+rust/crates/pool-feed/src/lib.rs	is_empty	shell	checks whether live and pending cursor lists are both empty
+rust/crates/pool-feed/src/lib.rs	links_cold_split	shell	validates cold-to-split head transition via verified feed_step::cold_split_matches
+rust/crates/pool-feed/src/lib.rs	links_cold_to_hot	shell	validates cold-to-hot head predecessor via verified feed_step::cold_root_predecessor_matches
+rust/crates/pool-feed/src/lib.rs	links_head	shell	dispatches head-link continuity checks across cold and hot transitions
 rust/crates/pool-feed/src/lib.rs	lookup	shell	one lookup; initial_position_from_lookup decides over its ranges; open callees: initial_position_from_lookup (this file)
+rust/crates/pool-feed/src/lib.rs	map_wait_outcome	shell	maps ReadRangeError from await_advance into AdvanceWait or FeedPollError
+rust/crates/pool-feed/src/lib.rs	materialize_change	shell	materializes FeedChangeKind from verified feed_step::ClassifiedChange
+rust/crates/pool-feed/src/lib.rs	non_hot_seal_step	shell	classifies non-matching segment seals via verified feed_step::non_hot_seal_is_duplicate
+rust/crates/pool-feed/src/lib.rs	option_true	shell	maps optional checkpoint verification outcome defaulting None to true
+rust/crates/pool-feed/src/lib.rs	page_horizons	shell	collects sampled OwnerWord horizons across live and pending ranges
+rust/crates/pool-feed/src/lib.rs	ranges_overlap_in_selection	shell	checks interval intersection restricted to selection
+rust/crates/pool-feed/src/lib.rs	read_time_window_page	shell	reads segment window page validating exact span via verified feed_step::time_at_page_exact
+rust/crates/pool-feed/src/lib.rs	refused	shell	maps FeedPollError into FeedNews::Refused or terminal FeedEnd
+rust/crates/pool-feed/src/lib.rs	run	shell	drives verified Following state machine via rtdb_effects::actor::drive_exclusive
+rust/crates/pool-feed/src/lib.rs	scan_page_for_batch_time	shell	verifies frame openings in reverse order to locate batch clock time
+rust/crates/pool-feed/src/lib.rs	seal_matches_end	shell	checks optional predecessor seal against expected end and chain
+rust/crates/pool-feed/src/lib.rs	segment_end	shell	reads latest keeper seal mapping absent/trimmed refusals to None
+rust/crates/pool-feed/src/lib.rs	sleep_pause	shell	computes bounded backoff sleep via verified feed_step::backoff_shift
+rust/crates/pool-feed/src/lib.rs	sources	shell	wires CancellationToken future into ExclusiveCore actor driver
+rust/crates/pool-feed/src/lib.rs	standing_tag	shell	projects FeedStanding variant to verified feed_step::StandingTag
+rust/crates/pool-feed/src/lib.rs	take_in	shell	installs page position and delegates tells/caught_up to verified feed_step::page_disposition
+rust/crates/pool-feed/src/lib.rs	take_u32	shell	reads big-endian u32 from cursor slice
+rust/crates/pool-feed/src/lib.rs	take_u64	shell	reads big-endian u64 from cursor slice
+rust/crates/pool-feed/src/lib.rs	take_u8	shell	reads big-endian u8 from cursor slice
+rust/crates/pool-feed/src/lib.rs	time_at	shell	walks backward windows computed by verified feed_step::time_at_window
+rust/crates/pool-feed/src/lib.rs	validate_more_range	shell	checks continuing More cursor matches its range_id
+rust/crates/pool-feed/src/lib.rs	validate_successors	shell	validates terminal Successors metadata via verified feed_step::successors_header_valid and successor_entry_valid
+rust/crates/pool-feed/src/lib.rs	verify_genesis	shell	checks kept writer binding and predecessor evidence via verified feed_step::segment_predecessor_continues
+rust/crates/pool-feed/src/lib.rs	verify_head	shell	validates head binding and hot genesis via verified feed_step::head_binding_matches and hot_genesis_matches
 rust/crates/query-operators/src/expression_execution.rs	evaluate	shell	prepares the program and passes it to evaluate_invocation
 rust/crates/query-operators/src/expression_execution.rs	prepare_expression	shell	check_cancelled decides; then the program is bound; open callees: check_cancelled (query-operators/src/morsel.rs or query-operators/src/spill.rs)
 rust/crates/query-operators/src/expressions.rs	admitted_predicate_selection	shell	check_cancelled decides; then the program selects; open callees: check_cancelled (query-operators/src/morsel.rs or query-operators/src/spill.rs)
@@ -3503,8 +4130,52 @@ rust/crates/s3/src/witness_registers.rs	get	shell	one consistent GetItem; decode
 rust/crates/scratch/src/lib.rs	open	shell	opens the file; check_extent decides; open callees: path (this file), check_extent (this file)
 rust/crates/scratch/src/lib.rs	peak_bytes	shell	one atomic load
 rust/crates/scratch/src/lib.rs	retained_bytes	shell	one atomic load
+rust/crates/seal/src/frames.rs	build	shell	validates layout via verified frame_step::layout_counts_valid and constructs FrameHeader
+rust/crates/seal/src/frames.rs	chunk_aad	shell	delegates chunk AAD construction to verified place::chunk_place
+rust/crates/seal/src/frames.rs	chunk_key	shell	HKDF-SHA256 frame chunk key derivation for KeyMaterial
+rust/crates/seal/src/frames.rs	code_of	shell	maps chunk code via verified frame_step::code_is_page
+rust/crates/seal/src/frames.rs	covering	shell	validates plaintext range via verified frame_step::plaintext_range_valid and locates covering chunks
+rust/crates/seal/src/frames.rs	derive_unit_salt	shell	thin HMAC-SHA256 salt derivation over unit metadata
+rust/crates/seal/src/frames.rs	encode	shell	serializes FrameHeader fixed prefix and chunk table bytes
+rust/crates/seal/src/frames.rs	entries_at	shell	slices chunk table entries with bounds check
+rust/crates/seal/src/frames.rs	field	shell	splits fixed-size byte chunk from header slice
+rust/crates/seal/src/frames.rs	frame_header_bytes	shell	computes total frame header length via parse_counts and verified frame_step::header_bytes_for
 rust/crates/seal/src/frames.rs	frame_page_count	shell	parse_counts decides what the prefix holds; open callees: parse_counts (this file)
+rust/crates/seal/src/frames.rs	frame_stored_length	shell	computes stored frame length via parse_counts and verified frame_step::stored_length
+rust/crates/seal/src/frames.rs	header_bytes	shell	returns fixed header plus chunk table byte length
+rust/crates/seal/src/frames.rs	invalid_frame	shell	constructs INVALID_ENVELOPE Anomaly
+rust/crates/seal/src/frames.rs	layout_digest	shell	hashes PageLayout structure with SHA-256
+rust/crates/seal/src/frames.rs	matches_layout	shell	compares FrameHeader entries against PageLayout
+rust/crates/seal/src/frames.rs	of_code	shell	maps ChunkOf via verified frame_step::column_code
+rust/crates/seal/src/frames.rs	open	shell	parses FrameHeader and delegates decryption to open_body
+rust/crates/seal/src/frames.rs	open_body	shell	checks ciphertext length against header and opens all chunks
+rust/crates/seal/src/frames.rs	open_chunks	shell	validates chunk range via verified frame_step::chunk_range_valid and decrypts chunks with verified chunk_nonce and chunk_place
+rust/crates/seal/src/frames.rs	open_range	shell	opens covering chunks and slices requested plaintext byte range
+rust/crates/seal/src/frames.rs	page_range	shell	returns plaintext byte range spanning entries of one page
+rust/crates/seal/src/frames.rs	pages_covering	shell	collects page ordinals from covering chunk entries
+rust/crates/seal/src/frames.rs	parse	shell	parses frame chunk table validating page boundaries and tiling via verified frame_step::next_entry_page and table_tiles
+rust/crates/seal/src/frames.rs	parse_counts	shell	reads fixed frame header fields and validates counts via verified frame_step::counts_valid
+rust/crates/seal/src/frames.rs	physical	shell	computes physical byte range for a chunk index span
+rust/crates/seal/src/frames.rs	seal	shell	verifies plaintext length and streams into in-memory Sealed buffer
+rust/crates/seal/src/frames.rs	seal_chunk	shell	encrypts one chunk via Aes256Gcm with verified chunk_aad
+rust/crates/seal/src/frames.rs	seal_derived	shell	derives deterministic unit salt via HKDF/HMAC and delegates to Frames::seal
+rust/crates/seal/src/frames.rs	seal_stream	shell	streams chunk encryption using verified ChunkNonces::draw and lease-checked keys
+rust/crates/seal/src/frames.rs	sealed_length	shell	delegates sealed length calculation to stored_length
+rust/crates/seal/src/frames.rs	sha256	shell	thin SHA-256 digest wrapper
+rust/crates/seal/src/frames.rs	stored_length	shell	delegates frame stored-length arithmetic to verified frame_step::stored_length
+rust/crates/seal/src/key_source.rs	copy_from	shell	copies 32-byte key into Zeroizing buffer
+rust/crates/seal/src/key_source.rs	eq	shell	constant-time or byte equality for KeyMaterial/Sealed
+rust/crates/seal/src/key_source.rs	fmt	shell	redacted Debug formatting for KeyMaterial/Sealed
+rust/crates/seal/src/key_source.rs	from_bytes	shell	wraps Bytes in typed Sealed<S>
+rust/crates/seal/src/key_source.rs	hash	shell	delegates Hash to underlying Sealed bytes
+rust/crates/seal/src/key_source.rs	random	shell	fills 32-byte Zeroizing key from Entropy port
+rust/crates/seal/src/record.rs	derived_payload_size	shell	delegates deterministic record payload length to verified frame_step::derived_payload_len
+rust/crates/seal/src/record.rs	invalid_record	shell	constructs INVALID_ENVELOPE Anomaly
 rust/crates/seal/src/record.rs	open	shell	passes the bytes to open_bytes, which decides
+rust/crates/seal/src/record.rs	open_bytes	shell	splits record envelope via record_parts and opens via Aes256Siv
+rust/crates/seal/src/record.rs	record_parts	shell	splits record header and ciphertext using verified frame_step::record_header_len
+rust/crates/seal/src/record.rs	seal	shell	builds record header and seals via Aes256Siv over Binding AAD
+rust/crates/seal/src/record.rs	siv	shell	derives 64-byte AES-256-SIV key via HKDF-SHA256
 rust/crates/session/src/capture.rs	admitted_snapshot	shell	passes the admitted read to DatabaseSnapshot::admitted
 rust/crates/session/src/capture.rs	held	shell	gives back what it holds
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_statement	shell	revalidates and passes the read to the node, which decides
@@ -3610,22 +4281,151 @@ rust/crates/session/src/session.rs	database_id	shell	passes the call on with its
 rust/crates/session/src/session.rs	grant_retained_delivery	shell	admit_retained_statement decides; then the read gives its grant
 rust/crates/session/src/session.rs	query_context	shell	takes the basis of the session and passes it to the service; open callees: read_basis (session/src/session/state.rs), application_name (session/src/session/state.rs)
 rust/crates/session/src/session.rs	reopen_settled	shell	passes the database of the session to the service; open callees: reopen_settled (session/src/connection/attached_connection.rs)
+rust/crates/session/src/session/state.rs	abandon	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	admit_submission	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	allocation_overflow	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	append	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	application_name	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	apply_characteristics_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	apply_staged_once	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	apply_wire_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	asker	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	at_pinned	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	autonomous	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	begin	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	begin_lone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	begin_statement	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	begin_unit	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	begin_with	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	build_read_only_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	build_read_write_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	charge	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	check_begin	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	check_capture_not_undone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	check_characteristics_shape	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	check_usable	shell	revalidate and require_usable_transaction decide; open callees: revalidate (this file), require_usable_transaction (this file)
+rust/crates/session/src/session/state.rs	classify_looked_up_key	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	close	shell	passes the call on with its own arguments
+rust/crates/session/src/session/state.rs	commit	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	commit_phase	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	commit_timer	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	commit_tx	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	commit_write_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	confirm_writing	shell	does what the verified confirm says; open callees: stands (this file), open_writing (this file), reopen_writing_linearizable (this file)
+rust/crates/session/src/session/state.rs	copy	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	drop	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	effective_await_token	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	effective_read_floor	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	effective_timezone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	end_by_commit	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	end_unit	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	ensure_open	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	execute_bound_dml	shell	passes the call to schedule_sql_dml and runs it
 rust/crates/session/src/session/state.rs	execute_operation	shell	passes the call to execute_scheduled_operation
 rust/crates/session/src/session/state.rs	execute_scheduled_operation	shell	passes the call to execute_session_operation; open callees: execute_session_operation (this file)
+rust/crates/session/src/session/state.rs	execute_session_operation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	execute_tx	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	fail_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	failed_by	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	failure_is_told	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	fetch_pin_snapshot	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	finish_submission	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	fixed_timezone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	follow_session_zone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	handed_context	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	handed_read_floor	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	held_read	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	held_read_judged_until	shell	takes the time of the held read, if there is one; open callees: held_read (this file)
+rust/crates/session/src/session/state.rs	image	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	inspection_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	install_sql_preparation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	judge_held_read	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	key_left_by	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	key_open	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	key_unasked	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	lone_access	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	matches	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	names_own_user	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	names_undone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	new	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	of_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	open_writing	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	opened	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	opened_prepare_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	opened_read_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	opened_unchecked_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	pin	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	pin_mode	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	prepare_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	put_documents	shell	passes the call to execute_operation
+rust/crates/session/src/session/state.rs	query_admission	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	read_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	read_in_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	read_only	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	read_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	record_submit_decision	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	record_tx_error	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	renew_work	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	reopen_writing_linearizable	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	replace_all	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	replace_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	replace_zoned	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_accepted	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_access	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_applied	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_live_clock	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_seen	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_usable_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_write	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	reserve	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	reset	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	reset_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	resolve_pin_clock	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	restore	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	retain_fixed_pin	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	retry_staged_linearizable	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	revalidate	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	rollback	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	rollback_tx	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	schedule_sql_dml	shell	scheduled_dml decides the operation; execute_session_operation runs it; open callees: execute_session_operation (this file)
 rust/crates/session/src/session/state.rs	schedule_uploaded_dml	shell	passes the call to schedule_sql_dml
+rust/crates/session/src/session/state.rs	scope	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	scope_mut	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	send_submission	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	set_application_name	shell	replace_settings decides whether the new settings hold; open callees: replace_settings (this file)
+rust/crates/session/src/session/state.rs	set_auto_commit	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	set_await_token	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	set_characteristics	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	set_clock	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	set_clock_time	shell	passes the clock to set_clock, which decides; open callees: set_clock (this file), from_option (session/src/settings.rs)
 rust/crates/session/src/session/state.rs	set_database	shell	replace_settings decides whether the new settings hold; open callees: replace_settings (this file)
+rust/crates/session/src/session/state.rs	set_fact	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	set_parameter	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	set_read_floor	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	set_read_only	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	set_session_characteristics	shell	replace_settings decides whether the new settings hold; open callees: replace_settings (this file)
+rust/crates/session/src/session/state.rs	set_timezone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	set_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	shows_read_only	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	snapshot	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	sql_preparation	shell	gives back what it holds
+rust/crates/session/src/session/state.rs	stage_bound_returning	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	stage_operation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	stage_returning	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	stage_whole	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	statement_clock_instant	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	submit_to	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	submit_tx	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	take_changes	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	told_undone_floor	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	unchecked_read_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	unindexed_tx	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	untold	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	update_text	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	updated_scope_for_characteristics	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	user	shell	gives back what it holds
+rust/crates/session/src/session/state.rs	watch_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	write_session_operation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/settings.rs	charge	shell	reserves the retained bytes and keeps the reservation; open callees: reserve (session/src/session/state.rs), retained_bytes (this file)
 rust/crates/session/src/settings.rs	user_guc	shell	gives back what it holds
 rust/crates/session/src/settings.rs	with_timezone	shell	normalize_timezone decides
@@ -4732,22 +5532,141 @@ rust/crates/unit-store/src/unit.rs	read	shell	hashes the bytes that one read ret
 rust/crates/unit-store/src/unit.rs	stored_length	shell	reads the length through frame_stored_length; open callees: split_locator (this file), frame_stored_length (seal/src/frames.rs), with_locator_length (this file)
 rust/crates/unit-store/src/unit.rs	write	shell	hashes the bytes that one write took; open callees: moved (this file)
 rust/crates/unit-store/src/unit_name.rs	stored_key	shell	joins the key to the prefix of its family; open callees: of (this file)
+rust/crates/unit-store/src/unit_store.rs	abort	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	announce_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	append_opened	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	cached	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	cas_backoff	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	certifies_tagged_absence	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	check_lineage	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	check_sealer_precheck	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	coalesced_scan_window	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	cold_publication	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	complete	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	completed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	contiguous_scan_span	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	copy_is_recorded	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	corrupt_length	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	create	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	create_root	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	delete	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	delete_tagged	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	ephemeral_custody	shell	hands the provider to EphemeralCustody::new
 rust/crates/unit-store/src/unit_store.rs	erase	shell	erases the objects, then drops their cached text whatever the answer was; open callees: erase (unit-store/src/retirement.rs), forget_objects (this file)
+rust/crates/unit-store/src/unit_store.rs	existing_stream	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	forget	shell	drops the copies of the tiers, if there are any; open callees: tiers (this file)
 rust/crates/unit-store/src/unit_store.rs	forget_objects	shell	evicts the objects from the cache, if there is one; open callees: evict_objects (unit-store/src/plaintext_cache.rs)
+rust/crates/unit-store/src/unit_store.rs	forget_view_tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	from_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	get_reserved_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	get_reserved_range	shell	reads one range; check_range and finish of the reservation decide; open callees: check_range (blob/src/read_reservation.rs), read_object (this file)
 rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_range	shell	passes the call to get_reserved_range
+rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_range_with_length	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_ranges	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	get_tagged	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	head	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	head_fresh	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	header	shell	takes the header of read_header; open callees: read_header (this file)
+rust/crates/unit-store/src/unit_store.rs	header_of	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	header_of_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	hold_to_record	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	holds_another_unit	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	keeps_scan_ranges	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	lease_ended	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	leased_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	list	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	list_all_spaces	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	list_directory_space	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	list_page	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	listing	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	malformed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	namespace	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	next	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open_expecting_peer	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open_expecting_provider	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open_leased	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open_provider	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open_remaining_chunk	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	open_scan_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_sealed	shell	takes the plain text of open_leased; open callees: open_leased (this file)
+rust/crates/unit-store/src/unit_store.rs	open_what_is_left	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	opened	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	opens_to	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	page_at	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	page_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	part_allocation	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	physical_size	shell	reads the size of one fresh head; open callees: head_fresh (this file)
+rust/crates/unit-store/src/unit_store.rs	plaintext_resident_bytes	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	prefetch_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	prepare_unit	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	publication	shell	pairs the keys of a publication with the store that seals under them
+rust/crates/unit-store/src/unit_store.rs	publish_erase_closure	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	published_stream	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	puncture_object	shell	punctures the object, then drops its cached text whatever the answer was; open callees: forget_objects (this file)
+rust/crates/unit-store/src/unit_store.rs	put_in_space	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	put_register	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	put_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	put_sealed_file	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	put_space_of	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	put_unit	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	put_unit_scratch	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	range_lease	shell	asks for the lease after check_lineage, which decides whether the seal is of this lineage; open callees: check_lineage (this file)
+rust/crates/unit-store/src/unit_store.rs	read	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_at	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_coalesced_window	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_expecting	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	read_for_recovery	shell	reads one object fresh; open_sealed decides whether it is authentic; open callees: read_object (this file)
+rust/crates/unit-store/src/unit_store.rs	read_fresh	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_fresh_exact	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_header	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_register	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_view	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_view_prepared	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_view_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_whole	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	recovery_bucket	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	recovery_copy_is_whole	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	recovery_point_may_stand	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	remember	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	remember_row	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	remembered_row	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	replace	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	restore_from_recovery	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	retire_recovery_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	saw_recovery_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	seal	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	seal_of	shell	takes the seal of header_of; open callees: header_of (this file)
+rust/crates/unit-store/src/unit_store.rs	seal_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	sealed_family	shell	KeyFamily::of and sealed decide; open callees: of (unit-store/src/unit_name.rs)
+rust/crates/unit-store/src/unit_store.rs	sealer	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	sealing_flags	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	send_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	settle_fork_upload	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	ship_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	ship_recovery_loaded	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	ship_recovery_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	stage	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	store	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	stored_digest	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	tiered	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	unit_reader	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	unlike_record	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	verify_provider_read	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	view_length	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	view_tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	with_damage_told_to	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	with_disk_cache	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	with_read_context	shell	passes the call to with_read_context_source; open callees: with_read_context_source (this file)
+rust/crates/unit-store/src/unit_store.rs	with_read_context_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	with_recovery_history	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	withdraw_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	withdrawn	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/value/src/settle.rs	join_line	shell	logkeeper_law::join_line decides
 rust/crates/value/src/settle.rs	record_at	shell	logkeeper_law::record_at decides
 rust/crates/wire/message_sizes.rs	*	out-of-scope	build-script helper included only by wire/build.rs and adapter-api/build.rs; never compiled into any shipped library

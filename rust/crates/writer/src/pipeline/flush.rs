@@ -57,19 +57,26 @@ use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, 
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::{CertifiedRoot, Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts, put_root}};
 use rtdb_log::segment_log::next;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_step;
 mod cut_root;
 mod derived_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derived_step;
 mod drain_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_scope;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod idle_root;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod root_basis;
 mod root_place;
 mod root_run;
 mod root_size;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod segment_sweep;

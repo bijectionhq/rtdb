@@ -1,0 +1,992 @@
+{
+  "summary": "Pure decision steps carved from the six small RTDB crates: log-release archive coverage, head-look birth and end reporting, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
+  "caller_sources": [
+    "rust/crates/log-release/src/account.rs",
+    "rust/crates/head-look/src/lib.rs",
+    "rust/crates/delivery/src/delivery.rs",
+    "rust/crates/seal/src/frames.rs",
+    "rust/crates/seal/src/record.rs",
+    "rust/crates/crypto/src/sign.rs",
+    "rust/crates/crypto/src/signed.rs",
+    "rust/crates/pool-feed/src/lib.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::account_step::covers": "rust/crates/log-release/src/account_step.rs",
+    "proof::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::birth_decode_damaged": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::annex_required_ok": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::reported_kind_tag": "rust/crates/head-look/src/look_step.rs",
+    "proof::delivery_step::wall_arm_covers": "rust/crates/delivery/src/delivery_step.rs",
+    "proof::delivery_step::deadline_covers": "rust/crates/delivery/src/delivery_step.rs",
+    "proof::delivery_step::earlier_wall_pick": "rust/crates/delivery/src/delivery_step.rs",
+    "proof::delivery_step::ns_to_duration_parts": "rust/crates/delivery/src/delivery_step.rs",
+    "proof::delivery_step::sampled_deadline_open": "rust/crates/delivery/src/delivery_step.rs",
+    "proof::delivery_step::delivery_check_ok": "rust/crates/delivery/src/delivery_step.rs",
+    "proof::delivery_step::handoff_check_ok": "rust/crates/delivery/src/delivery_step.rs",
+    "proof::frame_step::column_code": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::code_is_page": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::counts_valid": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::layout_counts_valid": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::header_bytes_for": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::stored_length": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::next_entry_page": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::table_tiles": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::plaintext_range_valid": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::chunk_range_valid": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::record_sealed_size": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::record_header_len": "rust/crates/seal/src/frame_step.rs",
+    "proof::frame_step::derived_payload_len": "rust/crates/seal/src/frame_step.rs",
+    "proof::sign_step::raw_key_fits": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::cose_algorithm_code": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::envelope_fits": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::payload_fits": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::detached_payload_fits": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::der_signature_allowed": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::signing_context_valid": "rust/crates/crypto/src/sign_step.rs",
+    "proof::feed_step::classify_head_step": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::successors_header_valid": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::successor_entry_valid": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::backoff_shift": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::page_disposition": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::head_binding_matches": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::hot_genesis_matches": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::genesis_scope_valid": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::segment_predecessor_continues": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::cold_split_matches": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::cold_root_predecessor_matches": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::non_hot_seal_is_duplicate": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::time_at_window": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::laws::archive_account_and_head_look_keep_their_boundaries": "verification/verus/small_crates_rules/laws.rs",
+    "proof::laws::delivery_boundaries_never_widen_or_bypass_expiry": "verification/verus/small_crates_rules/laws.rs",
+    "proof::laws::seal_frame_and_record_bounds_hold": "verification/verus/small_crates_rules/laws.rs",
+    "proof::laws::crypto_guards_separate_algorithms_and_require_context": "verification/verus/small_crates_rules/laws.rs",
+    "proof::laws::pool_feed_classification_and_scan_windows_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
+  },
+  "controls": {
+    "account_covers_ignores_database": {
+      "defect": "Archive coverage ignores whether the account belongs to the same database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log-release/src/account_step.rs",
+          "find": "    same_database && through <= held\n}",
+          "replace": "    through <= held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log-release/src/account_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_exit_code_zeros_unsigned": {
+      "defect": "An unsigned birth exits with code zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "BirthKind::Unsigned => 10,",
+          "replace": "BirthKind::Unsigned => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "birth_exit_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_decode_immediate_returns_foreign": {
+      "defect": "A foreign signed birth is returned directly instead of falling back.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "BirthDecode::SignedForeign | BirthDecode::Absent | BirthDecode::OtherError => None,",
+          "replace": "BirthDecode::SignedForeign => Some(BirthResolution::ReturnSigned),\n        BirthDecode::Absent | BirthDecode::OtherError => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "birth_decode_immediate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_decode_damaged_clears_foreign": {
+      "defect": "A foreign signed birth is not marked damaged.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "BirthDecode::SignedForeign | BirthDecode::OtherError => true,",
+          "replace": "BirthDecode::OtherError => true,\n        BirthDecode::SignedForeign => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "birth_decode_damaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_fallback_ignores_damage": {
+      "defect": "A damaged birth on a settled head is reported as unsigned.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "if damaged { BirthResolution::ReturnDamaged } else { BirthResolution::ReturnUnsigned }",
+          "replace": "BirthResolution::ReturnUnsigned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "birth_fallback_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_names_other_accepts_mismatch": {
+      "defect": "A created birth naming another database is not flagged.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "Some(false) => true,",
+          "replace": "Some(false) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "birth_names_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "annex_required_accepts_unreadable": {
+      "defect": "An unreadable annex on a settled head is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "    !settled || annex_ok\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "annex_required_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reported_kind_confuses_dropped_with_ended": {
+      "defect": "A dropped end is reported as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "EndKindTag::Dropped => ReportKindTag::Dropped,",
+          "replace": "EndKindTag::Dropped => ReportKindTag::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "reported_kind_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wall_arm_covers_accepts_missing_other": {
+      "defect": "A bounded wall arm claims to cover an unbounded deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "find": "        WallComparison::OwnNone => true,\n        WallComparison::OwnSomeOtherNone => false,\n    }\n}",
+          "replace": "        WallComparison::OwnNone => true,\n        WallComparison::OwnSomeOtherNone => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "function": "wall_arm_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_covers_ignores_shared_clocks": {
+      "defect": "Deadlines on unrelated clocks claim coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "find": "shared_clocks && instant_ge && wall_arm_covers(wall) && suspend_ge",
+          "replace": "instant_ge && wall_arm_covers(wall) && suspend_ge"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "function": "deadline_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_wall_pick_drops_other": {
+      "defect": "Merging two wall arms keeps only own instead of the minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "find": "(true, true) => WallPick::BothMin,",
+          "replace": "(true, true) => WallPick::KeepOwn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "function": "earlier_wall_pick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ns_to_duration_parts_drops_subsec": {
+      "defect": "Nanosecond splitting zeroes subsecond nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "find": "Some((secs as u64, nanos))",
+          "replace": "Some((secs as u64, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "function": "ns_to_duration_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sampled_deadline_open_without_suspend": {
+      "defect": "A deadline without a suspend clock stays open.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "find": "pub(crate) fn sampled_deadline_open(has_suspend: bool) -> bool {\n    has_suspend\n}",
+          "replace": "pub(crate) fn sampled_deadline_open(has_suspend: bool) -> bool {\n    let _ = has_suspend;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "function": "sampled_deadline_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delivery_check_ignores_lease": {
+      "defect": "Delivery check passes with an expired lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "find": "    lease_ok && deadline_live\n}",
+          "replace": "    deadline_live\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "function": "delivery_check_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "handoff_check_ignores_active_expiry": {
+      "defect": "An active socket handoff ignores an expired deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "find": "    !active || (deadline_live && lease_ok)\n}",
+          "replace": "    !active || lease_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/delivery_step.rs",
+          "function": "handoff_check_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "column_code_collides_with_page": {
+      "defect": "Column 0 encodes to code 0, colliding with ChunkOf::Page.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "if column == u16::MAX { None } else { Some(column + 1) }",
+          "replace": "if column == u16::MAX { None } else { Some(column) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "column_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_is_page_inverts": {
+      "defect": "Page code detection is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "pub(crate) fn code_is_page(code: u16) -> bool {\n    code == 0\n}",
+          "replace": "pub(crate) fn code_is_page(code: u16) -> bool {\n    code != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "code_is_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "counts_valid_allows_fewer_chunks_than_pages": {
+      "defect": "Header validation admits fewer chunks than pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "&& (chunks as u64) <= MAX_FRAME_CHUNKS\n        && chunks >= pages",
+          "replace": "&& (chunks as u64) <= MAX_FRAME_CHUNKS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "counts_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "layout_counts_valid_allows_zero_pages": {
+      "defect": "Layout validation admits zero pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "pub(crate) fn layout_counts_valid(pages: usize, chunks: usize) -> bool {\n    pages != 0",
+          "replace": "pub(crate) fn layout_counts_valid(pages: usize, chunks: usize) -> bool {\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "layout_counts_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_bytes_for_drops_fixed_header": {
+      "defect": "Header byte length drops FIXED_HEADER_BYTES.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "Some(FIXED_HEADER_BYTES + chunks * ENTRY_BYTES)",
+          "replace": "Some(chunks * ENTRY_BYTES)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "header_bytes_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_length_drops_tags": {
+      "defect": "Stored frame length omits GCM tags.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "let overhead = header + tags;",
+          "replace": "let overhead = header;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "stored_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_entry_page_allows_zero_without_current": {
+      "defect": "First chunk without starts_page=1 is admitted as page 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "(1, None) => Some(0),",
+          "replace": "(1 | 0, None) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "next_entry_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "table_tiles_ignores_length_mismatch": {
+      "defect": "Chunk table validation ignores plaintext length mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "if final_start != expected_length {\n        return false;\n    }",
+          "replace": "let _ = (final_start, expected_length);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "table_tiles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plaintext_range_valid_allows_past_end": {
+      "defect": "Plaintext range check ignores length bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    start <= end && end <= length\n}",
+          "replace": "    start <= end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "plaintext_range_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunk_range_valid_allows_empty": {
+      "defect": "Chunk range validation admits empty ranges.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    start < end && end <= chunk_count\n}",
+          "replace": "    start <= end && end <= chunk_count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "chunk_range_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_sealed_size_drops_nonce": {
+      "defect": "Random record sealed size omits the 16-byte nonce.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "let header = RECORD_FIXED_HEADER_BYTES + if random { RECORD_NONCE_BYTES } else { 0 };",
+          "replace": "let header = RECORD_FIXED_HEADER_BYTES;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "record_sealed_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_header_len_ignores_format": {
+      "defect": "Record header parsing accepts unknown format versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "if format != RECORD_FORMAT_V1 {\n        return None;\n    }",
+          "replace": "let _ = format;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "record_header_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "derived_payload_len_allows_random_mode": {
+      "defect": "Derived payload length check accepts random-mode records.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "if mode != RECORD_MODE_DERIVED || ciphertext_len < RECORD_SIV_TAG_BYTES {",
+          "replace": "if ciphertext_len < RECORD_SIV_TAG_BYTES {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "function": "derived_payload_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "raw_key_fits_allows_oversized": {
+      "defect": "Raw key length guard accepts keys longer than 65 bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "    len <= MAX_RAW_KEY_BYTES\n}",
+          "replace": "    len <= MAX_RAW_KEY_BYTES + 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "raw_key_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cose_algorithm_code_swaps_algs": {
+      "defect": "COSE algorithm mapping swaps ES256 and EdDSA.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "if is_p256 { COSE_ES256 } else { COSE_EDDSA }",
+          "replace": "if is_p256 { COSE_EDDSA } else { COSE_ES256 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "cose_algorithm_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "envelope_fits_drops_overhead": {
+      "defect": "Envelope length check ignores MAX_ENVELOPE_OVERHEAD.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "        max_payload + max_overhead\n",
+          "replace": "        max_payload\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "envelope_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "payload_fits_strict_instead_of_le": {
+      "defect": "Payload size check rejects an exact-limit payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "pub(crate) fn payload_fits(len: usize, max_payload: usize) -> bool {\n    len <= max_payload\n}",
+          "replace": "pub(crate) fn payload_fits(len: usize, max_payload: usize) -> bool {\n    len < max_payload\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "payload_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "detached_payload_fits_accepts_none": {
+      "defect": "Detaching admits an envelope without an inline payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "Some(len) => len <= max_payload,\n        None => false,",
+          "replace": "Some(len) => len <= max_payload,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "detached_payload_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "der_signature_allowed_admits_ed25519": {
+      "defect": "DER signature attachment is allowed for Ed25519.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "pub(crate) fn der_signature_allowed(is_p256: bool) -> bool {\n    is_p256\n}",
+          "replace": "pub(crate) fn der_signature_allowed(is_p256: bool) -> bool {\n    let _ = is_p256;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "der_signature_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signing_context_valid_allows_empty": {
+      "defect": "Contextual signature verification accepts an empty context.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "pub(crate) fn signing_context_valid(len: usize) -> bool {\n    len > 0\n}",
+          "replace": "pub(crate) fn signing_context_valid(len: usize) -> bool {\n    let _ = len;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "signing_context_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "classify_head_step_admits_ended_hot": {
+      "defect": "Ended standing with a non-End head is accepted as Ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "StandingTag::Ended => match head {\n            HeadShape::End => Some(ClassifiedChange::Ended),\n            HeadShape::Hot | HeadShape::Cold => None,\n        },",
+          "replace": "StandingTag::Ended => Some(ClassifiedChange::Ended),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "classify_head_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successors_header_valid_allows_extra": {
+      "defect": "Successors header check allows mismatched lengths.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    ranges_len == start_cursors_len\n}",
+          "replace": "    ranges_len <= start_cursors_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "successors_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successor_entry_valid_ignores_cursor": {
+      "defect": "Successor entry check ignores start cursor equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_range_id && same_start_cursor\n}",
+          "replace": "    same_range_id\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "successor_entry_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "backoff_shift_exceeds_cap": {
+      "defect": "Backoff shift cap is raised above 16.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "} else {\n        16\n    }",
+          "replace": "} else {\n        17\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "backoff_shift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_disposition_drops_horizon_advance": {
+      "defect": "Page disposition ignores a newly advanced horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "tells: !changes_empty || is_reset || horizon_advanced,",
+          "replace": "tells: !changes_empty || is_reset,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "page_disposition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_binding_ignores_pool": {
+      "defect": "Head binding check ignores pool equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_db && same_pool\n}",
+          "replace": "    same_db\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "head_binding_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hot_genesis_ignores_writer": {
+      "defect": "Hot genesis check ignores writer equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_db && same_segment && same_writer\n}",
+          "replace": "    same_db && same_segment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "hot_genesis_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_scope_ignores_cell": {
+      "defect": "Genesis scope check ignores cell equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    well_formed && same_cell && same_pool\n}",
+          "replace": "    well_formed && same_pool\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "genesis_scope_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "segment_predecessor_ignores_fence": {
+      "defect": "Segment predecessor check ignores fence verification.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    fenced && seal_ok && checkpoint_ok\n}",
+          "replace": "    seal_ok && checkpoint_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "segment_predecessor_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_split_ignores_masking": {
+      "defect": "Cold split comparison ignores last_masking equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_end && same_root && same_chain && same_basis && same_masking\n}",
+          "replace": "    same_end && same_root && same_chain && same_basis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "cold_split_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_root_predecessor_ignores_digest": {
+      "defect": "Cold-to-hot root predecessor comparison ignores root digest equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_digest && same_cut && same_chain && same_basis\n}",
+          "replace": "    same_cut && same_chain && same_basis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "cold_root_predecessor_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "non_hot_seal_ignores_lost_end": {
+      "defect": "A seal arriving after a lost end is treated as Wait instead of Duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    is_lost_end || recorded_ge_seal\n}",
+          "replace": "    recorded_ge_seal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "non_hot_seal_is_duplicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "time_at_window_starts_at_floor": {
+      "defect": "Backward scan window includes floor instead of starting strictly above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "let from = if floor + 1 > low { floor + 1 } else { low };",
+          "replace": "let from = if floor > low { floor } else { low };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "time_at_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "time_at_page_exact_ignores_len": {
+      "defect": "Time scan page check ignores record count mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    page_from == expected_from && records_len == expected_count\n}",
+          "replace": "    page_from == expected_from\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "time_at_page_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_archive_and_head_look_broken": {
+      "defect": "Law asserts unreadable annex is allowed.",
+      "mutate": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "find": "assert(!unreadable_annex);",
+          "replace": "assert(unreadable_annex);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "function": "archive_account_and_head_look_keep_their_boundaries",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_delivery_boundaries_broken": {
+      "defect": "Law asserts unshared clock covers.",
+      "mutate": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "find": "assert(!unshared);",
+          "replace": "assert(unshared);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "function": "delivery_boundaries_never_widen_or_bypass_expiry",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_seal_bounds_broken": {
+      "defect": "Law asserts zero pages are valid.",
+      "mutate": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "find": "assert(!zero_pages);",
+          "replace": "assert(zero_pages);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "function": "seal_frame_and_record_bounds_hold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_crypto_guards_broken": {
+      "defect": "Law asserts empty signing context is valid.",
+      "mutate": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "find": "assert(!empty_ctx);",
+          "replace": "assert(empty_ctx);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "function": "crypto_guards_separate_algorithms_and_require_context",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_pool_feed_bounds_broken": {
+      "defect": "Law asserts backoff shift exceeds cap.",
+      "mutate": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "find": "assert(shift <= 16);",
+          "replace": "assert(shift > 16);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/small_crates_rules/laws.rs",
+          "function": "pool_feed_classification_and_scan_windows_stay_bounded",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

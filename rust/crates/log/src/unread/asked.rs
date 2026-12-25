@@ -11,7 +11,8 @@ use super::accounting;
 
 /// Which uncovered positions must be accounted for.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Asked {
     /// A living relative can miss an erase in any of them.
     Every,

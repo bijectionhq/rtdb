@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// What follows one page of the listing of an ended log's keys.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Swept {
     /// A key of this page is not settled, so the same page is read again.
     Wait,

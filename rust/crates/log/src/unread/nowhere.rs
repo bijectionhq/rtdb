@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// A member that did not say itself that it stores nothing of the segment.
@@ -34,7 +34,7 @@ pub enum Told<M, T> {
     Reported { member: M },
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum Refusal<M> {
     /// The segment names no member.
     NoMembers,
@@ -63,7 +63,7 @@ pub struct NowhereRead<'a, M, T> {
 
 type Step<'a, M, T> = Next<Ask<'a, M>, NowhereRead<'a, M, T>, Result<Vec<(M, T)>, Refusal<M>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the segment at hand. They have no definition, so whatever is proved holds for every segment.
@@ -187,7 +187,7 @@ proof fn first_taken<M>(owing: Seq<Owes<M>>, member: M)
 }
 
 /// Starts with all the members that the segment's genesis names.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask<'a, M>, Told<M, T>, Result<Vec<(M, T)>, Refusal<M>>, NowhereRead<'a, M, T>>(out, members@),
 ))]
 pub fn begin<'a, M, T>(members: &'a [M]) -> Step<'a, M, T> {
@@ -197,10 +197,10 @@ pub fn begin<'a, M, T>(members: &'a [M]) -> Step<'a, M, T> {
     })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<'a, M, T> NowhereRead<'a, M, T> {
     /// Goes to the next member that owes an answer, or judges them all.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out matches Next::Ask(_, read) ==> read.rest().0 == 0 && read.rest().1 < self.owing@.len(),
             self.sound(None) ==> leads::<Ask<'a, M>, Told<M, T>, Result<Vec<(M, T)>, Refusal<M>>, Self>(out, self.members@),
@@ -214,11 +214,11 @@ impl<'a, M, T> NowhereRead<'a, M, T> {
                 Err(Refusal::Members { silent, answering })
             });
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost all = owing@; }
         // A segment has a handful of members.
         let Owes { member, answered } = owing.remove(0);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|i: int| 0 <= i < members@.len() && owed_by(all, #[trigger] members@[i])
                 implies owed_by(owing@, members@[i]) || member == members@[i] by { first_taken(all, members@[i]); }
@@ -233,7 +233,7 @@ impl<'a, M, T> NowhereRead<'a, M, T> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<'a, M, T> Plan<Ask<'a, M>, Told<M, T>, Result<Vec<(M, T)>, Refusal<M>>> for NowhereRead<'a, M, T> {
     fn step(self, answer: Told<M, T>) -> Step<'a, M, T> {
         let NowhereRead { members, waits, owing, mut destroyed, mut silent, mut answering } = self;
@@ -241,7 +241,7 @@ impl<'a, M, T> Plan<Ask<'a, M>, Told<M, T>, Result<Vec<(M, T)>, Refusal<M>>> for
             (Waits::Members, Told::Owing(owing)) => owing,
             (Waits::Members, Told::OtherPool) => return Next::Done(Err(Refusal::OtherPool)),
             (Waits::Statement, Told::Stated { member, statement: Some(statement) }) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|i: int| 0 <= i < members@.len()
                         && (excused(destroyed@, #[trigger] members@[i]) || member == members@[i])

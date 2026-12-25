@@ -16,7 +16,8 @@ use super::image_end::{self, PacketEnd, PacketStart, StartChain};
 /// The end of a signed packet whose records a fold took. A verified page, a verified
 /// acknowledgement or the checked seal of a restore record makes one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ConsumedTo {
     segment: SegmentId,
     last: Lsn,
@@ -26,7 +27,8 @@ pub struct ConsumedTo {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 struct Opening {
     last: Lsn,
     /// The segment that holds `last` and the chain there. `None` when the packet opens a segment that continues none.
@@ -182,7 +184,8 @@ impl ConsumedTo {
 
 /// Where a fold's records end on the keeper chain.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ImageEnd {
     /// The fold took no record. It is the state it opened, which another certificate covers.
     Opened,

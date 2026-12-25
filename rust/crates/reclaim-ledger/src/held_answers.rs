@@ -19,6 +19,7 @@ use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended;
 use ended::Fate;
 use crate::collection::CollectionRecords;

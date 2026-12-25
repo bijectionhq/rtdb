@@ -7,6 +7,7 @@ use rtdb_fold_persisted::history::{DbHead, RestoreCoverage};
 use rtdb_typed::reservation::{AfterConflict, Check, Grant, Refusal, Succession, Turn};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lapses;
 
 /// The deployment's live reservation policy for one database (SHARD-v2 R40): the holder and tier stocks and the attempt lease,

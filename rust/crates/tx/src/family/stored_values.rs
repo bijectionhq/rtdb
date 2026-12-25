@@ -10,13 +10,13 @@
 
 use std::collections::BTreeMap;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_typed::model::{DECIMAL_END, MAX_DECIMAL_PRECISION};
 use rtdb_typed::model::{decimal_scale, Value, F32, F64};
 use rtdb_value::signed_bytes;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::text_order::texts_are_ordered;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}};
 
 use crate::family::proto::{typed_value::{Decimal, Field, Kind, List, Point, Struct, Vector}, Empty, TypedValue};
@@ -31,7 +31,7 @@ const NO_LATITUDE: &str = "A tx outcome record leaves out a point's latitude";
 const NO_NAME: &str = "A tx outcome record leaves out a column's name";
 const TWICE: &str = "A tx outcome record names one of the columns twice";
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 broadcast use {vstd::map::axiom_map_index_decreases, axiom_btree_map_decreases};
@@ -168,7 +168,7 @@ proof fn names_walk(all: Seq<(&String, &Value)>, of: BTreeMap<String, Value>)
 }
 
 /// `held` as a submission stores it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires fits(*held),
     ensures says(out, *held),
     decreases *held,
@@ -191,7 +191,7 @@ pub(crate) fn value(held: &Value) -> TypedValue {
         Value::List(of) => Kind::List(List { values: values(of) }),
         Value::Struct(of) => {
             let fields = columns(of);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|i: int| 0 <= i < fields.len() implies field_says(#[trigger] fields[i], *of) by {}
             }
@@ -201,21 +201,21 @@ pub(crate) fn value(held: &Value) -> TypedValue {
     TypedValue { kind: Some(kind) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == bytes@))]
 fn copied(bytes: &Vec<u8>) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     out.extend_from_slice(bytes.as_slice());
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(out@ =~= bytes@); }
     out
 }
 
 /// The bits of each number of a vector.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures words_say(out, *numbers)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures words_say(out, *numbers)))]
 fn words(numbers: &Vec<F32>) -> Vec<u32> {
     let mut out: Vec<u32> = Vec::with_capacity(numbers.len());
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= numbers.len(),
             out.len() == at,
@@ -230,11 +230,11 @@ fn words(numbers: &Vec<F32>) -> Vec<u32> {
 }
 
 /// The number that each of these bits is.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures words_say(*words, out)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures words_say(*words, out)))]
 fn numbers(words: &Vec<u32>) -> Vec<F32> {
     let mut out: Vec<F32> = Vec::with_capacity(words.len());
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= words.len(),
             out.len() == at,
@@ -249,7 +249,7 @@ fn numbers(words: &Vec<u32>) -> Vec<F32> {
 }
 
 /// The values of a list, each in its place.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|i: int| 0 <= i < of.len() ==> fits(#[trigger] of[i]),
     ensures
         out.len() == of.len(),
@@ -259,7 +259,7 @@ fn numbers(words: &Vec<u32>) -> Vec<F32> {
 pub(super) fn values(of: &Vec<Value>) -> Vec<TypedValue> {
     let mut out: Vec<TypedValue> = Vec::with_capacity(of.len());
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= of.len(),
             out.len() == at,
@@ -268,7 +268,7 @@ pub(super) fn values(of: &Vec<Value>) -> Vec<TypedValue> {
         decreases of.len() - at,
     ))]
     while at < of.len() {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(decreases_to!(*of => of[at as int])); }
         out.push(value(&of[at]));
         at += 1;
@@ -277,21 +277,21 @@ pub(super) fn values(of: &Vec<Value>) -> Vec<TypedValue> {
 }
 
 /// The columns of a row or the fields of a struct, in the order of their names.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires columns_fit(*of),
     ensures columns_say(out, *of),
     decreases *of,
 ))]
 pub(super) fn columns(of: &BTreeMap<String, Value>) -> Vec<Field> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { texts_are_ordered(); }
     let mut out: Vec<Field> = Vec::with_capacity(of.len());
     let entries = of.iter();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost all = entries.remaining(); }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { names_walk(all, *of); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
         invariant
             iter.seq() == all,
             walks(all, of@),
@@ -304,7 +304,7 @@ pub(super) fn columns(of: &BTreeMap<String, Value>) -> Vec<Field> {
             },
     ))]
     for (name, held) in entries {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(all[iter.index@ as int] == (name, held));
             assert(of@.contains_key(*name) && of@[*name] == *held);
@@ -313,7 +313,7 @@ pub(super) fn columns(of: &BTreeMap<String, Value>) -> Vec<Field> {
         }
         out.push(Field { name: Some(name.clone()), value: Some(value(held)) });
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|i: int| 0 <= i < out.len() implies field_says(#[trigger] out[i], *of) by {
             assert(of@.contains_key(*all[i].0));
@@ -328,14 +328,14 @@ pub(super) fn columns(of: &BTreeMap<String, Value>) -> Vec<Field> {
 }
 
 /// The value that a stored one means. The text says what a refused one lacks.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Ok(value) ==> says(message, value) && fits(value),
         out is Err ==> says_nothing(message),
     decreases message,
 ))]
 pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost whole = message; }
     let kind = match message.kind { Some(kind) => kind, None => return Err(NO_KIND) };
     match kind {
@@ -358,7 +358,7 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
         Kind::List(stored) => match values_said(stored.values) {
             Ok(of) => Ok(Value::List(of)),
             Err(lack) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let items = match whole.kind { Some(Kind::List(l)) => l.values, _ => arbitrary() };
                     let i = choose|i: int| 0 <= i < items.len() && says_nothing(#[trigger] items[i]);
@@ -376,7 +376,7 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
         },
         Kind::Struct(stored) => match columns_said(stored.fields) {
             Ok(of) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let fields = match whole.kind { Some(Kind::Struct(s)) => s.fields, _ => arbitrary() };
                     assert forall|i: int| 0 <= i < fields.len() implies field_says(#[trigger] fields[i], of) by {}
@@ -384,7 +384,7 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
                 Ok(Value::Struct(of))
             }
             Err(lack) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let fields = match whole.kind { Some(Kind::Struct(s)) => s.fields, _ => arbitrary() };
                     assert forall|value: Value| fits(value) implies !#[trigger] says(whole, value) by {
@@ -404,7 +404,7 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
 }
 
 /// The decimal that a stored one means. It lacks its coefficient first, then its scale.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Ok(value) ==> says(TypedValue { kind: Some(Kind::Decimal(stored)) }, value) && fits(value),
     out is Err ==> says_nothing(TypedValue { kind: Some(Kind::Decimal(stored)) }),
 ))]
@@ -412,7 +412,7 @@ fn decimal_said(stored: Decimal) -> Result<Value, &'static str> {
     let unscaled = match signed_bytes::read(stored.unscaled.as_slice()) {
         Some(unscaled) => unscaled,
         None => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let message = TypedValue { kind: Some(Kind::Decimal(stored)) };
                 assert forall|value: Value| fits(value) implies !#[trigger] says(message, value) by {
@@ -426,7 +426,7 @@ fn decimal_said(stored: Decimal) -> Result<Value, &'static str> {
     match decimal_scale(unscaled, scale) {
         Some(scale) => Ok(Value::Decimal { scale, unscaled }),
         None => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let message = TypedValue { kind: Some(Kind::Decimal(stored)) };
                 assert forall|value: Value| fits(value) implies !#[trigger] says(message, value) by {
@@ -441,7 +441,7 @@ fn decimal_said(stored: Decimal) -> Result<Value, &'static str> {
 }
 
 /// The values that stored ones mean, each in its place. It refuses where one of them means nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Ok(of) ==> of.len() == given.len()
             && forall|i: int| 0 <= i < of.len() ==> says(given[i], #[trigger] of[i]) && fits(of[i]),
@@ -449,11 +449,11 @@ fn decimal_said(stored: Decimal) -> Result<Value, &'static str> {
     decreases given,
 ))]
 pub(super) fn values_said(given: Vec<TypedValue>) -> Result<Vec<Value>, &'static str> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost whole = given; }
     let mut of: Vec<Value> = Vec::with_capacity(given.len());
     let items = given.into_iter();
-    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
         invariant
             whole == given,
             iter.seq() == whole@,
@@ -461,7 +461,7 @@ pub(super) fn values_said(given: Vec<TypedValue>) -> Result<Vec<Value>, &'static
             forall|i: int| 0 <= i < iter.index@ ==> says(whole[i], #[trigger] of[i]) && fits(of[i]),
     ))]
     for item in items {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(item == whole[iter.index@ as int]);
             assert(decreases_to!(whole => whole[iter.index@ as int]));
@@ -469,7 +469,7 @@ pub(super) fn values_said(given: Vec<TypedValue>) -> Result<Vec<Value>, &'static
         match value_said(item) {
             Ok(value) => of.push(value),
             Err(lack) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(says_nothing(whole[iter.index@ as int])); }
                 return Err(lack);
             }
@@ -480,21 +480,21 @@ pub(super) fn values_said(given: Vec<TypedValue>) -> Result<Vec<Value>, &'static
 
 /// The columns or fields that stored ones mean, each under its name. It refuses where one of them means nothing, and where a
 /// name stands twice.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Ok(of) ==> columns_say(given, of) && columns_fit(of),
         out is Err ==> forall|of: BTreeMap<String, Value>| columns_fit(of) ==> !#[trigger] columns_say(given, of),
     decreases given,
 ))]
 pub(super) fn columns_said(given: Vec<Field>) -> Result<BTreeMap<String, Value>, &'static str> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost whole = given; }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { texts_are_ordered(); }
     let mut of: BTreeMap<String, Value> = BTreeMap::new();
     let mut twice = false;
     let fields = given.into_iter();
-    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
         invariant
             whole == given,
             iter.seq() == whole@,
@@ -508,12 +508,12 @@ pub(super) fn columns_said(given: Vec<Field>) -> Result<BTreeMap<String, Value>,
             twice ==> !apart(whole, whole.len() as int),
     ))]
     for field in fields {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost at = iter.index@ as int;
             let ghost before = of@;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             texts_are_ordered();
             assert(field == whole[at]);
@@ -522,7 +522,7 @@ pub(super) fn columns_said(given: Vec<Field>) -> Result<BTreeMap<String, Value>,
         let (name, held) = match column_said(field) {
             Ok(column) => column,
             Err(lack) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|of: BTreeMap<String, Value>| columns_fit(of) implies !#[trigger] columns_say(whole, of) by {
                         if columns_say(whole, of) { assert(field_says(whole[at], of)); }
@@ -531,13 +531,13 @@ pub(super) fn columns_said(given: Vec<Field>) -> Result<BTreeMap<String, Value>,
                 return Err(lack);
             }
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost key = name;
             let ghost kept = held;
         }
         let replaced = of.insert(name, held);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             if !twice {
                 if replaced is Some {
@@ -574,21 +574,21 @@ pub(super) fn columns_said(given: Vec<Field>) -> Result<BTreeMap<String, Value>,
 }
 
 /// The name and the value that a stored column means. It lacks its name first, then its value.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out matches Ok((name, value)) ==> field.name == Some(name) && field.value is Some && says(field.value->0, value) && fits(value),
         out is Err ==> field_says_nothing(field),
     decreases field,
 ))]
 fn column_said(field: Field) -> Result<(String, Value), &'static str> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost whole = field; }
     let name = match field.name { Some(name) => name, None => return Err(NO_NAME) };
     let stored = match field.value { Some(stored) => stored, None => return Err(NO_VALUE) };
     match value_said(stored) {
         Ok(value) => Ok((name, value)),
         Err(lack) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|of: BTreeMap<String, Value>| columns_fit(of) implies !#[trigger] field_says(whole, of) by {
                     if field_says(whole, of) {

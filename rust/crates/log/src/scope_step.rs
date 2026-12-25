@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// Bounded page limit and delete budget for one key-retirement pass.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SweepLimits {
     pub page_limit: usize,
     pub budget: usize,
@@ -54,7 +55,8 @@ pub fn sweep_limits(
 
 /// Decision before reading or executing a terminal key-sweep page.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TerminalSweepGate {
     ForeignDb,
     NoPort,
@@ -79,7 +81,8 @@ pub fn terminal_sweep_gate(same_db: bool, has_port: bool) -> TerminalSweepGate {
 
 /// Decision after listing an unretired terminal key page.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TerminalPageAction {
     Empty,
     ZeroBudget,
@@ -104,7 +107,8 @@ pub fn terminal_page_action(empty_page: bool, budget: usize) -> TerminalPageActi
 
 /// Decision before starting a pre-barrier residual key retirement pass.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PreBarrierGate {
     ForeignScope,
     ZeroBudget,
@@ -146,7 +150,8 @@ pub fn pre_barrier_gate(
 
 /// Decision for one candidate segment in a pre-barrier retirement pass.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PreBarrierItemStep {
     BudgetReached,
     DeleteDead,
@@ -175,7 +180,8 @@ pub fn pre_barrier_item_step(
 
 /// Precondition check for resuming a parked head into a seated writer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ResumePrecondition {
     AlreadyHot,
     InvalidBasis,
@@ -231,7 +237,8 @@ pub fn complete_walk_entry_valid(consistent: bool, same_db: bool, duplicate: boo
 
 /// Normalized observation category from `SegmentKeys::observe_retirement`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyObsKind {
     Retired,
     Present,
@@ -247,7 +254,8 @@ pub enum KeyObsKind {
 
 /// Classified `SegmentKeyState` tag produced from a key-home observation.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyStateTag {
     Tombstoned,
     Live,
@@ -291,7 +299,8 @@ pub fn classify_key_observation(obs: KeyObsKind) -> KeyStateTag {
 
 /// Decision for a parked segment retirement probe after initial keeper description.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ParkedProbeAction {
     ReturnProbe,
     ReadSealed,
@@ -353,7 +362,8 @@ pub fn walk_descends(at: u64, base: u64, has_predecessor: bool) -> bool {
 
 /// Decision for a hidden-restore fence attempt before querying quorum fences.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum HiddenFenceStep {
     Settles,
     QueryQuorum,

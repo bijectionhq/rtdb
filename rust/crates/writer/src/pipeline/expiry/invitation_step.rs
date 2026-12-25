@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// What this process knows of the row expiry due of a database it serves.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Invited {
     /// None is known to stand.
     Never,

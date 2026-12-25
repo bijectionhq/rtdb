@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// How many pins hold a version, and the lowest time that one of them reads at.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Held {
     pub(super) pins: usize,
     pub(super) time: i64,

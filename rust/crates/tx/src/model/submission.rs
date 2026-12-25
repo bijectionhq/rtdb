@@ -21,7 +21,8 @@ use crate::model::{
 };
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Span {
     Requested,
     Admitted(u64),
@@ -29,7 +30,8 @@ pub(crate) enum Span {
 
 /// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub(crate) span: Option<Span>,
@@ -86,7 +88,8 @@ pub struct AdapterSubmission {
 
 /// The held copies that lie ahead of the record of their erase.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum HeldCopiesAhead {
     /// None is written yet. The writer judges the closing record as if they stood, to learn whether it would be refused and
     /// what it adds to the ledger. That judgement is never appended.
@@ -98,7 +101,8 @@ pub enum HeldCopiesAhead {
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
 /// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
 /// Its canonical bytes are the tx outcome family's `rtdb.tx.GuardedWrite` message, key first.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct GuardedWrite {
     pub key: RetryIdentity,
     /// Its canonical bytes carry these ascending and distinct.
@@ -126,11 +130,13 @@ pub struct GuardedWrite {
 }
 
 /// A write lacks what a binding needs, such as its typed submission, so nothing is bound and the write is refused.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Untyped;
 
 /// A live client payload, or the commitment available from historical canonical bytes.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ClientAdmission {
     Payload(ClientAdmissionTag),
     Commitment([u8; 32]),

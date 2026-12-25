@@ -9,6 +9,7 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cuts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod header;

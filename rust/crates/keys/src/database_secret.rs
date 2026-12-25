@@ -21,6 +21,7 @@ use crate::{
     DataKey, KeyService, database_keys::DatabaseKeys, keyrings::leases::{Held, KeyReads, LeaseUse, Leases}, lease_run, random_key,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod secret_run;
 
 /// The generation that wraps the secret. It opens the series and its destruction ends it.

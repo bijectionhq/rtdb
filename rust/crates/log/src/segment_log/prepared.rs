@@ -4,14 +4,14 @@
 
 use logkeeper_contract::{AppendExpectation, Digest32, Lsn, SegmentId};
 use super::groups;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use core::ops::Range;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::groups::{Width, admitted, greedy, joined, readable};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) type Step<T> = spec_fn(Digest32, T) -> Digest32;
 
@@ -32,7 +32,7 @@ pub(super) open spec fn ordered<T>(
 
 /// This digest binds the bytes and masking bits before encryption.
 /// The positioned plaintext root independently binds the count and commitments.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall |prior: &Digest32, row: &T| #[trigger] step.requires((prior, row)),
     ensures forall |model: Step<T>| #[trigger] bound(*step, model) ==> out == ordered(model, seed, rows@, rows@.len() as int),
 ))]
@@ -41,7 +41,7 @@ pub(super) fn digest<T, S: Fn(&Digest32, &T) -> Digest32>(
 ) -> Digest32 {
     let mut previous = seed;
     let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= rows.len(),
             forall |prior: &Digest32, row: &T| #[trigger] step.requires((prior, row)),
@@ -51,7 +51,7 @@ pub(super) fn digest<T, S: Fn(&Digest32, &T) -> Digest32>(
     while i < rows.len() {
         let row = &rows[i].1;
         let next = step(&previous, row);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(step.ensures((&previous, row), next));
             assert forall |model: Step<T>| #[trigger] bound(*step, model) implies next == ordered(model, seed, rows@, i + 1) by {
@@ -65,7 +65,7 @@ pub(super) fn digest<T, S: Fn(&Digest32, &T) -> Digest32>(
     previous
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 #[verifier::reject_recursive_types(T)]
 #[verifier::reject_recursive_types(P)]
@@ -124,7 +124,7 @@ pub(super) open spec fn binds_model<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> boo
 /// Reconstruct the entire partition before comparing any replies.
 /// After count and adjacency agree, stop at the first incompatible group.
 /// Only a complete match yields the last receipt position.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         forall |row: &T| #[trigger] size.requires((row,)),
         forall |prior: &Digest32, row: &T| #[trigger] step.requires((prior, row)),
@@ -157,30 +157,30 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
     S: Fn(&Digest32, &T) -> Digest32>(
     records: &[(Lsn, T)], packets: &[P], seed: Digest32, ceiling: Option<i64>,
     size: F, ordered: A, read: R, caller: C, step: S,
-    #[cfg(verus_keep_ghost)] ranges: &mut Ghost<Seq<Range<usize>>>,
-    #[cfg(verus_keep_ghost)] matched: &mut Ghost<nat>,
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] ranges: &mut Ghost<Seq<Range<usize>>>,
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] matched: &mut Ghost<nat>,
 ) -> Option<Lsn> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         *matched = Ghost(0nat);
         *ranges = Ghost(Seq::empty());
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     let mut inspected = verus_exec_expr! { Ghost(0nat) };
     let Ok(groups) = groups::split(
         records, size, (), (),
-        #[cfg(verus_keep_ghost)] &mut inspected,
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected,
     ) else { return None; };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { *ranges = Ghost(groups@); }
     if packets.len() != groups.len() { return None; }
     let adjacent = ordered(packets);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(ordered.ensures((packets,), adjacent)); }
     if !adjacent { return None; }
     let mut i = 0;
     let mut through = None;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= groups.len(), matched@ == i, packets.len() == groups.len(),
             ranges@ == groups@,
@@ -208,25 +208,25 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
         let group = records.split_at(range.end).0.split_at(range.start).1;
         let packet = &packets[i];
         let (segment, receipt, sent) = read(packet);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(group@ =~= records@.subrange(range.start as int, range.end as int));
             assert(read.ensures((packet,), (segment, receipt, sent)));
         }
         let expected = caller(segment, group, ceiling);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(caller.ensures((segment, group, ceiling), expected)); }
         let agrees = match expected {
             Some(request) if request.refine(&receipt).is_some() => {
                 let actual = digest(group, seed, &step);
                 let same = actual == sent;
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { if same { assert(actual =~= sent); } }
                 same
             }
             _ => false,
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|width: Width<T>, model: Evidence<T, P>|
                 #[trigger] binds_model(packets, size, ordered, read, caller, step, width, model) implies
@@ -238,7 +238,7 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
         }
         if !agrees { return None; }
         through = Some(receipt.last());
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { *matched = Ghost(matched@ + 1); }
         i += 1;
     }

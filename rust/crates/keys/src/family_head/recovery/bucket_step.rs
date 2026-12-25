@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// The times of one bucket in microseconds. It covers `start..end`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Term {
     pub(super) start: i64,
     pub(super) end: i64,
@@ -21,7 +22,8 @@ pub(super) struct Term {
 
 /// What the witness time says of using a bucket.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Admission {
     Open,
     /// The time precedes the bucket, or is none.

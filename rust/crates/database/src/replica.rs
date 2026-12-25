@@ -29,9 +29,13 @@
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod follow_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quorum_proof;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
 
 use std::sync::{

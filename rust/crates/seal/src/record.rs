@@ -1,9 +1,9 @@
-use rtdb_crypto::symmetric::{Aes256Siv, SIV_TAG_BYTES, hkdf_sha256};
+use rtdb_crypto::symmetric::{Aes256Siv, hkdf_sha256};
 use logkeeper_contract::effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
-use crate::{Binding, KeyMaterial, KeySource, Sealed};
+use crate::{Binding, KeyMaterial, KeySource, Sealed, frame_step};
 
 const MAGIC: &[u8; 5] = b"RTDBR";
 /// Record wire format version.
@@ -29,8 +29,7 @@ pub struct Record;
 impl Record {
     /// Exact sealed byte length for `plaintext_bytes` under `random` or derived mode.
     pub const fn sealed_size(random: bool, plaintext_bytes: usize) -> Option<usize> {
-        let header = FIXED_HEADER_BYTES + if random { NONCE_BYTES } else { 0 };
-        (header + SIV_TAG_BYTES).checked_add(plaintext_bytes)
+        frame_step::record_sealed_size(random, plaintext_bytes)
     }
 
     pub fn seal<S: KeySource>(
@@ -84,24 +83,14 @@ impl Record {
     /// The unverified payload length of a structurally valid deterministic record.
     pub fn derived_payload_size(sealed: &[u8]) -> Option<usize> {
         let (mode, _, ciphertext) = record_parts(sealed)?;
-        if mode != MODE_DERIVED {
-            return None;
-        }
-        ciphertext.len().checked_sub(SIV_TAG_BYTES)
+        frame_step::derived_payload_len(mode, ciphertext.len())
     }
 }
 
 fn record_parts(raw: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let (&format, rest) = raw.strip_prefix(MAGIC)?.split_first()?;
-    if format != RECORD_FORMAT {
-        return None;
-    }
     let (&mode, _) = rest.split_first()?;
-    let header_len = match mode {
-        MODE_DERIVED => FIXED_HEADER_BYTES,
-        MODE_RANDOM => FIXED_HEADER_BYTES + NONCE_BYTES,
-        _ => return None,
-    };
+    let header_len = frame_step::record_header_len(format, mode)?;
     let (header, ciphertext) = raw.split_at_checked(header_len)?;
     Some((mode, header, ciphertext))
 }

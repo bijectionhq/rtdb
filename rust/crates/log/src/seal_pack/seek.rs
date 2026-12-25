@@ -7,12 +7,12 @@
 use super::header::{Header, INDEX_STRIDE};
 use logkeeper_contract::{BATCH_SEAL_BYTES, Lsn, MAX_APPEND_RECORDS};
 use std::ops::Range;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 pub(super) const CAP: u64 = MAX_APPEND_RECORDS as u64;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) proof fn capacity()
     ensures CAP == 4096,
@@ -72,13 +72,13 @@ pub(super) proof fn bounds(count: int, span: int, offset: int)
 
 /// A prefix or suffix outside the selected block must itself be
 /// realizable. Only a zero-length interval can hold zero packets.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out == admissible(count as int, span as int, birth),
 ))]
 pub(super) fn fits(count: u32, span: u64, birth: bool) -> bool {
     if count == 0 { return span == 0 && !birth; }
     let n = u64::from(count);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { capacity(); }
     if span < n || span > n * CAP { return false; }
     !birth || span - 1 <= (n - 1) * CAP
@@ -86,7 +86,7 @@ pub(super) fn fits(count: u32, span: u64, birth: bool) -> bool {
 
 /// Return the skip and read count relative to the beginning of the
 /// selected block. Remaining includes this block and all later packets.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out.is_some() == (count <= remaining && shape(count as int, span as int, offset as int)),
         out matches Some((skip, len)) ==> {
@@ -100,13 +100,13 @@ pub(super) fn fits(count: u32, span: u64, birth: bool) -> bool {
 ))]
 pub(super) fn needed(count: u32, span: u64, offset: u64, remaining: u32, limit: usize) -> Option<(u32, u32)> {
     let n = u64::from(count);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { capacity(); }
     if count > remaining || !fits(count, span, false) || offset >= span {
         return None;
     }
     let right = span - 1 - offset;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { bounds(count as int, span as int, offset as int); }
     let first = (offset / CAP).max((n - 1).saturating_sub(right)) as u32;
     let last = offset.min(n - 1 - right / CAP) as u32;
@@ -118,7 +118,7 @@ pub(super) fn needed(count: u32, span: u64, offset: u64, remaining: u32, limit: 
 
 /// A birth occupies a singleton packet. Its position determines a
 /// second boundary even when the sparse index has no stored entries.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out.is_some() == (count <= remaining && known(count as int, span as int, offset as int, birth)),
         out matches Some((skip, len)) ==> {
@@ -140,7 +140,7 @@ pub(super) fn select(
     if offset == 0 {
         return Some((0, limit.min(remaining as usize) as u32));
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         capacity();
         assert(span - 1 <= (count - 1) * 4096);
@@ -152,7 +152,7 @@ pub(super) fn select(
 
 /// Absolute byte interval for an ordinal window in the fixed-width seal
 /// array. The same calculation gives the end of the pack when writing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures ({
         let next = stop(first as int, count as int, limit as int);
         &&& out.is_some() == (first < count && base + next * BATCH_SEAL_BYTES <= u64::MAX)
@@ -165,7 +165,7 @@ pub(super) fn select(
 ))]
 pub(super) fn extent(base: u64, count: u32, first: u32, limit: usize) -> Option<(u64, u64)> {
     if first >= count { return None; }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { crate::batch_wire::sizes(); }
     let size = BATCH_SEAL_BYTES as u64;
     let len = limit.min((count - first) as usize) as u64;
@@ -173,7 +173,7 @@ pub(super) fn extent(base: u64, count: u32, first: u32, limit: usize) -> Option<
     Some((start, start.checked_add(len * size)?))
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 impl Header {
     pub(super) open spec fn selected(
@@ -219,9 +219,9 @@ impl Header {
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Header {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires
             self.bounds(), block < self.sparse().count,
             before <= position.0 - self.first.0 < through <= self.frames(),
@@ -230,7 +230,7 @@ impl Header {
     fn block_range(
         &self, position: Lsn, max: usize, block: u32, before: u32, through: u32,
     ) -> Option<Range<u64>> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             self.limits();
             crate::batch_wire::sizes();
@@ -254,17 +254,17 @@ impl Header {
 
     /// The table only locates a candidate block. Prefix, block and
     /// suffix must all admit the declared number of signed packets.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.bounds(),
         ensures self.sought(words@, position, max, out),
     ))]
     pub(super) fn seek(&self, words: &[[u8; 4]], position: Lsn, max: usize) -> Option<Range<u64>> {
         if position.0 < self.first.0 || position.0 > self.last.0 { return None; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { self.limits(); }
         let target = (position.0 - self.first.0) as u32;
         let (block, a, b) = self.indexed().locate(words, target)?;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(self.selected(words@, position, block, a, b)); }
         self.block_range(position, max, block, a, b)
     }

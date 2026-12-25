@@ -8,8 +8,9 @@ use vstd::prelude::*;
 
 /// Which erases a punctured or retired upload, image, or payload keyring can still affect until its `L_KEY` lease lapses.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum LeaseScope {
     /// A retired upload whose claim carried `projected` (clean for erases at or below `projected`,
     /// holds erases reflected strictly above `projected`; `0` holds every erase).
@@ -17,14 +18,15 @@ pub enum LeaseScope {
     /// A retired catalog/root record at `at` (holds erases whose oldest kept root bound is at or above `at`).
     RetirementAt { at: u64 },
     /// An erase-job, unprojected upload, final-retirement, or staged-payload keyring whose lease holds every erase.
-    #[cfg_attr(not(verus_keep_ghost), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
     Unbounded,
 }
 
 /// One witnessed `L_KEY` lease deadline recorded when an upload, image, or staged-payload keyring is punctured or retired.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Lease<D> {
     pub scope: LeaseScope,
     pub lease_deadline: D,

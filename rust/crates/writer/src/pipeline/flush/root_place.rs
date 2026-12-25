@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// What the run asks for. `W` is the certified root with its pages, and `T` the same root once the register holds it.
@@ -61,7 +61,7 @@ pub struct PlaceRun<W> {
 
 type Step<W, T, S, E> = Next<Ask<W, T>, PlaceRun<W>, Result<Placed<W, S>, Refusal<E>>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the head, the register and the store at hand. They have no definition, so whatever is proved holds for
@@ -145,14 +145,14 @@ pub proof fn no_object_goes_before_its_name<W, T>(run: PlaceRun<W>, ticket: T)
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>, PlaceRun<W>>(out, ()),
 ))]
 pub fn begin<W, T, S, E>(work: W) -> Step<W, T, S, E> {
     Next::Ask(Ask::Floor, PlaceRun { stage: Stage::Flooring { work } })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<W, T, S, E> Plan<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>> for PlaceRun<W> {
     fn step(self, answer: Told<T, S, E>) -> Step<W, T, S, E> {
         match (self.stage, answer) {

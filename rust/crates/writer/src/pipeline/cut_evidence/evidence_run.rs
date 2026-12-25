@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// The record that is looked for, and what this reader knows of the log.
@@ -90,7 +90,7 @@ pub struct EvidenceRun {
 type End<F, E> = Result<Found<F>, Refusal<E>>;
 type Step<F, E> = Next<(Ask, Wanted), EvidenceRun, End<F, E>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the log and the archive. They have no definition, so whatever is proved holds for every history.
@@ -182,7 +182,7 @@ impl<F, E> Law<(Ask, Wanted), Told<F, E>, End<F, E>> for EvidenceRun {
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures leads::<(Ask, Wanted), Told<F, E>, End<F, E>, EvidenceRun>(out, wanted),
 ))]
 pub fn begin<F, E>(wanted: Wanted) -> Step<F, E> {
@@ -194,7 +194,7 @@ pub fn begin<F, E>(wanted: Wanted) -> Step<F, E> {
 }
 
 /// The search once the archive was asked, or need not be asked yet.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         (archive_first(wanted) ==> archive_lacks(wanted.at)) ==> leads::<(Ask, Wanted), Told<F, E>, End<F, E>, EvidenceRun>(out, wanted),
         out matches Next::Ask(_, run) ==> run.rest() <= 3,
@@ -209,7 +209,7 @@ fn beyond_the_archive<F, E>(wanted: Wanted) -> Step<F, E> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<F, E> Plan<(Ask, Wanted), Told<F, E>, End<F, E>> for EvidenceRun {
     fn step(self, answer: Told<F, E>) -> Step<F, E> {
         let wanted = self.wanted;

@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// The answer to one call, in the order the checks are made.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: scope_verdict
 pub enum ScopeVerdict {
     Admitted,

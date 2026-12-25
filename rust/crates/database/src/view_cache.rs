@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use rtdb_value::error::Result;
 use tokio::sync::{Notify, watch};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turns;
 
 use turns::Turns;

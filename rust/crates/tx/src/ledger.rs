@@ -21,7 +21,9 @@ use rtdb_value::{
 use crate::model::Receipt;
 pub use crate::model::TxKey;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod binding_horizon;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_admission;
 
 /// Default upper bound on a retry key's horizon less the witnessed lower bound when a deployment names none (1 hour).

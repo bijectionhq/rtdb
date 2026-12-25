@@ -6,8 +6,10 @@ use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod link;
 
 /// Passive: `db`'s log ended in a declared loss whose `End` names `successor`, as a checked head read it. Only

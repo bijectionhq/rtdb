@@ -15,7 +15,8 @@ use super::landing::follows;
 use super::landing::{self, Reply, Stage, Step};
 
 /// How a sent batch failed (Logkeeper API-v1 §5.2, §5.4).
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Failure<E> {
     /// No member holds any of the batch: its positions may be claimed again, from its first, once the writer takes
     /// them (after a failure nothing of which was sent, the writer's claim position rewound there).
@@ -36,7 +37,8 @@ pub(super) struct Prefix<G> {
 
 /// Exact classification of why a batch stopped before completing every physical group.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum StoppedCause {
     /// A trailing group returned an unknown, rejected, wrong-end, or verified-after-refusal outcome
     /// behind a definite initial refusal (mixed outcome — never safe to resend).

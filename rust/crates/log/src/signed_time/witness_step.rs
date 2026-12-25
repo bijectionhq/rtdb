@@ -134,7 +134,8 @@ pub fn raised(held: i64, at: i64, behind: u64) -> i64 {
 
 /// What a writer does with the time that it was told.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Taken {
     /// It may become a commit time, as it was told.
     Time,
@@ -175,7 +176,8 @@ pub fn taken(told: Option<i64>, now: i64, most: u64) -> Taken {
 /// How long ago an instant was read, by this host's clock that counts through a suspend: the least and the most time that
 /// can have passed, since that clock may run fast or slow.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Waited {
     pub least: u64,
     pub most: u64,

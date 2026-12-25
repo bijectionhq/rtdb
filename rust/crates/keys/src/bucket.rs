@@ -49,11 +49,15 @@ use {
     crate::names::{KeyName as ServiceGeneration, KeySeries},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_runs;
 mod file;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod make_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod media_step;
 mod memory;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored_key;
 
 pub use file::{FileBucket, FileDomainKey};

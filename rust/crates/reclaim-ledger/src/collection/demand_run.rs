@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// One act. `H` is an empty row as it was read, and `T` the hint as it was read.
@@ -64,7 +64,7 @@ pub struct DemandRun<H> {
 pub type End<F> = Result<bool, Unfinished<F>>;
 pub type Turn<H, T, F> = Next<Act<H, T>, DemandRun<H>, End<F>>;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -142,7 +142,7 @@ impl<H, T, F> Law<Act<H, T>, Told<H, T, F>, End<F>> for DemandRun<H> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         leads::<Act<H, T>, Told<H, T, F>, End<F>, DemandRun<H>>(out, ()),
         out == asked::<H, T, F>(Act::ReadRow, Stage::ReadingRow),
@@ -151,10 +151,10 @@ pub fn begin<H, T, F>() -> Turn<H, T, F> {
     Next::Ask(Act::ReadRow, DemandRun { stage: Stage::ReadingRow })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H> DemandRun<H> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|act: Act<H, T>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<H, T>, Told<H, T, F>, End<F>, DemandRun<H>>(out, ()),
@@ -195,7 +195,7 @@ impl<H> DemandRun<H> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<H, T, F> Plan<Act<H, T>, Told<H, T, F>, End<F>> for DemandRun<H> {
     fn step(self, answer: Told<H, T, F>) -> Turn<H, T, F> {
         self.on(answer)

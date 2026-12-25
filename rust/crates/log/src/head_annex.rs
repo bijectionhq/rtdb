@@ -9,7 +9,9 @@ use rtdb_value::{coord::Version, end_order::EndOrder};
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
 mod bounded;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod control;
 mod standing;
 pub use bounded::ControlDigest;

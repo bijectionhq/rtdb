@@ -13,16 +13,16 @@
 #![allow(unexpected_cfgs)]
 
 use super::register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredRoot, RootRegister};
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::big_endian as word;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::head_word as word;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 pub(super) const FORMAT: u8 = 7;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 spec fn root(r: RegisteredRoot) -> Seq<u8> { word::bytes(r.0) + r.1@ }
 
@@ -276,15 +276,15 @@ impl RootRegister {
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(bytes)@ == old(bytes)@ + root(held)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(bytes)@ == old(bytes)@ + root(held)))]
 fn put_root(bytes: &mut Vec<u8>, held: RegisteredRoot) {
     bytes.extend_from_slice(&word::encode(held.0));
     bytes.extend_from_slice(&held.1);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(bytes@ =~= old(bytes)@ + root(held)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(bytes)@ == old(bytes)@ + entry(held)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(bytes)@ == old(bytes)@ + entry(held)))]
 fn put_entry(bytes: &mut Vec<u8>, held: RegisteredEntry) {
     put_root(bytes, held.root);
     match held.evidence {
@@ -294,11 +294,11 @@ fn put_entry(bytes: &mut Vec<u8>, held: RegisteredEntry) {
             bytes.extend_from_slice(&object);
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(bytes@ =~= old(bytes)@ + entry(held)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some((array, rest)) ==> data@ == array@ + rest@,
     out is None ==> data@.len() < N,
 ))]
@@ -306,17 +306,17 @@ fn array<const N: usize>(data: &[u8]) -> Option<([u8; N], &[u8])> {
     if data.len() < N { return None; }
     let mut array = [0u8; N];
     array.copy_from_slice(&data[..N]);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(data@ =~= array@ + data@.skip(N as int)); }
     Some((array, &data[N..]))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some((held, rest)) ==> data@ == root(held) + rest@,
     out is None ==> forall|held: RegisteredRoot, x: Seq<u8>| #[trigger] (root(held) + x) != data@,
 ))]
 fn take_root(data: &[u8]) -> Option<(RegisteredRoot, &[u8])> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|held: RegisteredRoot, x: Seq<u8>| data@.len() < 40 implies
             #[trigger] (root(held) + x) != data@ by {
@@ -325,18 +325,18 @@ fn take_root(data: &[u8]) -> Option<(RegisteredRoot, &[u8])> {
     }
     let (at, rest) = word::split(data)?;
     let (digest, rest) = array::<32>(rest)?;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(data@ =~= root((at, digest)) + rest@); }
     Some(((at, digest), rest))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some((held, rest)) ==> data@ == entry(held) + rest@,
     out is None ==> forall|held: RegisteredEntry, x: Seq<u8>| #[trigger] (entry(held) + x) != data@,
 ))]
 fn take_entry(data: &[u8]) -> Option<(RegisteredEntry, &[u8])> {
     let Some((held, rest)) = take_root(data) else {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|e: RegisteredEntry, x: Seq<u8>| #[trigger] (entry(e) + x) != data@ by {
                 let y = (entry(e) + x).skip(40);
@@ -345,7 +345,7 @@ fn take_entry(data: &[u8]) -> Option<(RegisteredEntry, &[u8])> {
         }
         return None;
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|e: RegisteredEntry, x: Seq<u8>| #[trigger] (entry(e) + x) == data@ implies
             rest@.len() > 0 && match e.evidence {
@@ -359,43 +359,43 @@ fn take_entry(data: &[u8]) -> Option<(RegisteredEntry, &[u8])> {
     }
     if rest.is_empty() { return None; }
     let body = &rest[1..];
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(rest@ =~= seq![rest@[0]] + body@); }
     let (evidence, tail) = match rest[0] {
         0 => (ImageConstraint::Catalog, body),
         1 => {
             let (object, tail) = array::<32>(body)?;
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(rest@ =~= seq![1u8] + object@ + tail@); }
             (ImageConstraint::Seal { object }, tail)
         }
         _ => return None,
     };
     let out = CoveredRoot { root: held, evidence };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(data@ =~= entry(out) + tail@); }
     Some((out, tail))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some((items, rest)) ==> data@ == list(items@, entries()) + rest@,
     out is None ==> forall|items: Seq<RegisteredEntry>, x: Seq<u8>| items.len() <= u64::MAX
         ==> #[trigger] (list(items, entries()) + x) != data@,
 ))]
 fn take_entries(data: &[u8]) -> Option<(Vec<RegisteredEntry>, &[u8])> {
     let Some((count, mut rest)) = word::split(data) else {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             started::<RegisteredEntry>(entries(), data@);
         }
         return None;
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { separated(); }
     let mut items = Vec::new();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { started::<RegisteredEntry>(entries(), rest@); assert(items@ =~= Seq::empty()); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             separates(entries()), items@.len() <= count,
             data@ == word::bytes(count) + (run(items@, entries()) + rest@),
@@ -403,7 +403,7 @@ fn take_entries(data: &[u8]) -> Option<(Vec<RegisteredEntry>, &[u8])> {
     ))]
     while (items.len() as u64) < count {
         let Some((item, tail)) = take_entry(rest) else {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|next: RegisteredEntry, y: Seq<u8>| #[trigger] (entries()(next) + y) != rest@ by {
                     assert(entry(next) + y != rest@);
@@ -412,37 +412,37 @@ fn take_entries(data: &[u8]) -> Option<(Vec<RegisteredEntry>, &[u8])> {
             }
             return None;
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             advanced(items@, item, count, entries(), tail@, data@);
         }
         items.push(item);
         rest = tail;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { finished(items@, count, entries(), rest@); }
     Some((items, rest))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some((items, rest)) ==> data@ == list(items@, roots()) + rest@,
     out is None ==> forall|items: Seq<RegisteredRoot>, x: Seq<u8>| items.len() <= u64::MAX
         ==> #[trigger] (list(items, roots()) + x) != data@,
 ))]
 fn take_roots(data: &[u8]) -> Option<(Vec<RegisteredRoot>, &[u8])> {
     let Some((count, mut rest)) = word::split(data) else {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             started::<RegisteredRoot>(roots(), data@);
         }
         return None;
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { separated(); }
     let mut items = Vec::new();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { started::<RegisteredRoot>(roots(), rest@); assert(items@ =~= Seq::empty()); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             separates(roots()), items@.len() <= count,
             data@ == word::bytes(count) + (run(items@, roots()) + rest@),
@@ -450,7 +450,7 @@ fn take_roots(data: &[u8]) -> Option<(Vec<RegisteredRoot>, &[u8])> {
     ))]
     while (items.len() as u64) < count {
         let Some((item, tail)) = take_root(rest) else {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|next: RegisteredRoot, y: Seq<u8>| #[trigger] (roots()(next) + y) != rest@ by {
                     assert(root(next) + y != rest@);
@@ -459,14 +459,14 @@ fn take_roots(data: &[u8]) -> Option<(Vec<RegisteredRoot>, &[u8])> {
             }
             return None;
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             advanced(items@, item, count, roots(), tail@, data@);
         }
         items.push(item);
         rest = tail;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { finished(items@, count, roots(), rest@); }
     Some((items, rest))
 }
@@ -474,19 +474,19 @@ fn take_roots(data: &[u8]) -> Option<(Vec<RegisteredRoot>, &[u8])> {
 type Fields = (Vec<RegisteredEntry>, Vec<RegisteredRoot>);
 
 /// Everything after the epoch, through the last byte.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some(held) ==> data@ == list(held.0@, entries()) + list(held.1@, roots()),
     out is None ==> forall|register: RootRegister| #[trigger] register.fields() != data@,
 ))]
 fn take_fields(data: &[u8]) -> Option<Fields> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         separated();
         assert forall|r: RootRegister| #[trigger] r.fields() == data@ implies
             r.covered@.len() <= u64::MAX && r.pending@.len() <= u64::MAX by { r.lengths(); }
     }
     let (covered, held) = take_entries(data)?;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(covered.len() == covered@.len());
         assert forall|r: RootRegister| #[trigger] r.fields() == data@ implies
@@ -496,7 +496,7 @@ fn take_fields(data: &[u8]) -> Option<Fields> {
         }
     }
     let (pending, last) = take_roots(held)?;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(pending.len() == pending@.len());
         assert forall|r: RootRegister| #[trigger] r.fields() == data@ implies
@@ -506,26 +506,26 @@ fn take_fields(data: &[u8]) -> Option<Fields> {
     }
     // The holds are the last field, so they must account for every byte left.
     if !last.is_empty() { return None; }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(held@ =~= list(pending@, roots())); }
     Some((covered, pending))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RootRegister {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.encoded(*write)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == self.encoded(*write)))]
     pub(super) fn to_bytes(&self, write: &[u8; 16]) -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.push(FORMAT);
         bytes.extend_from_slice(write);
         bytes.extend_from_slice(&word::encode(self.epoch));
         bytes.extend_from_slice(&word::encode(self.covered.len() as u64));
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost before = bytes@; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { started::<RegisteredEntry>(entries(), before); assert(self.covered@.take(0) =~= Seq::empty()); }
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self.covered@.len(),
                 bytes@ == before + run(self.covered@.take(i as int), entries()),
@@ -533,7 +533,7 @@ impl RootRegister {
         ))]
         while i < self.covered.len() {
             put_entry(&mut bytes, self.covered[i]);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 run_push(self.covered@.take(i as int), self.covered@[i as int], entries());
                 assert(self.covered@.take(i + 1) =~= self.covered@.take(i as int).push(self.covered@[i as int]));
@@ -541,15 +541,15 @@ impl RootRegister {
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(self.covered@.take(i as int) =~= self.covered@); }
         bytes.extend_from_slice(&word::encode(self.pending.len() as u64));
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost middle = bytes@; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { started::<RegisteredRoot>(roots(), middle); assert(self.pending@.take(0) =~= Seq::empty()); }
         let mut j = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 j <= self.pending@.len(),
                 bytes@ == middle + run(self.pending@.take(j as int), roots()),
@@ -557,7 +557,7 @@ impl RootRegister {
         ))]
         while j < self.pending.len() {
             put_root(&mut bytes, self.pending[j]);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 run_push(self.pending@.take(j as int), self.pending@[j as int], roots());
                 assert(self.pending@.take(j + 1) =~= self.pending@.take(j as int).push(self.pending@[j as int]));
@@ -565,9 +565,9 @@ impl RootRegister {
             }
             j += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(self.pending@.take(j as int) =~= self.pending@); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             reveal(list);
             assert(bytes@ =~= self.encoded(*write));
@@ -577,14 +577,14 @@ impl RootRegister {
 
     /// Accept exactly the bytes `to_bytes` writes for some register and
     /// write. Structural validity is a separate question.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some((register, write)) ==> data@ == register.encoded(write),
         out is None ==> forall|register: RootRegister, write: [u8; 16]|
             #[trigger] register.encoded(write) != data@,
     ))]
     pub(super) fn from_bytes(data: &[u8]) -> Option<(Self, [u8; 16])> {
         if data.is_empty() || data[0] != FORMAT {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|register: RootRegister, write: [u8; 16]|
                     #[trigger] register.encoded(write) != data@ by {
@@ -594,7 +594,7 @@ impl RootRegister {
             return None;
         }
         let body = &data[1..];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(data@ =~= seq![FORMAT] + body@);
             assert forall|r: RootRegister, w: [u8; 16]| #[trigger] r.encoded(w) == data@ implies
@@ -606,11 +606,11 @@ impl RootRegister {
         }
         let (write, rest) = array::<16>(body)?;
         let (epoch, fields) = word::split(rest)?;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(body@.skip(24) =~= fields@); }
         let (covered, pending) = take_fields(fields)?;
         let register = Self { epoch, covered, pending };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(fields@ == register.fields());
             assert(data@ =~= register.encoded(write));

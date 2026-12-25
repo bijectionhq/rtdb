@@ -210,7 +210,8 @@ pub fn done(key: Key, port: Port) -> Done {
 
 /// A segment whose data key is gone for good. Only [`gone`] makes one, so nothing but the key itself can give a segment up.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct GoneKey {
     segment: u128,
 }

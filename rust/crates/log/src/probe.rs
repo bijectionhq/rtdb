@@ -20,6 +20,7 @@ use crate::node_heads::NodeHeads;
 use crate::served::Revocations;
 use pace::{LastRoll, Reply, reply};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pace;
 
 /// How long a roll may take. Longer counts as a failed one.

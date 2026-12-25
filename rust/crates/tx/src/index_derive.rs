@@ -20,6 +20,7 @@ use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_fo
 use crate::record_effect::Effect;
 use crate::text_place_step::{Asked, Edit, Held, PlaceStep, Rows, Written, fits, needs_every_row, rows_to_read, step};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_room;
 pub(crate) use due_room::DueRoom;
 

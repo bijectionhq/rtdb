@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// The versions through the head of which it is not known yet that they decide nothing.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Unseen {
     /// The decision or the root stands above the head, so the head holds no cut of its own.
     Above,

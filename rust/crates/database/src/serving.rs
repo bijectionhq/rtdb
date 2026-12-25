@@ -1,11 +1,16 @@
 //! Kernel-facing serving for a placed database.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod access;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod delivery_step;
 mod family_member;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_wait;
 mod owner_counters;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod role;
 pub use access::AttachmentAccess;
 pub use role::ServingRole;

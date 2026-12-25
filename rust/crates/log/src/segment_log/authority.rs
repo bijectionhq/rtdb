@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// Authority status of a verified append group relative to its sending seat at observation time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ObservedAuthority {
     /// The sending stand is still the seat's active stand, unfenced, not unknown, and capability not withdrawn.
     CurrentActive,

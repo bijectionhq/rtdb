@@ -5,8 +5,11 @@ use logkeeper_contract::{
 use rtdb_value::lapse::WitnessedLower;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_marks;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replayed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod witness_step;
 
 /// The writer's latest keeper witness state, keeping live online append

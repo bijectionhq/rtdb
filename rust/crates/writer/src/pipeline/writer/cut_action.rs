@@ -23,7 +23,8 @@ use vstd::prelude::*;
 
 /// What the cut in flight is uploading.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: cut_action
 pub(super) enum CutPhase {
     Idle,
@@ -33,7 +34,8 @@ pub(super) enum CutPhase {
 
 /// How a submission bears on a cut.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: cut_action
 pub(super) enum CutSubmissionKind {
     ShutdownOrMove,
@@ -45,7 +47,8 @@ pub(super) enum CutSubmissionKind {
 
 /// What the writer run does with a submission while a cut is in flight.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: cut_action
 pub(super) enum CutAction {
     AbortAndWithdrawWaiting,
@@ -55,7 +58,8 @@ pub(super) enum CutAction {
 
 /// A step of a cut's life.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: cut_action
 pub(super) enum CutEvent {
     /// A new cut begins uploading its files.

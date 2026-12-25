@@ -15,12 +15,14 @@ use rtdb_value::coord::{TimedCut, Version};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Held<H> {
     head: H,
 }
 
 /// The records one step applies: from the cut the first follows through the cut of the last.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Records {
     from: TimedCut,
     through: TimedCut,
@@ -169,7 +171,7 @@ impl<H> Held<H> {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<H> std::ops::Deref for Held<H> {
     type Target = H;
 

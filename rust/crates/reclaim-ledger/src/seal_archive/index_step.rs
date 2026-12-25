@@ -11,7 +11,8 @@ use super::kept::Entry;
 
 /// What the index does with a pack that was stored.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Place {
     /// The index names it, or collection let go of everything up to its end.
     Stands,

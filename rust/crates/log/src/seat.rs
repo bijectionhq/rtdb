@@ -25,15 +25,21 @@ use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claims;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owned;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod settle_claims;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settlement;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turn;
 
 use owed::{OwedRows, Reply};

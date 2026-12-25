@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// What the two regions of the key home answered for one keyring.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Regions {
     /// Both hold it, and the recovery region holds every puncture of the serving one.
     Live,
@@ -21,7 +22,8 @@ pub(crate) enum Regions {
 
 /// What was destroyed before the regions were asked.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Cut {
     Nothing,
     /// The object's own leaves in the serving region.
