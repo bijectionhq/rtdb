@@ -8,12 +8,14 @@ use rtdb_value::error::{ConflictKind, Kind};
 
 use super::*;
 use super::admission::ReceiptClaim;
+use super::attach_run;
 use super::move_order::{
     self, CarryAct, CarryTold, Carried, Judge, RouteAct, RouteTold, RouteUnfinished, Settled, Unfinished,
 };
 use rtdb_cell_records::records::fork_step::{AttachStart, AttachStep, Reservation};
 use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove, NamedRecord, RouteMoveAdmission};
 use rtdb_effects::plan::drive;
+use rtdb_store::register::Tagged;
 
 /// What a failed act of a move's first half says. After these failures the source may exclude the move, and it is asked.
 fn not_carried(error: Anomaly) -> CarryTold<LifecycleOutcome, Anomaly> {
@@ -573,10 +575,10 @@ impl LifecycleDesk {
         Ok(())
     }
 
-    /// Takes the claimed attach of `child` to its end: the name, the move to its placement, the publication, the mark at the source and
-    /// `ForkDisposition::Attached`. The claim alone says what to do, so a client's retry and the recovery of an attach that no
-    /// client came back for take the same steps. Each of them repeats without effect or is decided by one compare-and-set, so
-    /// both may run at the same time.
+    /// Takes the claimed attach of `child` to its end: the name, the move to its placement, the publication, the mark at the
+    /// source and `ForkDisposition::Attached`. The claim alone says what to do, so a client's retry and the recovery of an
+    /// attach that no client came back for take the same steps, in the order of [`attach_run`]. Each of them repeats without
+    /// effect or is decided by one compare-and-set, so both may run at the same time.
     pub(crate) async fn complete_attach(&self, pool: &Pool, child: Db, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         let binding = match self.selected_attach(pool, child).await? {
             SelectedAttach::Open(binding) => binding,
@@ -584,72 +586,93 @@ impl LifecycleDesk {
             SelectedAttach::Ended => return Err(fork_ended()),
         };
         let name = binding.name.as_deref().map(DatabaseName::parse).transpose()?;
-        let reserved = self.reserve_attach(pool, child, &binding).await;
-        // Whoever ends the fork writes that first and gives the attach's reservations up after it. So what was reserved before
-        // the attach is read as open is given up there, and everything else here. That holds for a failed reservation too.
-        if let Some(answer) = self.leave_ended_attach(pool, child, &binding).await? { return answer; }
-        let destination = reserved?;
-        let authority = MoveAuthority::PreparedFork(binding.owner.clone());
-        if destination != *pool && self.records.read_route(&self.cell, child).await?.is_none() {
-            match self.carry_move(pool, None, child, &destination, &authority, Judge::Never, budget).await {
-                Ok(LifecycleOutcome::PoolMoved { .. }) => {}
-                Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted")),
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected)) => {
-                    // The source ended the quarantined fork. A retry answers the same until the fork's disposal.
-                    self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
-                    return Err(error);
-                }
-                Err(error) => {
-                    // Whoever finishes the same attach at this time may have adopted and published the fork since.
-                    if self.records.read_route(&self.cell, child).await?.is_none() {
-                        if let Some(answer) = self.leave_ended_attach(pool, child, &binding).await? { return answer; }
-                        return Err(error);
-                    }
-                }
-            }
-        }
-        let outcome = self.dispatcher.dispatch(&destination, LifecycleAct::Attach { name, db: child }, budget).await?;
-        let LifecycleOutcome::Created { database, mut writer_epoch, pool: created_pool, .. } = outcome else {
-            return Ok(outcome);
+        let (binding, name) = (&binding, name.as_ref());
+        let port = |act| async move {
+            let told = self.attach_act(act, pool, child, binding, name, budget).await;
+            Ok::<_, Infallible>(told.unwrap_or_else(attach_run::Told::Failed))
         };
-        if database != child || created_pool != destination {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Fork attachment answered a different placement"));
-        }
-        if destination != *pool
-            && let Err(error) = self.dispatcher.dispatch(
-                pool, LifecycleAct::MarkMoved { name: None, db: child, to_pool: destination, authority }, budget,
-            ).await
-        {
-            // `Attached` follows the mark and ends its authority, so the mark is done where it stands.
-            let done = self.records.fork_disposition(pool, child).await?
-                .is_some_and(|record| matches!(record.value, ForkDisposition::Attached { .. }));
-            if !done { return Err(error); }
-        }
-        let birth_bytes = binding.birth_bytes.clone();
-        let current = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
-            Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished during attach; retry")
-        })?;
-        match &current.value {
-            ForkDisposition::Attaching { binding: held } if *held == binding => {
-                let next = ForkDisposition::Attached { binding, pool: created_pool.clone(), writer_epoch };
-                if self.records.put_fork_disposition(pool, child, Some(&current), &next).await? == CasOutcome::Conflict {
-                    return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition moved while finalizing attach; retry"));
+        let Ok(end) = drive(attach_run::begin(), port).await;
+        end.map_err(unattached)
+    }
+
+    /// Carries out one act of an attach. An error says nothing of whether the act landed.
+    async fn attach_act(
+        &self, act: attach_run::Act<Pool, PublishedFork, Tagged<ForkDisposition>>, pool: &Pool, child: Db,
+        binding: &ForkPublication, name: Option<&DatabaseName>, budget: &DispatchBudget,
+    ) -> Result<attach_run::Told<Pool, PublishedFork, Tagged<ForkDisposition>, LifecycleOutcome, Anomaly>> {
+        use attach_run::{Act, Told};
+        let created = |fork: PublishedFork, birth_bytes: &[u8]| LifecycleOutcome::Created {
+            database: child, writer_epoch: fork.writer_epoch, pool: fork.pool, birth_bytes: birth_bytes.to_vec(),
+        };
+        Ok(match act {
+            Act::Reserve => {
+                let at = self.reserve_attach(pool, child, binding).await?;
+                Told::Reserved { moves: at != *pool, at }
+            }
+            Act::Recheck => match self.records.fork_disposition(pool, child).await?.map(|attach| attach.value) {
+                Some(ForkDisposition::Attaching { binding: open }) if open == *binding => Told::Open,
+                Some(ForkDisposition::Attached { binding, pool, writer_epoch }) =>
+                    Told::Attached(created(PublishedFork { pool, writer_epoch }, &binding.birth_bytes)),
+                _ => Told::Over,
+            },
+            Act::Release => {
+                self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
+                Told::Released
+            }
+            Act::Route(at) => {
+                if self.records.read_route(&self.cell, child).await?.is_some() { Told::Routed(at) } else { Told::Unrouted(at) }
+            }
+            Act::Carry(at) => {
+                let authority = MoveAuthority::PreparedFork(binding.owner.clone());
+                match self.carry_move(pool, None, child, &at, &authority, Judge::Never, budget).await {
+                    Ok(LifecycleOutcome::PoolMoved { .. }) => Told::Carried(at),
+                    Ok(_) => return Err(Anomaly::from_code(
+                        rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted",
+                    )),
+                    Err(why) if why.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected)) => Told::Refused(why),
+                    Err(why) => Told::NotCarried { at, why },
                 }
             }
-            ForkDisposition::Attached { binding: held, pool: recorded_pool, writer_epoch: recorded_epoch }
-                if *held == binding && *recorded_pool == created_pool =>
-            {
-                writer_epoch = *recorded_epoch;
+            Act::Publish(at) => {
+                let publish = LifecycleAct::Attach { name: name.cloned(), db: child };
+                match self.dispatcher.dispatch(&at, publish, budget).await? {
+                    LifecycleOutcome::Created { database, writer_epoch, pool, .. } if database == child && pool == at =>
+                        Told::Published(PublishedFork { pool, writer_epoch }),
+                    _ => Told::Misplaced,
+                }
             }
-            ForkDisposition::Ended { .. } => {
-                self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
-                return Err(fork_ended());
+            Act::Mark(fork) => {
+                let authority = MoveAuthority::PreparedFork(binding.owner.clone());
+                let mark = LifecycleAct::MarkMoved { name: None, db: child, to_pool: fork.pool.clone(), authority };
+                match self.dispatcher.dispatch(pool, mark, budget).await {
+                    Ok(_) => Told::Marked(fork),
+                    Err(why) => Told::NotMarked { fork, why },
+                }
             }
-            _ => {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
+            Act::Confirm(fork) => match self.records.fork_disposition(pool, child).await?.map(|attach| attach.value) {
+                Some(ForkDisposition::Attached { .. }) => Told::Marked(fork),
+                _ => Told::Open,
+            },
+            Act::Close(fork) => match self.records.fork_disposition(pool, child).await? {
+                None => Told::Gone,
+                Some(current) => match &current.value {
+                    ForkDisposition::Attaching { binding: held } if held == binding => Told::Closing(current, fork),
+                    ForkDisposition::Attached { binding: held, pool, writer_epoch } if held == binding && *pool == fork.pool =>
+                        Told::Attached(created(PublishedFork { writer_epoch: *writer_epoch, ..fork }, &binding.birth_bytes)),
+                    ForkDisposition::Ended { .. } => Told::Over,
+                    _ => Told::Another,
+                },
+            },
+            Act::Record(current, fork) => {
+                let next = ForkDisposition::Attached {
+                    binding: binding.clone(), pool: fork.pool.clone(), writer_epoch: fork.writer_epoch,
+                };
+                match self.records.put_fork_disposition(pool, child, Some(&current), &next).await? {
+                    CasOutcome::Applied(_) => Told::Attached(created(fork, &binding.birth_bytes)),
+                    CasOutcome::Conflict => Told::Moved,
+                }
             }
-        }
-        Ok(LifecycleOutcome::Created { database, writer_epoch, pool: created_pool, birth_bytes })
+        })
     }
 
     /// Reads where the attach of `child` stands, and lets a claim go on that has its name to take first.
@@ -697,23 +720,12 @@ impl LifecycleDesk {
         }
         Ok(destination)
     }
+}
 
-    /// Gives up what was reserved for an attach that is over, and answers how it ended. An open attach answers nothing and keeps
-    /// its reservations, and so does one whose state could not be read: the recovery takes it up.
-    async fn leave_ended_attach(
-        &self, pool: &Pool, child: Db, binding: &ForkPublication,
-    ) -> Result<Option<Result<LifecycleOutcome>>> {
-        let answer = match self.records.fork_disposition(pool, child).await?.map(|attach| attach.value) {
-            Some(ForkDisposition::Attaching { binding: open }) if open == *binding => return Ok(None),
-            Some(ForkDisposition::Attached { binding, pool, writer_epoch }) => Ok(LifecycleOutcome::Created {
-                database: child, writer_epoch, pool, birth_bytes: binding.birth_bytes,
-            }),
-            _ => Err(fork_ended()),
-        };
-        // Takes nothing from a published fork, whose route already holds its pool and its name.
-        self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
-        Ok(Some(answer))
-    }
+/// A fork as its destination answered its publication.
+struct PublishedFork {
+    pool: Pool,
+    writer_epoch: u64,
 }
 
 /// Where a call of [`LifecycleDesk::complete_attach`] finds the attach.
@@ -729,4 +741,20 @@ fn fork_given_up() -> Anomaly {
 
 fn fork_ended() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "The fork ended before its attach")
+}
+
+/// What a caller hears of an attach that did not end with a published fork.
+fn unattached(why: attach_run::Unattached<Anomaly>) -> Anomaly {
+    use attach_run::Unattached;
+    use rtdb_cell_records::errors::{ACT_ANSWER, RETRY_CONFLICT};
+    use rtdb_store::errors::OUTCOME_UNKNOWN;
+    match why {
+        Unattached::Ended => fork_ended(),
+        Unattached::Misplaced => Anomaly::from_code(ACT_ANSWER, "Fork attachment answered a different placement"),
+        Unattached::Another => Anomaly::from_code(RETRY_CONFLICT, "Fork disposition changed under attach"),
+        Unattached::Gone => Anomaly::from_code(OUTCOME_UNKNOWN, "Fork disposition vanished during attach; retry"),
+        Unattached::Moved => Anomaly::from_code(OUTCOME_UNKNOWN, "Fork disposition moved while finalizing attach; retry"),
+        Unattached::Odd => Anomaly::from_code(ACT_ANSWER, "An act of the attach was answered as another one"),
+        Unattached::Failed(error) => error,
+    }
 }

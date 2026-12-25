@@ -11,7 +11,7 @@ Production correspondence (shell rules `route-journal`, by reading):
   (`RTDB.System.Multi.PoolRetirement`). `expire`: `LifecycleActs::expire_fork`. All of them replace the one disposition by its
   tag, so an attach that holds its name neither expires nor is withdrawn.
 - `reserve`, `publish`, `mark`, `finish`: the steps of `LifecycleDesk::complete_attach`. It reads what to do from the claim
-  and takes nothing from its caller.
+  and takes nothing from its caller. Their order is Verus `attach_run`.
 - `fence` and `adopt`: the two halves of `MovePool`. `refuse`: the source ends a quarantined fork that it cannot let go
   (`end_unplaceable_fork_locked`), and `release` gives its placement up.
 - `order`: an operator's Move or a balance move of the routed fork (`RouteStep::Reserve`), which asks

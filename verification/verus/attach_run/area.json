@@ -1,0 +1,285 @@
+{
+  "summary": "How the desk takes an open attach of a prepared fork to its end. The attach is read again after its reservation, and one whose fork ended gives up what was reserved before its caller hears of it. The head moves before the route is published, the source is marked before the attach is recorded as ended, and only a recorded attach is told as done.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/desk/operations.rs"
+  ],
+  "required_functions": {
+    "proof::attach_run::begin": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+    "proof::attach_run::AttachRun::on": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+    "proof::attach_run::AttachRun::step": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+    "proof::laws::a_reservation_is_followed_by_a_second_look": "verification/verus/attach_run/laws.rs",
+    "proof::laws::an_ended_fork_keeps_no_reservation": "verification/verus/attach_run/laws.rs",
+    "proof::laws::a_move_that_another_run_finished_is_no_failure": "verification/verus/attach_run/laws.rs",
+    "proof::laws::the_source_is_marked_first": "verification/verus/attach_run/laws.rs",
+    "proof::laws::a_failed_mark_is_told": "verification/verus/attach_run/laws.rs"
+  },
+  "controls": {
+    "the_run_begins_at_the_record": {
+      "defect": "The run asks for the reservation at the stage that waits for the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "    Next::Ask(Act::Reserve, AttachRun { stage: Stage::Reserving })\n",
+          "replace": "    Next::Ask(Act::Reserve, AttachRun { stage: Stage::Recording })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reserved_attach_is_published_unread": {
+      "defect": "The fork is published without a second look, so a fork that ended meanwhile keeps its reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "                Next::Ask(Act::Recheck, AttachRun { stage: Stage::Rechecking(Held::Reserved { at, moves }) }),",
+          "replace": "                Next::Ask(Act::Publish(at), AttachRun { stage: Stage::Publishing { moves } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_reservation_is_left": {
+      "defect": "A reservation that failed ends the run, and what stood of it stays with a fork that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "                Next::Ask(Act::Recheck, AttachRun { stage: Stage::Rechecking(Held::NotReserved(why)) }),",
+          "replace": "                Next::Done(Err(Unattached::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_fork_keeps_its_reservation": {
+      "defect": "The caller hears that the fork ended, and its placement and name stay reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "                Next::Ask(Act::Release, AttachRun { stage: Stage::Releasing(Err(Unattached::Ended)) }),",
+          "replace": "                Next::Done(Err(Unattached::Ended)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_is_published_where_it_does_not_stand": {
+      "defect": "The route is published at the placement while the preparation pool holds the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "            (Stage::Routing, Told::Unrouted(at)) => Next::Ask(Act::Carry(at), AttachRun { stage: Stage::Carrying }),",
+          "replace": "            (Stage::Routing, Told::Unrouted(at)) =>\n                Next::Ask(Act::Publish(at), AttachRun { stage: Stage::Publishing { moves: true } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_move_counts": {
+      "defect": "A move that failed counts as done, and the route is published without a head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "                Next::Ask(Act::Route(at), AttachRun { stage: Stage::RoutingAfter(why) }),",
+          "replace": "                Next::Ask(Act::Publish(at), AttachRun { stage: Stage::Publishing { moves: true } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_is_left_out": {
+      "defect": "The attach is recorded as ended before its source is marked, and no mark is authorized after that.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "                Next::Ask(Act::Mark(fork), AttachRun { stage: Stage::Marking }),",
+          "replace": "                Next::Ask(Act::Close(fork), AttachRun { stage: Stage::Closing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_mark_counts": {
+      "defect": "A mark that failed counts as done.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "                Next::Ask(Act::Confirm(fork), AttachRun { stage: Stage::Confirming(why) }),",
+          "replace": "                Next::Ask(Act::Close(fork), AttachRun { stage: Stage::Closing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_record_counts": {
+      "defect": "The caller hears that the fork ended with nothing reserved, where another write only came first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "            (_, Told::Moved) => Next::Done(Err(Unattached::Moved)),",
+          "replace": "            (_, Told::Moved) => Next::Done(Err(Unattached::Ended)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_loses_its_reason": {
+      "defect": "A failed act is told as an answer that belongs to another act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unattached::Failed(why))),\n            (_, Told::Misplaced)",
+          "replace": "            (_, Told::Failed(_)) => Next::Done(Err(Unattached::Odd)),\n            (_, Told::Misplaced)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/attach_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_answer_leads_to_a_second_look": {
+      "defect": "An answer that belongs to another act leads to a second look too.",
+      "mutate": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "find": "    requires told is Reserved || told is Failed,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "function": "a_reservation_is_followed_by_a_second_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_needs_no_release": {
+      "defect": "The end is claimed without the release.",
+      "mutate": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "find": "        Next::Ask(Act::Release, run) => run.on(Told::Released),\n        other => other,",
+          "replace": "        other => other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "function": "an_ended_fork_keeps_no_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_that_nobody_finished_is_published": {
+      "defect": "A move that nobody finished is published as well.",
+      "mutate": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "find": "        Next::Ask(_, run) => run.on(Told::Routed(at)),",
+          "replace": "        Next::Ask(_, run) => run.on(Told::Unrouted(at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "function": "a_move_that_another_run_finished_is_no_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_that_stays_is_marked": {
+      "defect": "A fork that stays in its preparation pool is marked too.",
+      "mutate": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "find": "    let run = AttachRun { stage: Stage::Publishing { moves: true } };",
+          "replace": "    let run = AttachRun { stage: Stage::Publishing { moves: false } };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "function": "the_source_is_marked_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_end_hides_a_failed_mark": {
+      "defect": "The failure of the mark is told where the end of the attach stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "find": "fn a_failed_mark_is_told<D, P, T, O, F>(asked: P, why: F)",
+          "replace": "fn a_failed_mark_is_told<D, P, T, O, F>(asked: P, again: P, why: F)"
+        },
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "find": "        Next::Ask(_, run) => run.on(Told::Open),",
+          "replace": "        Next::Ask(_, run) => run.on(Told::Marked(again)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attach_run/laws.rs",
+          "function": "a_failed_mark_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -992,6 +992,7 @@ impl LifecycleDesk {
 }
 
 mod admission;
+mod attach_run;
 mod loss;
 pub(crate) mod move_order;
 mod operations;
