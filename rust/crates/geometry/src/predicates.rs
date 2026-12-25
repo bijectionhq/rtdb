@@ -10,6 +10,8 @@ pub mod operation;
 pub(crate) mod places;
 pub mod prepared;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod box_sides;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod reach;
 pub use places::Classification;
 pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};

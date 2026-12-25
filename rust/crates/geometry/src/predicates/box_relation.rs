@@ -23,7 +23,7 @@ use std::cmp::Ordering;
 use crate::{
     Coords, Geometry, GeometryRefusal, GeometryWork, Kind, Pos,
     arcs::{self, Vector, direction},
-    predicates::{BoxRegion, prepared::PreparedGeometry},
+    predicates::{BoxRegion, box_sides, prepared::PreparedGeometry},
 };
 
 /// The sine of the longitudes' difference below which two directions stand on
@@ -146,14 +146,7 @@ impl Lune {
         if self.every_longitude() {
             return vec![(from, to)];
         }
-        (-2..=2)
-            .filter_map(|turn| {
-                let shift = 360.0 * f64::from(turn);
-                let (west, east) = (self.west + shift, self.east + shift);
-                let (low, high) = (from.max(west), to.min(east));
-                (low <= high).then_some((low, high))
-            })
-            .collect()
+        box_sides::clip(self.sides[0], self.sides[1], from, to)
     }
 
     /// The parts of an arc between the box's meridians, each by its two ends.
@@ -167,7 +160,7 @@ impl Lune {
 
     /// Whether all of `[from, to]` lies between the box's meridians.
     fn keeps(&self, from: f64, to: f64) -> bool {
-        self.clip(from, to).contains(&(from, to))
+        self.every_longitude() || box_sides::keeps(self.sides[0], self.sides[1], from, to)
     }
 
     /// One position in each part of the box's complement. A band around
@@ -529,6 +522,23 @@ mod tests {
             let line = prepared(Kind::LineString, Coords::Points(vec![[west, 10.0], [west.next_up(), 50.0]]));
             assert!(!box_intersects(&line, area(-180.0, 51.0, 180.0, 90.0), work)?, "{west}");
             assert!(box_intersects(&line, area(west, 20.0, 180.0, 30.0), work)?, "{west}");
+        }
+        Ok(())
+    }
+
+    /// The box passes the date line. Its east side a turn on and back again rounds to beside the side as written.
+    #[test]
+    fn an_edge_on_the_east_side_of_a_box_over_the_date_line_is_in_it() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for tenths in 1..1699 {
+            let east = -f64::from(tenths) / 10.0;
+            let area = area(170.0, 0.0, east, 10.0);
+            let along = prepared(Kind::LineString, Coords::Points(vec![[east, 1.0], [east, 2.0]]));
+            assert!(box_intersects(&along, area, work)? && box_covers(&along, area, work)?, "{east}");
+            let beside = prepared(Kind::LineString, Coords::Points(vec![[east, 1.0], [east + 5.0, 1.0]]));
+            assert!(box_intersects(&beside, area, work)? && !box_covers(&beside, area, work)?, "{east}");
+            let before = prepared(Kind::LineString, Coords::Points(vec![[east - 5.0, 1.0], [east, 1.0]]));
+            assert!(box_intersects(&before, area, work)? && box_covers(&before, area, work)?, "{east}");
         }
         Ok(())
     }

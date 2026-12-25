@@ -1,0 +1,89 @@
+{
+  "summary": "Every longitude of an edge, as it is written, that the box has, its sides included, is in a part of the edge between the box's meridians, and an edge between them is told as kept. So an edge on a side of the box is in it, as each of its positions is. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and a side that is moved by a turn is past every longitude as written.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates/box_relation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::box_sides::on_every_turn": "rust/crates/geometry/src/predicates/box_sides.rs",
+    "proof::box_sides::clip": "rust/crates/geometry/src/predicates/box_sides.rs",
+    "proof::box_sides::keeps": "rust/crates/geometry/src/predicates/box_sides.rs",
+    "proof::laws::an_edge_on_a_side_is_in_the_box": "verification/verus/box_sides/laws.rs"
+  },
+  "controls": {
+    "the_east_side_is_moved_back_from_a_rounded_one": {
+      "defect": "The east side of a box over the date line is moved on by a turn and back again, so it may round to beside the side as written.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "(lowered(west, TURN), east), (west, raised(east, TURN)),",
+          "replace": "(lowered(west, TURN), lowered(raised(east, TURN), TURN)), (west, raised(east, TURN)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "function": "on_every_turn",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_turns_are_left_out": {
+      "defect": "The first two turns are not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "    let mut parts: Vec<(f64, f64)> = Vec::with_capacity(1);\n    let mut at: usize = 0;",
+          "replace": "    let mut parts: Vec<(f64, f64)> = Vec::with_capacity(1);\n    let mut at: usize = 2;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "function": "clip",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_end_beyond_the_east_side_is_kept": {
+      "defect": "Whether an edge is kept is decided by its start alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "        if at_most(sides[at].0, from) && at_most(to, sides[at].1) {",
+          "replace": "        if at_most(sides[at].0, from) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "function": "keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_beside_the_box_is_in_it": {
+      "defect": "The law no longer asks that the box has the longitude.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_sides/laws.rs",
+          "find": "in_the_turn(x), spans(west, east, x),",
+          "replace": "in_the_turn(x),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_sides/laws.rs",
+          "function": "an_edge_on_a_side_is_in_the_box",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

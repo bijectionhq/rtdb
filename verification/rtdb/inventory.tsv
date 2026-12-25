@@ -13097,3 +13097,15 @@ verification/verus/mask_join/laws.rs	-	verus	keep	r-w2-fold	No mask is lost when
 verification/verus/mask_join/laws.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
 verification/verus/mask_join/proof.rs	-	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
 verification/verus/mask_join/proof.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
+rust/crates/geometry/src/predicates/box_sides.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/float.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/boxes.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/predicates/places.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/bounds_generated.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/predicates/box_relation.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	inferred	active
+verification/verus/box_sides/area.json	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/area.json	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/laws.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/laws.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/proof.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/proof.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
