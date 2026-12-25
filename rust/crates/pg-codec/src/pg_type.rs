@@ -6,6 +6,7 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::codec_step;
 use crate::errors::UNSUPPORTED_NUMERIC_WIDTH;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -185,7 +186,10 @@ impl PgType {
         if modifier < 0 { return self.format_name().into(); }
         match self {
             Self::VarChar if modifier >= 4 => format!("character varying({})", modifier - 4),
-            Self::Numeric if modifier >= 4 => format!("numeric({},{})", ((modifier - 4) >> 16) & 0xffff, (modifier - 4) & 0xffff),
+            Self::Numeric => match codec_step::pg_numeric_modifier_parts(modifier) {
+                Some((precision, scale)) => format!("numeric({precision},{scale})"),
+                None => self.format_name().into(),
+            },
             Self::Timestamp => format!("timestamp({modifier}) without time zone"),
             Self::TimestampTz => format!("timestamp({modifier}) with time zone"),
             Self::Time => format!("time({modifier}) without time zone"),

@@ -16,6 +16,7 @@ use rtdb_value::{coord::{TimedCut, Version}, error::Result};
 use serde::{Deserialize, Serialize};
 
 use super::{PartitionCounters, ZeroCounts, CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SourceDeltas, SourceErase, TextLabel, invalid, sources::{self, Sources}};
+use crate::epochs_step;
 use rtdb_index::total::{self, Overflow};
 
 /// One label's exact signed share of a place at one owner.
@@ -28,7 +29,9 @@ pub struct LabelPartial {
 }
 
 impl LabelPartial {
-    fn is_zero(&self) -> bool { self.documents == 0 && self.length == 0 && self.terms.is_empty() && self.expiries.is_empty() }
+    fn is_zero(&self) -> bool {
+        epochs_step::partial_is_zero(self.documents, self.length, self.terms.is_empty(), self.expiries.is_empty())
+    }
 
     fn add(&mut self, delta: &PartitionDelta) -> Result<()> {
         let mut counters = PartitionCounters {
@@ -57,13 +60,7 @@ impl OwnerPartial {
     pub fn of_whole(set: &PlaceEpochs) -> Result<Self> {
         let mut labels = BTreeMap::new();
         for (label, epochs) in &set.images.partitions {
-            let live = &epochs.live.as_ref().ok_or_else(invalid)?.value;
-            let narrow = |value: i128| i64::try_from(value).map_err(|_| invalid());
-            let mut share = LabelPartial { documents: narrow(live.documents)?, length: narrow(live.length)?, ..LabelPartial::default() };
-            for (term, &df) in live.terms.iter() { share.terms.insert(term.clone(), narrow(df)?); }
-            if let Some(histogram) = set.expiry.get(label).and_then(|timeline| timeline.live.as_ref()) {
-                for (&deadline, &count) in histogram.iter() { share.expiries.insert(deadline, narrow(count)?); }
-            }
+            let share = label_partial_of_live(epochs, set.expiry.get(label))?;
             if !share.is_zero() { labels.insert(*label, share); }
         }
         Ok(Self { through: set.through(), labels, sources: set.sources.clone().unwrap_or_default() })
@@ -103,7 +100,7 @@ impl OwnerPartial {
     /// Folds this owner's signed per-row changes at its commit cut `at`, each under the label its row is stored under: a
     /// moved row's retraction may make a source record, and the share, negative. Nothing is banded or published.
     pub fn apply(&self, at: Version, changes: &SourceDeltas) -> Result<Self> {
-        if at <= self.through { return Err(invalid()); }
+        if !epochs_step::cut_strictly_advances(at.0, self.through.0) { return Err(invalid()); }
         let mut next = self.clone();
         next.sources.apply_signed(at, changes)?;
         for (label, delta) in sources::by_label(changes) {
@@ -121,7 +118,7 @@ impl OwnerPartial {
     /// history: each source's signed contribution over its own sample intervals at this owner, a moved row's negative
     /// record giving back what another owner's positive one subtracts.
     pub fn erase(&self, at: Version, edit: &SourceErase) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
-        if at <= self.through { return Err(invalid()); }
+        if !epochs_step::cut_strictly_advances(at.0, self.through.0) { return Err(invalid()); }
         let (sources, corrections) = self.sources.erase_signed(at, edit)?;
         let mut next = self.clone();
         next.sources = sources;
@@ -133,6 +130,20 @@ impl OwnerPartial {
         next.through = at;
         Ok((next, corrections))
     }
+}
+
+fn label_partial_of_live(
+    epochs: &super::CorpusEpochs,
+    timeline: Option<&std::sync::Arc<super::ExpiryTimeline>>,
+) -> Result<LabelPartial> {
+    let live = &epochs.live.as_ref().ok_or_else(invalid)?.value;
+    let narrow = |value: i128| i64::try_from(value).map_err(|_| invalid());
+    let mut share = LabelPartial { documents: narrow(live.documents)?, length: narrow(live.length)?, ..LabelPartial::default() };
+    for (term, &df) in live.terms.iter() { share.terms.insert(term.clone(), narrow(df)?); }
+    if let Some(histogram) = timeline.and_then(|timeline| timeline.live.as_ref()) {
+        for (&deadline, &count) in histogram.iter() { share.expiries.insert(deadline, narrow(count)?); }
+    }
+    Ok(share)
 }
 
 /// The exact sum of every owner's partial at one pinned cut, by label (SHARD-v2 R57 §3.1, R35).
@@ -203,7 +214,7 @@ impl PlaceEpochs {
     /// and the same count and frequency advances an owner of a whole place runs at each commit, so the band, label
     /// and term retirement, caps and `validate` are judged on the sum and never on one owner's partial.
     pub fn publish_sum(&self, cut: TimedCut, floor: Version, mut sum: BTreeMap<TextLabel, PartitionDelta>) -> Result<Self> {
-        if !self.is_history() || cut.basis.version() <= self.through() { return Err(invalid()); }
+        if !epochs_step::publish_sum_allowed(self.is_history(), cut.basis.version().0, self.through().0) { return Err(invalid()); }
         for label in self.images.partitions.keys() { sum.entry(*label).or_default(); }
         let mut next = self.clone();
         next.reconcile_partitions(cut, floor, sum)?;

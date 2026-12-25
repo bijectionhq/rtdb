@@ -9,7 +9,7 @@ use arrow_schema::FieldRef;
 use rtdb_value::{list_value::ListValue, error::Result, value::Value};
 
 use crate::{
-    Format, PgType, bind::{float32, float64}, invalid,
+    Format, PgType, bind::{float32, float64}, codec_step, invalid,
     text::visit_array_elements,
 };
 
@@ -38,25 +38,7 @@ fn read_list<T: ArrowPrimitiveType>(
     match format {
         Format::Text => {
             let text = std::str::from_utf8(bytes).map_err(invalid)?.trim();
-            let (text, count) = if let Some(bounds) = text.strip_prefix('[') {
-                let (bounds, contents) = bounds
-                    .split_once(']')
-                    .ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
-                let contents = contents
-                    .trim_start()
-                    .strip_prefix('=')
-                    .ok_or_else(|| invalid("PostgreSQL array must be one-dimensional"))?;
-                let (lower, upper) = bounds
-                    .split_once(':')
-                    .ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
-                let lower: i32 = lower.trim().parse().map_err(invalid)?;
-                let upper: i32 = upper.trim().parse().map_err(invalid)?;
-                let count =
-                    usize::try_from(i64::from(upper) - i64::from(lower) + 1).map_err(invalid)?;
-                (contents.trim(), Some(count))
-            } else {
-                (text, None)
-            };
+            let (text, count) = parse_text_bounds(text)?;
             let inner = text
                 .strip_prefix('{')
                 .and_then(|text| text.strip_suffix('}'))
@@ -69,9 +51,7 @@ fn read_list<T: ArrowPrimitiveType>(
                 })?;
             }
             if count.is_some_and(|count| count != list.values().len()) {
-                return Err(invalid(
-                    "PostgreSQL array bounds do not match its element count",
-                ));
+                return Err(invalid("PostgreSQL array bounds do not match its element count"));
             }
         }
         Format::Binary => visit_binary(bytes, oid, |bytes| {
@@ -82,6 +62,18 @@ fn read_list<T: ArrowPrimitiveType>(
     i32::try_from(list.values().len()).map_err(invalid)?;
     list.append(true);
     Ok(list.finish())
+}
+
+fn parse_text_bounds(text: &str) -> Result<(&str, Option<usize>)> {
+    let Some(bounds) = text.strip_prefix('[') else { return Ok((text, None)); };
+    let (bounds, contents) = bounds.split_once(']').ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
+    let contents = contents.trim_start().strip_prefix('=').ok_or_else(|| invalid("PostgreSQL array must be one-dimensional"))?;
+    let (lower, upper) = bounds.split_once(':').ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
+    let lower: i32 = lower.trim().parse().map_err(invalid)?;
+    let upper: i32 = upper.trim().parse().map_err(invalid)?;
+    let count = codec_step::float_array_bounds_count(lower, upper)
+        .ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
+    Ok((contents.trim(), Some(count)))
 }
 
 fn visit_binary(
@@ -116,7 +108,7 @@ fn visit_binary(
         }
         _ => return Err(invalid("PostgreSQL array must be one-dimensional")),
     };
-    if count > input.len() / 4 {
+    if !codec_step::binary_array_count_fits(count, input.len()) {
         return Err(invalid("Binary array count exceeds remaining bytes"));
     }
     for _ in 0..count {

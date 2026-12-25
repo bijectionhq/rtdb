@@ -7,6 +7,7 @@ use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
+use crate::codec_step;
 use crate::errors::{invalid, numeric_overflow};
 
 pub(crate) struct Numeric {
@@ -19,15 +20,13 @@ enum Coefficient {
     Wide(i256),
 }
 
-/// The most significant digits that the value writer holds.
-const MAX_DIGITS: usize = 64;
 const TOO_PRECISE: &str = "Decimal exceeds the pinned value writer precision";
 
 pub(crate) fn parse(text: &str) -> Result<Numeric> {
     let spelling = rtdb_value::decimal_text::decimal_spelling(text).map_err(invalid)?;
     let digits = spelling.ascii().bytes().take_while(|byte| !matches!(byte, b'e' | b'E')).filter(u8::is_ascii_digit);
     // The time to read a coefficient grows with the square of its digits, so one that no value holds is not read.
-    if digits.skip_while(|digit| *digit == b'0').count() > MAX_DIGITS {
+    if !codec_step::numeric_text_digits_within_limit(digits.skip_while(|digit| *digit == b'0').count()) {
         return Err(invalid(TOO_PRECISE));
     }
     let decimal = rtdb_value::decimal_text::parse_decimal(spelling.ascii()).map_err(invalid)?;
@@ -41,35 +40,11 @@ impl Numeric {
         if let Some(value) = coefficient.to_i128() && value.unsigned_abs() < narrow_limit as u128 {
             return Ok(Self { scale, coefficient: Coefficient::Narrow(value) });
         }
-        if coefficient.bits() >= 256 {
-            return Err(invalid(TOO_PRECISE));
-        }
-        let mut limbs = coefficient.iter_u64_digits().map(u128::from);
-        let mut pair = || limbs.next().unwrap_or_default() | (limbs.next().unwrap_or_default() << 64);
-        let magnitude = i256::from_parts(pair(), pair() as i128);
-        let narrow_limit = i256::from_i128(narrow_limit);
-        let wide_limit = narrow_limit
-            .checked_mul(narrow_limit)
-            .ok_or_else(|| numeric_overflow("Decimal precision limit overflow"))?;
-        if magnitude >= wide_limit {
-            return Err(invalid(TOO_PRECISE));
-        }
-        let value = if coefficient.sign() == Sign::Minus {
-            magnitude
-                .checked_neg()
-                .ok_or_else(|| numeric_overflow("Decimal negation overflow"))?
-        } else {
-            magnitude
-        };
-        let coefficient = Coefficient::Wide(value);
-        Ok(Self { scale, coefficient })
+        Ok(Self { scale, coefficient: Coefficient::Wide(wide_coefficient(&coefficient, narrow_limit)?) })
     }
 
     fn layout(&self) -> (i32, u16) {
-        match self.coefficient {
-            Coefficient::Narrow(_) => (32, 128),
-            Coefficient::Wide(_) => (64, 256),
-        }
+        codec_step::numeric_precision_layout(matches!(self.coefficient, Coefficient::Narrow(_)))
     }
 
     pub(crate) fn into_value(self) -> Result<Value> {
@@ -93,5 +68,26 @@ impl Numeric {
             Coefficient::Wide(value) => Arc::new(Decimal256Array::new(vec![value].into(), None).with_data_type(field.data_type().clone())),
         };
         Ok((field, array))
+    }
+}
+
+fn wide_coefficient(coefficient: &BigInt, narrow_limit: i128) -> Result<i256> {
+    if coefficient.bits() >= 256 {
+        return Err(invalid(TOO_PRECISE));
+    }
+    let mut limbs = coefficient.iter_u64_digits().map(u128::from);
+    let mut pair = || limbs.next().unwrap_or_default() | (limbs.next().unwrap_or_default() << 64);
+    let magnitude = i256::from_parts(pair(), pair() as i128);
+    let narrow_limit = i256::from_i128(narrow_limit);
+    let wide_limit = narrow_limit
+        .checked_mul(narrow_limit)
+        .ok_or_else(|| numeric_overflow("Decimal precision limit overflow"))?;
+    if magnitude >= wide_limit {
+        return Err(invalid(TOO_PRECISE));
+    }
+    if coefficient.sign() == Sign::Minus {
+        magnitude.checked_neg().ok_or_else(|| numeric_overflow("Decimal negation overflow"))
+    } else {
+        Ok(magnitude)
     }
 }

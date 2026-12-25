@@ -4698,6 +4698,138 @@
         }
       }
     },
+    "rust/crates/flight-sql": {
+      "required": {
+        "rtdb_flight_sql::flight_step::cut_header_shape_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::decode_ingest_mode": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::effective_parallel_slices": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::lower_hex_nibble": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::member_scope_hex_segment_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::member_scope_label_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::member_scope_set_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::partition_run_admitted": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::run_basis_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::session_route_allowed": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::set_session_option_error": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::ticket_has_announced_columns": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::ticket_tag_kind": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::transaction_query_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::transport_config_valid": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::flight_step::valid_time_headers_compatible": "rust/crates/flight-sql/src/flight_step.rs"
+      },
+      "controls": {
+        "flight_cut_header_ignores_digits": {
+          "function": "rtdb_flight_sql::flight_step::cut_header_shape_valid",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    db_hex_len == CUT_DB_HEX_LEN && pos_nonempty && pos_all_digits\n}",
+          "replace": "    db_hex_len == CUT_DB_HEX_LEN && pos_nonempty\n}"
+        },
+        "flight_end_tx_swaps_actions": {
+          "function": "rtdb_flight_sql::flight_step::end_transaction_action",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        2 => Some(EndTxAction::Rollback),",
+          "replace": "        2 => Some(EndTxAction::Commit),"
+        },
+        "flight_ingest_mode_allows_replace": {
+          "function": "rtdb_flight_sql::flight_step::decode_ingest_mode",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    if (if_exists != 0 && if_exists != 2) || (if_not_exist != 0 && if_not_exist != 1) {",
+          "replace": "    if if_not_exist != 0 && if_not_exist != 1 {"
+        },
+        "flight_lower_hex_wrong_letter_offset": {
+          "function": "rtdb_flight_sql::flight_step::lower_hex_nibble",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        Some(byte - b'a' + 10)",
+          "replace": "        Some(byte - b'a' + 11)"
+        },
+        "flight_parallel_slices_allows_zero": {
+          "function": "rtdb_flight_sql::flight_step::effective_parallel_slices",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    if wider >= 1 { wider } else { 1 }",
+          "replace": "    wider"
+        },
+        "flight_partition_run_ignores_cut": {
+          "function": "rtdb_flight_sql::flight_step::partition_run_admitted",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    has_partition && has_exact_cut\n}",
+          "replace": "    has_partition\n}"
+        },
+        "flight_resource_owner_ignores_placement": {
+          "function": "rtdb_flight_sql::flight_step::resource_owner_matches",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    same_principal && same_placement\n}",
+          "replace": "    same_principal\n}"
+        },
+        "flight_run_basis_allows_missing_digest": {
+          "function": "rtdb_flight_sql::flight_step::run_basis_valid",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        && (!has_member_scope || (member_scope_ok && has_reader_scope_digest))\n}",
+          "replace": "        && (!has_member_scope || member_scope_ok)\n}"
+        },
+        "flight_scope_hex_allows_odd_len": {
+          "function": "rtdb_flight_sql::flight_step::member_scope_hex_segment_valid",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        && hex_len % 2 == 0\n        && all_lower_hex\n}",
+          "replace": "        && all_lower_hex\n}"
+        },
+        "flight_scope_label_allows_empty": {
+          "function": "rtdb_flight_sql::flight_step::member_scope_label_valid",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    byte_len != 0 && byte_len <= MAX_SCOPE_LABEL_BYTES\n}",
+          "replace": "    byte_len <= MAX_SCOPE_LABEL_BYTES\n}"
+        },
+        "flight_scope_set_allows_empty": {
+          "function": "rtdb_flight_sql::flight_step::member_scope_set_valid",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    len != 0 && len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}",
+          "replace": "    len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}"
+        },
+        "flight_session_route_allows_closed": {
+          "function": "rtdb_flight_sql::flight_step::session_route_allowed",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    if !is_close && is_closed {\n        RouteVerdict::SessionClosed\n    }",
+          "replace": "    if false && !is_close && is_closed {\n        RouteVerdict::SessionClosed\n    }"
+        },
+        "flight_set_option_accepts_unknown": {
+          "function": "rtdb_flight_sql::flight_step::set_session_option_error",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        SessionOptionKind::Unknown => Some(1),",
+          "replace": "        SessionOptionKind::Unknown => None,"
+        },
+        "flight_ticket_announced_includes_inspect": {
+          "function": "rtdb_flight_sql::flight_step::ticket_has_announced_columns",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    matches!(kind, TicketKind::Run | TicketKind::PartitionRun | TicketKind::Transaction)\n}",
+          "replace": "    matches!(kind, TicketKind::Run | TicketKind::PartitionRun | TicketKind::Transaction | TicketKind::Inspect)\n}"
+        },
+        "flight_ticket_tag_accepts_unknown": {
+          "function": "rtdb_flight_sql::flight_step::ticket_tag_kind",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        4 => Some(TicketKind::PartitionRun),\n        _ => None,",
+          "replace": "        4 => Some(TicketKind::PartitionRun),\n        _ => Some(TicketKind::Empty),"
+        },
+        "flight_transport_config_allows_zero_slices": {
+          "function": "rtdb_flight_sql::flight_step::transport_config_valid",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        && parallel_slices != 0\n        && !stateless_mem_zero",
+          "replace": "        && !stateless_mem_zero"
+        },
+        "flight_tx_query_ignores_valid_at": {
+          "function": "rtdb_flight_sql::flight_step::transaction_query_valid",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    (!has_valid_at || valid_at_ok) && (!has_member_scope || member_scope_ok)\n}",
+          "replace": "    !has_member_scope || member_scope_ok\n}"
+        },
+        "flight_valid_time_headers_allow_conflict": {
+          "function": "rtdb_flight_sql::flight_step::valid_time_headers_compatible",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    !(has_valid_at && (has_valid_from || has_valid_to))\n}",
+          "replace": "    !(has_valid_at && has_valid_from)\n}"
+        }
+      }
+    },
     "rust/crates/fold-core": {
       "areas_only": [
         "rust/crates/fold-core/src/erasure/missed_step.rs",
@@ -12437,6 +12569,152 @@
         }
       }
     },
+    "rust/crates/pg-codec": {
+      "required": {
+        "rtdb_pg_codec::codec_step::arrow_days_to_pg_date": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::arrow_micros_to_pg_timestamp": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::binary_array_count_fits": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::binary_array_header_valid": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::binary_bool_decode": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::decode_reservation_bound": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::fixed_binary_check": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::float_array_bounds_count": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::format_from_code": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::format_to_code": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::integer_fits_pg_width": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::interval_component_order_ok": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::numeric_binary_alloc_bound": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::numeric_precision_layout": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::numeric_text_digits_within_limit": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::pg_date_to_arrow_days": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::pg_interval_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::pg_numeric_modifier_parts": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::pg_time_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
+        "rtdb_pg_codec::codec_step::pg_timestamp_to_arrow_micros": "rust/crates/pg-codec/src/codec_step.rs"
+      },
+      "controls": {
+        "codec_arrow_date_to_pg_wrong_offset": {
+          "function": "rtdb_pg_codec::codec_step::arrow_days_to_pg_date",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some((arrow_days - (PG_EPOCH_DAYS_VAL as i64)) as i32)",
+          "replace": "    Some((arrow_days as i32))"
+        },
+        "codec_arrow_ts_to_pg_wrong_offset": {
+          "function": "rtdb_pg_codec::codec_step::arrow_micros_to_pg_timestamp",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(arrow_micros - PG_EPOCH_MICROS_VAL)",
+          "replace": "    Some(arrow_micros)"
+        },
+        "codec_binary_array_allows_null_nonnullable": {
+          "function": "rtdb_pg_codec::codec_step::binary_array_header_valid",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    } else if dimensions == 1 && (flags == 0 || (nullable && flags == 1)) {",
+          "replace": "    } else if dimensions == 1 && (flags == 0 || flags == 1) {"
+        },
+        "codec_binary_array_count_skips_div4": {
+          "function": "rtdb_pg_codec::codec_step::binary_array_count_fits",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    count <= remaining_bytes / 4\n}",
+          "replace": "    count <= remaining_bytes\n}"
+        },
+        "codec_binary_bool_accepts_two": {
+          "function": "rtdb_pg_codec::codec_step::binary_bool_decode",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "        1 => Some(true),\n        _ => None,",
+          "replace": "        _ => Some(true),"
+        },
+        "codec_decode_bound_drops_overhead": {
+          "function": "rtdb_pg_codec::codec_step::decode_reservation_bound",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(ab + 8192)",
+          "replace": "    Some(ab)"
+        },
+        "codec_fixed_binary_treats_trailing_as_exact": {
+          "function": "rtdb_pg_codec::codec_step::fixed_binary_check",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    } else {\n        BinaryLengthVerdict::Trailing\n    }",
+          "replace": "    } else {\n        BinaryLengthVerdict::Exact\n    }"
+        },
+        "codec_float_bounds_off_by_one": {
+          "function": "rtdb_pg_codec::codec_step::float_array_bounds_count",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    let span: i64 = (upper as i64) - (lower as i64) + 1i64;",
+          "replace": "    let span: i64 = (upper as i64) - (lower as i64);"
+        },
+        "codec_format_from_code_accepts_unknown": {
+          "function": "rtdb_pg_codec::codec_step::format_from_code",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "        1 => Some(WireFormat::Binary),\n        _ => None,",
+          "replace": "        1 => Some(WireFormat::Binary),\n        _ => Some(WireFormat::Binary),"
+        },
+        "codec_format_to_code_swapped": {
+          "function": "rtdb_pg_codec::codec_step::format_to_code",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "        WireFormat::Text => 0,\n        WireFormat::Binary => 1,",
+          "replace": "        WireFormat::Text => 0,\n        WireFormat::Binary => 0,"
+        },
+        "codec_integer_fits_widens_int2": {
+          "function": "rtdb_pg_codec::codec_step::integer_fits_pg_width",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    if width_bytes == 2 {\n        (i16::MIN as i128) <= value && value <= (i16::MAX as i128)",
+          "replace": "    if width_bytes == 2 {\n        (i32::MIN as i128) <= value && value <= (i32::MAX as i128)"
+        },
+        "codec_interval_order_allows_equal": {
+          "function": "rtdb_pg_codec::codec_step::interval_component_order_ok",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    match previous {\n        None => true,\n        Some(prev) => prev < index,\n    }\n}",
+          "replace": "    match previous {\n        None => true,\n        Some(prev) => prev <= index,\n    }\n}"
+        },
+        "codec_numeric_alloc_drops_header": {
+          "function": "rtdb_pg_codec::codec_step::numeric_binary_alloc_bound",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(groups * 2 + 8)",
+          "replace": "    Some(groups * 2)"
+        },
+        "codec_numeric_layout_always_narrow": {
+          "function": "rtdb_pg_codec::codec_step::numeric_precision_layout",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    if is_narrow { (32, 128) } else { (64, 256) }\n}",
+          "replace": "    (32, 128)\n}"
+        },
+        "codec_numeric_modifier_drops_bias": {
+          "function": "rtdb_pg_codec::codec_step::pg_numeric_modifier_parts",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    let adjusted = modifier - 4;",
+          "replace": "    let adjusted = modifier;"
+        },
+        "codec_numeric_text_digits_too_high": {
+          "function": "rtdb_pg_codec::codec_step::numeric_text_digits_within_limit",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    significant_digits <= MAX_NUMERIC_TEXT_DIGITS\n}",
+          "replace": "    significant_digits <= 65\n}"
+        },
+        "codec_pg_date_to_arrow_wrong_offset": {
+          "function": "rtdb_pg_codec::codec_step::pg_date_to_arrow_days",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(pg_days + PG_EPOCH_DAYS_VAL)",
+          "replace": "    Some(pg_days)"
+        },
+        "codec_pg_interval_no_scale": {
+          "function": "rtdb_pg_codec::codec_step::pg_interval_micros_to_nanos",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(micros * 1000)\n}\n\n/// Validates",
+          "replace": "    Some(micros)\n}\n\n/// Validates"
+        },
+        "codec_pg_time_allows_full_day": {
+          "function": "rtdb_pg_codec::codec_step::pg_time_micros_to_nanos",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    if micros < 0 || micros >= MICROS_PER_DAY {",
+          "replace": "    if micros < 0 || micros > MICROS_PER_DAY {"
+        },
+        "codec_pg_ts_to_arrow_wrong_offset": {
+          "function": "rtdb_pg_codec::codec_step::pg_timestamp_to_arrow_micros",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(pg_micros + PG_EPOCH_MICROS_VAL)",
+          "replace": "    Some(pg_micros)"
+        }
+      }
+    },
     "rust/crates/plan": {
       "left_out": {
         "rust/crates/plan/src/node_walk.rs": 2
@@ -14084,6 +14362,166 @@
         }
       }
     },
+    "rust/crates/sql": {
+      "required": {
+        "rtdb_sql::scoping::scoping": "rust/crates/sql/src/scoping.rs",
+        "rtdb_sql::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::derived_window_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::extended_batch_shape": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::interval_literal_fractional": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::negate_i64_literal": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::sql_cast_decimal_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs"
+      },
+      "controls": {
+        "sql_arith_widening_asymmetric": {
+          "function": "rtdb_sql::sql_step::arithmetic_needs_real_widening",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    (left_real && right_int) || (left_int && right_real)\n}",
+          "replace": "    left_real && right_int\n}"
+        },
+        "sql_cast_decimal_ignores_precision": {
+          "function": "rtdb_sql::sql_step::sql_cast_decimal_valid",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    p_ok && s_ok\n}",
+          "replace": "    s_ok\n}"
+        },
+        "sql_cast_precision_unit_wrong_cutoff": {
+          "function": "rtdb_sql::sql_step::cast_precision_unit",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(p) if p > 6 => TemporalUnit::Nanosecond,",
+          "replace": "        Some(p) if p >= 6 => TemporalUnit::Nanosecond,"
+        },
+        "sql_decimal_spec_allows_negative_scale": {
+          "function": "rtdb_sql::sql_step::sql_decimal_spec",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    if p > MAX_SQL_DECIMAL_PRECISION || s < 0 || s > (i32::MAX as i64) {",
+          "replace": "    if p > MAX_SQL_DECIMAL_PRECISION || s > (i32::MAX as i64) {"
+        },
+        "sql_derived_window_allows_base_frame": {
+          "function": "rtdb_sql::sql_step::derived_window_valid",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    } else if base_has_frame {\n        DerivedWindowVerdict::BaseHasFrame\n    }",
+          "replace": "    } else if base_has_frame {\n        DerivedWindowVerdict::Ok\n    }"
+        },
+        "sql_extended_batch_ignores_prepare": {
+          "function": "rtdb_sql::sql_step::extended_batch_shape",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    } else if first_is_prepare {\n        ExtendedShape::Prepare\n    }",
+          "replace": "    } else if first_is_prepare {\n        ExtendedShape::Ordinary\n    }"
+        },
+        "sql_hex_literal_allows_odd": {
+          "function": "rtdb_sql::sql_step::hex_literal_len_valid",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    len % 2 == 0\n}",
+          "replace": "    true\n}"
+        },
+        "sql_in_list_subquery_ignores_rows": {
+          "function": "rtdb_sql::sql_step::in_list_uses_subquery",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    len > IN_LIST_INLINE_LIMIT || any_row_constructor\n}",
+          "replace": "    len > IN_LIST_INLINE_LIMIT\n}"
+        },
+        "sql_interval_literal_wrong_default": {
+          "function": "rtdb_sql::sql_step::interval_literal_fractional",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        (_, _, None, None) => Some(6),",
+          "replace": "        (_, _, None, None) => Some(0),"
+        },
+        "sql_interval_precision_ignores_end": {
+          "function": "rtdb_sql::sql_step::interval_precision_allowed",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    !has_precision || start_is_second || end_is_second\n}",
+          "replace": "    !has_precision || start_is_second\n}"
+        },
+        "sql_lead_lag_allows_default_expr": {
+          "function": "rtdb_sql::sql_step::lead_lag_arity_verdict",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    } else if arg_count == 3 {\n        LeadLagVerdict::HasDefault\n    }",
+          "replace": "    } else if arg_count == 3 {\n        LeadLagVerdict::Ok\n    }"
+        },
+        "sql_mixes_byte_kinds_ignores_binary": {
+          "function": "rtdb_sql::sql_step::mixes_byte_kind_masks",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "            || ((left_mask & 8u8) != 0 && (right_mask & 7u8) != 0)",
+          "replace": "            || false"
+        },
+        "sql_negate_i64_no_negation": {
+          "function": "rtdb_sql::sql_step::negate_i64_literal",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(-value)\n    }",
+          "replace": "        Some(value)\n    }"
+        },
+        "sql_overlaps_allows_one": {
+          "function": "rtdb_sql::sql_step::overlaps_arity_valid",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    period_count >= 2\n}",
+          "replace": "    period_count >= 1\n}"
+        },
+        "sql_param_index_no_shift": {
+          "function": "rtdb_sql::sql_step::parameter_one_based_to_zero_based",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(one) if one >= 1 => Some(one - 1),",
+          "replace": "        Some(one) if one >= 1 => Some(one),"
+        },
+        "sql_prepare_child_allows_eq_len": {
+          "function": "rtdb_sql::sql_step::prepare_child_is_nested",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    current_layer < usize::MAX && current_layer + 1 < total_layers\n}",
+          "replace": "    current_layer < usize::MAX && current_layer + 1 <= total_layers\n}"
+        },
+        "sql_regexp_arg_allows_neg_string": {
+          "function": "rtdb_sql::sql_step::regexp_replace_arg_kind",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    if !is_negative && (index <= 2 || (arity > 0 && index == arity - 1 && arity != 5)) {",
+          "replace": "    if index <= 2 || (arity > 0 && index == arity - 1 && arity != 5) {"
+        },
+        "sql_report_bypass_ignores_stands_alone": {
+          "function": "rtdb_sql::sql_step::report_bypassed",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    has_terminal && (!terminal_is_caller_error || terminal_stands_alone)\n}",
+          "replace": "    has_terminal && !terminal_is_caller_error\n}"
+        },
+        "sql_scoping_ambiguous_continues": {
+          "function": "rtdb_sql::scoping::scoping",
+          "file": "rust/crates/sql/src/scoping.rs",
+          "find": "        Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Refuse,",
+          "replace": "        Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Next,"
+        },
+        "sql_single_prepared_allows_multiple": {
+          "function": "rtdb_sql::sql_step::single_prepared_statement_ok",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    count == 1\n}",
+          "replace": "    count >= 1\n}"
+        },
+        "sql_temporal_precision_allows_ten": {
+          "function": "rtdb_sql::sql_step::temporal_precision_unit",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(p) if p > MAX_TEMPORAL_PRECISION => None,",
+          "replace": "        Some(p) if p > 10 => None,"
+        },
+        "sql_window_append_ignores_keys": {
+          "function": "rtdb_sql::sql_step::window_append_compatible",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    same_partition && same_order_len && all_orders_match && all_keys_match\n}",
+          "replace": "    same_partition && same_order_len && all_orders_match\n}"
+        }
+      }
+    },
     "rust/crates/sql-ident": {
       "required": {
         "rtdb_sql_ident::lexicon::Keyword::is_reserved": "rust/crates/sql-ident/src/lexicon.rs",
@@ -14418,6 +14856,159 @@
           "file": "rust/crates/text/src/query/expr.rs",
           "find": "            Self::Not(operand) => !operand.matches(frequencies, phrases),",
           "replace": "            Self::Not(operand) => operand.matches(frequencies, phrases),"
+        }
+      }
+    },
+    "rust/crates/text-epochs": {
+      "required": {
+        "rtdb_text_epochs::epochs_step::axis_term_retired": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::checked_nonneg_sum": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::corpus_change_nonempty": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::cut_strictly_advances": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::entry_header_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::epoch_clock_monotonic": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::erasure_without_sources_allowed": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::expiry_is_bounded": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::live_corpus_consistent": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::partial_is_zero": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::place_bounds_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::posting_key_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::publish_sum_allowed": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::rare_term_admits": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::rare_term_mode": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::rare_term_needs_postings": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::restore_cap_action": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::sample_node_overlap": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::sample_range_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::should_drop_emptied_label": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::source_scope_admits_count": "rust/crates/text-epochs/src/epochs_step.rs"
+      },
+      "controls": {
+        "epochs_axis_term_retired_ignores_floor": {
+          "function": "rtdb_text_epochs::epochs_step::axis_term_retired",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    latest_is_none && same_endpoints && last_le_floor\n}",
+          "replace": "    latest_is_none && same_endpoints\n}"
+        },
+        "epochs_checked_sum_allows_negative": {
+          "function": "rtdb_text_epochs::epochs_step::checked_nonneg_sum",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    if sum < 0 {\n        return None;\n    }\n    Some(sum)",
+          "replace": "    Some(sum)"
+        },
+        "epochs_clock_monotonic_ignores_regression": {
+          "function": "rtdb_text_epochs::epochs_step::epoch_clock_monotonic",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    (!has_previous || clock >= previous) && (!has_latest || clock <= latest)\n}",
+          "replace": "    !has_latest || clock <= latest\n}"
+        },
+        "epochs_corpus_change_ignores_expiries": {
+          "function": "rtdb_text_epochs::epochs_step::corpus_change_nonempty",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    documents != 0 || length != 0 || !frequencies_empty || !expiries_empty\n}",
+          "replace": "    documents != 0 || length != 0 || !frequencies_empty\n}"
+        },
+        "epochs_cut_advances_allows_equal": {
+          "function": "rtdb_text_epochs::epochs_step::cut_strictly_advances",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    at > through\n}",
+          "replace": "    at >= through\n}"
+        },
+        "epochs_drop_emptied_ignores_held_sources": {
+          "function": "rtdb_text_epochs::epochs_step::should_drop_emptied_label",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !counts_positive && !holds_label\n}",
+          "replace": "    !counts_positive\n}"
+        },
+        "epochs_entry_header_ignores_at": {
+          "function": "rtdb_text_epochs::epochs_step::entry_header_valid",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    entry_at == expected_at && rows == 1 && length >= 0 && sums_empty\n}",
+          "replace": "    rows == 1 && length >= 0 && sums_empty\n}"
+        },
+        "epochs_erasure_without_sources_allows_sources": {
+          "function": "rtdb_text_epochs::epochs_step::erasure_without_sources_allowed",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !has_sources\n}",
+          "replace": "    true\n}"
+        },
+        "epochs_expiry_bounded_accepts_max": {
+          "function": "rtdb_text_epochs::epochs_step::expiry_is_bounded",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    expiry != i64::MAX\n}",
+          "replace": "    true\n}"
+        },
+        "epochs_live_corpus_allows_nonzero_length_at_zero_docs": {
+          "function": "rtdb_text_epochs::epochs_step::live_corpus_consistent",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    documents >= 0 && length >= 0 && (documents != 0 || length == 0)\n}",
+          "replace": "    documents >= 0 && length >= 0\n}"
+        },
+        "epochs_partial_is_zero_ignores_expiries": {
+          "function": "rtdb_text_epochs::epochs_step::partial_is_zero",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    documents == 0 && length == 0 && terms_empty && expiries_empty\n}",
+          "replace": "    documents == 0 && length == 0 && terms_empty\n}"
+        },
+        "epochs_place_bounds_allows_named_unlabelled": {
+          "function": "rtdb_text_epochs::epochs_step::place_bounds_valid",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    since <= through && through <= head_through && (has_visibility || !has_named_label)\n}",
+          "replace": "    since <= through && through <= head_through\n}"
+        },
+        "epochs_posting_key_allows_empty_term": {
+          "function": "rtdb_text_epochs::epochs_step::posting_key_valid",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !term_empty && tail_empty\n}",
+          "replace": "    tail_empty\n}"
+        },
+        "epochs_publish_sum_ignores_is_history": {
+          "function": "rtdb_text_epochs::epochs_step::publish_sum_allowed",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    is_history && cut_version > through\n}",
+          "replace": "    cut_version > through\n}"
+        },
+        "epochs_rare_admits_published": {
+          "function": "rtdb_text_epochs::epochs_step::rare_term_admits",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    match mode {\n        RareMode::Published => false,\n        RareMode::Exact => true,\n        RareMode::Except => !in_frequent,\n    }\n}",
+          "replace": "    match mode {\n        RareMode::Published => true,\n        RareMode::Exact => true,\n        RareMode::Except => !in_frequent,\n    }\n}"
+        },
+        "epochs_rare_mode_exact_as_published": {
+          "function": "rtdb_text_epochs::epochs_step::rare_term_mode",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    } else if frequent_count == 0 {\n        RareMode::Exact\n    }",
+          "replace": "    } else if frequent_count == 0 {\n        RareMode::Published\n    }"
+        },
+        "epochs_rare_needs_postings_inverted": {
+          "function": "rtdb_text_epochs::epochs_step::rare_term_needs_postings",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !matches!(mode, RareMode::Published)\n}",
+          "replace": "    false\n}"
+        },
+        "epochs_restore_cap_allows_before_since": {
+          "function": "rtdb_text_epochs::epochs_step::restore_cap_action",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    if cap < since {\n        RestoreCapAction::BeforeSince\n    }",
+          "replace": "    if cap < since {\n        RestoreCapAction::AlreadyWithinCap\n    }"
+        },
+        "epochs_sample_overlap_partial_as_covered": {
+          "function": "rtdb_text_epochs::epochs_step::sample_node_overlap",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    } else {\n        NodeOverlap::Partial\n    }",
+          "replace": "    } else {\n        NodeOverlap::Covered\n    }"
+        },
+        "epochs_sample_range_allows_zero_amount": {
+          "function": "rtdb_text_epochs::epochs_step::sample_range_valid",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    start <= end && amount != 0\n}",
+          "replace": "    start <= end\n}"
+        },
+        "epochs_source_scope_whole_allows_negative": {
+          "function": "rtdb_text_epochs::epochs_step::source_scope_admits_count",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    if is_whole { count > 0 } else { count != 0 }\n}",
+          "replace": "    count != 0\n}"
         }
       }
     },
@@ -21377,6 +21968,131 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
           "find": "if held.holds(group.database(), group.epoch(), group.through()) { Some(OwnedNow { group: *group }) } else { None }",
           "replace": "{ let _ = held; Some(OwnedNow { group: *group }) }"
+        }
+      }
+    },
+    "rust/crates/xtql": {
+      "required": {
+        "rtdb_xtql::xtql_step::char_literal_in_range": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::decimal_scientific_notation": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::decimal_storage_layout": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::duration_components_valid": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::edn_radix_digit": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::hex_bytes_valid": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::interval_arity_valid": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::interval_leading_precision_valid": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::interval_variant_kind": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::is_high_surrogate": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::iso_rank_strictly_increasing": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::iso_seconds_fraction_valid": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::iso_unit_rank": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::nesting_depth_allowed": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::ratio_bits_within_limit": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::surrogate_codepoint": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::xtql_step::time_local_bit_width": "rust/crates/xtql/src/xtql_step.rs"
+      },
+      "controls": {
+        "xtql_char_literal_octal_too_wide": {
+          "function": "rtdb_xtql::xtql_step::char_literal_in_range",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if is_unicode { value <= 0xffffu32 } else { value <= 0o377u32 }\n}",
+          "replace": "    value <= 0xffffu32\n}"
+        },
+        "xtql_decimal_layout_narrow_wrong_width": {
+          "function": "rtdb_xtql::xtql_step::decimal_storage_layout",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if digits <= 32 {\n        Some((32, 128))\n    }",
+          "replace": "    if digits <= 32 {\n        Some((32, 256))\n    }"
+        },
+        "xtql_decimal_scientific_ignores_scale": {
+          "function": "rtdb_xtql::xtql_step::decimal_scientific_notation",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    scale < 0 || exponent < -6\n}",
+          "replace": "    exponent < -6\n}"
+        },
+        "xtql_duration_allows_months": {
+          "function": "rtdb_xtql::xtql_step::duration_components_valid",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    components > 0 && months == 0\n}",
+          "replace": "    components > 0\n}"
+        },
+        "xtql_edn_radix_digit_allows_equal": {
+          "function": "rtdb_xtql::xtql_step::edn_radix_digit",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if digit < radix { Some(digit) } else { None }\n}",
+          "replace": "    if digit <= radix { Some(digit) } else { None }\n}"
+        },
+        "xtql_hex_bytes_ignores_ascii": {
+          "function": "rtdb_xtql::xtql_step::hex_bytes_valid",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    len % 2 == 0 && is_ascii\n}",
+          "replace": "    len % 2 == 0\n}"
+        },
+        "xtql_high_surrogate_allows_low": {
+          "function": "rtdb_xtql::xtql_step::is_high_surrogate",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    0xd800u32 <= code && code <= 0xdbffu32\n}",
+          "replace": "    0xd800u32 <= code && code <= 0xdfffu32\n}"
+        },
+        "xtql_interval_arity_swapped": {
+          "function": "rtdb_xtql::xtql_step::interval_arity_valid",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if multiple { arg_count == 5 } else { arg_count == 4 }\n}",
+          "replace": "    arg_count == 4\n}"
+        },
+        "xtql_interval_leading_allows_zero": {
+          "function": "rtdb_xtql::xtql_step::interval_leading_precision_valid",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    1i64 <= leading && leading <= 8i64\n}",
+          "replace": "    0i64 <= leading && leading <= 8i64\n}"
+        },
+        "xtql_interval_variant_ignores_period_months": {
+          "function": "rtdb_xtql::xtql_step::interval_variant_kind",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "        if months == 0 && nanoseconds % 1_000_000 == 0 {\n            IntervalVariant::MonthDayMicro\n        }",
+          "replace": "        if nanoseconds % 1_000_000 == 0 {\n            IntervalVariant::MonthDayMicro\n        }"
+        },
+        "xtql_iso_rank_allows_duplicate": {
+          "function": "rtdb_xtql::xtql_step::iso_rank_strictly_increasing",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    match previous {\n        None => true,\n        Some(prev) => prev < rank,\n    }\n}",
+          "replace": "    match previous {\n        None => true,\n        Some(prev) => prev <= rank,\n    }\n}"
+        },
+        "xtql_iso_seconds_fraction_allows_ten": {
+          "function": "rtdb_xtql::xtql_step::iso_seconds_fraction_valid",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    frac_len <= MAX_ISO_FRACTION_DIGITS\n}",
+          "replace": "    frac_len <= 10\n}"
+        },
+        "xtql_iso_unit_rank_confuses_minute_month": {
+          "function": "rtdb_xtql::xtql_step::iso_unit_rank",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "            b'M' => Some(5),\n            b'S' => Some(6),",
+          "replace": "            b'M' => Some(1),\n            b'S' => Some(6),"
+        },
+        "xtql_nesting_allows_limit": {
+          "function": "rtdb_xtql::xtql_step::nesting_depth_allowed",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    depth < MAX_EDN_NESTING\n}",
+          "replace": "    depth <= MAX_EDN_NESTING\n}"
+        },
+        "xtql_ratio_bits_ignores_denom": {
+          "function": "rtdb_xtql::xtql_step::ratio_bits_within_limit",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    numer_bits <= MAX_RATIO_BITS && denom_bits <= MAX_RATIO_BITS\n}",
+          "replace": "    numer_bits <= MAX_RATIO_BITS\n}"
+        },
+        "xtql_surrogate_codepoint_wrong_base": {
+          "function": "rtdb_xtql::xtql_step::surrogate_codepoint",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    Some(0x10000u32 + (high - 0xd800u32) * 1024u32 + (low - 0xdc00u32))",
+          "replace": "    Some((high - 0xd800u32) * 1024u32 + (low - 0xdc00u32))"
+        },
+        "xtql_time_local_width_always_64": {
+          "function": "rtdb_xtql::xtql_step::time_local_bit_width",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if is_micro_or_nano { 64 } else { 32 }\n}",
+          "replace": "    64\n}"
         }
       }
     }

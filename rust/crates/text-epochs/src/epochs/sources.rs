@@ -7,6 +7,7 @@ use rtdb_value::{coord::Version, error::Result};
 use serde::{Deserialize, Serialize};
 
 use super::{CorpusDelta, ErasePartition, PartitionDelta, SampleSubtraction, StatisticsAxis, TextLabel, invalid};
+use crate::epochs_step;
 use rtdb_index::projection::VersionId;
 
 pub type SourceDeltas = BTreeMap<VersionId, (TextLabel, PartitionDelta)>;
@@ -249,10 +250,7 @@ enum SourceScope { Whole, Owner }
 
 impl SourceScope {
     fn admits_count(self, count: i128) -> bool {
-        match self {
-            Self::Whole => count > 0,
-            Self::Owner => count != 0,
-        }
+        epochs_step::source_scope_admits_count(matches!(self, Self::Whole), count)
     }
 
     fn valid_image(self, image: &PartitionDelta) -> bool {

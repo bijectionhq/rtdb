@@ -6,6 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::bind::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::expression::{ExpressionBinder, Replacements};
+use crate::sql_step::{self, DerivedWindowVerdict, LeadLagVerdict};
 use crate::subquery::ExpressionInput;
 
 pub(crate) struct BoundWindow {
@@ -18,12 +19,12 @@ pub(crate) struct BoundWindow {
 impl BoundWindow {
     pub(crate) fn try_append(&mut self, next: Self) -> std::result::Result<(), Self> {
         let same_partition = self.partition_by == next.partition_by;
-        let same_order = self.order_by.len() == next.order_by.len()
-            && self.order_by.iter().zip(&next.order_by).all(|(left, right)| {
-                left.descending == right.descending && left.nulls_first == right.nulls_first
-            })
-            && self.keys.iter().zip(&next.keys).all(|(left, right)| left.expr == right.expr);
-        if same_partition && same_order {
+        let same_order_len = self.order_by.len() == next.order_by.len();
+        let all_orders_match = self.order_by.iter().zip(&next.order_by).all(|(left, right)| {
+            left.descending == right.descending && left.nulls_first == right.nulls_first
+        });
+        let all_keys_match = self.keys.iter().zip(&next.keys).all(|(left, right)| left.expr == right.expr);
+        if sql_step::window_append_compatible(same_partition, same_order_len, all_orders_match, all_keys_match) {
             self.expressions.extend(next.expressions);
             Ok(())
         } else {
@@ -122,14 +123,16 @@ impl<'a> NamedWindows<'a> {
         };
         if let Some(base) = &spec.base_window {
             let base = self.named(base)?;
-            if !specification.partition_by.is_empty() {
-                return Err(error("A derived window cannot specify PARTITION BY"));
-            }
-            if !specification.order_by.is_empty() && !base.order_by.is_empty() {
-                return Err(error("A derived window cannot override ORDER BY"));
-            }
-            if base.has_frame {
-                return Err(error("A window with a frame cannot be inherited"));
+            match sql_step::derived_window_valid(
+                !specification.partition_by.is_empty(),
+                !specification.order_by.is_empty(),
+                !base.order_by.is_empty(),
+                base.has_frame,
+            ) {
+                DerivedWindowVerdict::HasPartitionBy => return Err(error("A derived window cannot specify PARTITION BY")),
+                DerivedWindowVerdict::OverridesOrderBy => return Err(error("A derived window cannot override ORDER BY")),
+                DerivedWindowVerdict::BaseHasFrame => return Err(error("A window with a frame cannot be inherited")),
+                DerivedWindowVerdict::Ok => {}
             }
             specification.partition_by = base.partition_by;
             if specification.order_by.is_empty() {
@@ -205,16 +208,16 @@ pub(crate) fn bind_window(
     let function = match name.as_str() {
         "row_number" if arguments.is_empty() && null_treatment.is_none() => WindowFunction::RowNumber,
         "lead" | "lag" => {
-            let ([value] | [value, _] | [value, _, _]) = arguments.as_slice() else {
+            match sql_step::lead_lag_arity_verdict(arguments.len(), null_treatment.is_some()) {
+                LeadLagVerdict::BadArity => return Err(grammar_rejected("LEAD/LAG without one to three arguments")),
+                LeadLagVerdict::HasDefault => return Err(Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported")),
+                LeadLagVerdict::HasNullTreatment => return Err(Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported")),
+                LeadLagVerdict::Ok => {}
+            }
+            let Some(&value) = arguments.first() else {
                 return Err(grammar_rejected("LEAD/LAG without one to three arguments"));
             };
             let offset = arguments.get(1).map(|argument| offset(argument)).transpose()?.unwrap_or(1);
-            if arguments.len() == 3 {
-                return Err(Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported"));
-            }
-            if null_treatment.is_some() {
-                return Err(Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"));
-            }
             let Expr::Column { id: column, .. } = expressions.expr_in(value, input.scope(), replacements)? else {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
             };

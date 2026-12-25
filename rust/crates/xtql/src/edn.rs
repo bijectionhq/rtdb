@@ -1,3 +1,4 @@
+use crate::xtql_step;
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use rtdb_plan::SourceSpan;
@@ -84,7 +85,7 @@ impl<'a> Reader<'a> {
     }
 
     fn form(&mut self) -> Result<Edn> {
-        if self.depth >= 256 { return Err(self.failure("EDN nesting exceeds 256 forms")); }
+        if !xtql_step::nesting_depth_allowed(self.depth) { return Err(self.failure("EDN nesting exceeds 256 forms")); }
         self.charge(std::mem::size_of::<Edn>())?;
         self.depth += 1;
         self.whitespace()?;
@@ -173,10 +174,7 @@ impl<'a> Reader<'a> {
         while let Some(mut key) = values.next() {
             let value = values.next().ok_or_else(|| self.failure("Map requires an even number of forms"))?;
             if let Some(namespace) = namespace {
-                if let EdnKind::Keyword(name) | EdnKind::Symbol(name) = &mut key.kind {
-                    if name == "/" || !name.contains('/') { *name = format!("{namespace}/{name}"); }
-                    else if let Some(("_", local)) = name.rsplit_once('/') { *name = local.to_owned(); }
-                }
+                qualify_map_key(&mut key.kind, namespace);
             }
             if pairs.iter().any(|(existing, _)| same_form(existing, &key)) { return Err(self.failure("Duplicate EDN map key")); }
             pairs.push((key, value));
@@ -215,11 +213,11 @@ impl<'a> Reader<'a> {
         if token.len() == first.len_utf8() {
             return Ok(first);
         }
-        let numeric = |digits: &str, radix, maximum| {
+        let numeric = |digits: &str, radix, is_unicode| {
             let value = digits.chars().try_fold(0, |value, ch| {
                 edn_digit(ch, radix).map(|digit| value * radix + digit)
             }).ok_or_else(|| self.failure("Invalid numeric character literal"))?;
-            char::from_u32(value).filter(|_| value <= maximum).ok_or_else(|| self.failure("Character literal is out of range"))
+            char::from_u32(value).filter(|_| xtql_step::char_literal_in_range(is_unicode, value)).ok_or_else(|| self.failure("Character literal is out of range"))
         };
         match token {
             "newline" => Ok('\n'),
@@ -229,8 +227,8 @@ impl<'a> Reader<'a> {
             "backspace" => Ok('\u{8}'),
             "formfeed" => Ok('\u{c}'),
             _ => match token.strip_prefix(['u', 'o']) {
-                Some(digits) if first == 'u' && digits.chars().count() == 4 => numeric(digits, 16, 0xffff),
-                Some(digits) if first == 'o' && digits.chars().count() <= 3 => numeric(digits, 8, 0o377),
+                Some(digits) if first == 'u' && digits.chars().count() == 4 => numeric(digits, 16, true),
+                Some(digits) if first == 'o' && digits.chars().count() <= 3 => numeric(digits, 8, false),
                 _ => Err(self.failure("Invalid character literal")),
             },
         }
@@ -246,11 +244,10 @@ impl<'a> Reader<'a> {
                     'b' => result.push('\u{8}'), 'f' => result.push('\u{c}'), '"' => result.push('"'), '\\' => result.push('\\'),
                     'u' => {
                         let mut code = self.unicode_escape()?;
-                        if (0xd800..=0xdbff).contains(&code) {
+                        if xtql_step::is_high_surrogate(code) {
                             if self.next() != Some('\\') || self.next() != Some('u') { return Err(self.failure("High surrogate requires a following low surrogate")); }
                             let low = self.unicode_escape()?;
-                            if !(0xdc00..=0xdfff).contains(&low) { return Err(self.failure("Invalid low surrogate")); }
-                            code = 0x10000 + ((code - 0xd800) << 10) + low - 0xdc00;
+                            code = xtql_step::surrogate_codepoint(code, low).ok_or_else(|| self.failure("Invalid low surrogate"))?;
                         }
                         result.push(char::from_u32(code).ok_or_else(|| self.failure("Unicode escape is not a scalar value"))?);
                     }
@@ -278,6 +275,13 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn qualify_map_key(kind: &mut EdnKind, namespace: &str) {
+    if let EdnKind::Keyword(name) | EdnKind::Symbol(name) = kind {
+        if name == "/" || !name.contains('/') { *name = format!("{namespace}/{name}"); }
+        else if let Some(("_", local)) = name.rsplit_once('/') { *name = local.to_owned(); }
+    }
+}
+
 fn reader_macro(ch: char) -> bool {
     matches!(ch, '(' | ')' | '[' | ']' | '{' | '}' | '"' | ';' | '^' | '\\' | '#')
 }
@@ -288,7 +292,7 @@ fn edn_digit(ch: char, radix: u32) -> Option<u32> {
         'ａ'..='ｆ' => u32::from(ch) - u32::from('ａ') + 10,
         _ => ch.to_digit(16).or_else(|| rtdb_value::decimal_text::decimal_digit(ch).map(u32::from))?,
     };
-    (digit < radix).then_some(digit)
+    xtql_step::edn_radix_digit(digit, radix)
 }
 
 fn numeric_token(value: &str) -> bool {

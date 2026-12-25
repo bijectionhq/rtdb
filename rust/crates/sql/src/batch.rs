@@ -9,6 +9,7 @@ use crate::{
     DeferredStatementSyntax, ParsedControl,
     control::{RetainedControlSyntax, parse_control_tokens, prepare_name},
     parse::{RetainedStatementSyntax, StatementSource, parse_error_to_anomaly, parse_statement_syntax, sql_error},
+    sql_step::{self, ExtendedShape},
 };
 
 /// The commands in a complete SQL batch and the reservation for their array.
@@ -239,9 +240,8 @@ impl SqlPrepareSyntax {
     }
 
     pub fn child<'input>(&'input self, memory: &'input Arc<MemoryBudget>) -> Result<SqlPrepareChild<'input>> {
-        let layer = self.layer + 1;
-        if layer < self.input.layers.len() {
-            return Ok(SqlPrepareChild::Prepare(Self { input: Arc::clone(&self.input), layer }));
+        if sql_step::prepare_child_is_nested(self.layer, self.input.layers.len()) {
+            return Ok(SqlPrepareChild::Prepare(Self { input: Arc::clone(&self.input), layer: self.layer + 1 }));
         }
         let span = self.input.leaf.span();
         let allocation = memory.reserve(command_size(span.end - span.start)?)?;
@@ -266,40 +266,42 @@ fn boundary_lexical_bytes(source: &str) -> Option<usize> {
 pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<MemoryBudget>) -> Result<ExtendedParse<'input>> {
     let allocation = memory.reserve(command_size(source.len())?)?;
     let mut budget = ParseBudget::new(Arc::clone(memory));
-    let mut tokens = Lexer::new(source)
-        .tokenize(&mut budget)
-        .map_err(|err| parse_error_to_anomaly(err, source))?;
-    if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
-        tokens.pop();
-    }
+    let mut tokens = Lexer::new(source).tokenize(&mut budget).map_err(|err| parse_error_to_anomaly(err, source))?;
+    if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) { tokens.pop(); }
     let mut ranges = tokens
         .split(|token| token.kind == TokenKind::Punct(Punct::Semi))
         .filter_map(|range| Some((range.first()?, range.last()?, range)));
-    let statement = match (ranges.next(), ranges.next()) {
-        (None, _) => ExtendedStatement::Empty,
-        (_, Some(_)) => ExtendedStatement::Multiple,
-        (Some((first, last, range)), None) => {
-            let span = SourceSpan { start: first.span.start, end: last.span.end };
-            let bounded = StatementSource::bounded(source, span);
-            let is_prepare = matches!(
-                &first.kind,
-                TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "PREPARE"
-            );
-            if !is_prepare {
-                ExtendedStatement::Ordinary(bounded.text())
-            } else {
-                let (layers, command) = parse_batch_statement(source, range, span.end, memory)?;
-                let source = SqlPrepareSource::copy_in(source, memory)?;
-                ExtendedStatement::Prepare(SqlPrepareSyntax::from_parsed(
-                    source,
-                    layers,
-                    command,
-                    Arc::clone(&allocation),
-                ))
-            }
-        }
-    };
+    let statement = classify_extended_range(source, ranges.next(), ranges.next().is_some(), &allocation, memory)?;
     Ok(ExtendedParse { statement, _allocation: allocation })
+}
+
+fn classify_extended_range<'input>(
+    source: &'input str,
+    first: Option<(&Token, &Token, &[Token])>,
+    has_second: bool,
+    allocation: &Arc<MemoryReservation>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<ExtendedStatement<'input>> {
+    let first_is_prepare = first.is_some_and(|(tok, _, _)| matches!(
+        &tok.kind,
+        TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "PREPARE"
+    ));
+    match sql_step::extended_batch_shape(first.is_some(), has_second, first_is_prepare) {
+        ExtendedShape::Empty => Ok(ExtendedStatement::Empty),
+        ExtendedShape::Multiple => Ok(ExtendedStatement::Multiple),
+        ExtendedShape::Ordinary => {
+            let Some((first, last, _)) = first else { return Ok(ExtendedStatement::Empty); };
+            let span = SourceSpan { start: first.span.start, end: last.span.end };
+            Ok(ExtendedStatement::Ordinary(StatementSource::bounded(source, span).text()))
+        }
+        ExtendedShape::Prepare => {
+            let Some((first, last, range)) = first else { return Ok(ExtendedStatement::Empty); };
+            let span = SourceSpan { start: first.span.start, end: last.span.end };
+            let (layers, command) = parse_batch_statement(source, range, span.end, memory)?;
+            let source = SqlPrepareSource::copy_in(source, memory)?;
+            Ok(ExtendedStatement::Prepare(SqlPrepareSyntax::from_parsed(source, layers, command, Arc::clone(allocation))))
+        }
+    }
 }
 
 /// Parses every statement before returning. Inline XTQL text and option values remain unresolved.

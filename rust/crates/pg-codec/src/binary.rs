@@ -5,16 +5,13 @@ use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 use rtdb_value::{byte_reader::{Misread, Reader}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 use crate::PgType;
+use crate::codec_step::{self, BinaryArrayShape};
 use crate::errors::{
     UNSUPPORTED_BINARY_TYPE, UNSUPPORTED_JSONB_VERSION, invalid, numeric_overflow, size_error,
     temporal_overflow,
 };
 use crate::numeric::Numeric;
 use crate::output::write_bytes;
-
-
-pub(crate) const PG_EPOCH_MICROS: i64 = 946_684_800_000_000;
-pub(crate) const PG_EPOCH_DAYS: i32 = 10_957;
 
 pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
     let mut input = Input(Reader::new(bytes));
@@ -41,11 +38,7 @@ pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
 }
 
 fn boolean(input: &mut Input<'_>) -> Result<bool> {
-    match input.byte()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(invalid("Invalid binary boolean value")),
-    }
+    codec_step::binary_bool_decode(input.byte()?).ok_or_else(|| invalid("Invalid binary boolean value"))
 }
 
 fn array_read(ty: PgType, input: &mut Input<'_>) -> Result<Value> {
@@ -64,31 +57,33 @@ fn array_read(ty: PgType, input: &mut Input<'_>) -> Result<Value> {
 
 pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> {
     let mut input = Input(Reader::new(bytes));
-    let child: ArrayRef = match array_header(ty, &mut input)? {
+    let child = match array_header(ty, &mut input)? {
         None => Arc::new(NullArray::new(0)),
-        Some((count, element)) => match ty {
-            PgType::Int4s => {
-                let mut values = Vec::with_capacity(count);
-                for _ in 0..count { values.push(array_integer(element, array_element(&mut input)?)? as i32); }
-                Arc::new(Int32Array::from(values))
-            }
-            PgType::Int8s => {
-                let mut values = Vec::with_capacity(count);
-                for _ in 0..count { values.push(array_integer(element, array_element(&mut input)?)?); }
-                Arc::new(Int64Array::from(values))
-            }
-            PgType::Texts => {
-                let mut builder = StringBuilder::with_capacity(count, 0);
-                for _ in 0..count {
-                    builder.append_option(array_text_element(&mut input)?);
-                }
-                Arc::new(builder.finish())
-            }
-            _ => return Err(invalid("Unsupported binary array type")),
-        },
+        Some((count, element)) => read_array_children(ty, count, element, &mut input)?,
     };
     input.end()?;
     crate::array_argument(child)
+}
+
+fn read_array_children(ty: PgType, count: usize, element: PgType, input: &mut Input<'_>) -> Result<ArrayRef> {
+    match ty {
+        PgType::Int4s => {
+            let mut values = Vec::with_capacity(count);
+            for _ in 0..count { values.push(array_integer(element, array_element(input)?)? as i32); }
+            Ok(Arc::new(Int32Array::from(values)))
+        }
+        PgType::Int8s => {
+            let mut values = Vec::with_capacity(count);
+            for _ in 0..count { values.push(array_integer(element, array_element(input)?)?); }
+            Ok(Arc::new(Int64Array::from(values)))
+        }
+        PgType::Texts => {
+            let mut builder = StringBuilder::with_capacity(count, 0);
+            for _ in 0..count { builder.append_option(array_text_element(input)?); }
+            Ok(Arc::new(builder.finish()))
+        }
+        _ => Err(invalid("Unsupported binary array type")),
+    }
 }
 
 fn array_integer(ty: PgType, bytes: &[u8]) -> Result<i64> {
@@ -103,15 +98,18 @@ fn array_header(ty: PgType, input: &mut Input<'_>) -> Result<Option<(usize, PgTy
     let dimensions = input.i32()?;
     let flags = input.i32()?;
     let oid = input.i32()?;
-    if dimensions == 0 { return Ok(None); }
     let nullable = ty == PgType::Texts;
-    if dimensions != 1 || (flags != 0 && !(nullable && flags == 1)) {
-        return Err(invalid(if nullable { "Binary text array requires one dimension and flags 0 or 1" }
-            else { "Binary array requires one dimension and non-null elements" }));
+    match codec_step::binary_array_header_valid(dimensions, flags, nullable) {
+        BinaryArrayShape::Empty => return Ok(None),
+        BinaryArrayShape::OneDim => {}
+        BinaryArrayShape::Invalid => {
+            return Err(invalid(if nullable { "Binary text array requires one dimension and flags 0 or 1" }
+                else { "Binary array requires one dimension and non-null elements" }));
+        }
     }
     let count = usize::try_from(input.i32()?).map_err(invalid)?;
     let _lower = input.i32()?;
-    if count > input.0.left().len() / 4 { return Err(invalid("Binary array count exceeds remaining bytes")); }
+    if !codec_step::binary_array_count_fits(count, input.0.left().len()) { return Err(invalid("Binary array count exceeds remaining bytes")); }
     let element = match (ty, oid) { (PgType::Texts, 25) => PgType::Text, (PgType::Int4s | PgType::Int8s, 23) => PgType::Int4, (PgType::Int4s | PgType::Int8s, 20) => PgType::Int8, _ => return Err(invalid("Unsupported binary array element OID")) };
     Ok(Some((count, element)))
 }
@@ -160,8 +158,8 @@ fn numeric_read(input: &mut Input<'_>) -> Result<Numeric> {
 
 pub(crate) fn numeric_allocation_bound(unscaled: &[u8], scale: i32) -> Result<usize> {
     if scale == i32::MIN { return Err(invalid("PostgreSQL numeric scale magnitude exceeds signed integer range")); }
-    let zero_groups = if scale < 0 && unscaled.iter().any(|byte| *byte != 0) { scale.unsigned_abs() as usize / 4 } else { 0 };
-    zero_groups.checked_add(unscaled.len()).and_then(|groups| groups.checked_mul(2)).and_then(|bytes| bytes.checked_add(8)).ok_or_else(size_error)
+    let has_nonzero = unscaled.iter().any(|byte| *byte != 0);
+    codec_step::numeric_binary_alloc_bound(unscaled.len(), scale, has_nonzero).ok_or_else(size_error)
 }
 
 pub(crate) fn numeric_write(unscaled: &[u8], scale: i32) -> Result<Vec<u8>> {
@@ -272,23 +270,23 @@ impl<'a> Input<'a> {
     fn end(&self) -> Result<()> { self.0.finish().map_err(misread) }
 
     pub(super) fn timestamp_micros(&mut self) -> Result<i64> {
-        self.i64()?
-            .checked_add(PG_EPOCH_MICROS)
+        codec_step::pg_timestamp_to_arrow_micros(self.i64()?)
             .ok_or_else(|| temporal_overflow("Timestamp exceeds Arrow microsecond range"))
     }
 
     pub(super) fn date_days(&mut self) -> Result<i32> {
-        self.i32()?.checked_add(PG_EPOCH_DAYS).ok_or_else(|| invalid("Date exceeds Arrow Date32 range"))
+        codec_step::pg_date_to_arrow_days(self.i32()?)
+            .ok_or_else(|| invalid("Date exceeds Arrow Date32 range"))
     }
 
     pub(super) fn time_nanos(&mut self) -> Result<i64> {
-        let micros = self.i64()?;
-        if !(0..86_400_000_000).contains(&micros) { return Err(invalid("Time is outside a day")); }
-        Ok(micros * 1000)
+        codec_step::pg_time_micros_to_nanos(self.i64()?)
+            .ok_or_else(|| invalid("Time is outside a day"))
     }
 
     pub(super) fn interval_parts(&mut self) -> Result<(i32, i32, i64)> {
-        let nanoseconds = self.i64()?.checked_mul(1000).ok_or_else(|| invalid("Interval overflow"))?;
+        let nanoseconds = codec_step::pg_interval_micros_to_nanos(self.i64()?)
+            .ok_or_else(|| invalid("Interval overflow"))?;
         let days = self.i32()?;
         let months = self.i32()?;
         Ok((months, days, nanoseconds))

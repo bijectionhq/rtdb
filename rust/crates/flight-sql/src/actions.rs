@@ -10,7 +10,7 @@ use rtdb_grpc::status::{arrow, cancelled, invalid, flight_unsupported as unsuppo
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_value::ending::WriteState;
 use rtdb_grpc::arrow as wire;
-use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use crate::{flight_step::{self, EndTxAction, SessionOptionKind}, protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 impl Service {
     pub async fn action(&self, call: Call, action: Action) -> Result<Response<Output<ActionResult>>, Status> {
@@ -34,10 +34,10 @@ impl Service {
                 }
                 "EndTransaction" => {
                     let request: ActionEndTransactionRequest = unpack(&action.body)?;
-                    let end = match EndTransaction::try_from(request.action) {
-                        Ok(EndTransaction::Commit) => EndTransaction::Commit,
-                        Ok(EndTransaction::Rollback) => EndTransaction::Rollback,
-                        _ => return Err(invalid("EndTransaction requires Commit or Rollback")),
+                    let end = match flight_step::end_transaction_action(request.action) {
+                        Some(EndTxAction::Commit) => EndTransaction::Commit,
+                        Some(EndTxAction::Rollback) => EndTransaction::Rollback,
+                        None => return Err(invalid("EndTransaction requires Commit or Rollback")),
                     };
                     let tx = self.claim_transaction(&call, &request.transaction_id)?;
                     let result = async {
@@ -93,14 +93,25 @@ impl Service {
                     let request = protocol::SessionOptions::decode(action.body.as_ref()).map_err(arrow)?; let mut errors = BTreeMap::new();
                     let schema = if request.session_options.contains_key("schema") { self.schema(&call).await? } else { String::new() };
                     for (name, value) in request.session_options {
-                        let error = match name.as_str() {
-                            "catalog" => {
-                                if matches!(value.value, Some(protocol::OptionValue::String(value)) if value.is_empty() || value == call.database) { None } else { Some(2) }
-                            }
-                            "schema" => if matches!(value.value, Some(protocol::OptionValue::String(value)) if value == schema) { None } else { Some(2) },
-                            _ => Some(1),
+                        let kind = match name.as_str() {
+                            "catalog" => SessionOptionKind::Catalog,
+                            "schema" => SessionOptionKind::Schema,
+                            _ => SessionOptionKind::Unknown,
                         };
-                        if let Some(value) = error { errors.insert(name, protocol::OptionError { value }); }
+                        let (is_string, value_matches, is_empty) = match &value.value {
+                            Some(protocol::OptionValue::String(text)) => {
+                                let expected = match kind {
+                                    SessionOptionKind::Catalog => call.database.as_str(),
+                                    SessionOptionKind::Schema => schema.as_str(),
+                                    SessionOptionKind::Unknown => "",
+                                };
+                                (true, text.as_str() == expected, text.is_empty())
+                            }
+                            _ => (false, false, false),
+                        };
+                        if let Some(value) = flight_step::set_session_option_error(kind, is_string, value_matches, is_empty) {
+                            errors.insert(name, protocol::OptionError { value });
+                        }
                     }
                     Ok(vec![Ok(raw(&protocol::SetOptionsResult { errors }, self)?)])
                 }

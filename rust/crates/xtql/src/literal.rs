@@ -1,4 +1,4 @@
-use crate::{Edn, EdnKind, error};
+use crate::{Edn, EdnKind, error, xtql_step::{self, IntervalVariant}};
 use bigdecimal::BigDecimal;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -36,12 +36,8 @@ pub(crate) fn rational_text(form: &Edn) -> Result<Option<String>> {
     Ok(rational_value(form)?.map(|value| value.to_string()))
 }
 
-/// The most bits of a part of a constant ratio, about four times what a literal may have. Each step of the arithmetic reduces the
-/// ratio, in time that grows with the square of its bits.
-const MAX_RATIO_BITS: u64 = 16 * 1024;
-
 fn within_limit(value: BigRational) -> Result<BigRational> {
-    if value.numer().bits().max(value.denom().bits()) > MAX_RATIO_BITS {
+    if !xtql_step::ratio_bits_within_limit(value.numer().bits(), value.denom().bits()) {
         return Err(error(crate::errors::INVALID_LITERAL, "A constant ratio has at most 16384 bits in each part"));
     }
     Ok(value)
@@ -87,7 +83,8 @@ fn decimal(text: &str) -> Result<Value> {
     let decimal = BigDecimal::from_str(spelling.ascii()).map_err(|error_value| error(crate::errors::INVALID_LITERAL, error_value.to_string()))?;
     let (coefficient, _) = decimal.as_bigint_and_exponent();
     let digits = coefficient.to_str_radix(10).trim_start_matches('-').len();
-    let (precision, bit_width) = if digits <= 32 { (32, 128) } else if digits <= 64 { (64, 256) } else { return Err(error(crate::errors::INVALID_LITERAL, "Decimal precision exceeds 64 digits")); };
+    let (precision, bit_width) = xtql_step::decimal_storage_layout(digits)
+        .ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Decimal precision exceeds 64 digits"))?;
     let coefficient_bytes = coefficient.to_signed_bytes_be();
     let width = usize::from(bit_width / 8);
     let padding = width.checked_sub(coefficient_bytes.len()).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Decimal coefficient exceeds physical width"))?;
@@ -107,7 +104,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         "uuid" => uuid::Uuid::parse_str(string(form)?).map(|value| Value::Uuid(*value.as_bytes())).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string())),
         "bytes" => {
             let value = string(form)?;
-            if value.len() % 2 != 0 || !value.is_ascii() { return Err(error(crate::errors::INVALID_LITERAL, "Byte literal must contain pairs of hexadecimal digits")); }
+            if !xtql_step::hex_bytes_valid(value.len(), value.is_ascii()) { return Err(error(crate::errors::INVALID_LITERAL, "Byte literal must contain pairs of hexadecimal digits")); }
             Ok(Value::Binary(value.as_bytes().chunks(2).map(|pair| {
                 let digits = std::str::from_utf8(pair).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;
                 u8::from_str_radix(digits, 16).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))
@@ -153,8 +150,9 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         }
         "xt/duration" => {
             let IsoParts { months, days, nanos, components } = iso_interval(string(form)?)?;
-            if components == 0 { return Err(error(crate::errors::INVALID_LITERAL, "Incomplete ISO duration")); }
-            if months != 0 { return Err(error(crate::errors::INVALID_LITERAL, "Duration cannot contain calendar months")); }
+            if !xtql_step::duration_components_valid(components, months) {
+                return Err(error(crate::errors::INVALID_LITERAL, if components == 0 { "Incomplete ISO duration" } else { "Duration cannot contain calendar months" }));
+            }
             let too_long = || error(crate::errors::INVALID_LITERAL, "Duration exceeds a 64-bit count of its precision");
             let nanos = days.checked_mul(86_400_000_000_000).and_then(|day_nanos| day_nanos.checked_add(nanos)).ok_or_else(too_long)?;
             let (value, unit) = exact_ticks(nanos).ok_or_else(too_long)?;
@@ -177,9 +175,11 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             let days = i32::try_from(days).map_err(overflow)?;
             let nanoseconds = duration_days.checked_mul(86_400_000_000_000).and_then(|day_nanos| day_nanos.checked_add(nanos)).ok_or_else(expression_overflow)?;
             let nanoseconds = i64::try_from(nanoseconds).map_err(overflow)?;
-            Ok(if days == 0 && nanoseconds == 0 { Value::IntervalYearMonth(months) }
-                else if months == 0 && nanoseconds % 1_000_000 == 0 { Value::IntervalMonthDayMicro { months, days, nanoseconds } }
-                else { Value::IntervalMonthDayNano { months, days, nanoseconds } })
+            Ok(match xtql_step::interval_variant_kind(months, days, nanoseconds, true) {
+                IntervalVariant::YearMonth => Value::IntervalYearMonth(months),
+                IntervalVariant::MonthDayMicro => Value::IntervalMonthDayMicro { months, days, nanoseconds },
+                IntervalVariant::MonthDayNano => Value::IntervalMonthDayNano { months, days, nanoseconds },
+            })
         }
         "xt/tstz-range" => {
             let Some([lower, upper]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints")); };
@@ -205,9 +205,11 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
 }
 
 fn interval(months: i32, days: i32, nanoseconds: i64) -> Value {
-    if days == 0 && nanoseconds == 0 { Value::IntervalYearMonth(months) }
-    else if nanoseconds % 1000 == 0 { Value::IntervalMonthDayMicro { months, days, nanoseconds } }
-    else { Value::IntervalMonthDayNano { months, days, nanoseconds } }
+    match xtql_step::interval_variant_kind(months, days, nanoseconds, false) {
+        IntervalVariant::YearMonth => Value::IntervalYearMonth(months),
+        IntervalVariant::MonthDayMicro => Value::IntervalMonthDayMicro { months, days, nanoseconds },
+        IntervalVariant::MonthDayNano => Value::IntervalMonthDayNano { months, days, nanoseconds },
+    }
 }
 
 /// Unbounded parts: each caller owns the range its value type admits.
@@ -231,8 +233,8 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
             start = offset + 1;
         } else if ch.is_ascii_alphabetic() {
             let number = text.get(start..offset).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Invalid interval component"))?;
-            let rank = match (time, ch) { (false, 'Y') => 0, (false, 'M') => 1, (false, 'W') => 2, (false, 'D') => 3, (true, 'H') => 4, (true, 'M') => 5, (true, 'S') => 6, _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit")) };
-            if previous.is_some_and(|previous| previous >= rank) { return Err(error(crate::errors::INVALID_LITERAL, "Repeated or out-of-order interval component")); }
+            let rank = xtql_step::iso_unit_rank(time, ch as u8).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit"))?;
+            if !xtql_step::iso_rank_strictly_increasing(previous, rank) { return Err(error(crate::errors::INVALID_LITERAL, "Repeated or out-of-order interval component")); }
             previous = Some(rank);
             let integer = || number.parse::<i128>().map_err(|_| error(crate::errors::INVALID_LITERAL, "Invalid interval component"));
             match (time, ch) {
@@ -245,7 +247,7 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
                     nanos = nanos.checked_add(integer()?.checked_mul(unit).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?;
                 }
                 (true, 'S') => {
-                    if number.split_once('.').or_else(|| number.split_once(',')).is_some_and(|(_, fraction)| fraction.len() > 9) {
+                    if number.split_once('.').or_else(|| number.split_once(',')).is_some_and(|(_, fraction)| !xtql_step::iso_seconds_fraction_valid(fraction.len())) {
                         return Err(error(crate::errors::INVALID_LITERAL, "Interval seconds allow at most nine fractional digits"));
                     }
                     let number = BigDecimal::from_str(&number.replace(',', ".")).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;

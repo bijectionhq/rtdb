@@ -1,4 +1,6 @@
 //! Signed corpus changes and cut-pinned text statistics.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
@@ -18,6 +20,8 @@ use rtdb_index::{
 };
 
 pub mod epochs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod epochs_step;
 
 use epochs::CorpusDelta;
 
@@ -29,7 +33,7 @@ pub fn signed_corpus_delta<'a>(
 ) -> Result<BTreeMap<Vec<u8>, epochs::PartitionDelta>> {
     let mut places = BTreeMap::<Vec<u8>, epochs::PartitionDelta>::new();
     for entry in entries {
-        if entry.at != at || entry.summary.rows != 1 || entry.summary.length < 0 || !entry.summary.sums.is_empty() {
+        if !epochs_step::entry_header_valid(entry.at, at, entry.summary.rows, entry.summary.length, entry.summary.sums.is_empty()) {
             return Err(corrupt_document());
         }
         let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
@@ -43,14 +47,14 @@ pub fn signed_corpus_delta<'a>(
                 let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_document)?;
                 if !tail.is_empty() { return Err(corrupt_document()); }
                 let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>().ok_or_else(corrupt_document)?);
-                if expiry != i64::MAX { *delta.expiries.entry(expiry).or_default() += sign; }
+                if epochs_step::expiry_is_bounded(expiry) { *delta.expiries.entry(expiry).or_default() += sign; }
                 delta.corpus.documents += sign;
                 delta.corpus.length += sign * i128::from(entry.summary.length);
             }
             Some((&TEXT_TERM, term_and_id)) => {
                 let (term, id) = split_ordered_place(term_and_id).ok_or_else(corrupt_posting)?;
                 let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_posting)?;
-                if term.is_empty() || !tail.is_empty() { return Err(corrupt_posting()); }
+                if !epochs_step::posting_key_valid(term.is_empty(), tail.is_empty()) { return Err(corrupt_posting()); }
                 *delta.corpus.frequencies.entry(term).or_default() += sign;
             }
             _ => return Err(corrupt_document()),
@@ -59,7 +63,7 @@ pub fn signed_corpus_delta<'a>(
     places.retain(|_, delta| {
         delta.corpus.frequencies.retain(|_, change| *change != 0);
         delta.expiries.retain(|_, change| *change != 0);
-        delta.corpus != CorpusDelta::default() || !delta.expiries.is_empty()
+        epochs_step::corpus_change_nonempty(delta.corpus.documents, delta.corpus.length, delta.corpus.frequencies.is_empty(), delta.expiries.is_empty())
     });
     Ok(places)
 }

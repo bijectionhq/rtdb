@@ -5,6 +5,7 @@ use std::{ops::RangeInclusive, sync::Arc};
 use rtdb_value::{coord::Version, error::Result};
 
 use super::{FREQUENT_TERM_THRESHOLD, Sampled, invalid};
+use crate::epochs_step::{self, NodeOverlap};
 
 pub(super) trait AxisValue: Copy + PartialEq {
     fn count(self) -> Option<i128>;
@@ -110,8 +111,11 @@ impl<T: AxisValue> Node<T> {
     }
 
     fn keep(node: &Arc<Self>, samples: &RangeInclusive<Version>) -> Option<Arc<Self>> {
-        if node.last < *samples.start() || node.first > *samples.end() { return None; }
-        if samples.contains(&node.first) && samples.contains(&node.last) { return Some(Arc::clone(node)); }
+        match epochs_step::sample_node_overlap(node.first.0, node.last.0, samples.start().0, samples.end().0) {
+            NodeOverlap::Disjoint => return None,
+            NodeOverlap::Covered => return Some(Arc::clone(node)),
+            NodeOverlap::Partial => {}
+        }
         let Contents::Branch(left, right) = &node.contents else { return Some(Arc::clone(node)); };
         let (left, right) = node.children(left, right);
         match (Self::keep(&left, samples), Self::keep(&right, samples)) {
@@ -177,7 +181,7 @@ impl<T: AxisValue> Samples<T> {
     /// (SHARD-v2 R57 §3.1: the anchor applies an owner's signed correction with its sign). Whether a sign is admitted is the
     /// caller's rule: an unsplit place's erase admits only a positive one.
     pub(super) fn subtract(&mut self, samples: RangeInclusive<Version>, amount: i128) -> Result<()> {
-        if samples.is_empty() || amount == 0 { return Err(invalid()); }
+        if !epochs_step::sample_range_valid(samples.start().0, samples.end().0, amount) { return Err(invalid()); }
         if let Some(node) = &self.0 { self.0 = Some(Node::subtract(node, &samples, amount)?); }
         Ok(())
     }

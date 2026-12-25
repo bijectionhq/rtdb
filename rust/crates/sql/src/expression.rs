@@ -18,6 +18,7 @@ use crate::column_bindings::{ColumnBindings, HiddenColumn};
 use crate::literal_admission::LiteralAdmission;
 use crate::plan_ids::PlanIds;
 use crate::planning_diagnostic::PlanningReport;
+use crate::sql_step::{self, RegexpArgKind};
 use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -282,8 +283,7 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             ast::ExprKind::Parameter { index } => {
-                let idx = index
-                    .and_then(|one_based| one_based.checked_sub(1))
+                let idx = sql_step::parameter_one_based_to_zero_based(*index)
                     .ok_or_else(|| error("Invalid parameter index"))?;
                 self.state.ids.parameter(
                     idx,
@@ -296,7 +296,7 @@ impl ExpressionBinder<'_, '_> {
                 )
             }
             ast::ExprKind::BinaryString { prefix, hex } => {
-                if hex.len() % 2 != 0 {
+                if !sql_step::hex_literal_len_valid(hex.len()) {
                     return Err(error(format!(
                         "Cannot parse binary string expr: {prefix}('{hex}') - failed with message Odd number of characters."
                     )));
@@ -1440,7 +1440,7 @@ fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
     let real: fn(&S) -> bool = |scalar| matches!(scalar, S::F32);
     let integer: fn(&S) -> bool = |scalar| matches!(scalar, S::I8 | S::I16 | S::I32 | S::I64);
     let ((left_real, left_integer), (right_real, right_integer)) = ((holds(&left, real), holds(&left, integer)), (holds(&right, real), holds(&right, integer)));
-    if !((left_real && right_integer) || (left_integer && right_real)) {
+    if !sql_step::arithmetic_needs_real_widening(left_real, left_integer, right_real, right_integer) {
         return Ok((left, right));
     }
     let widened = |expr: Expr, is_real: bool| if is_real { call(B::RealAsDouble, vec![expr]) } else { Ok(expr) };
@@ -1449,7 +1449,10 @@ fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
 
 fn negated(expr: Expr) -> Result<Expr> {
     Ok(match expr {
-        Expr::Literal(Value::I64(value)) if value != i64::MIN => Expr::Literal(Value::I64(-value)),
+        Expr::Literal(Value::I64(value)) => match sql_step::negate_i64_literal(value) {
+            Some(neg) => Expr::Literal(Value::I64(neg)),
+            None => Expr::unary_operator(UnaryOp::Negate, Expr::Literal(Value::I64(value)))?,
+        },
         Expr::Literal(Value::F64(value)) => Expr::Literal(Value::F64(-value)),
         expr => Expr::unary_operator(UnaryOp::Negate, expr)?,
     })
@@ -1589,7 +1592,7 @@ pub(crate) fn contains_subquery(expr: &ast::Expr) -> bool {
             | ast::ExprKind::ArraySubquery(_)
             | ast::ExprKind::NestOne(_)
             | ast::ExprKind::NestMany(_)
-    ) || matches!(&expr.kind, ast::ExprKind::InList { list, .. } if list.len() > 8 || list.iter().any(row_constructor))
+    ) || matches!(&expr.kind, ast::ExprKind::InList { list, .. } if sql_step::in_list_uses_subquery(list.len(), list.iter().any(row_constructor)))
         || children(expr).into_iter().any(contains_subquery)
 }
 
@@ -1628,20 +1631,14 @@ fn cast_comparison_literal(expr: Expr, target: Option<&CastTarget>) -> Expr {
 /// Whether a value of `left` and one of `right` can be byte buffers of two kinds: text, keyword, UUID or binary.
 /// SQL orders such a pair by its own rule ([`PredicateOrder::Sql`]). A value of unknown type can be of any kind.
 fn mixes_byte_kinds(left: &LogicalType, right: &LogicalType) -> bool {
-    let kinds = |ty: &LogicalType| ty.legs().iter().filter_map(|leg| match leg {
-        LogicalType::Scalar(ScalarType::Utf8) => Some(0),
-        LogicalType::Scalar(ScalarType::Keyword) => Some(1),
-        LogicalType::Scalar(ScalarType::Uuid) => Some(2),
-        LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_)) => Some(3),
-        _ => None,
-    }).collect::<Vec<u8>>();
-    let (left_kinds, right_kinds) = (kinds(left), kinds(right));
-    match (*left == LogicalType::Nothing, *right == LogicalType::Nothing) {
-        (true, true) => true,
-        (true, false) => !right_kinds.is_empty(),
-        (false, true) => !left_kinds.is_empty(),
-        (false, false) => left_kinds.iter().any(|left| right_kinds.iter().any(|right| left != right)),
-    }
+    let mask = |ty: &LogicalType| ty.legs().iter().fold(0u8, |bits, leg| bits | match leg {
+        LogicalType::Scalar(ScalarType::Utf8) => 1u8,
+        LogicalType::Scalar(ScalarType::Keyword) => 2u8,
+        LogicalType::Scalar(ScalarType::Uuid) => 4u8,
+        LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_)) => 8u8,
+        _ => 0u8,
+    });
+    sql_step::mixes_byte_kind_masks(*left == LogicalType::Nothing, mask(left), *right == LogicalType::Nothing, mask(right))
 }
 
 /// `left op right` for a comparison operator, in SQL's own order. Operands that share one kind keep the plain operator,
@@ -1683,20 +1680,22 @@ fn regexp_replace_literal(expr: &ast::Expr, index: usize, arity: usize) -> Resul
         ExprKind::Unary { op: UnaryOp::Minus, expr } => (expr.as_ref(), true),
         _ => (expr, false),
     };
-    if !negative && (index <= 2 || index + 1 == arity && arity != 5)
-        && let ExprKind::Literal(Literal::String(text)) = &expr.kind
-    {
-        return Ok(Expr::Literal(Value::Utf8(text.clone())));
-    }
-    if index > 2 && index < 5
-        && let ExprKind::Literal(Literal::Number(number)) = &expr.kind
-        && let Ok(value) = number.parse::<i128>()
-        && let Some(signed) = if negative { value.checked_neg() } else { Some(value) }
-        && let Ok(value) = i64::try_from(signed)
-    {
-        return Ok(Expr::Literal(Value::I64(value)));
-    }
-    Err(grammar_rejected("REGEXP_REPLACE requires literal pattern, replacement, position and flags"))
+    let parsed = match sql_step::regexp_replace_arg_kind(index, arity, negative) {
+        RegexpArgKind::StringOnly => match &expr.kind {
+            ExprKind::Literal(Literal::String(text)) => Some(Expr::Literal(Value::Utf8(text.clone()))),
+            _ => None,
+        },
+        RegexpArgKind::IntegerOnly => parse_signed_i64_literal(expr, negative).map(|value| Expr::Literal(Value::I64(value))),
+        RegexpArgKind::Rejected => None,
+    };
+    parsed.ok_or_else(|| grammar_rejected("REGEXP_REPLACE requires literal pattern, replacement, position and flags"))
+}
+
+fn parse_signed_i64_literal(expr: &ast::Expr, negative: bool) -> Option<i64> {
+    let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind else { return None };
+    let value = number.parse::<i128>().ok()?;
+    let signed = if negative { value.checked_neg()? } else { value };
+    i64::try_from(signed).ok()
 }
 
 fn nullif(args: Vec<Expr>) -> Result<Expr> {

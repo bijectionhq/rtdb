@@ -1,4 +1,4 @@
-use crate::{Edn, EdnKind, error};
+use crate::{Edn, EdnKind, error, xtql_step};
 use rtdb_plan::{CastTarget, CastTimezone};
 use rtdb_value::{logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, error::Result};
 
@@ -43,6 +43,9 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
 pub(crate) fn interval_constructor(args: &[Edn], multiple: bool) -> Result<Option<CastTarget>> {
     use rtdb_plan::{IntervalField, IntervalQualifier};
 
+    if !xtql_step::interval_arity_valid(multiple, args.len()) {
+        return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "Invalid interval constructor argument count"));
+    }
     let (start, leading, end, fraction) = match (multiple, args) {
         (false, [_, start, leading, fraction]) => (start, leading, None, fraction),
         (true, [_, start, leading, end, fraction]) => (start, leading, Some(end), fraction),
@@ -70,7 +73,7 @@ pub(crate) fn interval_constructor(args: &[Edn], multiple: bool) -> Result<Optio
             _ => return Err(nonliteral()),
         }
     };
-    if !(1..=8).contains(&leading) {
+    if !xtql_step::interval_leading_precision_valid(leading) {
         return Err(error(rtdb_lang::errors::INVALID_INTERVAL_PRECISION, "Leading interval precision must be between 1 and 8"));
     }
     let qualifier = IntervalQualifier { start, end, leading_precision: Some(leading), fractional_precision };
@@ -251,7 +254,7 @@ pub(crate) fn data_type(form: &Edn) -> Result<LogicalType> {
             S::Timestamp { unit: unit(arg(0)?)?, timezone: Some(timezone.clone()) }
         }
         "duration" => S::Duration(unit(arg(0)?)?),
-        "time-local" => { let unit = unit(arg(0)?)?; S::Time { unit, bit_width: if unit >= TimeUnit::Microsecond { 64 } else { 32 } } }
+        "time-local" => { let unit = unit(arg(0)?)?; S::Time { unit, bit_width: xtql_step::time_local_bit_width(unit >= TimeUnit::Microsecond) } }
         "interval" => match arg(0)?.keyword() {
             Some("year-month") => S::Interval(IntervalUnit::YearMonth), Some("day-time") => S::Interval(IntervalUnit::DayTime),
             Some("month-day-nano") => S::Interval(IntervalUnit::MonthDayNano), Some("month-day-micro") => S::IntervalMonthDayMicro,
@@ -318,7 +321,7 @@ fn decimal_field_text(text: &str) -> Result<String> {
     let raw = coefficient.to_string();
     let (sign, digits) = raw.strip_prefix('-').map_or(("", raw.as_str()), |digits| ("-", digits));
     let exponent = i64::try_from(digits.len()).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Decimal field name exceeds addressable memory"))? - 1 - scale;
-    if scale < 0 || exponent < -6 {
+    if xtql_step::decimal_scientific_notation(scale, exponent) {
         let (first, rest) = digits.split_at_checked(1).ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid decimal field name"))?;
         let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
         return Ok(format!("{sign}{first}{fraction}E{}{exponent}", if exponent >= 0 { "+" } else { "" }));

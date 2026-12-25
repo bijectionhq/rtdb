@@ -15,6 +15,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use rtdb_wire::grpc::anomaly as status;
+use crate::flight_step::{self, RouteVerdict};
 use crate::service::LeasePlace;
 use crate::state::{ConnectionResource, PlacementOwner, ResourceOwner, placement_changed};
 
@@ -228,10 +229,12 @@ impl FlightClientSession {
         node: &Node,
         close: bool,
     ) -> Result<(String, Option<Arc<Database>>), Status> {
-        if !close && self.closed() {
-            return Err(Status::not_found("session closed"));
-        }
         let database = header.unwrap_or_else(|| self.placed_database());
+        match flight_step::session_route_allowed(close, self.closed(), database == self.placed_database()) {
+            RouteVerdict::SessionClosed => return Err(Status::not_found("session closed")),
+            RouteVerdict::WrongDatabase => return Err(Status::permission_denied("This Flight SQL session belongs to another deployment")),
+            RouteVerdict::Allowed => {}
+        }
         let attachment = self.require_database(database, node)?;
         Ok((database.into(), attachment))
     }

@@ -1,4 +1,5 @@
 
+use crate::sql_step;
 use rtdb_plan::{Expr, Identifier, SqlNotice, Unresolved};
 use rtdb_sql_syntax::ast;
 use rtdb_value::{
@@ -70,19 +71,17 @@ impl PlanningReport {
     }
 
     pub(crate) fn check(&mut self, terminal: Option<&Anomaly>) -> Result<()> {
-        if terminal.is_some_and(|error| !error.is_caller_error() || stands_alone(error)) {
+        let bypass = sql_step::report_bypassed(
+            terminal.is_some(),
+            terminal.is_some_and(Anomaly::is_caller_error),
+            terminal.is_some_and(stands_alone),
+        );
+        if bypass {
             return Ok(());
         }
         let mut errors = std::mem::take(&mut self.errors).into_iter();
         if let Some(first) = errors.next() {
-            let terminal = terminal.map(|error| {
-                let mut diagnostic = PlanningDiagnostic::new(error.message.as_deref().unwrap_or(error.code.name));
-                for (key, value) in &error.context {
-                    diagnostic = diagnostic.with_detail(key.clone(), value.clone());
-                }
-                diagnostic
-            });
-            return Err(first.into_anomaly(errors.chain(terminal)));
+            return Err(first.into_anomaly(errors.chain(terminal.map(terminal_diagnostic))));
         }
         Ok(())
     }
@@ -108,6 +107,14 @@ impl PlanningReport {
         );
         Ok(Expr::Literal(SqlValue::Null))
     }
+}
+
+fn terminal_diagnostic(error: &Anomaly) -> PlanningDiagnostic {
+    let mut diagnostic = PlanningDiagnostic::new(error.message.as_deref().unwrap_or(error.code.name));
+    for (key, value) in &error.context {
+        diagnostic = diagnostic.with_detail(key.clone(), value.clone());
+    }
+    diagnostic
 }
 
 /// Whether a terminal error is reported on its own rather than after the planning errors gathered before it:

@@ -1,3 +1,5 @@
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
@@ -7,6 +9,8 @@ mod auth;
 mod config;
 mod execute;
 mod actions;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod flight_step;
 pub mod ingest;
 mod upload;
 mod messages;

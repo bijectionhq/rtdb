@@ -8,6 +8,7 @@ use rtdb_session::{HeldWatch, PreparedSql};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use rtdb_grpc::arrow::BoundParameters;
+use crate::flight_step;
 use crate::service::LeasePlace;
 
 pub(crate) struct ConnectionResource {
@@ -97,12 +98,12 @@ impl<D> ResourceOwner<D> {
     }
 
     pub(crate) fn matches(&self, principal: CallerOwner, placement: &PlacementOwner<D>) -> bool {
-        self.principal == principal
-            && match (&self.placement, placement) {
-                (PlacementOwner::Catalog(expected), PlacementOwner::Catalog(actual)) => expected.ptr_eq(actual),
-                (PlacementOwner::Stateless(expected), PlacementOwner::Stateless(actual)) => expected == actual,
-                _ => false,
-            }
+        let same_placement = match (&self.placement, placement) {
+            (PlacementOwner::Catalog(expected), PlacementOwner::Catalog(actual)) => expected.ptr_eq(actual),
+            (PlacementOwner::Stateless(expected), PlacementOwner::Stateless(actual)) => expected == actual,
+            _ => false,
+        };
+        flight_step::resource_owner_matches(self.principal == principal, same_placement)
     }
 }
 

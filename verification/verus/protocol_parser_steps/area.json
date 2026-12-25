@@ -1,0 +1,1877 @@
+{
+  "summary": "Pure decision, wire-format, epoch-bounds, ticket-validation, and AST/type-resolution steps carved from text-epochs, xtql, pg-codec, flight-sql, and sql.",
+  "caller_sources": [
+    "rust/crates/text-epochs/src/lib.rs",
+    "rust/crates/text-epochs/src/epochs.rs",
+    "rust/crates/text-epochs/src/epochs/partials.rs",
+    "rust/crates/text-epochs/src/epochs/samples.rs",
+    "rust/crates/text-epochs/src/epochs/sources.rs",
+    "rust/crates/xtql/src/edn.rs",
+    "rust/crates/xtql/src/literal.rs",
+    "rust/crates/xtql/src/cast.rs",
+    "rust/crates/pg-codec/src/lib.rs",
+    "rust/crates/pg-codec/src/pg_type.rs",
+    "rust/crates/pg-codec/src/binary.rs",
+    "rust/crates/pg-codec/src/interval.rs",
+    "rust/crates/pg-codec/src/numeric.rs",
+    "rust/crates/pg-codec/src/float_array.rs",
+    "rust/crates/pg-codec/src/output.rs",
+    "rust/crates/flight-sql/src/ingest.rs",
+    "rust/crates/flight-sql/src/config.rs",
+    "rust/crates/flight-sql/src/ticket.rs",
+    "rust/crates/flight-sql/src/sessions.rs",
+    "rust/crates/flight-sql/src/actions.rs",
+    "rust/crates/flight-sql/src/state.rs",
+    "rust/crates/sql/src/lib.rs",
+    "rust/crates/sql/src/types.rs",
+    "rust/crates/sql/src/period.rs",
+    "rust/crates/sql/src/window.rs",
+    "rust/crates/sql/src/expression.rs",
+    "rust/crates/sql/src/batch.rs",
+    "rust/crates/sql/src/literal_admission.rs",
+    "rust/crates/sql/src/planning_diagnostic.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::epochs_step::entry_header_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::posting_key_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::expiry_is_bounded": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::corpus_change_nonempty": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::rare_term_mode": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::rare_term_needs_postings": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::rare_term_admits": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::checked_nonneg_sum": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::erasure_without_sources_allowed": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::should_drop_emptied_label": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::restore_cap_action": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::epoch_clock_monotonic": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::axis_term_retired": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::live_corpus_consistent": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::place_bounds_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::partial_is_zero": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::cut_strictly_advances": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::publish_sum_allowed": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::source_scope_admits_count": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::sample_range_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::epochs_step::sample_node_overlap": "rust/crates/text-epochs/src/epochs_step.rs",
+    "proof::xtql_step::nesting_depth_allowed": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::is_high_surrogate": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::surrogate_codepoint": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::char_literal_in_range": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::edn_radix_digit": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::ratio_bits_within_limit": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::decimal_storage_layout": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::hex_bytes_valid": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::duration_components_valid": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::interval_variant_kind": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::iso_unit_rank": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::iso_rank_strictly_increasing": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::iso_seconds_fraction_valid": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::interval_leading_precision_valid": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::interval_arity_valid": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::time_local_bit_width": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::xtql_step::decimal_scientific_notation": "rust/crates/xtql/src/xtql_step.rs",
+    "proof::codec_step::format_from_code": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::format_to_code": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::decode_reservation_bound": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::fixed_binary_check": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::binary_bool_decode": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::pg_timestamp_to_arrow_micros": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::arrow_micros_to_pg_timestamp": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::pg_date_to_arrow_days": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::arrow_days_to_pg_date": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::pg_time_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::pg_interval_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::binary_array_header_valid": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::binary_array_count_fits": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::numeric_precision_layout": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::numeric_text_digits_within_limit": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::numeric_binary_alloc_bound": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::integer_fits_pg_width": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::pg_numeric_modifier_parts": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::interval_component_order_ok": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::float_array_bounds_count": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::flight_step::decode_ingest_mode": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::effective_parallel_slices": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::transport_config_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::ticket_tag_kind": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::ticket_has_announced_columns": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::run_basis_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::transaction_query_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::partition_run_admitted": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::member_scope_label_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::member_scope_set_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::member_scope_hex_segment_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::cut_header_shape_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::lower_hex_nibble": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::valid_time_headers_compatible": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::session_route_allowed": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::set_session_option_error": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::sql_cast_decimal_valid": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::derived_window_valid": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::negate_i64_literal": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::extended_batch_shape": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::interval_literal_fractional": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
+    "proof::laws::text_epochs_bounds_and_rare_modes_hold": "verification/verus/protocol_parser_steps/laws.rs",
+    "proof::laws::xtql_surrogate_decimal_and_iso_bounds_hold": "verification/verus/protocol_parser_steps/laws.rs",
+    "proof::laws::pg_codec_roundtrip_and_bounds_hold": "verification/verus/protocol_parser_steps/laws.rs",
+    "proof::laws::flight_sql_ticket_and_slice_guards_hold": "verification/verus/protocol_parser_steps/laws.rs",
+    "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs"
+  },
+  "controls": {
+    "epochs_entry_header_ignores_at": {
+      "defect": "Entry header check ignores commit version mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    entry_at == expected_at && rows == 1 && length >= 0 && sums_empty\n}",
+          "replace": "    rows == 1 && length >= 0 && sums_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "entry_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_posting_key_allows_empty_term": {
+      "defect": "Posting key check accepts an empty term.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !term_empty && tail_empty\n}",
+          "replace": "    tail_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "posting_key_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_expiry_bounded_accepts_max": {
+      "defect": "Bounded expiry check treats i64::MAX as bounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    expiry != i64::MAX\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "expiry_is_bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_corpus_change_ignores_expiries": {
+      "defect": "Non-empty corpus change check ignores non-empty expiries.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    documents != 0 || length != 0 || !frequencies_empty || !expiries_empty\n}",
+          "replace": "    documents != 0 || length != 0 || !frequencies_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "corpus_change_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_rare_mode_exact_as_published": {
+      "defect": "Rare term mode returns Published when no partition is frequent.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    } else if frequent_count == 0 {\n        RareMode::Exact\n    }",
+          "replace": "    } else if frequent_count == 0 {\n        RareMode::Published\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "rare_term_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_rare_needs_postings_inverted": {
+      "defect": "Rare term posting check always skips postings.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !matches!(mode, RareMode::Published)\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "rare_term_needs_postings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_rare_admits_published": {
+      "defect": "Rare term admission admits postings for Published terms.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    match mode {\n        RareMode::Published => false,\n        RareMode::Exact => true,\n        RareMode::Except => !in_frequent,\n    }\n}",
+          "replace": "    match mode {\n        RareMode::Published => true,\n        RareMode::Exact => true,\n        RareMode::Except => !in_frequent,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "rare_term_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_checked_sum_allows_negative": {
+      "defect": "Non-negative counter sum permits negative totals.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    if sum < 0 {\n        return None;\n    }\n    Some(sum)",
+          "replace": "    Some(sum)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "checked_nonneg_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_erasure_without_sources_allows_sources": {
+      "defect": "Unbacked erasure guard admits places with source histories.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !has_sources\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "erasure_without_sources_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_drop_emptied_ignores_held_sources": {
+      "defect": "Label retirement drops labels that still hold source versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    !counts_positive && !holds_label\n}",
+          "replace": "    !counts_positive\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "should_drop_emptied_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_restore_cap_allows_before_since": {
+      "defect": "Restore cap returns AlreadyWithinCap when cap precedes since.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    if cap < since {\n        RestoreCapAction::BeforeSince\n    }",
+          "replace": "    if cap < since {\n        RestoreCapAction::AlreadyWithinCap\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "restore_cap_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_clock_monotonic_ignores_regression": {
+      "defect": "Clock monotonicity check ignores regression below previous clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    (!has_previous || clock >= previous) && (!has_latest || clock <= latest)\n}",
+          "replace": "    !has_latest || clock <= latest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "epoch_clock_monotonic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_axis_term_retired_ignores_floor": {
+      "defect": "Term retirement drops axes whose last sample exceeds floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    latest_is_none && same_endpoints && last_le_floor\n}",
+          "replace": "    latest_is_none && same_endpoints\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "axis_term_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_live_corpus_allows_nonzero_length_at_zero_docs": {
+      "defect": "Live corpus check allows non-zero length with zero documents.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    documents >= 0 && length >= 0 && (documents != 0 || length == 0)\n}",
+          "replace": "    documents >= 0 && length >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "live_corpus_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_place_bounds_allows_named_unlabelled": {
+      "defect": "Place bounds check accepts named labels on an unlabelled table.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    since <= through && through <= head_through && (has_visibility || !has_named_label)\n}",
+          "replace": "    since <= through && through <= head_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "place_bounds_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_partial_is_zero_ignores_expiries": {
+      "defect": "Zero partial check ignores remaining expiries.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    documents == 0 && length == 0 && terms_empty && expiries_empty\n}",
+          "replace": "    documents == 0 && length == 0 && terms_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "partial_is_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_cut_advances_allows_equal": {
+      "defect": "Strict cut advance allows equal version.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    at > through\n}",
+          "replace": "    at >= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "cut_strictly_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_publish_sum_ignores_is_history": {
+      "defect": "Anchor publish_sum allows publishing on non-history place.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    is_history && cut_version > through\n}",
+          "replace": "    cut_version > through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "publish_sum_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_source_scope_whole_allows_negative": {
+      "defect": "Whole source scope admits negative counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    if is_whole { count > 0 } else { count != 0 }\n}",
+          "replace": "    count != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "source_scope_admits_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_sample_range_allows_zero_amount": {
+      "defect": "Sample subtraction range admits zero amount.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    start <= end && amount != 0\n}",
+          "replace": "    start <= end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "sample_range_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epochs_sample_overlap_partial_as_covered": {
+      "defect": "Sample node overlap classifies partial overlap as Covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "    } else {\n        NodeOverlap::Partial\n    }",
+          "replace": "    } else {\n        NodeOverlap::Covered\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "function": "sample_node_overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_nesting_allows_limit": {
+      "defect": "EDN nesting guard allows depth equal to MAX_EDN_NESTING.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    depth < MAX_EDN_NESTING\n}",
+          "replace": "    depth <= MAX_EDN_NESTING\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "nesting_depth_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_high_surrogate_allows_low": {
+      "defect": "High surrogate check includes low surrogate range.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    0xd800u32 <= code && code <= 0xdbffu32\n}",
+          "replace": "    0xd800u32 <= code && code <= 0xdfffu32\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "is_high_surrogate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_surrogate_codepoint_wrong_base": {
+      "defect": "Surrogate pair decoding omits 0x10000 supplementary offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    Some(0x10000u32 + (high - 0xd800u32) * 1024u32 + (low - 0xdc00u32))",
+          "replace": "    Some((high - 0xd800u32) * 1024u32 + (low - 0xdc00u32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "surrogate_codepoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_char_literal_octal_too_wide": {
+      "defect": "Octal character literal accepts full 16-bit unicode bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if is_unicode { value <= 0xffffu32 } else { value <= 0o377u32 }\n}",
+          "replace": "    value <= 0xffffu32\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "char_literal_in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_edn_radix_digit_allows_equal": {
+      "defect": "EDN radix digit check admits digit equal to radix.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if digit < radix { Some(digit) } else { None }\n}",
+          "replace": "    if digit <= radix { Some(digit) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "edn_radix_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_ratio_bits_ignores_denom": {
+      "defect": "Ratio bit limit ignores denominator bit count.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    numer_bits <= MAX_RATIO_BITS && denom_bits <= MAX_RATIO_BITS\n}",
+          "replace": "    numer_bits <= MAX_RATIO_BITS\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "ratio_bits_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_decimal_layout_narrow_wrong_width": {
+      "defect": "Narrow decimal layout reports 256-bit width.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if digits <= 32 {\n        Some((32, 128))\n    }",
+          "replace": "    if digits <= 32 {\n        Some((32, 256))\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "decimal_storage_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_hex_bytes_ignores_ascii": {
+      "defect": "Hex byte literal check ignores non-ASCII input.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    len % 2 == 0 && is_ascii\n}",
+          "replace": "    len % 2 == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "hex_bytes_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_duration_allows_months": {
+      "defect": "ISO duration guard allows calendar months.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    components > 0 && months == 0\n}",
+          "replace": "    components > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "duration_components_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_interval_variant_ignores_period_months": {
+      "defect": "Period-duration variant ignores non-zero months.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "        if months == 0 && nanoseconds % 1_000_000 == 0 {\n            IntervalVariant::MonthDayMicro\n        }",
+          "replace": "        if nanoseconds % 1_000_000 == 0 {\n            IntervalVariant::MonthDayMicro\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "interval_variant_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_iso_unit_rank_confuses_minute_month": {
+      "defect": "ISO time unit M maps to date month rank 1 instead of 5.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "            b'M' => Some(5),\n            b'S' => Some(6),",
+          "replace": "            b'M' => Some(1),\n            b'S' => Some(6),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "iso_unit_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_iso_rank_allows_duplicate": {
+      "defect": "ISO unit rank ordering allows duplicate ranks.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    match previous {\n        None => true,\n        Some(prev) => prev < rank,\n    }\n}",
+          "replace": "    match previous {\n        None => true,\n        Some(prev) => prev <= rank,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "iso_rank_strictly_increasing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_iso_seconds_fraction_allows_ten": {
+      "defect": "ISO seconds fraction check allows more than 9 digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    frac_len <= MAX_ISO_FRACTION_DIGITS\n}",
+          "replace": "    frac_len <= 10\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "iso_seconds_fraction_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_interval_leading_allows_zero": {
+      "defect": "Interval leading precision allows zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    1i64 <= leading && leading <= 8i64\n}",
+          "replace": "    0i64 <= leading && leading <= 8i64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "interval_leading_precision_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_interval_arity_swapped": {
+      "defect": "Multi-field interval constructor checks 4 args instead of 5.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if multiple { arg_count == 5 } else { arg_count == 4 }\n}",
+          "replace": "    arg_count == 4\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "interval_arity_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_time_local_width_always_64": {
+      "defect": "Time-local bit width returns 64 even for second/milli.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    if is_micro_or_nano { 64 } else { 32 }\n}",
+          "replace": "    64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "time_local_bit_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "xtql_decimal_scientific_ignores_scale": {
+      "defect": "Decimal scientific notation check ignores negative scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "    scale < 0 || exponent < -6\n}",
+          "replace": "    exponent < -6\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "function": "decimal_scientific_notation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_format_from_code_accepts_unknown": {
+      "defect": "Format code decoder treats unknown codes as Binary.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "        1 => Some(WireFormat::Binary),\n        _ => None,",
+          "replace": "        1 => Some(WireFormat::Binary),\n        _ => Some(WireFormat::Binary),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "format_from_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_format_to_code_swapped": {
+      "defect": "Format code encoder maps Binary to 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "        WireFormat::Text => 0,\n        WireFormat::Binary => 1,",
+          "replace": "        WireFormat::Text => 0,\n        WireFormat::Binary => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "format_to_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_decode_bound_drops_overhead": {
+      "defect": "Decode reservation bound omits fixed 8192-byte overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(ab + 8192)",
+          "replace": "    Some(ab)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "decode_reservation_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_fixed_binary_treats_trailing_as_exact": {
+      "defect": "Fixed binary check treats trailing bytes as Exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    } else {\n        BinaryLengthVerdict::Trailing\n    }",
+          "replace": "    } else {\n        BinaryLengthVerdict::Exact\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "fixed_binary_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_binary_bool_accepts_two": {
+      "defect": "Binary boolean decoder accepts arbitrary non-zero bytes as true.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "        1 => Some(true),\n        _ => None,",
+          "replace": "        _ => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "binary_bool_decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_pg_ts_to_arrow_wrong_offset": {
+      "defect": "PG-to-Arrow timestamp drops epoch shift.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(pg_micros + PG_EPOCH_MICROS_VAL)",
+          "replace": "    Some(pg_micros)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "pg_timestamp_to_arrow_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_arrow_ts_to_pg_wrong_offset": {
+      "defect": "Arrow-to-PG timestamp drops epoch shift.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(arrow_micros - PG_EPOCH_MICROS_VAL)",
+          "replace": "    Some(arrow_micros)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "arrow_micros_to_pg_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_pg_date_to_arrow_wrong_offset": {
+      "defect": "PG-to-Arrow date drops epoch shift.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(pg_days + PG_EPOCH_DAYS_VAL)",
+          "replace": "    Some(pg_days)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "pg_date_to_arrow_days",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_arrow_date_to_pg_wrong_offset": {
+      "defect": "Arrow-to-PG date drops epoch shift.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some((arrow_days - (PG_EPOCH_DAYS_VAL as i64)) as i32)",
+          "replace": "    Some((arrow_days as i32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "arrow_days_to_pg_date",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_pg_time_allows_full_day": {
+      "defect": "Time-of-day check allows 86_400_000_000 microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    if micros < 0 || micros >= MICROS_PER_DAY {",
+          "replace": "    if micros < 0 || micros > MICROS_PER_DAY {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "pg_time_micros_to_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_pg_interval_no_scale": {
+      "defect": "Binary interval micros-to-nanos returns unscaled micros.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(micros * 1000)\n}\n\n/// Validates",
+          "replace": "    Some(micros)\n}\n\n/// Validates"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "pg_interval_micros_to_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_binary_array_allows_null_nonnullable": {
+      "defect": "Binary array header allows null flag on non-nullable arrays.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    } else if dimensions == 1 && (flags == 0 || (nullable && flags == 1)) {",
+          "replace": "    } else if dimensions == 1 && (flags == 0 || flags == 1) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "binary_array_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_binary_array_count_skips_div4": {
+      "defect": "Binary array count check compares against raw bytes instead of bytes/4.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    count <= remaining_bytes / 4\n}",
+          "replace": "    count <= remaining_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "binary_array_count_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_numeric_layout_always_narrow": {
+      "defect": "Numeric precision layout returns 128-bit for wide values.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    if is_narrow { (32, 128) } else { (64, 256) }\n}",
+          "replace": "    (32, 128)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "numeric_precision_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_numeric_text_digits_too_high": {
+      "defect": "Numeric text digit limit allows 65 digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    significant_digits <= MAX_NUMERIC_TEXT_DIGITS\n}",
+          "replace": "    significant_digits <= 65\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "numeric_text_digits_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_numeric_alloc_drops_header": {
+      "defect": "Numeric binary allocation bound drops 8-byte header.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    Some(groups * 2 + 8)",
+          "replace": "    Some(groups * 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "numeric_binary_alloc_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_integer_fits_widens_int2": {
+      "defect": "Integer range check uses i32 bounds for int2.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    if width_bytes == 2 {\n        (i16::MIN as i128) <= value && value <= (i16::MAX as i128)",
+          "replace": "    if width_bytes == 2 {\n        (i32::MIN as i128) <= value && value <= (i32::MAX as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "integer_fits_pg_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_numeric_modifier_drops_bias": {
+      "defect": "Numeric modifier unpack omits subtracting 4.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    let adjusted = modifier - 4;",
+          "replace": "    let adjusted = modifier;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "pg_numeric_modifier_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_interval_order_allows_equal": {
+      "defect": "Interval component ordering allows repeated index.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    match previous {\n        None => true,\n        Some(prev) => prev < index,\n    }\n}",
+          "replace": "    match previous {\n        None => true,\n        Some(prev) => prev <= index,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "interval_component_order_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "codec_float_bounds_off_by_one": {
+      "defect": "Float array bounds count omits +1 inclusive endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "    let span: i64 = (upper as i64) - (lower as i64) + 1i64;",
+          "replace": "    let span: i64 = (upper as i64) - (lower as i64);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "function": "float_array_bounds_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_ingest_mode_allows_replace": {
+      "defect": "Ingest mode decoder accepts unsupported if_exists values.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    if (if_exists != 0 && if_exists != 2) || (if_not_exist != 0 && if_not_exist != 1) {",
+          "replace": "    if if_not_exist != 0 && if_not_exist != 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "decode_ingest_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_parallel_slices_allows_zero": {
+      "defect": "Effective parallel slice count can return zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    if wider >= 1 { wider } else { 1 }",
+          "replace": "    wider"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "effective_parallel_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_transport_config_allows_zero_slices": {
+      "defect": "Transport validation allows zero parallel slices.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        && parallel_slices != 0\n        && !stateless_mem_zero",
+          "replace": "        && !stateless_mem_zero"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "transport_config_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_ticket_tag_accepts_unknown": {
+      "defect": "Ticket tag decoder maps unknown tags to Empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        4 => Some(TicketKind::PartitionRun),\n        _ => None,",
+          "replace": "        4 => Some(TicketKind::PartitionRun),\n        _ => Some(TicketKind::Empty),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "ticket_tag_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_ticket_announced_includes_inspect": {
+      "defect": "Ticket announced columns check treats Inspect as announced.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    matches!(kind, TicketKind::Run | TicketKind::PartitionRun | TicketKind::Transaction)\n}",
+          "replace": "    matches!(kind, TicketKind::Run | TicketKind::PartitionRun | TicketKind::Transaction | TicketKind::Inspect)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "ticket_has_announced_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_run_basis_allows_missing_digest": {
+      "defect": "Run basis validation accepts member scope without reader scope digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        && (!has_member_scope || (member_scope_ok && has_reader_scope_digest))\n}",
+          "replace": "        && (!has_member_scope || member_scope_ok)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "run_basis_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_tx_query_ignores_valid_at": {
+      "defect": "Transaction query validation ignores invalid valid_at.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    (!has_valid_at || valid_at_ok) && (!has_member_scope || member_scope_ok)\n}",
+          "replace": "    !has_member_scope || member_scope_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "transaction_query_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_partition_run_ignores_cut": {
+      "defect": "PartitionRun admission ignores missing exact cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    has_partition && has_exact_cut\n}",
+          "replace": "    has_partition\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "partition_run_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_scope_label_allows_empty": {
+      "defect": "Member scope label check allows zero-length label.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    byte_len != 0 && byte_len <= MAX_SCOPE_LABEL_BYTES\n}",
+          "replace": "    byte_len <= MAX_SCOPE_LABEL_BYTES\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "member_scope_label_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_scope_set_allows_empty": {
+      "defect": "Member scope set check allows empty set.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    len != 0 && len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}",
+          "replace": "    len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "member_scope_set_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_scope_hex_allows_odd_len": {
+      "defect": "Member scope hex check allows odd-length hex segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        && hex_len % 2 == 0\n        && all_lower_hex\n}",
+          "replace": "        && all_lower_hex\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "member_scope_hex_segment_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_cut_header_ignores_digits": {
+      "defect": "Cut header validation ignores non-digit position characters.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    db_hex_len == CUT_DB_HEX_LEN && pos_nonempty && pos_all_digits\n}",
+          "replace": "    db_hex_len == CUT_DB_HEX_LEN && pos_nonempty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "cut_header_shape_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_lower_hex_wrong_letter_offset": {
+      "defect": "Lowercase hex nibble maps 'a' to 11 instead of 10.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        Some(byte - b'a' + 10)",
+          "replace": "        Some(byte - b'a' + 11)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "lower_hex_nibble",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_valid_time_headers_allow_conflict": {
+      "defect": "Valid-time header check allows combining valid-at with valid-to.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    !(has_valid_at && (has_valid_from || has_valid_to))\n}",
+          "replace": "    !(has_valid_at && has_valid_from)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "valid_time_headers_compatible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_session_route_allows_closed": {
+      "defect": "Session routing allows non-close call on closed session.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    if !is_close && is_closed {\n        RouteVerdict::SessionClosed\n    }",
+          "replace": "    if false && !is_close && is_closed {\n        RouteVerdict::SessionClosed\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "session_route_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_set_option_accepts_unknown": {
+      "defect": "SetSessionOptions returns None instead of code 1 for unknown keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        SessionOptionKind::Unknown => Some(1),",
+          "replace": "        SessionOptionKind::Unknown => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "set_session_option_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_end_tx_swaps_actions": {
+      "defect": "EndTransaction maps code 2 to Commit instead of Rollback.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        2 => Some(EndTxAction::Rollback),",
+          "replace": "        2 => Some(EndTxAction::Commit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "end_transaction_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_resource_owner_ignores_placement": {
+      "defect": "Resource owner match ignores placement identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    same_principal && same_placement\n}",
+          "replace": "    same_principal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "resource_owner_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_single_prepared_allows_multiple": {
+      "defect": "Prepared statement check allows multiple statements.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    count == 1\n}",
+          "replace": "    count >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "single_prepared_statement_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_decimal_spec_allows_negative_scale": {
+      "defect": "SQL decimal spec allows negative scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    if p > MAX_SQL_DECIMAL_PRECISION || s < 0 || s > (i32::MAX as i64) {",
+          "replace": "    if p > MAX_SQL_DECIMAL_PRECISION || s > (i32::MAX as i64) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sql_decimal_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_cast_decimal_ignores_precision": {
+      "defect": "SQL cast decimal check ignores precision bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    p_ok && s_ok\n}",
+          "replace": "    s_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sql_cast_decimal_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_temporal_precision_allows_ten": {
+      "defect": "Temporal precision unit allows precision above 9.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(p) if p > MAX_TEMPORAL_PRECISION => None,",
+          "replace": "        Some(p) if p > 10 => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "temporal_precision_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_cast_precision_unit_wrong_cutoff": {
+      "defect": "Cast precision unit switches to nanoseconds at 6 instead of 7.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(p) if p > 6 => TemporalUnit::Nanosecond,",
+          "replace": "        Some(p) if p >= 6 => TemporalUnit::Nanosecond,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "cast_precision_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_interval_precision_ignores_end": {
+      "defect": "Interval precision check ignores end_is_second.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    !has_precision || start_is_second || end_is_second\n}",
+          "replace": "    !has_precision || start_is_second\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "interval_precision_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_overlaps_allows_one": {
+      "defect": "OVERLAPS arity check accepts a single period.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    period_count >= 2\n}",
+          "replace": "    period_count >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "overlaps_arity_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_derived_window_allows_base_frame": {
+      "defect": "Derived window check allows inheriting from a framed base window.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    } else if base_has_frame {\n        DerivedWindowVerdict::BaseHasFrame\n    }",
+          "replace": "    } else if base_has_frame {\n        DerivedWindowVerdict::Ok\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "derived_window_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_window_append_ignores_keys": {
+      "defect": "Window coalescing ignores key expression equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    same_partition && same_order_len && all_orders_match && all_keys_match\n}",
+          "replace": "    same_partition && same_order_len && all_orders_match\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "window_append_compatible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_lead_lag_allows_default_expr": {
+      "defect": "LEAD/LAG validation allows 3 arguments as Ok.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    } else if arg_count == 3 {\n        LeadLagVerdict::HasDefault\n    }",
+          "replace": "    } else if arg_count == 3 {\n        LeadLagVerdict::Ok\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "lead_lag_arity_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_param_index_no_shift": {
+      "defect": "1-based parameter conversion forgets subtracting 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(one) if one >= 1 => Some(one - 1),",
+          "replace": "        Some(one) if one >= 1 => Some(one),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "parameter_one_based_to_zero_based",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_hex_literal_allows_odd": {
+      "defect": "Binary hex literal length check accepts odd lengths.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    len % 2 == 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "hex_literal_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_arith_widening_asymmetric": {
+      "defect": "Arithmetic REAL widening misses integer-on-left case.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    (left_real && right_int) || (left_int && right_real)\n}",
+          "replace": "    left_real && right_int\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "arithmetic_needs_real_widening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_negate_i64_no_negation": {
+      "defect": "i64 literal negation returns value unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(-value)\n    }",
+          "replace": "        Some(value)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "negate_i64_literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_mixes_byte_kinds_ignores_binary": {
+      "defect": "Byte kind mixing check ignores Binary bit 8.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "            || ((left_mask & 8u8) != 0 && (right_mask & 7u8) != 0)",
+          "replace": "            || false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "mixes_byte_kind_masks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_regexp_arg_allows_neg_string": {
+      "defect": "REGEXP_REPLACE allows negated string literals.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    if !is_negative && (index <= 2 || (arity > 0 && index == arity - 1 && arity != 5)) {",
+          "replace": "    if index <= 2 || (arity > 0 && index == arity - 1 && arity != 5) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "regexp_replace_arg_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_in_list_subquery_ignores_rows": {
+      "defect": "IN-list subquery check ignores row constructors.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    len > IN_LIST_INLINE_LIMIT || any_row_constructor\n}",
+          "replace": "    len > IN_LIST_INLINE_LIMIT\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "in_list_uses_subquery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_extended_batch_ignores_prepare": {
+      "defect": "Extended batch shape classifies PREPARE as Ordinary.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    } else if first_is_prepare {\n        ExtendedShape::Prepare\n    }",
+          "replace": "    } else if first_is_prepare {\n        ExtendedShape::Ordinary\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "extended_batch_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_prepare_child_allows_eq_len": {
+      "defect": "Prepare child nesting allows layer + 1 == total_layers.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    current_layer < usize::MAX && current_layer + 1 < total_layers\n}",
+          "replace": "    current_layer < usize::MAX && current_layer + 1 <= total_layers\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "prepare_child_is_nested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_interval_literal_wrong_default": {
+      "defect": "Qualified interval literal defaults fractional precision to 0 instead of 6.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        (_, _, None, None) => Some(6),",
+          "replace": "        (_, _, None, None) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "interval_literal_fractional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_report_bypass_ignores_stands_alone": {
+      "defect": "Planning report bypass ignores stands-alone errors.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    has_terminal && (!terminal_is_caller_error || terminal_stands_alone)\n}",
+          "replace": "    has_terminal && !terminal_is_caller_error\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "report_bypassed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_text_epochs_bounds_broken": {
+      "defect": "Law asserts unlabelled named partition is valid.",
+      "mutate": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "find": "    assert(!unlabelled_named);",
+          "replace": "    assert(unlabelled_named);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "function": "text_epochs_bounds_and_rare_modes_hold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_xtql_bounds_broken": {
+      "defect": "Law asserts depth at MAX_EDN_NESTING is allowed.",
+      "mutate": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "find": "    assert(!deep);",
+          "replace": "    assert(deep);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "function": "xtql_surrogate_decimal_and_iso_bounds_hold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_pg_codec_bounds_broken": {
+      "defect": "Law asserts i32::MIN scale allocation succeeds.",
+      "mutate": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "find": "    assert(bad_scale is None);",
+          "replace": "    assert(!(bad_scale is None));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "function": "pg_codec_roundtrip_and_bounds_hold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_flight_sql_bounds_broken": {
+      "defect": "Law asserts conflicting valid-time headers are compatible.",
+      "mutate": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "find": "    assert(!conflict_headers);",
+          "replace": "    assert(conflict_headers);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "function": "flight_sql_ticket_and_slice_guards_hold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_sql_planner_bounds_broken": {
+      "defect": "Law asserts 0-based parameter index is accepted.",
+      "mutate": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "find": "    assert(zero_param is None);",
+          "replace": "    assert(!(zero_param is None));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/protocol_parser_steps/laws.rs",
+          "function": "sql_planner_type_and_window_guards_hold",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

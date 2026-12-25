@@ -6,6 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = ["rtdb-index/verus", "rtdb-text/verus", "rtdb-value/verus"]
+
 [dependencies]
 arrow-buffer.workspace = true
 imbl.workspace = true

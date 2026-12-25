@@ -3,6 +3,7 @@ use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 use crate::bind::{error, grammar_rejected};
 use crate::planning_diagnostic::PlanningDiagnostic;
+use crate::sql_step;
 use crate::syntax_walk::{SyntaxReader, read_expr, read_statement};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,11 +118,13 @@ impl LiteralAdmission {
         let expression = if let Some(start) = leading {
             let literal_value = Expr::Literal(Value::Utf8(value.to_owned()));
             let start = crate::types::interval_field(start)?;
-            let fractional = match (start, trailing, leading_precision, fractional_precision) {
-                (IntervalField::Second, None, Some(precision), None) => precision,
-                (_, _, None, precision) => precision.unwrap_or(6),
-                _ => return Err(error("Unsupported interval leading precision")),
-            };
+            let fractional = sql_step::interval_literal_fractional(
+                start == IntervalField::Second,
+                trailing.is_some(),
+                leading_precision,
+                fractional_precision,
+            )
+            .ok_or_else(|| error("Unsupported interval leading precision"))?;
             let qualifier = IntervalQualifier {
                 start,
                 end: trailing.map(crate::types::interval_field).transpose()?,

@@ -12,6 +12,7 @@ use rtdb_value::{budget::Budget, coord::{TimedCut, Version}, error::{Anomaly, Re
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::epochs_step::{self, RareMode, RestoreCapAction};
 use samples::{AxisValue, Samples};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
@@ -270,14 +271,22 @@ pub enum RareTerm {
 }
 
 impl RareTerm {
-    pub fn needs_postings(&self) -> bool { !matches!(self, Self::Published) }
+    fn mode(&self) -> RareMode {
+        match self {
+            Self::Published => RareMode::Published,
+            Self::Exact => RareMode::Exact,
+            Self::Except(_) => RareMode::Except,
+        }
+    }
+
+    pub fn needs_postings(&self) -> bool { epochs_step::rare_term_needs_postings(self.mode()) }
 
     pub fn admits(&self, label: TextLabel) -> bool {
-        match self {
-            Self::Published => false,
-            Self::Exact => true,
-            Self::Except(frequent) => !frequent.contains(&label),
-        }
+        let in_frequent = match self {
+            Self::Except(frequent) => frequent.contains(&label),
+            Self::Published | Self::Exact => false,
+        };
+        epochs_step::rare_term_admits(self.mode(), in_frequent)
     }
 }
 
@@ -325,8 +334,8 @@ impl ExpiryTimeline {
         let live = self.live.as_mut().ok_or_else(invalid)?;
         let before = live.keys().next().copied();
         for (expiry, change) in delta {
-            let count = live.get(&expiry).copied().unwrap_or_default().checked_add(change)
-                .filter(|count| *count >= 0).ok_or_else(invalid)?;
+            let count = epochs_step::checked_nonneg_sum(live.get(&expiry).copied().unwrap_or_default(), change)
+                .ok_or_else(invalid)?;
             if count == 0 { live.remove(&expiry); } else { live.insert(expiry, count); }
         }
         let after = live.keys().next().copied();
@@ -407,7 +416,7 @@ impl PlaceEpochs {
     /// Folds the exact source changes together with their label-level statistics.
     pub fn apply_sources(&self, cut: TimedCut, changes: SourceDeltas, floor: Version) -> Result<Self> {
         let at = cut.basis.version();
-        if at <= self.through() { return Err(invalid()); }
+        if !epochs_step::cut_strictly_advances(at.0, self.through().0) { return Err(invalid()); }
         let mut next = self.apply(at, cut.system_time.0, sources::by_label(&changes), floor)?;
         if let Some(history) = &mut next.sources {
             history.apply(at, &changes)?;
@@ -450,7 +459,7 @@ impl PlaceEpochs {
 
     /// Resolves the erased source versions to numeric changes in the original sample intervals.
     pub fn source_erasure(&self, cut: TimedCut, edit: &SourceErase) -> Result<Option<BTreeMap<TextLabel, ErasePartition>>> {
-        if cut.basis.version() <= self.through() { return Err(invalid()); }
+        if !epochs_step::cut_strictly_advances(cut.basis.version().0, self.through().0) { return Err(invalid()); }
         self.sources.as_ref().map(|sources| sources.erase(cut.basis.version(), edit).map(|(_, corrections)| corrections)).transpose()
     }
 
@@ -497,7 +506,7 @@ impl PlaceEpochs {
         for label in labels {
             let counts = self.images.partitions.get(&label).and_then(|epochs| epochs.live.as_ref())
                 .is_some_and(|live| live.value.documents > 0);
-            if counts || sources.holds_label(label) { continue; }
+            if !epochs_step::should_drop_emptied_label(counts, sources.holds_label(label)) { continue; }
             self.images.partitions.remove(&label);
             self.expiry.remove(&label);
         }
@@ -576,10 +585,10 @@ impl PlaceEpochs {
             });
             versions.insert(label, published);
         }
-        let rare = frequent.into_iter().map(|labels| {
-            if labels.len() == partitions { RareTerm::Published }
-            else if labels.is_empty() { RareTerm::Exact }
-            else { RareTerm::Except(labels) }
+        let rare = frequent.into_iter().map(|labels| match epochs_step::rare_term_mode(labels.len(), partitions) {
+            RareMode::Published => RareTerm::Published,
+            RareMode::Exact => RareTerm::Exact,
+            RareMode::Except => RareTerm::Except(labels),
         }).collect();
         Ok(Some(PublishedStatistics { epochs: EpochSelection { all, versions }, statistics, rare }))
     }
@@ -668,7 +677,7 @@ impl PlaceEpochs {
     pub fn apply_erasure(
         &self, cut: TimedCut, corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
     ) -> Result<Self> {
-        if self.sources.is_some() { return Err(invalid()); }
+        if !epochs_step::erasure_without_sources_allowed(self.sources.is_some()) { return Err(invalid()); }
         self.fold_erasure(cut, corrections, floor)
     }
 
@@ -734,8 +743,11 @@ impl PlaceEpochs {
     }
 
     pub fn at_restore_cap(&self, cap: Version) -> Option<Self> {
-        if cap < self.images.since { return None; }
-        if self.through() <= cap { return Some(self.clone()); }
+        match epochs_step::restore_cap_action(self.images.since.0, self.through().0, cap.0) {
+            RestoreCapAction::BeforeSince => return None,
+            RestoreCapAction::AlreadyWithinCap => return Some(self.clone()),
+            RestoreCapAction::Rewind => {}
+        }
         let sources = self.sources.as_ref().map(|sources| sources.rewind(cap));
         // An erase above the cap took what a label counted below it. Only a later row brought the label back.
         let counted = sources.as_ref().map(Sources::labels);
@@ -777,7 +789,13 @@ impl PlaceEpochs {
     }
 
     pub fn validate(&self, through: Version) -> Result<()> {
-        if self.images.since > self.through() || self.through() > through
+        if !epochs_step::place_bounds_valid(
+            self.images.since.0,
+            self.through().0,
+            through.0,
+            self.images.visibility.is_some(),
+            self.images.partitions.keys().any(Option::is_some),
+        )
             || self.sources.as_ref().is_some_and(|sources| !sources.valid(
                 self.images.since, self.through(), self.images.visibility.is_some(),
             ))
@@ -785,7 +803,6 @@ impl PlaceEpochs {
                 matches!((corpus.live.as_ref().and_then(|sample| sample.clock), self.images.clock),
                     (Some(clock), Some(through)) if clock > through)
             })
-            || (self.images.visibility.is_none() && self.images.partitions.keys().any(Option::is_some))
         {
             return Err(invalid());
         }
@@ -880,10 +897,16 @@ impl<T: AxisValue> AxisHistory<T> {
     }
 
     fn clocks_valid(&self, latest: Option<Timestamp>) -> bool {
-        let mut previous = None;
+        let mut previous: Option<Timestamp> = None;
         self.all_samples(|_, sample| {
             if let Some(clock) = sample.clock {
-                if previous.is_some_and(|previous| clock < previous) || latest.is_some_and(|latest| clock > latest) {
+                if !epochs_step::epoch_clock_monotonic(
+                    previous.is_some(),
+                    previous.map_or(0, |t| t.0),
+                    clock.0,
+                    latest.is_some(),
+                    latest.map_or(0, |t| t.0),
+                ) {
                     return false;
                 }
                 previous = Some(clock);
@@ -1004,7 +1027,7 @@ impl CorpusEpochs {
 
     pub fn apply(&self, cut: impl Into<SampleCut>, delta: CorpusDelta, floor: Version) -> Result<Self> {
         let cut = cut.into();
-        if cut.at <= self.through { return Err(invalid()); }
+        if !epochs_step::cut_strictly_advances(cut.at.0, self.through.0) { return Err(invalid()); }
         self.fold_live_delta(cut, delta, floor)
     }
 
@@ -1017,7 +1040,7 @@ impl CorpusEpochs {
         let counts = &mut live.value;
         counts.documents = add_count(counts.documents, delta.documents)?;
         counts.length = add_count(counts.length, delta.length)?;
-        if counts.documents == 0 && counts.length != 0 { return Err(invalid()); }
+        if !epochs_step::live_corpus_consistent(counts.documents, counts.length) { return Err(invalid()); }
         advance_count(&mut next.documents, cut, counts.documents);
         advance_count(&mut next.length, cut, counts.length);
         next.documents.prune(floor);
@@ -1029,8 +1052,11 @@ impl CorpusEpochs {
             if let Some(axis) = next.terms.get_mut(&term) {
                 advance_frequency(axis, cut, live);
                 axis.prune(floor);
-                let retired = axis.latest().is_none() && axis.values.first() == axis.values.last()
-                    && axis.values.last().is_some_and(|version| version <= floor);
+                let retired = epochs_step::axis_term_retired(
+                    axis.latest().is_none(),
+                    axis.values.first() == axis.values.last(),
+                    axis.values.last().is_some_and(|version| version <= floor),
+                );
                 if retired { next.terms.remove(&term); }
             } else if live >= FREQUENT_TERM_THRESHOLD {
                 next.terms.insert(term, AxisHistory::new(cut, Some(live)));
@@ -1156,7 +1182,7 @@ impl CorpusEpochs {
 }
 
 fn add_count(count: i128, delta: i128) -> Result<i128> {
-    count.checked_add(delta).filter(|count| *count >= 0).ok_or_else(invalid)
+    epochs_step::checked_nonneg_sum(count, delta).ok_or_else(invalid)
 }
 
 fn invalid() -> Anomaly {

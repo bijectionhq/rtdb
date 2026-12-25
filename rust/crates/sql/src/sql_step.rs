@@ -1,0 +1,384 @@
+//! Pure type-resolution, window-inheritance, expression-binding, batch-classification
+//! and diagnostic decision steps for the SQL planner.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const MAX_SQL_DECIMAL_PRECISION: u64 = 64;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const MAX_TEMPORAL_PRECISION: u64 = 9;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const IN_LIST_INLINE_LIMIT: usize = 8;
+
+/// Pure temporal precision resolution (`Microsecond` for `0..=6`, `Nanosecond` for `7..=9`).
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum TemporalUnit {
+    Microsecond,
+    Nanosecond,
+}
+
+/// Pure validation verdict for a derived SQL window inheriting from a named base window.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum DerivedWindowVerdict {
+    Ok,
+    HasPartitionBy,
+    OverridesOrderBy,
+    BaseHasFrame,
+}
+
+/// Pure validation verdict for `LEAD`/`LAG` argument count and null-treatment modifiers.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum LeadLagVerdict {
+    BadArity,
+    HasDefault,
+    HasNullTreatment,
+    Ok,
+}
+
+/// Pure argument-kind rule for `REGEXP_REPLACE` literal validation.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RegexpArgKind {
+    StringOnly,
+    IntegerOnly,
+    Rejected,
+}
+
+/// Pure statement-count and `PREPARE` classification for extended SQL Parse requests.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ExtendedShape {
+    Empty,
+    Multiple,
+    Ordinary,
+    Prepare,
+}
+
+/// Whether `prepare_in` received exactly one SQL statement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count == 1))]
+pub(crate) fn single_prepared_statement_ok(count: usize) -> bool {
+    count == 1
+}
+
+/// Resolves a SQL `DECIMAL(precision, scale)` declaration into `(precision, scale, bit_width)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some((p, s, bw)) ==> (0 <= p && p <= 64 && 0 <= s
+        && bw == if p <= 32 { 128u16 } else { 256u16 }),
+    out is None <==> (
+        match precision { Some(p) => p > MAX_SQL_DECIMAL_PRECISION, None => false }
+        || match scale { Some(s) => s < 0 || s > i32::MAX as i64, None => false }
+    ),
+))]
+pub(crate) fn sql_decimal_spec(
+    precision: Option<u64>,
+    scale: Option<i64>,
+) -> Option<(i32, i32, u16)> {
+    let (p, s) = match (precision, scale) {
+        (None, None) => (64u64, 9i64),
+        (Some(p), None) => (p, 0i64),
+        (Some(p), Some(s)) => (p, s),
+        (None, Some(s)) => (64u64, s),
+    };
+    if p > MAX_SQL_DECIMAL_PRECISION || s < 0 || s > (i32::MAX as i64) {
+        return None;
+    }
+    let bit_width: u16 = if p <= 32 { 128 } else { 256 };
+    Some((p as i32, s as i32, bit_width))
+}
+
+/// Whether optional SQL `CAST(... AS DECIMAL(p, s))` parameters satisfy `p <= 64` and `s >= 0`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (match precision { Some(p) => p <= MAX_SQL_DECIMAL_PRECISION, None => true }
+        && match scale { Some(s) => s >= 0, None => true }),
+))]
+pub(crate) fn sql_cast_decimal_valid(precision: Option<u64>, scale: Option<i64>) -> bool {
+    let p_ok = match precision {
+        Some(p) => p <= MAX_SQL_DECIMAL_PRECISION,
+        None => true,
+    };
+    let s_ok = match scale {
+        Some(s) => s >= 0,
+        None => true,
+    };
+    p_ok && s_ok
+}
+
+/// Resolves a SQL temporal type's fractional precision into its Arrow time unit, rejecting `> 9`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (precision matches Some(p) && p > MAX_TEMPORAL_PRECISION),
+    out == Some(TemporalUnit::Nanosecond) <==> (precision matches Some(p) && 7 <= p && p <= MAX_TEMPORAL_PRECISION),
+    out == Some(TemporalUnit::Microsecond) <==> (precision is None || (precision matches Some(p) && p <= 6)),
+))]
+pub(crate) fn temporal_precision_unit(precision: Option<u64>) -> Option<TemporalUnit> {
+    match precision {
+        Some(p) if p > MAX_TEMPORAL_PRECISION => None,
+        Some(p) if p >= 7 => Some(TemporalUnit::Nanosecond),
+        _ => Some(TemporalUnit::Microsecond),
+    }
+}
+
+/// Picks the cast temporal storage unit (`Nanosecond` for precision `> 6`, else `Microsecond`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Nanosecond <==> (precision matches Some(p) && p > 6),
+    out is Microsecond <==> !(precision matches Some(p) && p > 6),
+))]
+pub(crate) fn cast_precision_unit(precision: Option<u64>) -> TemporalUnit {
+    match precision {
+        Some(p) if p > 6 => TemporalUnit::Nanosecond,
+        _ => TemporalUnit::Microsecond,
+    }
+}
+
+/// Whether an interval cast qualifier with an explicit fractional precision includes a `SECOND` field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!has_precision || start_is_second || end_is_second),
+))]
+pub(crate) fn interval_precision_allowed(
+    has_precision: bool,
+    start_is_second: bool,
+    end_is_second: bool,
+) -> bool {
+    !has_precision || start_is_second || end_is_second
+}
+
+/// Whether a SQL `OVERLAPS` call has at least two period operands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> period_count >= 2))]
+pub(crate) fn overlaps_arity_valid(period_count: usize) -> bool {
+    period_count >= 2
+}
+
+/// Validates SQL window inheritance rules against a named base window specification.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is HasPartitionBy <==> has_partition_by,
+    out is OverridesOrderBy <==> (!has_partition_by && has_order_by && base_has_order_by),
+    out is BaseHasFrame <==> (!has_partition_by && !(has_order_by && base_has_order_by) && base_has_frame),
+    out is Ok <==> (!has_partition_by && !(has_order_by && base_has_order_by) && !base_has_frame),
+))]
+pub(crate) fn derived_window_valid(
+    has_partition_by: bool,
+    has_order_by: bool,
+    base_has_order_by: bool,
+    base_has_frame: bool,
+) -> DerivedWindowVerdict {
+    if has_partition_by {
+        DerivedWindowVerdict::HasPartitionBy
+    } else if has_order_by && base_has_order_by {
+        DerivedWindowVerdict::OverridesOrderBy
+    } else if base_has_frame {
+        DerivedWindowVerdict::BaseHasFrame
+    } else {
+        DerivedWindowVerdict::Ok
+    }
+}
+
+/// Whether two bound window groups share the same partition and sort specification and can be coalesced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_partition && same_order_len && all_orders_match && all_keys_match),
+))]
+pub(crate) fn window_append_compatible(
+    same_partition: bool,
+    same_order_len: bool,
+    all_orders_match: bool,
+    all_keys_match: bool,
+) -> bool {
+    same_partition && same_order_len && all_orders_match && all_keys_match
+}
+
+/// Validates `LEAD`/`LAG` argument count (`1..=3`, with `3` rejected as unsupported default) and null treatment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is BadArity <==> (arg_count == 0 || arg_count > 3),
+    out is HasDefault <==> arg_count == 3,
+    out is HasNullTreatment <==> ((arg_count == 1 || arg_count == 2) && has_null_treatment),
+    out is Ok <==> ((arg_count == 1 || arg_count == 2) && !has_null_treatment),
+))]
+pub(crate) fn lead_lag_arity_verdict(arg_count: usize, has_null_treatment: bool) -> LeadLagVerdict {
+    if arg_count == 0 || arg_count > 3 {
+        LeadLagVerdict::BadArity
+    } else if arg_count == 3 {
+        LeadLagVerdict::HasDefault
+    } else if has_null_treatment {
+        LeadLagVerdict::HasNullTreatment
+    } else {
+        LeadLagVerdict::Ok
+    }
+}
+
+/// Converts a 1-based SQL parameter index (`$1`, `$2`, ...) to its 0-based slot index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(z) ==> (index matches Some(one) && one >= 1 && z == one - 1),
+    out is None <==> (index is None || index == Some(0usize)),
+))]
+pub(crate) fn parameter_one_based_to_zero_based(index: Option<usize>) -> Option<usize> {
+    match index {
+        Some(one) if one >= 1 => Some(one - 1),
+        _ => None,
+    }
+}
+
+/// Whether a SQL binary hex literal has an even number of hex characters.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> len % 2 == 0))]
+pub(crate) fn hex_literal_len_valid(len: usize) -> bool {
+    len % 2 == 0
+}
+
+/// Whether SQL arithmetic operands require widening `REAL` (`F32`) to `DOUBLE` (`F64`) when mixed with an integer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((left_real && right_int) || (left_int && right_real)),
+))]
+pub(crate) fn arithmetic_needs_real_widening(
+    left_real: bool,
+    left_int: bool,
+    right_real: bool,
+    right_int: bool,
+) -> bool {
+    (left_real && right_int) || (left_int && right_real)
+}
+
+/// Negates an `i64` SQL integer literal without overflowing `i64::MIN`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(neg) ==> (value != i64::MIN && neg as int == -(value as int)),
+    out is None <==> value == i64::MIN,
+))]
+pub(crate) fn negate_i64_literal(value: i64) -> Option<i64> {
+    if value == i64::MIN {
+        None
+    } else {
+        Some(-value)
+    }
+}
+
+/// Whether two operands can pair distinct byte-buffer kinds (`Utf8=1`, `Keyword=2`, `Uuid=4`, `Binary=8`).
+/// Unknown (`Nothing`) types may take any kind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (left_unknown && right_unknown) ==> out,
+    (left_unknown && !right_unknown) ==> (out <==> right_mask != 0),
+    (!left_unknown && right_unknown) ==> (out <==> left_mask != 0),
+    (!left_unknown && !right_unknown) ==> (out <==> (
+        ((left_mask & 1u8) != 0 && (right_mask & 14u8) != 0)
+        || ((left_mask & 2u8) != 0 && (right_mask & 13u8) != 0)
+        || ((left_mask & 4u8) != 0 && (right_mask & 11u8) != 0)
+        || ((left_mask & 8u8) != 0 && (right_mask & 7u8) != 0)
+    )),
+))]
+pub(crate) fn mixes_byte_kind_masks(
+    left_unknown: bool,
+    left_mask: u8,
+    right_unknown: bool,
+    right_mask: u8,
+) -> bool {
+    if left_unknown && right_unknown {
+        true
+    } else if left_unknown {
+        right_mask != 0
+    } else if right_unknown {
+        left_mask != 0
+    } else {
+        ((left_mask & 1u8) != 0 && (right_mask & 14u8) != 0)
+            || ((left_mask & 2u8) != 0 && (right_mask & 13u8) != 0)
+            || ((left_mask & 4u8) != 0 && (right_mask & 11u8) != 0)
+            || ((left_mask & 8u8) != 0 && (right_mask & 7u8) != 0)
+    }
+}
+
+/// Determines which literal kind is permitted at argument `index` of a `REGEXP_REPLACE` call of length `arity`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is StringOnly <==> (!is_negative && (index <= 2 || (arity > 0 && index == arity - 1 && arity != 5))),
+    out is IntegerOnly <==> (!(!is_negative && (index <= 2 || (arity > 0 && index == arity - 1 && arity != 5))) && index > 2 && index < 5),
+    out is Rejected <==> (!(!is_negative && (index <= 2 || (arity > 0 && index == arity - 1 && arity != 5))) && !(index > 2 && index < 5)),
+))]
+pub(crate) fn regexp_replace_arg_kind(
+    index: usize,
+    arity: usize,
+    is_negative: bool,
+) -> RegexpArgKind {
+    if !is_negative && (index <= 2 || (arity > 0 && index == arity - 1 && arity != 5)) {
+        RegexpArgKind::StringOnly
+    } else if index > 2 && index < 5 {
+        RegexpArgKind::IntegerOnly
+    } else {
+        RegexpArgKind::Rejected
+    }
+}
+
+/// Whether an `IN (...)` list lowers via a subquery rather than inline comparisons.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (len > IN_LIST_INLINE_LIMIT || any_row_constructor),
+))]
+pub(crate) fn in_list_uses_subquery(len: usize, any_row_constructor: bool) -> bool {
+    len > IN_LIST_INLINE_LIMIT || any_row_constructor
+}
+
+/// Classifies an extended-protocol SQL Parse batch by statement presence and leading `PREPARE` keyword.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Empty <==> !has_first,
+    out is Multiple <==> (has_first && has_second),
+    out is Prepare <==> (has_first && !has_second && first_is_prepare),
+    out is Ordinary <==> (has_first && !has_second && !first_is_prepare),
+))]
+pub(crate) fn extended_batch_shape(
+    has_first: bool,
+    has_second: bool,
+    first_is_prepare: bool,
+) -> ExtendedShape {
+    if !has_first {
+        ExtendedShape::Empty
+    } else if has_second {
+        ExtendedShape::Multiple
+    } else if first_is_prepare {
+        ExtendedShape::Prepare
+    } else {
+        ExtendedShape::Ordinary
+    }
+}
+
+/// Whether stepping past `current_layer` inside a nested `PREPARE` wrapper stays within `total_layers`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (current_layer < usize::MAX && current_layer + 1 < total_layers),
+))]
+pub(crate) fn prepare_child_is_nested(current_layer: usize, total_layers: usize) -> bool {
+    current_layer < usize::MAX && current_layer + 1 < total_layers
+}
+
+/// Resolves the fractional second precision of a qualified SQL `INTERVAL` literal, defaulting to `6`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (start_is_second && !has_trailing && leading_prec matches Some(p) && frac_prec is None) ==> out == Some(p),
+    (leading_prec is None && frac_prec matches Some(p)) ==> out == Some(p),
+    (leading_prec is None && frac_prec is None) ==> out == Some(6u64),
+    (leading_prec is Some && !(start_is_second && !has_trailing && frac_prec is None)) ==> out is None,
+))]
+pub(crate) fn interval_literal_fractional(
+    start_is_second: bool,
+    has_trailing: bool,
+    leading_prec: Option<u64>,
+    frac_prec: Option<u64>,
+) -> Option<u64> {
+    match (start_is_second, has_trailing, leading_prec, frac_prec) {
+        (true, false, Some(p), None) => Some(p),
+        (_, _, None, Some(p)) => Some(p),
+        (_, _, None, None) => Some(6),
+        _ => None,
+    }
+}
+
+/// Whether a terminal error bypasses accumulated SQL planning diagnostics.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (has_terminal && (!terminal_is_caller_error || terminal_stands_alone)),
+))]
+pub(crate) fn report_bypassed(
+    has_terminal: bool,
+    terminal_is_caller_error: bool,
+    terminal_stands_alone: bool,
+) -> bool {
+    has_terminal && (!terminal_is_caller_error || terminal_stands_alone)
+}

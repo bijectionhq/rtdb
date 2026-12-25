@@ -6,6 +6,7 @@
 
 mod bind;
 mod column_bindings;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scoping;
 mod plan_ids;
 mod period;
@@ -20,6 +21,8 @@ mod syntax_walk;
 mod planning_diagnostic;
 mod json_access;
 mod batch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sql_step;
 pub mod errors;
 
 pub use parse::{
@@ -73,7 +76,7 @@ pub fn prepare_in(
     memory: &Arc<MemoryBudget>,
 ) -> Result<PreparedStatement> {
     let mut statements = parse::parse_in(sql, memory)?;
-    if statements.len() != 1 {
+    if !sql_step::single_prepared_statement_ok(statements.len()) {
         return Err(rtdb_value::error::Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, "A prepared statement must contain exactly one SQL statement"));
     }
     statements.remove(0).bind(catalog, options)

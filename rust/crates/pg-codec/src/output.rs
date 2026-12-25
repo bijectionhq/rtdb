@@ -9,7 +9,7 @@ use rtdb_value::temporal_text::{
 use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, period_relation::Period, value::Value};
 use crate::{
     EncodedValue, PgType,
-    binary::{PG_EPOCH_DAYS, PG_EPOCH_MICROS},
+    codec_step::{self, WireFormat},
     errors::{
         DATE_OUT_OF_RANGE, INCOMPATIBLE_VALUE, INTEGER_OUT_OF_RANGE, JSON_ENCODE,
         UNSUPPORTED_VALUE_OPERATION, invalid, size_error, temporal_overflow,
@@ -22,8 +22,16 @@ pub use arrow::{ArrowWrite, CellEncoder, encode_arrow, write_arrow_cell};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format { Text, Binary }
 impl Format {
-    pub fn from_code(code: i16) -> Result<Self> { match code { 0 => Ok(Self::Text), 1 => Ok(Self::Binary), _ => Err(invalid("PostgreSQL format code must be zero or one")) } }
-    pub fn code(self) -> i16 { match self { Self::Text => 0, Self::Binary => 1 } }
+    pub fn from_code(code: i16) -> Result<Self> {
+        match codec_step::format_from_code(code) {
+            Some(WireFormat::Text) => Ok(Self::Text),
+            Some(WireFormat::Binary) => Ok(Self::Binary),
+            None => Err(invalid("PostgreSQL format code must be zero or one")),
+        }
+    }
+    pub fn code(self) -> i16 {
+        codec_step::format_to_code(match self { Self::Text => WireFormat::Text, Self::Binary => WireFormat::Binary })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -115,9 +123,7 @@ pub fn encode_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Op
 fn write_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<&str>, zoned: bool, environment: &SessionEnvironment, output: &mut impl Write) -> Result<()> {
     if format == Format::Binary {
         let micros = nanos(value, unit).div_euclid(1000);
-        let value = i64::try_from(micros)
-            .map_err(invalid)?
-            .checked_sub(PG_EPOCH_MICROS)
+        let value = codec_step::arrow_micros_to_pg_timestamp(i64::try_from(micros).map_err(invalid)?)
             .ok_or_else(|| temporal_overflow("Timestamp is outside the PostgreSQL binary range"))?;
         write_bytes(output, &value.to_be_bytes())
     } else {
@@ -128,12 +134,8 @@ fn write_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<
 
 /// Refuses an integer outside the width of the PostgreSQL integer type it is written as, in either format.
 pub fn integer_in_range(ty: PgType, integer: i128) -> Result<()> {
-    let fits = match ty {
-        PgType::Int2 => i16::try_from(integer).is_ok(),
-        PgType::Int4 => i32::try_from(integer).is_ok(),
-        _ => i64::try_from(integer).is_ok(),
-    };
-    if fits { return Ok(()); }
+    let width = match ty { PgType::Int2 => 2, PgType::Int4 => 4, _ => 8 };
+    if codec_step::integer_fits_pg_width(width, integer) { return Ok(()); }
     Err(Anomaly::from_code(
         INTEGER_OUT_OF_RANGE,
         format!("{} out of range: {integer}", ty.format_name()),
@@ -157,9 +159,7 @@ fn write_integer(ty: PgType, format: Format, integer: i128, output: &mut impl Wr
 }
 
 fn date_binary(days: i64) -> Result<[u8; 4]> {
-    let pg_days = days
-        .checked_sub(i64::from(PG_EPOCH_DAYS))
-        .and_then(|d| i32::try_from(d).ok())
+    let pg_days = codec_step::arrow_days_to_pg_date(days)
         .ok_or_else(|| Anomaly::from_code(DATE_OUT_OF_RANGE, "Date is outside the PostgreSQL binary date range"))?;
     Ok(pg_days.to_be_bytes())
 }

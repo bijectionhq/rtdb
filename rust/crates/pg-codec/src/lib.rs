@@ -1,9 +1,13 @@
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod binary;
 mod bind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod codec_step;
 pub mod errors;
 mod float_array;
 mod interval;
@@ -55,7 +59,7 @@ pub fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Value> {
 
 fn decode_bound(bytes: &[u8]) -> Result<usize> {
     let structural = bytes.iter().filter(|byte| matches!(byte, b'[' | b'{' | b',' | b':')).count();
-    bytes.len().checked_mul(64).and_then(|n| n.checked_add(structural.checked_mul(4096)?)).and_then(|n| n.checked_add(8192)).ok_or_else(size_error)
+    codec_step::decode_reservation_bound(bytes.len(), structural).ok_or_else(size_error)
 }
 
 /// Decodes a single Bind argument and keeps its array covered until the portal adopts it.
@@ -111,13 +115,8 @@ pub fn decode_argument(
             (Format::Binary, PgType::Float4) => Arc::new(Float32Array::from(vec![f32::from_be_bytes(fixed_binary(bytes)?)])),
             (Format::Binary, PgType::Float8) => Arc::new(Float64Array::from(vec![f64::from_be_bytes(fixed_binary(bytes)?)])),
             (Format::Binary, PgType::Bool) => {
-                let value = match bytes.first() {
-                    Some(0) => false,
-                    Some(1) => true,
-                    Some(_) => return Err(invalid("Invalid binary boolean value")),
-                    None => return Err(invalid("Truncated PostgreSQL binary value")),
-                };
-                fixed_binary::<1>(bytes)?;
+                let [byte] = fixed_binary::<1>(bytes)?;
+                let value = codec_step::binary_bool_decode(byte).ok_or_else(|| invalid("Invalid binary boolean value"))?;
                 Arc::new(BooleanArray::from(vec![value]))
             }
             (Format::Binary, PgType::Bytes) => Arc::new(BinaryArray::from_vec(vec![bytes])),
@@ -154,6 +153,9 @@ fn array_argument(child: arrow_array::ArrayRef) -> Result<arrow_array::ArrayRef>
 }
 
 fn fixed_binary<const N: usize>(bytes: &[u8]) -> Result<[u8; N]> {
-    if bytes.len() < N { return Err(invalid("Truncated PostgreSQL binary value")); }
-    bytes.try_into().map_err(|_| invalid("Trailing bytes in PostgreSQL binary value"))
+    match codec_step::fixed_binary_check(bytes.len(), N) {
+        codec_step::BinaryLengthVerdict::Truncated => Err(invalid("Truncated PostgreSQL binary value")),
+        codec_step::BinaryLengthVerdict::Trailing => Err(invalid("Trailing bytes in PostgreSQL binary value")),
+        codec_step::BinaryLengthVerdict::Exact => bytes.try_into().map_err(|_| invalid("Trailing bytes in PostgreSQL binary value")),
+    }
 }

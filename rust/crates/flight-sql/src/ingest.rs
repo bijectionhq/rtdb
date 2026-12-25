@@ -7,6 +7,7 @@ use arrow_flight::sql::{TableDefinitionOptions, TableExistsOption, TableNotExist
 use rtdb_value::error::{Anomaly, Code, Kind, UnsupportedKind};
 use tonic::Status;
 
+use crate::flight_step::{self, IngestDecision};
 use rtdb_wire::grpc::anomaly as status;
 
 pub const UNSUPPORTED_INGEST_MODE: Code = Code::new(
@@ -29,38 +30,34 @@ impl IngestMode {
         let Some(options) = options else {
             return Ok(Self::AppendOrCreate);
         };
-        let exists_ok = options.if_exists == TableExistsOption::Unspecified as i32
-            || options.if_exists == TableExistsOption::Append as i32;
-        if !exists_ok {
-            let got = TableExistsOption::try_from(options.if_exists)
-                .map(|option| std::borrow::Cow::Borrowed(option.as_str_name()))
-                .unwrap_or_else(|_| std::borrow::Cow::Owned(options.if_exists.to_string()));
-            return Err(status(Anomaly::from_code(
-                UNSUPPORTED_INGEST_MODE,
-                format!("Bulk ingest only supports append-on-exists (got {got})"),
-            )));
+        match flight_step::decode_ingest_mode(options.if_exists, options.if_not_exist) {
+            Some(IngestDecision::AppendOnExists) => Ok(Self::AppendOnExists),
+            Some(IngestDecision::CreateOnMissing) => Ok(Self::CreateOnMissing),
+            Some(IngestDecision::AppendOrCreate) => Ok(Self::AppendOrCreate),
+            None => Err(unsupported_ingest_error(options)),
         }
-        let not_exist_ok = options.if_not_exist == TableNotExistOption::Unspecified as i32
-            || options.if_not_exist == TableNotExistOption::Create as i32;
-        if !not_exist_ok {
-            let got = TableNotExistOption::try_from(options.if_not_exist)
-                .map(|option| std::borrow::Cow::Borrowed(option.as_str_name()))
-                .unwrap_or_else(|_| std::borrow::Cow::Owned(options.if_not_exist.to_string()));
-            return Err(status(Anomaly::from_code(
-                UNSUPPORTED_INGEST_MODE,
-                format!("Bulk ingest only supports create-on-missing (got {got})"),
-            )));
-        }
-        Ok(match (options.if_exists, options.if_not_exist) {
-            (e, n) if e == TableExistsOption::Append as i32 && n == TableNotExistOption::Unspecified as i32 => {
-                Self::AppendOnExists
-            }
-            (e, n) if e == TableExistsOption::Unspecified as i32 && n == TableNotExistOption::Create as i32 => {
-                Self::CreateOnMissing
-            }
-            _ => Self::AppendOrCreate,
-        })
     }
+}
+
+fn unsupported_ingest_error(options: TableDefinitionOptions) -> Status {
+    let exists_ok = options.if_exists == TableExistsOption::Unspecified as i32
+        || options.if_exists == TableExistsOption::Append as i32;
+    if !exists_ok {
+        let got = TableExistsOption::try_from(options.if_exists)
+            .map(|option| std::borrow::Cow::Borrowed(option.as_str_name()))
+            .unwrap_or_else(|_| std::borrow::Cow::Owned(options.if_exists.to_string()));
+        return status(Anomaly::from_code(
+            UNSUPPORTED_INGEST_MODE,
+            format!("Bulk ingest only supports append-on-exists (got {got})"),
+        ));
+    }
+    let got = TableNotExistOption::try_from(options.if_not_exist)
+        .map(|option| std::borrow::Cow::Borrowed(option.as_str_name()))
+        .unwrap_or_else(|_| std::borrow::Cow::Owned(options.if_not_exist.to_string()));
+    status(Anomaly::from_code(
+        UNSUPPORTED_INGEST_MODE,
+        format!("Bulk ingest only supports create-on-missing (got {got})"),
+    ))
 }
 
 #[cfg(test)]

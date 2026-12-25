@@ -6,23 +6,21 @@ use rtdb_value::{
 };
 
 use crate::bind::{error, grammar_rejected, identifiers, unsupported};
+use crate::sql_step::{self, TemporalUnit};
 
 pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
     use ast::DataType as D;
     match data_type {
         D::Decimal { precision, scale } => {
-            if scale.is_some_and(|scale| scale < 0) {
-                return Err(error("SQL decimal scale must be unsigned"));
+            if !sql_step::sql_cast_decimal_valid(*precision, *scale) {
+                if scale.is_some_and(|scale| scale < 0) {
+                    return Err(error("SQL decimal scale must be unsigned"));
+                }
+                if let Some(precision) = precision {
+                    return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
+                }
             }
-            let precision = precision
-                .map(|precision| {
-                    if precision > 64 {
-                        return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
-                    }
-                    Ok(precision as i64)
-                })
-                .transpose()?;
-            rtdb_plan::CastTarget::decimal(precision, *scale)
+            rtdb_plan::CastTarget::decimal(precision.map(|p| p as i64), *scale)
         }
         D::Array(element) => Ok(rtdb_plan::CastTarget::List(Box::new(cast_target(element, timezone)?))),
         D::Time { precision, with_time_zone } => {
@@ -60,7 +58,7 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
             };
             let start = interval_field(*start)?;
             let end = trailing.map(interval_field).transpose()?;
-            if precision.is_some() && start != F::Second && end != Some(F::Second) {
+            if !sql_step::interval_precision_allowed(precision.is_some(), start == F::Second, end == Some(F::Second)) {
                 return Err(error("Interval precision requires a SECOND field"));
             }
             Ok(rtdb_plan::CastTarget::Interval(IntervalQualifier {
@@ -120,10 +118,9 @@ fn fraction_digits(precision: Option<u64>) -> Result<Option<u32>> {
 }
 
 fn precision_unit(precision: Option<u64>) -> TimeUnit {
-    if precision.is_some_and(|precision| precision > 6) {
-        TimeUnit::Nanosecond
-    } else {
-        TimeUnit::Microsecond
+    match sql_step::cast_precision_unit(precision) {
+        TemporalUnit::Nanosecond => TimeUnit::Nanosecond,
+        TemporalUnit::Microsecond => TimeUnit::Microsecond,
     }
 }
 
@@ -176,30 +173,23 @@ pub(crate) fn data_type(data_type: &ast::DataType) -> Result<LogicalType> {
 }
 
 fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType> {
-    let (precision, scale) = match (precision, scale) {
-        (None, None) => (64, 9),
-        (Some(p), None) => (p, 0),
-        (Some(p), Some(s)) => (p, s),
-        (None, Some(s)) => (64, s),
-    };
-    if precision > 64 {
-        return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
+    if let Some((precision, scale, bit_width)) = sql_step::sql_decimal_spec(precision, scale) {
+        return Ok(ScalarType::Decimal { precision, scale, bit_width });
     }
-    if scale < 0 {
+    if let Some(p) = precision && p > 64 {
+        return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {p}")));
+    }
+    if scale.is_some_and(|s| s < 0) {
         return Err(error("SQL decimal scale must be unsigned"));
     }
-    Ok(ScalarType::Decimal {
-        precision: precision as i32,
-        scale: i32::try_from(scale).map_err(error)?,
-        bit_width: if precision <= 32 { 128 } else { 256 },
-    })
+    Err(error("SQL decimal scale exceeds i32 range"))
 }
 
 fn time_unit(precision: Option<u64>) -> Result<TimeUnit> {
-    match precision {
-        Some(10..) => Err(error("Temporal precision cannot exceed nine digits")),
-        Some(7..=9) => Ok(TimeUnit::Nanosecond),
-        _ => Ok(TimeUnit::Microsecond),
+    match sql_step::temporal_precision_unit(precision) {
+        None => Err(error("Temporal precision cannot exceed nine digits")),
+        Some(TemporalUnit::Nanosecond) => Ok(TimeUnit::Nanosecond),
+        Some(TemporalUnit::Microsecond) => Ok(TimeUnit::Microsecond),
     }
 }
 

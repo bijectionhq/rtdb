@@ -1,4 +1,5 @@
 use std::{net::IpAddr, sync::Arc, time::Duration};
+use crate::flight_step;
 use rtdb_session::node_runtime::Database;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -146,12 +147,11 @@ impl FlightTransport {
 
     /// Effective number of disjoint partition slices `GetFlightInfo` emits for eligible read-only queries.
     pub fn effective_parallel_slices(&self) -> u32 {
-        let endpoints = u32::try_from(self.analytical_endpoints.len()).unwrap_or(u32::MAX);
-        self.parallel_slices.max(endpoints).max(1)
+        flight_step::effective_parallel_slices(self.parallel_slices, self.analytical_endpoints.len())
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
-        if [
+        let all_timeouts_positive = [
             self.transaction_idle_timeout,
             self.prepared_statement_idle_timeout,
             self.session_idle_timeout,
@@ -160,14 +160,16 @@ impl FlightTransport {
             self.sweep_interval,
         ]
         .iter()
-        .any(Duration::is_zero)
-            || self.maximum_message_bytes == 0
-            || self.maximum_concurrent_calls == 0
-            || self.maximum_leases == 0
-            || self.parallel_slices == 0
-            || matches!(self.analytical_mode, AnalyticalMode::StatelessReader { analytical_memory_bytes: 0 })
-            || self.analytical_endpoints.iter().any(|uri| uri.trim().is_empty())
-        {
+        .all(|timeout| !timeout.is_zero());
+        if !flight_step::transport_config_valid(
+            all_timeouts_positive,
+            self.maximum_message_bytes,
+            self.maximum_concurrent_calls,
+            self.maximum_leases,
+            self.parallel_slices,
+            matches!(self.analytical_mode, AnalyticalMode::StatelessReader { analytical_memory_bytes: 0 }),
+            self.analytical_endpoints.iter().any(|uri| uri.trim().is_empty()),
+        ) {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Flight timeouts, memory budgets, slice counts and endpoint URIs must be positive and non-empty"));
         }
         Ok(())

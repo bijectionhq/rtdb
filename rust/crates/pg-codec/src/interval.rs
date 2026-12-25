@@ -1,4 +1,5 @@
 use rtdb_value::error::Result;
+use crate::codec_step;
 use crate::errors::{invalid, temporal_overflow};
 
 pub(crate) fn parse(text: &str) -> Result<(i32, i32, i64)> {
@@ -102,7 +103,7 @@ fn signed_digits(number: &str, plus: bool) -> Result<()> {
 }
 
 fn ordered(previous: &mut Option<usize>, index: usize) -> Result<()> {
-    if previous.is_some_and(|previous| previous >= index) { return Err(invalid("Repeated or out-of-order interval component")); }
+    if !codec_step::interval_component_order_ok(*previous, index) { return Err(invalid("Repeated or out-of-order interval component")); }
     *previous = Some(index);
     Ok(())
 }
