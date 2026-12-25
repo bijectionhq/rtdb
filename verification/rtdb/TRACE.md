@@ -1622,6 +1622,7 @@ The table says what is registered. A run record says what passed.
 | [`series_members`](../verus/series_members/area.json) | 4 | 5 | `rust/crates/lang/src/series_members.rs` |
 | [`series_runs`](../verus/series_runs/area.json) | 5 | 7 | `rust/crates/keys/src/database_keys/series_runs.rs` |
 | [`series_walk`](../verus/series_walk/area.json) | 5 | 2 | `rust/crates/typed/src/read/series/step.rs` |
+| [`series_axis`](../verus/series_axis/area.json) | 17 | 14 | `rust/crates/typed/src/series_axis.rs` |
 | [`served_break`](../verus/served_break/area.json) | 9 | 9 | `rust/crates/log/src/served/breaks.rs`, `rust/crates/log/src/served/settle_step.rs` |
 | [`served_claim`](../verus/served_claim/area.json) | 5 | 3 | `rust/crates/log/src/segment_log/served_step.rs` |
 | [`served_exit`](../verus/served_exit/area.json) | 11 | 12 | `rust/crates/cell-records/src/records/exit_limit.rs`, `rust/crates/host/src/logkeeper_logs/give_up.rs`, `rust/crates/log/src/probe/pace.rs` |

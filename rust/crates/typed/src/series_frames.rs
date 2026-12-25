@@ -13,26 +13,16 @@
 //! caller selects from the longest frame's length before the range.
 
 use crate::read::Admission;
+use crate::series_axis::{self, Misplaced};
 use crate::workspace::{checked_add_bytes, checked_mul_bytes, entry_bytes};
-use rtdb_value::algebra::cut;
 use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
 use std::collections::BTreeMap;
 use std::mem::size_of;
 
-/// The most samples one frame holds.
-pub const MAX_FRAME_SAMPLES: usize = 8192;
+pub use crate::series_axis::{MAX_FRAME_SAMPLES, Spacing};
 
 fn incorrect(detail: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
-}
-
-/// How a frame's samples follow its start, in microseconds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Spacing {
-    /// One sample every step, above zero.
-    Step(i64),
-    /// Each sample's own offset: zero first, strictly ascending.
-    Offsets(Vec<i64>),
 }
 
 /// One stored frame.
@@ -54,15 +44,10 @@ impl Frame {
         if columns.values().any(|column| column.len() != samples) {
             return Err(incorrect("Every column of a series frame holds one number per sample"));
         }
-        let length = match &spacing {
-            Spacing::Step(step) => (*step > 0).then(|| i128::from(*step) * (samples as i128 - 1)),
-            Spacing::Offsets(offsets) => offsets.last().filter(|_| offsets.len() == samples && offsets.first() == Some(&0)
-                && offsets.is_sorted_by(|earlier, later| earlier < later)).map(|last| i128::from(*last)),
-        }.ok_or_else(|| incorrect("A series frame's samples ascend strictly from its start"))?;
-        // `i64::MAX` is no instant: no half-open range of `i64` ends holds it.
-        if i128::from(at) + length >= i128::from(i64::MAX) {
-            return Err(incorrect("A series frame ends on the axis"));
-        }
+        series_axis::place(at, samples, &spacing).map_err(|why| incorrect(match why {
+            Misplaced::Uneven => "A series frame's samples ascend strictly from its start",
+            Misplaced::OffAxis => "A series frame ends on the axis",
+        }))?;
         Ok(Self { at, samples, spacing, columns })
     }
 
@@ -103,19 +88,10 @@ impl Frame {
     }
 
     /// The instant of sample `index`, which `new` admitted on the axis.
-    #[allow(clippy::indexing_slicing, reason = "Callers pass an index below `samples`, and `new` admitted one offset for each sample.")]
-    fn instant(&self, index: usize) -> i64 {
-        match &self.spacing {
-            // A frame that starts below zero can be longer than an i64 holds, though each of its instants fits.
-            Spacing::Step(step) => (i128::from(self.at) + i128::from(*step) * index as i128) as i64,
-            Spacing::Offsets(offsets) => self.at + offsets[index],
-        }
-    }
+    fn instant(&self, index: usize) -> i64 { series_axis::instant(self.at, self.samples, &self.spacing, index) }
 
     /// The samples before `at`.
-    fn before(&self, at: i64) -> usize {
-        cut::partition_places(0, self.samples, |sample| self.instant(sample) < at)
-    }
+    fn before(&self, at: i64) -> usize { series_axis::before(self.at, self.samples, &self.spacing, at) }
 }
 
 /// One sample of a visible frame.

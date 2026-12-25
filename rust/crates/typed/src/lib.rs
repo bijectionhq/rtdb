@@ -40,6 +40,9 @@ mod seen;
 mod shown_sum;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod total_rule;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_axis;
 pub mod series_buckets;
 pub mod series_frames;
 pub mod series_resample;

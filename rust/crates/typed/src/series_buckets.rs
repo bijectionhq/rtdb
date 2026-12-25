@@ -26,6 +26,7 @@
 
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
 use crate::read::Admission;
+use crate::series_axis::{Cut, NoCut};
 use crate::series_frames::Sample;
 use rtdb_value::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
@@ -37,7 +38,7 @@ use std::mem::{size_of, size_of_val};
 
 /// The most panes one range spans. The fold holds one measure vector per non-empty pane, so this also bounds its
 /// state.
-pub const MAX_SERIES_BUCKETS: usize = 8192;
+pub const MAX_SERIES_BUCKETS: usize = crate::series_axis::MAX_PANES;
 
 /// One measure of a bucket. Every measure but `Count` names a numeric field.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,13 +90,6 @@ fn too_many() -> Anomaly {
         "A series window spans at most 8192 buckets")
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Cut {
-    Even { from: i64, every: i64, count: usize },
-    /// One more edge than panes, strictly ascending.
-    Edges(Vec<i64>),
-}
-
 /// One read range cut into consecutive panes, and how many of them make a window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Panes {
@@ -106,23 +100,20 @@ pub struct Panes {
 impl Panes {
     /// The panes of `every` microseconds in `[from, to)`, whose bounds lie a multiple of `every` from `origin`.
     pub fn every(from: i64, to: i64, every: i64, origin: i64) -> Result<Self> {
-        // Differences are taken wide: two instants can lie further apart than an i64 holds.
-        let aligned = |at: i64| (i128::from(at) - i128::from(origin)).rem_euclid(i128::from(every)) == 0;
-        if every <= 0 || from > to || !aligned(from) || !aligned(to) {
-            return Err(incorrect("A series window's bounds lie whole bucket widths from its origin, from first"));
-        }
-        let count = (i128::from(to) - i128::from(from)) / i128::from(every);
-        let count = usize::try_from(count).ok().filter(|count| *count <= MAX_SERIES_BUCKETS).ok_or_else(too_many)?;
-        Ok(Self { cut: Cut::Even { from, every, count }, span: 1 })
+        let cut = Cut::every(from, to, every, origin).map_err(|why| match why {
+            NoCut::Uneven => incorrect("A series window's bounds lie whole bucket widths from its origin, from first"),
+            NoCut::TooMany => too_many(),
+        })?;
+        Ok(Self { cut, span: 1 })
     }
 
     /// The panes between consecutive `edges`, strictly ascending.
     pub fn edges(edges: Vec<i64>) -> Result<Self> {
-        if edges.len() < 2 || !edges.is_sorted_by(|earlier, later| earlier < later) {
-            return Err(incorrect("A series window's edges are two or more strictly ascending instants"));
-        }
-        if edges.len() - 1 > MAX_SERIES_BUCKETS { return Err(too_many()); }
-        Ok(Self { cut: Cut::Edges(edges), span: 1 })
+        let cut = Cut::edges(edges).map_err(|why| match why {
+            NoCut::Uneven => incorrect("A series window's edges are two or more strictly ascending instants"),
+            NoCut::TooMany => too_many(),
+        })?;
+        Ok(Self { cut, span: 1 })
     }
 
     /// Windows of `span` consecutive panes, one starting at each pane that has `span - 1` panes after it.
@@ -134,12 +125,7 @@ impl Panes {
     }
 
     /// The panes the range spans, empty ones included.
-    pub fn count(&self) -> usize {
-        match &self.cut {
-            Cut::Even { count, .. } => *count,
-            Cut::Edges(edges) => edges.len() - 1,
-        }
-    }
+    pub fn count(&self) -> usize { self.cut.count() }
 
     /// The windows the range holds whole, empty ones included.
     pub fn windows(&self) -> usize { (self.count() + 1).saturating_sub(self.span) }
@@ -150,25 +136,10 @@ impl Panes {
     }
 
     /// The start of pane `index`, or the range's end at `index == count()`.
-    #[allow(clippy::indexing_slicing, reason = "Callers pass a pane or `count()`, and there is one edge more than there are panes.")]
-    fn edge(&self, index: usize) -> i64 {
-        match &self.cut {
-            // Within `[from, to]`, both i64.
-            Cut::Even { from, every, .. } => (i128::from(*from) + i128::from(*every) * index as i128) as i64,
-            Cut::Edges(edges) => edges[index],
-        }
-    }
+    fn edge(&self, index: usize) -> i64 { self.cut.edge(index) }
 
     /// The pane holding `at`, or `None` outside the range.
-    pub fn pane(&self, at: i64) -> Option<usize> {
-        match &self.cut {
-            Cut::Even { from, every, count } => {
-                let offset = i128::from(at) - i128::from(*from);
-                usize::try_from(offset.div_euclid(i128::from(*every))).ok().filter(|pane| pane < count)
-            },
-            Cut::Edges(edges) => edges.partition_point(|edge| *edge <= at).checked_sub(1).filter(|pane| *pane < edges.len() - 1),
-        }
-    }
+    pub fn pane(&self, at: i64) -> Option<usize> { self.cut.pane(at) }
 }
 
 /// A number a series operator folds. Integers, doubles, and decimals stay

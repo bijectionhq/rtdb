@@ -19,8 +19,11 @@
 //! number is null too.
 
 use crate::model::{F64, Value};
+use crate::series_axis;
 use crate::series_buckets::Number;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
+
+pub use crate::series_axis::{Basis, Method};
 
 /// The most instants one resampling answers.
 pub const MAX_RESAMPLE_INSTANTS: usize = 8192;
@@ -34,14 +37,6 @@ fn too_many() -> Anomaly {
         "A resampling answers at most 8192 instants")
 }
 
-/// How an instant between samples is read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Method {
-    Previous,
-    Next,
-    Linear,
-}
-
 /// The instants read: 1 to [`MAX_RESAMPLE_INSTANTS`], strictly ascending, in microseconds. `i64::MAX` is no instant,
 /// for a grid or a sample: no half-open range of `i64` ends holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +47,7 @@ impl Instants {
         if instants.len() > MAX_RESAMPLE_INSTANTS {
             return Err(too_many());
         }
-        if instants.is_empty() || !instants.is_sorted_by(|earlier, later| earlier < later) {
+        if instants.is_empty() || !series_axis::ascending(&instants) {
             return Err(incorrect("A resampling names at least one instant, strictly ascending"));
         }
         if instants.last() == Some(&i64::MAX) {
@@ -86,21 +81,6 @@ impl Instants {
     pub fn held_bytes(&self) -> u64 {
         (std::mem::size_of::<Self>() + self.0.len().saturating_mul(std::mem::size_of::<i64>())) as u64
     }
-}
-
-/// How a reading was made. The samples it used are [`Reading::before`] and [`Reading::after`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Basis {
-    /// The series holds a sample at the instant.
-    Observed,
-    /// The sample before, held forward.
-    Previous,
-    /// The sample after, held back.
-    Next,
-    /// On the line between the samples on each side.
-    Linear,
-    /// No sample decides the instant within the gap.
-    Missing,
 }
 
 /// One instant's reading. `value` is null when the basis is missing, or when a sample it rests on has no number.
@@ -148,16 +128,7 @@ impl<'a> Resampler<'a> {
         let (Some(&first), Some(&last)) = (pending.first(), pending.last()) else {
             return Err(incorrect("A resampling names at least one instant, strictly ascending"));
         };
-        // Saturates at the ends of the axis, where no sample lies further.
-        let from = match method {
-            Method::Next => first,
-            Method::Previous | Method::Linear => first.saturating_sub(max_gap - 1),
-        };
-        let to = match method {
-            Method::Previous => last.saturating_add(1),
-            Method::Next | Method::Linear => last.saturating_add(max_gap),
-        };
-        Ok(Self { pending, method, max_gap, support: (from, to), latest: None })
+        Ok(Self { pending, method, max_gap, support: series_axis::support(method, max_gap, first, last), latest: None })
     }
 
     /// The half-open range of sample instants that can decide any of the readings. A caller that selects less answers
@@ -194,22 +165,17 @@ impl<'a> Resampler<'a> {
 
     /// The reading at `at`, after the latest sample and at or before `next`, its nearest samples.
     fn reading(&self, at: i64, next: Option<Sample>) -> Reading {
-        // Distances of two `i64` instants always fit `i128`.
-        let within = |earlier: i64, later: i64| i128::from(later) - i128::from(earlier);
-        let gap = i128::from(self.max_gap);
         let held = |basis, sample: Sample| Reading {
             at, value: sample.number.map_or(Value::Null, Number::value), basis,
             before: (sample.at <= at).then_some(sample.at), after: (sample.at >= at).then_some(sample.at),
         };
-        if let Some(next) = next.filter(|next| next.at == at) {
-            return held(Basis::Observed, next);
-        }
         // `push` leaves no instant at or before the latest sample pending.
-        match (self.method, self.latest, next) {
-            (Method::Previous, Some(previous), _) if within(previous.at, at) < gap => held(Basis::Previous, previous),
-            (Method::Next, _, Some(next)) if within(at, next.at) < gap => held(Basis::Next, next),
-            (Method::Linear, Some(previous), Some(next)) if within(previous.at, next.at) <= gap => Reading {
-                at, value: line(at, previous, next).map_or(Value::Null, |x| Value::Float64(F64(x))), basis: Basis::Linear,
+        let basis = series_axis::basis(self.method, self.max_gap, at, self.latest.map(|sample| sample.at), next.map(|sample| sample.at));
+        match (basis, self.latest, next) {
+            (Basis::Observed | Basis::Next, _, Some(next)) => held(basis, next),
+            (Basis::Previous, Some(previous), _) => held(basis, previous),
+            (Basis::Linear, Some(previous), Some(next)) => Reading {
+                at, value: line(at, previous, next).map_or(Value::Null, |x| Value::Float64(F64(x))), basis,
                 before: Some(previous.at), after: Some(next.at),
             },
             _ => Reading { at, value: Value::Null, basis: Basis::Missing, before: None, after: None },
