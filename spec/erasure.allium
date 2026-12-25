@@ -563,6 +563,8 @@ rule MemberResolvesFamilyEraseInOrder {
     -- A posted change and a refund belong to the erasure, so a suspension blocks neither the issuer's erase nor a resolution for them.
     -- The same record refunds each bound for the rows it ends, except in a total that keeps erased rows.
     -- A row inherited from the issuer's history is masked rather than ended here, and its bound stays charged.
+    -- A pass can empty a version before the member named it, since no content waits for a sleeping member. The version then lists no unit. The resolution names it by its place, id and time, which the posting leads to, and posts its change. Its bound stays charged and no expiry is carried, because the group, the amount and the expiry went with the content.
+    -- The posting of a row stays while a part leaves such a version, since the next part finds it by nothing else.
     -- An embedded member publishes the same resolution before it decides a write, or when its caller purges, and refunds the same rows there.
     -- Replay derives the resolution ticket from the original issuer and position and compares the fingerprint of their canonical ordered unit set in the resolution namespace.
     -- The retry identity names the member too. A fork born after its parent resolved the erase inherits the parent's receipt and still records a resolution of its own, and so does one born between two parts.

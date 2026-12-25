@@ -1,7 +1,8 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}, part_room::{rows_to_read, units_left, versions_that_fit}};
-use rtdb_fold_persisted::persisted::{CarrierRead, Told};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{rows_to_read, units_left, versions_that_fit}};
+use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
+use rtdb_value::unit_digest::UnitDigest;
 
 /// What the erases of one batch find: the versions that they name, and how many more a row has than `versions` holds.
 #[derive(Default)]
@@ -32,15 +33,15 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let changed: BTreeSet<_> = submit.rows().into_iter()
         .chain(submit.removable().into_iter().filter_map(|(table, key)| Some((table, key?)))).collect();
     let part = usize::try_from(ERASE_PART_BYTES / VERSION_BYTES).unwrap_or(usize::MAX).saturating_add(1);
-    let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_iter().map(move |key| (name.clone(), key))).map(|row| {
+    let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
         let table = row.0.table_ref();
         let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
         let within = !changed.contains(&row) && !rtdb_typed::erase::binding::is_system_table(&row.0);
         let most = if within { part } else { usize::MAX };
         let units = std::sync::Arc::clone(&digests);
-        Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, most })?))
+        Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, emptied: false, most })?))
     }));
-    let imaged = all_read(imaged.into_iter().map(|(name, defined, keys)| Ok((name, defined, points(view, &name.table_ref(), keys)?))));
+    let imaged = all_read(imaged.into_iter().map(|(name, defined, keys)| Ok((name, defined, points(view, &name.table_ref(), keys.into_keys().collect())?))));
     let mut found = UnitVersions::default();
     for ((table, key), carriers) in named? {
         found.versions.extend(carriers.versions.iter().map(|(version, units)| UnitVersion {
@@ -158,8 +159,8 @@ enum Names<'a> {
     Copies(&'a [u8; 32]),
 }
 
-/// The versions one part of a resolution names, by row, each with the units of its postings that no later part needs.
-type Part = BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)>;
+/// The versions one part of a resolution names, by row, each with the digests of its postings that no later part needs.
+type Part = BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<[u8; 32]>)>;
 
 /// About how many bytes of versions one part goes through, in the unit column alone. The rows that it did not reach are the
 /// next part's.
@@ -171,7 +172,10 @@ const PART_READ_BYTES: u64 = 64 << 20;
 /// The versions that an entry of its ancestors names are hidden already, one by one. Every other version that its history
 /// holds is found, an inherited one too: a restore in place can have taken it back in the ancestor before the erase. An
 /// ancestor's erase of the same row and unit hides no posting here
-/// ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]). A part names nothing twice for the same reason: the masks of the parts before it hide what they named. They are in the ledger, so a part after a restart goes on
+/// ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]).
+/// A version that a pass emptied before this member named it lists no unit any more. The posting still leads to its row, and it is
+/// named by its place and time. The row's bounds stay charged for it, since what it was charged is gone with its content.
+/// A part names nothing twice for the same reason: the masks of the parts before it hide what they named. They are in the ledger, so a part after a restart goes on
 /// there too. It holds of a row no more versions than it can name, whatever the length of the history
 /// ([`rtdb_fold_persisted::persisted::CarrierRead`]).
 fn part_versions(
@@ -190,11 +194,14 @@ fn part_versions(
         Names::Units(units) => (units.clone(), Told::Sought),
         Names::Copies(unit) => ([*unit].into(), Told::Every),
     };
+    let digests: Vec<[u8; 32]> = sought.iter().copied().collect();
     let units = std::sync::Arc::new(sought);
+    // No pass empties a copy before its removal, so there every version still tells its units.
+    let emptied = matches!(names, Names::Units(_));
     let most = usize::try_from(budget / rtdb_typed::erase::parts::VERSION_BYTES).unwrap_or(usize::MAX).saturating_add(1);
     let mut rows = Vec::new();
     for (name, _, keys) in carrying_keys(view, definitions, &dropped, &ranges)? {
-        rows.extend(keys.into_iter().map(|key| (name, key)));
+        rows.extend(keys.into_iter().map(|(key, found)| (name, key, found.into_iter().filter_map(|at| digests.get(at).copied()).collect::<BTreeSet<_>>())));
     }
     let mut left = PartRoom { budget, spent: 0 };
     let mut part = Part::new();
@@ -204,16 +211,16 @@ fn part_versions(
         if next == 0 { return Ok((part, true)); }
         let chunk: Vec<_> = rows.iter().skip(done).take(next).collect();
         done += chunk.len();
-        let read = all_read(chunk.into_iter().map(|(name, key)| {
+        let read = all_read(chunk.into_iter().map(|(name, key, found)| {
             let table = name.table_ref();
             let iid = view.reads.entity_iid(&table, &entity_id(key))?;
             let units = std::sync::Arc::clone(&units);
-            Ok((*name, key, view.reads.carriers(CarrierRead { table, iid, units, told, most })?))
+            Ok((*name, key, found, view.reads.carriers(CarrierRead { table, iid, units, told, emptied, most })?))
         }))?;
-        for (name, key, carriers) in read {
+        for (name, key, found, carriers) in read {
             bytes = bytes.saturating_add(carriers.read);
             if carriers.versions.is_empty() { continue; }
-            let Some((named, postings, whole)) = left.take(key.len(), &carriers.versions, &carriers.later) else { return Ok((part, true)) };
+            let Some((named, postings, whole)) = left.take(key.len(), carriers, found) else { return Ok((part, true)) };
             part.insert((name.clone(), key.clone()), (named, postings));
             if !whole { return Ok((part, true)); }
         }
@@ -228,30 +235,34 @@ struct PartRoom {
 }
 
 impl PartRoom {
-    /// The oldest of one row's `versions` that still fit, the units of them that no version left behind carries, and whether
-    /// that is all of them. `later` are the units of the versions of the row that are newer than all of `versions`. `None`
-    /// where the part is full. An empty part always takes one version, so each part advances.
-    fn take<'v>(
-        &mut self, key: usize, versions: &'v BTreeMap<VersionAt, BTreeSet<Vec<u8>>>, later: &'v BTreeSet<Vec<u8>>,
-    ) -> Option<(BTreeSet<VersionAt>, BTreeSet<Vec<u8>>, bool)> {
+    /// The oldest of one row's versions that still fit, the digests of the units of them that no version left behind carries,
+    /// and whether that is all of them. `found` are the digests whose postings lead to the row. A version that lists no unit
+    /// could have carried any of them, so it counts as carrying them all. `None` where the part is full. An empty part always
+    /// takes one version, so each part advances.
+    fn take(
+        &mut self, key: usize, carriers: &Carriers, found: &BTreeSet<[u8; 32]>,
+    ) -> Option<(BTreeSet<VersionAt>, BTreeSet<[u8; 32]>, bool)> {
         use rtdb_typed::erase::parts::{VERSION_BYTES, row_bytes};
-        let mut numbers = BTreeMap::<&Vec<u8>, usize>::new();
-        let mut number = |units: &'v BTreeSet<Vec<u8>>| -> Vec<usize> {
-            units.iter().map(|unit| {
+        let Carriers { versions, later, beyond, later_emptied, .. } = carriers;
+        let mut numbers = BTreeMap::<[u8; 32], (Vec<u8>, usize)>::new();
+        let mut number = |units: &BTreeSet<Vec<u8>>, emptied: bool| -> Vec<usize> {
+            let told = units.iter().map(|unit| (UnitDigest::of(unit).0, unit.clone()));
+            let could = found.iter().filter(|_| emptied).map(|digest| (*digest, digest.to_vec()));
+            told.chain(could).map(|(digest, unit)| {
                 let next = numbers.len();
-                *numbers.entry(unit).or_insert(next)
+                numbers.entry(digest).or_insert((unit, next)).1
             }).collect()
         };
-        let carried: Vec<Vec<usize>> = versions.values().map(&mut number).collect();
-        let beyond = number(later);
-        let row = row_bytes(key, numbers.keys().copied());
+        let carried: Vec<Vec<usize>> = versions.values().map(|units| number(units, units.is_empty())).collect();
+        let rest = number(later, *later_emptied);
+        let row = row_bytes(key, numbers.values().map(|(unit, _)| unit));
         // A long history does not start in a part that others filled: only a row no part holds whole is split.
         let room = versions_that_fit(self.budget, self.spent, row, VERSION_BYTES, versions.len())?;
-        let whole = room == versions.len() && later.is_empty();
-        let left = units_left(&carried, &beyond, room, numbers.len());
+        let whole = room == versions.len() && *beyond == 0;
+        let left = units_left(&carried, &rest, room, numbers.len());
         let named: BTreeSet<VersionAt> = versions.keys().take(room).copied().collect();
         self.spent = self.spent.saturating_add(row).saturating_add(VERSION_BYTES * named.len() as u64);
-        let postings = numbers.into_iter().filter(|(_, number)| left.get(*number) == Some(&false)).map(|(unit, _)| unit.clone()).collect();
+        let postings = numbers.into_iter().filter(|(_, (_, number))| left.get(*number) == Some(&false)).map(|(digest, _)| digest).collect();
         Some((named, postings, whole))
     }
 }
@@ -264,18 +275,22 @@ fn dropped_typed_tables(view: &View<'_>, definitions: &BTreeMap<TableName, Defin
         .filter(|name| !definitions.contains_key(name) && dropped.contains(&Index::Units.of(name))).collect()
 }
 
-/// Each typed table, a dropped one without its definition, and the storage keys the `units` index entries in `ranges` name.
+/// Each typed table, a dropped one without its definition, and the storage keys the `units` index entries in `ranges` name,
+/// each with the numbers of the ranges that name it.
 /// Every erase by unit finds its rows here, so a database that lacks entries of inherited rows is refused before the seek.
 #[allow(clippy::type_complexity)]
 fn carrying_keys<'d>(
     view: &View<'_>, definitions: &'d BTreeMap<TableName, Defined>, dropped: &'d [TableName], ranges: &[KeyRange],
-) -> Result<Vec<(&'d TableName, Option<&'d Defined>, BTreeSet<Vec<u8>>)>> {
+) -> Result<Vec<(&'d TableName, Option<&'d Defined>, BTreeMap<Vec<u8>, BTreeSet<usize>>)>> {
     if !ranges.is_empty() { view.meta().require_index_rows()?; }
     let tables = definitions.iter().map(|(name, defined)| (name, Some(defined))).chain(dropped.iter().map(|name| (name, None)));
     all_read(tables.map(|(name, defined)| {
         let units = Index::Units.of(name);
         let entries = all_read(ranges.iter().map(|(lo, hi)| view.reads.keys(&units, lo, hi)))?;
-        let keys: BTreeSet<Vec<u8>> = entries.into_iter().flatten().filter_map(|entry| index::unit_row(entry)).collect();
+        let mut keys = BTreeMap::<Vec<u8>, BTreeSet<usize>>::new();
+        for (at, entries) in entries.into_iter().enumerate() {
+            for key in entries.iter().filter_map(|entry| index::unit_row(entry)) { keys.entry(key).or_default().insert(at); }
+        }
         Ok((name, defined, keys))
     }))
 }
@@ -415,7 +430,7 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
     let mut ended = Vec::new();
     for (table, key, versions, carried, ends_visible, erased, expired) in rows {
         let versions: Vec<_> = versions.into_iter().collect();
-        batch = erase_row(batch, &table, &key, &carried, &versions, None, ends_visible, placed(&table.table_ref()))?;
+        batch = erase_posted(batch, &table, &key, carried, &versions, None, ends_visible, placed(&table.table_ref()))?;
         ended.extend(erased.into_iter().map(|row| (table.clone(), row)));
         for (projection, event) in expired {
             let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
@@ -437,6 +452,15 @@ mod part_tests {
         versions.map(|at| (VersionAt { system_from: Timestamp(at as i64), version: at, ordinal: 0 }, [unit(at).to_vec()].into())).collect()
     }
 
+    /// A row as a read gives it: `held` with nothing after them, or with `later` units after them.
+    fn row(held: BTreeMap<VersionAt, BTreeSet<Vec<u8>>>, later: BTreeSet<Vec<u8>>) -> Carriers {
+        Carriers { versions: held, beyond: later.len(), later, ..Carriers::default() }
+    }
+
+    fn digests<'u>(units: impl IntoIterator<Item = &'u [u8]>) -> BTreeSet<[u8; 32]> {
+        units.into_iter().map(|unit| UnitDigest::of(unit).0).collect()
+    }
+
     /// A row that no part holds whole is named over several, and the posting of a unit goes with the last version that
     /// carries it: a posting erased earlier would hide the rest from the next part, and one left behind keeps the unit's name.
     #[test]
@@ -444,11 +468,11 @@ mod part_tests {
         let unit = |at| if at < 2 { b"old".as_slice() } else { b"new" };
         let units: BTreeSet<Vec<u8>> = [b"old".to_vec(), b"new".to_vec()].into();
         let budget = rtdb_typed::erase::parts::row_bytes(4, &units) + 3 * rtdb_typed::erase::parts::VERSION_BYTES;
-        let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, &history(0..5, unit), &BTreeSet::new()).unwrap();
+        let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, &row(history(0..5, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
         assert_eq!(named.iter().map(|version| version.version).collect::<Vec<_>>(), [0, 1, 2]);
-        assert_eq!((postings, whole), ([b"old".to_vec()].into(), false));
-        let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, &history(3..5, unit), &BTreeSet::new()).unwrap();
-        assert_eq!((named.len(), postings, whole), (2, [b"new".to_vec()].into(), true));
+        assert_eq!((postings, whole), (digests([b"old".as_slice()]), false));
+        let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, &row(history(3..5, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
+        assert_eq!((named.len(), postings, whole), (2, digests([b"new".as_slice()]), true));
     }
 
     #[test]
@@ -465,12 +489,12 @@ mod part_tests {
     #[test]
     fn every_version_left_keeps_its_posting_until_the_last_part_takes_them_all() {
         let unit = |at: u64| [b"a".as_slice(), b"b", b"a", b"c", b"b"][at as usize];
-        let mut posted: BTreeSet<Vec<u8>> = (0..5).map(|at| unit(at).to_vec()).collect();
+        let mut posted = digests((0..5).map(unit));
         for at in 0..5 {
-            let (named, postings, whole) = PartRoom { budget: 1, spent: 0 }.take(4, &history(at..5, unit), &BTreeSet::new()).unwrap();
+            let (named, postings, whole) = PartRoom { budget: 1, spent: 0 }.take(4, &row(history(at..5, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
             assert_eq!(named.iter().map(|version| version.version).collect::<Vec<_>>(), [at]);
             posted.retain(|unit| !postings.contains(unit));
-            assert!((at + 1..5).all(|left| posted.contains(unit(left))), "after version {at}");
+            assert!((at + 1..5).all(|left| posted.contains(&UnitDigest::of(unit(left)).0)), "after version {at}");
             assert_eq!(whole, at == 4);
         }
         assert!(posted.is_empty());
@@ -481,27 +505,42 @@ mod part_tests {
     #[test]
     fn the_oldest_versions_and_the_units_of_the_rest_give_the_same_part_as_all_of_them() {
         let unit = |at: u64| [b"a".as_slice(), b"b", b"a", b"c", b"b"][at as usize];
-        let none = BTreeSet::new();
         for held in 1..=5 {
             let later: BTreeSet<Vec<u8>> = (held..5).map(|at| unit(at).to_vec()).collect();
             for budget in [1, 600, 900, 1_200] {
-                let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, &history(0..held, unit), &later).unwrap();
-                let (_, all, _) = PartRoom { budget: 0, spent: 0 }.take(4, &history(0..5, unit), &none).unwrap();
+                let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, &row(history(0..held, unit), later.clone()), &BTreeSet::new()).unwrap();
+                let (_, all, _) = PartRoom { budget: 0, spent: 0 }.take(4, &row(history(0..5, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
                 if named.len() == 1 { assert_eq!(postings, all, "{held} held of a budget of {budget}"); }
-                let left: BTreeSet<Vec<u8>> = (named.len() as u64..5).map(|at| unit(at).to_vec()).collect();
+                let left = digests((named.len() as u64..5).map(unit));
                 assert!(postings.is_disjoint(&left), "a posting goes only with its last version");
                 assert_eq!(whole, named.len() == 5);
             }
         }
     }
 
+    /// A version that a pass emptied lists no unit. While one is left, every posting that leads to its row stays, because the
+    /// next part finds it by nothing else.
+    #[test]
+    fn the_postings_of_a_row_stay_while_an_emptied_version_is_left() {
+        let mut held = history(0..3, |_| b"gone");
+        if let Some(mut last) = held.last_entry() { last.get_mut().clear(); }
+        let found = digests([b"gone".as_slice()]);
+        let (named, postings, whole) = PartRoom { budget: 1, spent: 0 }.take(4, &row(held.clone(), BTreeSet::new()), &found).unwrap();
+        assert_eq!((named.len(), postings, whole), (1, BTreeSet::new(), false));
+        let (named, postings, whole) = PartRoom { budget: u64::MAX, spent: 0 }.take(4, &row(held, BTreeSet::new()), &found).unwrap();
+        assert_eq!((named.len(), postings, whole), (3, found.clone(), true));
+        let after = Carriers { beyond: 1, later_emptied: true, ..row(history(0..1, |_| b"gone"), BTreeSet::new()) };
+        let (_, postings, whole) = PartRoom { budget: u64::MAX, spent: 0 }.take(4, &after, &found).unwrap();
+        assert_eq!((postings, whole), (BTreeSet::new(), false));
+    }
+
     #[test]
     fn a_full_part_takes_no_other_row_and_an_empty_one_always_takes_a_version() {
         let unit = |_| b"gone".as_slice();
         let mut room = PartRoom { budget: 1, spent: 0 };
-        let (named, _, whole) = room.take(4, &history(0..2, unit), &BTreeSet::new()).unwrap();
+        let (named, _, whole) = room.take(4, &row(history(0..2, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
         assert_eq!((named.len(), whole), (1, false));
-        assert!(room.take(4, &history(0..1, unit), &BTreeSet::new()).is_none());
+        assert!(room.take(4, &row(history(0..1, unit), BTreeSet::new()), &BTreeSet::new()).is_none());
     }
 }
 

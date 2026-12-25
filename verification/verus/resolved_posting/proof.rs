@@ -6,6 +6,9 @@ mod posting_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/taken_step.rs"]
 mod taken_step;
 
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs"]
+mod carried_step;
+
 mod laws;
 
 fn main() {}

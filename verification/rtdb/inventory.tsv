@@ -10987,6 +10987,8 @@ verification/verus/moved_head/proof.rs	-	verus	keep	r-w1-core	What may follow a 
 verification/verus/moved_head/proof.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
 rust/crates/erasure/src/passes/erasure/taken_step.rs	resolved_posting	verus	keep	r-w1-core	a posting goes only after every living member resolved the erase (resolved_posting)	design	active
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	resolved_posting	verus	keep	r-w1-core	a posting goes only after every living member resolved the erase (resolved_posting)	design	active
+rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs	resolved_posting	verus	keep	r-w1-core	a resolution names a version that a pass emptied before (resolved_posting)	design	active
+rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	resolved_posting	verus	keep	r-w1-core	a resolution names a version that a pass emptied before (resolved_posting)	design	active
 rust/crates/adapter-server/src/cell/heads/route/reach_step.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/cell/heads/route.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	directory_reach	verus	keep	r-w1-core	A directory read of a node is served to its cell, its pool and its right alone [rtdb-adapter-server]	design	active

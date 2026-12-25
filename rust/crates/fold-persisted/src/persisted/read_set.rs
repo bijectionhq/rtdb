@@ -30,6 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 mod account;
 mod believed;
+mod carried_step;
 mod carriers;
 mod cells;
 mod charge;

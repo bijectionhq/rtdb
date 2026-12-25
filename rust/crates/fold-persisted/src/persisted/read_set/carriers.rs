@@ -9,7 +9,7 @@
 use rtdb_typed::{filter::ValidSelect, submit::VersionAt};
 use rtdb_value::unit_digest::{UNITS, UnitDigest};
 
-use super::*;
+use super::{*, carried_step::{Listed, takes}};
 
 /// Which units of a version a [`CarrierRead`] tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -26,6 +26,9 @@ pub struct CarrierRead {
     pub iid: Iid,
     pub units: Arc<BTreeSet<[u8; 32]>>,
     pub told: Told,
+    /// Whether it also gives the versions that list no unit and that no entry names ([`takes`]). A resolution asks for them:
+    /// a pass can have emptied a version that no entry had named. They are given with no unit.
+    pub emptied: bool,
     /// How many of the versions it gives, the oldest ones, and at least one.
     pub most: usize,
 }
@@ -35,10 +38,12 @@ pub struct CarrierRead {
 pub struct Carriers {
     /// The oldest versions, each with the units that the read tells of it.
     pub versions: BTreeMap<VersionAt, BTreeSet<Vec<u8>>>,
-    /// The units of every newer version. It is empty only where `versions` holds them all.
+    /// The units of every newer version.
     pub later: BTreeSet<Vec<u8>>,
-    /// How many versions those are.
+    /// How many versions those are. It is zero only where `versions` holds them all.
     pub beyond: usize,
+    /// One of the newer versions lists no unit.
+    pub later_emptied: bool,
     /// The bytes that the read went through, held or not.
     pub read: u64,
 }
@@ -53,6 +58,7 @@ struct Gathered<'r> {
     held: BTreeMap<VersionAt, (Precedence, BTreeSet<Vec<u8>>)>,
     later: BTreeSet<Vec<u8>>,
     beyond: usize,
+    later_emptied: bool,
     /// The floor rose after a version was given up, so one that counts may be missing.
     short: bool,
     /// The bytes that `held` and `later` take.
@@ -62,10 +68,11 @@ struct Gathered<'r> {
 
 impl<'r> Gathered<'r> {
     fn above(read: &'r CarrierRead, floor: Option<Precedence>) -> Self {
-        Self { read, floor, held: BTreeMap::new(), later: BTreeSet::new(), beyond: 0, short: false, bytes: 0, visited: 0 }
+        Self { read, floor, held: BTreeMap::new(), later: BTreeSet::new(), beyond: 0, later_emptied: false, short: false, bytes: 0, visited: 0 }
     }
 
-    fn take(&mut self, event: &StoredEvent) -> Result<()> {
+    /// `named` says whether an entry names a version.
+    fn take(&mut self, event: &StoredEvent, named: impl FnOnce(&EventHeader) -> bool) -> Result<()> {
         self.visited = self.visited.saturating_add(event_bytes(event)? as u64);
         let header = event.header();
         let precedence = header.precedence();
@@ -73,26 +80,30 @@ impl<'r> Gathered<'r> {
         let units = match &event.operation {
             StoredOperation::Erase => {
                 self.floor = Some(precedence);
-                self.short |= !self.later.is_empty();
+                self.short |= self.beyond != 0;
                 self.held.retain(|_, (held, _)| *held > precedence);
                 return Ok(());
             }
             StoredOperation::Put(cells) => listed_units(&self.read.table, cells)?,
             StoredOperation::Delete(units) => units.iter().map(<[u8]>::to_vec).collect(),
-            StoredOperation::Redacted => return Ok(()),
+            StoredOperation::Redacted => BTreeSet::new(),
         };
         let sought = |unit: &Vec<u8>| self.read.units.contains(&UnitDigest::of(unit).0);
+        let listed = if units.is_empty() && !matches!(event.operation, StoredOperation::Put(_)) { Listed::Nothing } else {
+            Listed::Units { sought: units.iter().any(sought) }
+        };
+        // Only a version that lists nothing can be one that an entry names: the read hides the content of those.
+        if !takes(listed, self.read.emptied, matches!(listed, Listed::Nothing) && named(&header)) { return Ok(()); }
         let told: BTreeSet<Vec<u8>> = match self.read.told {
             Told::Sought => units.into_iter().filter(sought).collect(),
-            Told::Every if units.iter().any(sought) => units,
-            Told::Every => BTreeSet::new(),
+            Told::Every => units,
         };
-        if told.is_empty() { return Ok(()); }
         self.bytes = self.bytes.saturating_add(held_bytes(&told));
         let at = VersionAt { system_from: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
         self.held.insert(at, (precedence, told));
         if self.held.len() > self.read.most.max(1) && let Some((_, (_, units))) = self.held.pop_last() {
             self.beyond += 1;
+            self.later_emptied |= units.is_empty();
             self.bytes = self.bytes.saturating_sub(held_bytes(&units));
             for unit in units {
                 let bytes = unit_bytes(&unit);
@@ -104,7 +115,7 @@ impl<'r> Gathered<'r> {
 
     fn into_carriers(self) -> Carriers {
         let versions = self.held.into_iter().map(|(at, (_, units))| (at, units)).collect();
-        Carriers { versions, later: self.later, beyond: self.beyond, read: self.visited }
+        Carriers { versions, later: self.later, beyond: self.beyond, later_emptied: self.later_emptied, read: self.visited }
     }
 }
 
@@ -133,11 +144,14 @@ impl Reader<'_> {
         let columns = [UNITS.to_owned()];
         let mut charged = 0;
         let mut floor = None;
+        let masks = self.snapshot.lineage_erasures();
+        let named = |header: &EventHeader| masks
+            .slot(&read.table, read.iid, header.system_from, header.version().transaction_version().0, header.ordinal()).is_some();
         loop {
             let mut gathered = Gathered::above(read, floor);
             // Every read of rows applies the masks there, so a version that an earlier part named carries nothing here.
             self.visit_selected(&read.table, EventSelection::Span(read.iid, read.iid), Some(&columns), &mut |event| {
-                gathered.take(&event)?;
+                gathered.take(&event, named)?;
                 if gathered.bytes > charged {
                     charge.hold(gathered.bytes - charged)?;
                     charged = gathered.bytes;
@@ -177,6 +191,8 @@ mod tests {
     use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
 
     const ROW: Iid = Iid([0x42; 16]);
+    /// An entry names the version of this time.
+    const NAMED: Timestamp = Timestamp(1_000_000);
 
     fn version(at: u64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
@@ -193,7 +209,7 @@ mod tests {
 
     fn read(units: &[&[u8]], told: Told, most: usize) -> CarrierRead {
         let units = Arc::new(units.iter().map(|unit| UnitDigest::of(unit).0).collect());
-        CarrierRead { table: TableRef::new("app", "rows"), iid: ROW, units, told, most }
+        CarrierRead { table: TableRef::new("app", "rows"), iid: ROW, units, told, emptied: false, most }
     }
 
     /// Gathers as [`Reader::carriers`] does, over sources that give the events in the order of `events`.
@@ -201,7 +217,7 @@ mod tests {
         let mut floor = None;
         for _ in 0..2 {
             let mut gathered = Gathered::above(read, floor);
-            for event in events { gathered.take(event).unwrap(); }
+            for event in events { gathered.take(event, |header| header.system_from == NAMED).unwrap(); }
             if !gathered.short { return gathered.into_carriers(); }
             floor = gathered.floor;
         }
@@ -221,7 +237,7 @@ mod tests {
         let mut gathered = Gathered::above(&sought, None);
         let mut most = 0;
         for event in &events {
-            gathered.take(event).unwrap();
+            gathered.take(event, |_| false).unwrap();
             most = most.max(gathered.bytes);
         }
         assert!(most < 2_000, "{most} bytes held of a hundred thousand versions");
@@ -244,11 +260,29 @@ mod tests {
         }
     }
 
+    /// A pass empties a file before every database that reads it has named its versions. A resolution names what is left of
+    /// them, and none that an entry names, so its parts end.
+    #[test]
+    fn a_resolution_names_the_versions_that_a_pass_emptied_and_an_erase_does_not() {
+        let events = [
+            put(1, &[b"gone"]), version(2, StoredOperation::DELETE), version(3, StoredOperation::Redacted), put(4, &[]),
+            put(5, &[b"other"]), version(6, StoredOperation::DELETE), version(NAMED.0 as u64, StoredOperation::DELETE),
+        ];
+        assert_eq!(times(&gather(&read(&[b"gone"], Told::Sought, 9), &events)), [1]);
+        let resolution = CarrierRead { emptied: true, ..read(&[b"gone"], Told::Sought, 9) };
+        let found = gather(&resolution, &events);
+        assert_eq!(times(&found), [1, 2, 3, 6]);
+        assert_eq!((found.beyond, found.later_emptied), (0, false));
+        let found = gather(&CarrierRead { most: 1, ..resolution }, &events);
+        assert_eq!((times(&found), found.later.len(), found.beyond, found.later_emptied), (vec![1], 0, 3, true),
+            "versions that list no unit are left, so the part is not the last one");
+    }
+
     #[test]
     fn a_units_cell_that_is_no_list_of_binaries_is_refused() {
         for cell in [Value::I64(1), Value::List(vec![Value::I64(1)].into())] {
             let event = version(1, StoredOperation::Put(StructFields::from([(UNITS.into(), cell)])));
-            assert_eq!(Gathered::above(&read(&[b"gone"], Told::Sought, 1), None).take(&event).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+            assert_eq!(Gathered::above(&read(&[b"gone"], Told::Sought, 1), None).take(&event, |_| false).unwrap_err().code, crate::errors::CORRUPT_PAGE);
         }
     }
 

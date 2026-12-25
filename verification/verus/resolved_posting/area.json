@@ -1,8 +1,9 @@
 {
-  "summary": "Which versions of a closed unit an entry names before the unit posting goes. A member that resolves an erase finds every posting, unless the erase was decided in its own history, so it names each version that no entry names. A pass takes the postings only when every living member below the issuer has resolved the erase, and no fork is under way whose parent was restored. That an entry names each version that stood in the history where it was decided, and which members there are when the pass writes, stay with the callers.",
+  "summary": "Which versions of a closed unit an entry names before the unit posting goes. A member that resolves an erase finds every posting, unless the erase was decided in its own history, so it names each version that no entry names. One that a pass emptied before is named by what is left of it, and never twice. A pass takes the postings only when every living member below the issuer has resolved the erase, and no fork is under way whose parent was restored. That an entry names each version that stood in the history where it was decided, and which members there are when the pass writes, stay with the callers.",
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
-    "rust/crates/erasure/src/passes/erasure/posting_wait.rs"
+    "rust/crates/erasure/src/passes/erasure/posting_wait.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -14,9 +15,63 @@
     "proof::laws::an_ordinary_read_finds_no_erased_posting": "verification/verus/resolved_posting/laws.rs",
     "proof::taken_step::waits_for": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::taken_step::may_take": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "proof::carried_step::takes": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
+    "proof::laws::a_version_that_a_pass_emptied_is_still_named": "verification/verus/resolved_posting/laws.rs",
+    "proof::laws::no_part_names_an_emptied_version_twice": "verification/verus/resolved_posting/laws.rs",
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "a_redacted_row_is_skipped": {
+      "defect": "A version that a pass emptied before the member named it is skipped, so no entry names it and no guard of the member hears of its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
+          "find": "Listed::Nothing => emptied && !named,",
+          "replace": "Listed::Nothing => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_emptied_version_is_named_again": {
+      "defect": "A version that an entry names is taken again. Each part of a resolution then names it and the last part never comes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
+          "find": "Listed::Nothing => emptied && !named,",
+          "replace": "Listed::Nothing => emptied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_under_way_is_taken_for_named": {
+      "defect": "The law leaves out that a fork under way can show a version that a restore of its parent took back, whether or not the restore is seen.",
+      "mutate": [
+        {
+          "file": "verification/verus/resolved_posting/laws.rs",
+          "find": "(undone(i, version) && parent_restored)",
+          "replace": "undone(i, version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/resolved_posting/laws.rs",
+          "function": "a_posting_goes_only_after_every_version_is_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_ancestors_erase_hides_the_shared_postings": {
       "defect": "The erase of an ancestor hides the posting of every version that the two histories share. One that a restore in place undid in the ancestor alone is then named by nobody.",
       "mutate": [

@@ -1,3 +1,4 @@
+use crate::carried_step::{Listed, takes};
 use crate::posting_step::{Posting, decided_here, under_erase};
 use crate::taken_step::{Below, answered, may_take};
 use vstd::prelude::*;
@@ -37,6 +38,23 @@ pub(crate) fn an_ordinary_read_finds_no_erased_posting(shared: Option<u64>, eras
 {
     let posting = under_erase(false, shared, erased_at);
     assert(hides(posting, erased_at, version));
+}
+
+// LAW: a version that carried a sought unit is named by an entry or taken by the resolution, also where a pass emptied it
+// before. `carried` says that it carried one. The premise is what a pass leaves: the version as it was, or nothing of it.
+pub(crate) fn a_version_that_a_pass_emptied_is_still_named(listed: Listed, named: bool, Ghost(carried): Ghost<bool>) -> (taken: bool)
+    requires
+        carried ==> listed is Nothing || listed->sought,
+    ensures
+        carried ==> named || taken,
+{
+    takes(listed, true, named)
+}
+
+// LAW: once an entry names an emptied version no later part takes it, so a resolution of any number of parts ends.
+pub(crate) fn no_part_names_an_emptied_version_twice(emptied: bool) {
+    let again = takes(Listed::Nothing, emptied, true);
+    assert(!again);
 }
 
 // LAW: a posting goes only after each version of its unit is named that a living database below the issuer can show. `stands`

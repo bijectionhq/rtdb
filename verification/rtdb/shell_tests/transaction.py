@@ -682,7 +682,8 @@ class TransactionShellTests(ShellCase):
         for original, mutants in (
             ("units.iter().map(index::digest_entries).collect::<Vec<KeyRange>>()", ("Vec::new()",)),
             ("Names::Copies(unit) => ([*unit].into(), Told::Every)", ("Names::Copies(_) => (BTreeSet::new(), Told::Every)",)),
-            ("&carriers.later)", ("&BTreeSet::new())",)),
+            ("matches!(names, Names::Units(_));", ("false;",)),
+            ("left.take(key.len(), carriers, found)", ("left.take(key.len(), carriers, &BTreeSet::new())",)),
             ("if !whole { return Ok((part, true)); }", ("if !whole { return Ok((part, false)); }",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
@@ -694,7 +695,7 @@ class TransactionShellTests(ShellCase):
             ("a part of an erase learns the units of every version that it does not hold, and asks for each unit by digest",
              "if self.later.insert(unit)", "if self.later.remove(&unit)"),
             ("a part of an erase learns the units of every version that it does not hold, and asks for each unit by digest",
-             "if units.iter().any(sought) => units", "if units.iter().all(sought) => units"),
+             "sought: units.iter().any(sought)", "sought: units.iter().all(sought)"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 

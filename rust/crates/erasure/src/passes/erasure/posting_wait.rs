@@ -45,6 +45,8 @@ impl<'a> PostingWait<'a> {
         let (mut replaced, mut attempts) = (BTreeSet::new(), Vec::new());
         for database in plan.scope(self.issuer).await? {
             let recorded = lineage::lineage(store, database).await?;
+            // The successor counts after its own disposal too, so a database that was lost before it is never waited for.
+            replaced.extend(recorded.born_of.filter(|birth| birth.birth == Birth::DeclaredLoss).map(|birth| birth.database));
             attempts.extend(recorded.edges.into_iter().filter(|(_, edge)| !edge.loss).map(|(child, _)| (database, child)));
         }
         let members = plan.members(self.issuer, &plan.scope(self.issuer).await?).await?;
@@ -52,11 +54,6 @@ impl<'a> PostingWait<'a> {
             Some(own) => family(self.issuer, &own.losses(store).await?),
             None => BTreeSet::from([self.issuer]),
         };
-        for member in &members {
-            if let Some(birth) = lineage::lineage(store, member.database).await?.born_of && birth.birth == Birth::DeclaredLoss {
-                replaced.insert(birth.database);
-            }
-        }
         let mut standing = BTreeMap::new();
         for member in members.iter().filter(|member| member.database != self.issuer && in_subtree(&family, member)) {
             let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;

@@ -457,7 +457,14 @@ fn place_changes_after(
                 Err(error) => return Ok(Err(error)),
             };
             let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
-            if matches!(event.operation, StoredOperation::Redacted) && matches!(masks.basis, Left::Whole)
+            // A pass leaves a delete without units of a version that the erase named. An entry names a delete only where it lists
+            // a unit, so a bare one under a later erase stands for a row that the basis may show.
+            let emptied = match &event.operation {
+                StoredOperation::Redacted => true,
+                StoredOperation::Delete(units) => units.is_empty() && masks.later.is_some(),
+                StoredOperation::Put(_) | StoredOperation::Erase => false,
+            };
+            if emptied && matches!(masks.basis, Left::Whole)
                 && erased_addresses.admits(&key, &typed::ValidTime::stored(from, upper))
             {
                 changes.redacted = changes.redacted.into_iter().chain(masks.later.map(|hidden| Version(hidden.at)).or(at)).min();

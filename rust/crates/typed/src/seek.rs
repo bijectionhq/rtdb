@@ -225,8 +225,18 @@ pub fn put_row<Edit, Note: Copy, Other>(
 pub fn remove_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, key: &[u8], erased: bool, units: &BTreeSet<Vec<u8>>, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
+    let digests = units.iter().map(|unit| UnitDigest::of(unit).0);
+    remove_posted(batch, table, key, erased, digests, edit, note)
+}
+
+/// [`remove_row`] with the digests of the units in their place. A resolution can know a posting by its digest alone.
+pub fn remove_posted<Edit, Note: Copy, Other>(
+    batch: RowBatch<Edit, Note, Other>, table: &TableName, key: &[u8], erased: bool, digests: impl IntoIterator<Item = [u8; 32]>,
+    edit: Edit, note: Note,
+) -> Option<RowBatch<Edit, Note, Other>> {
     let (place, _) = split_key(key)?;
-    let additional = row_postings::unit_postings(unit_digests(table, units), place, key, erased);
+    let digests = digests.into_iter().map(|digest| (Index::Units.of(table), digest)).collect();
+    let additional = row_postings::unit_postings(digests, place, key, erased);
     batch.change(table.clone(), Index::Changes.of(table), key.to_vec(), edit, note, None, additional)
 }
 

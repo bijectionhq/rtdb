@@ -216,16 +216,26 @@ pub(super) fn lower_onto<'a>(
     Ok(batch)
 }
 
-/// `batch`, then the erase of exactly `versions` of the row at storage key `key`, which carried `units`. The commit
-/// judge's erase by unit and a fork's resolution of its family's erase both end here, so a guard hears of either.
+/// `batch`, then the erase of exactly `versions` of the row at storage key `key`, which carried `units`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn erase_row<'a>(
     batch: TypedBatch<'a>, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, versions: &[VersionAt],
     permit_digest: Option<[u8; 32]>, ends_visible: bool, placed: bool,
 ) -> Result<TypedBatch<'a>> {
+    let digests = units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0);
+    erase_posted(batch, table, key, digests, versions, permit_digest, ends_visible, placed)
+}
+
+/// [`erase_row`] with the digests of the units whose postings go. The commit judge's erase by unit and a fork's resolution of
+/// its family's erase both end here, so a guard hears of either.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn erase_posted<'a>(
+    batch: TypedBatch<'a>, table: &TableName, key: &[u8], digests: impl IntoIterator<Item = [u8; 32]>, versions: &[VersionAt],
+    permit_digest: Option<[u8; 32]>, ends_visible: bool, placed: bool,
+) -> Result<TypedBatch<'a>> {
     let versions = versions.iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect();
     let edit = RowEdit::Erase { versions, permit_digest, ends_visible };
-    index::remove_row(batch, table, key, true, units, edit, Placing { placed, permit: permit_digest, held: None }).ok_or_else(invalid_record)
+    index::remove_posted(batch, table, key, true, digests, edit, Placing { placed, permit: permit_digest, held: None }).ok_or_else(invalid_record)
 }
 
 /// The operations of a finished batch, one for each step, in order.

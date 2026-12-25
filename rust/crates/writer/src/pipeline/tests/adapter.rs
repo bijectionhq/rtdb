@@ -8279,6 +8279,61 @@ async fn a_fork_names_the_version_that_a_restore_of_its_parent_undid_before_the_
     assert_eq!(named(&resolved), [second.basis.position()]);
 }
 
+/// Unrun. As above, but the pass of the root empties the file of the second version before the fork names it: the fork sleeps, or
+/// it is still under way. Its content goes at once. The posting stays, the fork names what is left of the version, and a guard of
+/// the fork from before its resolution hears that the row ended.
+#[tokio::test(start_paused = true)]
+async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_it_woke() {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::put_birth_root, persisted::history::ForkFrom};
+    use rtdb_history::lineage::{Audience, BirthStatement};
+
+    for under_way in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let first = submission(&cell, &root, 1, vec![], vec![put_in_family(b"ada", b"first", &[UNIT])]);
+        let first = submit(&mut root, root_epoch, first).await;
+        let second = submission(&cell, &root, 2, vec![], vec![put_in_family(b"ada", b"second", &[UNIT])]);
+        let second = submit(&mut root, root_epoch, second).await;
+        let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+        let statement = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
+        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, statement).await.unwrap();
+        let be_born = async || {
+            put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+            cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+        };
+        if !under_way { be_born().await; }
+
+        root.forks().restore_to(first.system_time).await.unwrap();
+        let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        root.forks().retained_root(None).await.unwrap();
+        let position = newest_erase(&root, DATABASE).await;
+        let pass = async || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await;
+        assert_eq!(pass().await.unwrap_err().code, rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED, "under way: {under_way}");
+        assert_eq!(stored_in(&cell, &root, &[adapter_table().table_ref()], UNIT).await, 0, "no value waits for the fork");
+
+        if under_way { be_born().await; }
+        let mut fork = cell.writer(CHILD, 1).await;
+        let fork_epoch = fork.writes().adapter_writer().await.unwrap().epoch;
+        let since = fork.head().cut().basis.position();
+        fork.erasure_work().hold_family_closure().await.unwrap();
+        let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the woken fork resolves the erase");
+        assert!(named_versions(&fork, CHILD, resolved).await.contains(&second.basis.position()), "under way: {under_way}");
+        let unchanged = |since| Guard::Unchanged { predicate: ids_between(b"ada", b"adb"), since };
+        let stale = submission(&cell, &fork, 4, vec![unchanged(since)], vec![put_value(b"zz", b"x")]);
+        let answer = submit(&mut fork, fork_epoch, stale).await;
+        assert!(!matches!(answer.adapter, Some(Evidence::Applied { .. })), "the basis showed the row: {answer:?}");
+        let fresh = submission(&cell, &fork, 5, vec![unchanged(resolved)], vec![put_value(b"zz", b"x")]);
+        let answer = submit(&mut fork, fork_epoch, fresh).await;
+        assert!(matches!(answer.adapter, Some(Evidence::Applied { .. })), "nothing changed after the resolution: {answer:?}");
+
+        fork.forks().retained_root(None).await.unwrap();
+        pass().await.unwrap();
+        assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0, "the posting went with the last version that nobody had named");
+    }
+}
+
 #[tokio::test]
 async fn a_fork_can_erase_after_its_ancestor_ends() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;

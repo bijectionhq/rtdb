@@ -47,7 +47,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "hosted erase decisions recheck the posting candidates by the same membership": "CarrierRead \\{ table, iid, units, told: Told::Sought, most \\}[\\s\\S]*?if !units\\.is_disjoint\\(erased\\) \\{"
+        "hosted erase decisions recheck the posting candidates by the same membership": "CarrierRead \\{ table, iid, units, told: Told::Sought, emptied: false, most \\}[\\s\\S]*?if !units\\.is_disjoint\\(erased\\) \\{"
       }
     },
     {
