@@ -81,7 +81,8 @@ fn says(refused: &Anomaly) -> Says {
 fn advice(refused: &Anomaly) -> &'static str {
     if refused.code == rtdb_log::errors::HEAD_DAMAGED {
         "Its head contradicts itself, and that says nothing of its records. Do not delete or replace the head, retire none of its keys, \
-         keep the disks of its keepers, and contact the developers with this line"
+         keep the disks of its keepers, and contact the developers with this line. A Drop of it is refused for good, because its legal \
+         holds are in the same head and can't be checked. Its data can be served again only by a new database under another id"
     } else if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
         "Its records are whole. A node of the build that wrote them, or a later one, opens it"
     } else if refused.code == rtdb_fold_persisted::errors::FOLD_ENCODER {
