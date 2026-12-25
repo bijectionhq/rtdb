@@ -778,7 +778,9 @@ impl<'a> ExpiryChanges<'a> {
             TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)).is_some_and(|defined| defined.def.expires)
         }).flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid))).collect();
         // A decision learns of each history it did not read before it decides again, so that one more round reads them all.
-        let asked = left.iter().map(|(table, iid)| histories.believed(table, *iid, Timestamp::MIN)).collect::<Vec<_>>();
+        // The record erases versions of each of these rows, so a cell that no reader decodes keeps none of them. Where that
+        // cell is the end itself the index goes on naming the row, and the review of the erase finds it there.
+        let asked = left.iter().map(|(table, iid)| histories.standing(table, *iid, Timestamp::MIN)).collect::<Vec<_>>();
         for ((table, iid), history) in left.iter().zip(asked) {
             let history = history?;
             let Some(defined) = TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) else { continue };
