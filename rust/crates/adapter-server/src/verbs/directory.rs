@@ -258,7 +258,7 @@ pub(crate) fn logical_census_reply(
     let invalid = || internal("invalid adapter logical census");
     let identity = |version, digest: &[u8]| version != 0 && digest.len() == 32;
     let valid_log_cut = |cut: Option<&proto::LogCut>| cut.is_none_or(|cut| cut.database_id == request.database_id
-        && (cut.log_position != 0 || cut.time_micros.is_none()));
+        && cut.log_position.is_some_and(|position| position != 0 || cut.time_micros.is_none()));
     let valid_totals = |totals: &proto::CensusTotals| {
         totals.live_keys.is_some() && totals.logical_key_bytes.is_some() && totals.logical_value_bytes.is_some() && totals.index_bytes.is_some()
             && totals.live_keys_moment.len() == 16

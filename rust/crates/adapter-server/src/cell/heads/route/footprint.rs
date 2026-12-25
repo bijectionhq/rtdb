@@ -246,7 +246,7 @@ impl BoundHeads {
             database_id: database_id.clone(), position: Some(cut.version.0), time_micros: cut.time_micros,
         };
         let log_cut = |cut: CensusCut| cut.log_position.map(|position| proto::LogCut {
-            database_id: database_id.clone(), log_position: position.0, time_micros: cut.time_micros,
+            database_id: database_id.clone(), log_position: Some(position.0), time_micros: cut.time_micros,
         });
         let (census, closure) = result.map_err(|error| refusal(&error))?.split();
         let outcome = match census {

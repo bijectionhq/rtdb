@@ -105,7 +105,8 @@ message NamedCut {
 // A place in the log of a database. On a database that was imported from another region it differs from the version there.
 message LogCut {
   bytes database_id = 1;
-  uint64 log_position = 2;
+  // Required: 0 is the position of an empty log.
+  optional uint64 log_position = 2;
   optional int64 time_micros = 3;
 }
 
