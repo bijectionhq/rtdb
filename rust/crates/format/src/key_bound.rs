@@ -471,6 +471,14 @@ pub fn page_order(reverse: bool, left: Option<(&[u8], &[u8])>, right: Option<(&[
     }
 }
 
+/// Whether a walk in the direction of `reverse` meets `key` strictly before `other`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if reverse { lex::before(other@, key@) } else { lex::before(key@, other@) }),
+))]
+pub fn precedes(reverse: bool, key: &[u8], other: &[u8]) -> bool {
+    matches!(if reverse { lex_native::compare(other, key) } else { lex_native::compare(key, other) }, Ordering::Less)
+}
+
 /// Whether a walk may settle `key`: no page left unread and no live key left can be `key` or come before it.
 /// `following` is the first unread page, `Some(None)` where it has no usable bounds. A live tie settles nothing: it may
 /// still name another version of the key.

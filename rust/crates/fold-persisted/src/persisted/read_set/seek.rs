@@ -84,7 +84,9 @@ impl KeySeek<'_> {
 }
 
 /// Whether `key` comes before `other` in a walk's direction.
-pub(super) fn leads(reverse: bool, key: &[u8], other: &[u8]) -> bool { if reverse { other < key } else { key < other } }
+pub(super) fn leads(reverse: bool, key: &[u8], other: &[u8]) -> bool {
+    rtdb_format::key_bound::precedes(reverse, key, other)
+}
 
 pub(super) fn slices((min, max): &(Vec<u8>, Vec<u8>)) -> (&[u8], &[u8]) { (min.as_slice(), max.as_slice()) }
 

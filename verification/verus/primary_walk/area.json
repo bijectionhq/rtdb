@@ -96,7 +96,8 @@
     "proof::laws::an_entry_names_one_unit_and_its_row": "verification/verus/primary_walk/laws.rs",
     "proof::key_bound::payload": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::in_payload": "rust/crates/format/src/key_bound.rs",
-    "proof::key_bound::a_range_of_one_type": "rust/crates/format/src/key_bound.rs"
+    "proof::key_bound::a_range_of_one_type": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::precedes": "rust/crates/format/src/key_bound.rs"
   },
   "controls": {
     "point_end_skips_ids": {
@@ -758,6 +759,23 @@
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "in_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_that_was_given_up_is_given_out": {
+      "defect": "A key comes before itself, so a walk gives out the first key that it gave up and passes over the ones between.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "matches!(if reverse { lex_native::compare(other, key) } else { lex_native::compare(key, other) }, Ordering::Less)",
+          "replace": "!matches!(if reverse { lex_native::compare(other, key) } else { lex_native::compare(key, other) }, Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "precedes",
           "category": "postcondition not satisfied"
         }
       ]
