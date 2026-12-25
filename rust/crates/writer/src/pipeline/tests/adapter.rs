@@ -5666,6 +5666,40 @@ async fn a_guard_behind_an_erase_that_the_ledger_does_not_name_yet_does_not_pass
     assert!(!matches!(answer.adapter, Some(Evidence::Applied { .. })), "the erase took the row of the basis: {answer:?}");
 }
 
+/// Unrun. A plan read the row before the erase, and the pass emptied the file before the guard is judged. The version is then a
+/// bare delete in the store and shows nothing at either end, so only the entry of the erase tells that the row ended.
+#[tokio::test(start_paused = true)]
+async fn a_guard_from_before_an_erase_fails_after_the_pass_emptied_the_row() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &root, 1, vec![], vec![put_unit(b"k", b"one", UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let other = submission(&cell, &root, 2, vec![], vec![put_value(b"zy", b"x")]);
+    let since = submit(&mut root, epoch, other).await.basis.position();
+    root.forks().retained_root(None).await.unwrap();
+    let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+    let erased = submit(&mut root, epoch, erase).await;
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
+    let unchanged = |since| Guard::Unchanged { predicate: ids_between(b"a", b"l"), since };
+
+    for (retry, emptied) in [(4, false), (6, true)] {
+        if emptied {
+            root.forks().retained_root(None).await.unwrap();
+            purge_newest(&cell, &root).await;
+            assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
+            root = { drop(root); cell.writer(DATABASE, 2).await };
+        }
+        let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+        let stale = submission(&cell, &root, retry, vec![unchanged(since)], vec![put_value(b"zz", b"x")]);
+        let answer = submit(&mut root, epoch, stale).await;
+        assert!(!matches!(answer.adapter, Some(Evidence::Applied { .. })), "the basis showed the row, emptied: {emptied}: {answer:?}");
+        let fresh = submission(&cell, &root, retry + 1, vec![unchanged(erased.basis.position())], vec![put_value(b"zz", b"x")]);
+        let answer = submit(&mut root, epoch, fresh).await;
+        assert!(matches!(answer.adapter, Some(Evidence::Applied { .. })), "nothing changed after the erase, emptied: {emptied}: {answer:?}");
+    }
+}
+
 #[tokio::test]
 async fn granted_native_writes_replay_after_expiry_and_writer_handoff() {
     let cell = Cell::new();

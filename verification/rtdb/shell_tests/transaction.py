@@ -1614,6 +1614,19 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
+    def test_a_guard_hears_of_an_emptied_version(self):
+        law = "a guard hears of a version that a pass emptied after its basis"
+        for original, mutants in (
+            ("StoredOperation::Delete(units) => units.is_empty() && told_masks.later.is_some(),", ("StoredOperation::Delete(_) => false,",)),
+            ("StoredOperation::Erase => at.is_none() && told_masks.later.is_some(),", ("StoredOperation::Erase => false,",)),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
+
+    def test_a_writer_resolves_before_its_first_write(self):
+        self.check_rejected_replacements("erased-units",
+            "a writer has resolved every family erase that it knows of before it is granted its first write",
+            "            self.database.erasure_work().require_family_resolved()?;\n", ("",))
+
     def test_a_resolution_finds_the_members_own_postings(self):
         for law, original, mutants in (
             ("a resolution lets an ancestor's erase of a posting hide no posting",
@@ -1817,7 +1830,8 @@ class TransactionShellTests(ShellCase):
              "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
              "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),
             ("local member resolution uses ordered apply and marks the result (R56 K12)",
-             "for erase in self.database.erasure_reader.require_reading()?.erasures().unresolved() { self", "for erase in [] { self"),
+             "while let Some(erase) = self.database.erasure_reader.require_reading()?.erasures().unresolved().into_iter().next() {",
+             "for erase in self.database.erasure_reader.require_reading()?.erasures().unresolved() {"),
             ("local member resolution uses ordered apply and marks the result (R56 K12)",
              "            self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
             ("local member resolution uses ordered apply and marks the result (R56 K12)",

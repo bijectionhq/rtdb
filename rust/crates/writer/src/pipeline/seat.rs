@@ -708,8 +708,11 @@ impl SeatLifecycle<'_> {
         self.database.seat.grant = grant;
         let opened = self.open_writer(won).await?;
         let admitted: Result<()> = async {
-            // A woken fork family member resolves every family erase its chain holds before it serves or decides.
+            // A woken fork family member resolves every family erase its chain holds before it serves or decides. A fork that was
+            // just born is told here too, so it writes no row of its own before. An erase pass counts on that: it does not wait
+            // for a fork that is born after it looked at the members.
             self.database.erasure_work().hold_family_closure().await?;
+            self.database.erasure_work().require_family_resolved()?;
             if let Some(reporter) = self.database.options.due_reporter.clone() {
                 let (position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
                 reporter.report(self.database.options.database, position, &set).await?;

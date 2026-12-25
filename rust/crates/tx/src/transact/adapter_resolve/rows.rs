@@ -439,9 +439,11 @@ fn place_changes_after(
                     (Kind::Put { expires: cells::expiry(row)? }, masks(event))
                 }
                 StoredOperation::Delete(_) | StoredOperation::Redacted => (Kind::Blank, masks(event)),
-                StoredOperation::Erase => (Kind::Erase, Some(Masks::read(Left::Whole))),
+                StoredOperation::Erase => (Kind::Erase, masks(event)),
             };
-            let Some(masks) = masks else { return Ok(Err(untold)); };
+            let Some(told_masks) = masks else { return Ok(Err(untold)); };
+            // An erase that the row holds ends it at both ends, whatever took the erase later.
+            let masks = if matches!(kind, Kind::Erase) { Masks::read(Left::Whole) } else { told_masks };
             if masks.later.is_some_and(|hidden| hidden.at > latest.0) { return Ok(Err(ChangeError::Unavailable)); }
             // This read takes no mask, but a file written after the erase holds the version as its redaction. `changed_slices` then
             // no longer sees that it was a put.
@@ -457,17 +459,19 @@ fn place_changes_after(
                 Err(error) => return Ok(Err(error)),
             };
             let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
-            // A pass leaves a delete without units of a version that the erase named. An entry names a delete only where it lists
-            // a unit, so a bare one under a later erase stands for a row that the basis may show.
+            // A pass leaves no payload of a version that an erase took: a delete without units where the erase named the version,
+            // and an erase in its place where it took the whole row. The basis may have shown the row, so either is a change. An
+            // ordinary delete or erase of the basis under a later erase looks the same, and the guard then fails without need.
             let emptied = match &event.operation {
                 StoredOperation::Redacted => true,
-                StoredOperation::Delete(units) => units.is_empty() && masks.later.is_some(),
-                StoredOperation::Put(_) | StoredOperation::Erase => false,
+                StoredOperation::Delete(units) => units.is_empty() && told_masks.later.is_some(),
+                StoredOperation::Erase => at.is_none() && told_masks.later.is_some(),
+                StoredOperation::Put(_) => false,
             };
-            if emptied && matches!(masks.basis, Left::Whole)
+            if emptied && matches!(told_masks.basis, Left::Whole)
                 && erased_addresses.admits(&key, &typed::ValidTime::stored(from, upper))
             {
-                changes.redacted = changes.redacted.into_iter().chain(masks.later.map(|hidden| Version(hidden.at)).or(at)).min();
+                changes.redacted = changes.redacted.into_iter().chain(told_masks.later.map(|hidden| Version(hidden.at)).or(at)).min();
             }
             stored.push(Stored { lo: from, hi: upper, kind, masks, at: at.map(|at| at.0), written: event });
         }

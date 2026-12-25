@@ -347,13 +347,17 @@ impl ErasureWork<'_> {
     /// or a scoped derived erase in a member that has switched to scoped erasure (SHARD-v2 §5.1 K12).
     /// The local entry names the ancestor erase and the versions reached in the member's own history.
     /// Read admission takes the committed family mask independently of this operation.
+    /// Each record reads the ledgers again, so it can show an erase that was issued meanwhile. That one is resolved too: a
+    /// caller that goes on writes under no erase that this database knows of and has yet to resolve.
     pub async fn resolve_family_erasures(&mut self) -> Result<()> {
         if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.require_reading()?.erasures().has_unresolved() {
             return Ok(());
         }
         let resolved = async {
             self.finish_owed_erasure().await?;
-            for erase in self.database.erasure_reader.require_reading()?.erasures().unresolved() { self.resolve_family_erase(erase).await?; }
+            while let Some(erase) = self.database.erasure_reader.require_reading()?.erasures().unresolved().into_iter().next() {
+                self.resolve_family_erase(erase).await?;
+            }
             self.database.publish_exact_mirror();
             Ok(())
         }.await;
