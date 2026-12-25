@@ -20,7 +20,8 @@
     "proof::drop_row_run::Tally::resumed": "rust/crates/cell-records/src/records/drop_row_run.rs",
     "proof::laws::a_sweeper_without_its_turn_deletes_nothing": "verification/verus/drop_row_run/laws.rs",
     "proof::laws::an_unknown_delete_counts_only_when_seen": "verification/verus/drop_row_run/laws.rs",
-    "proof::laws::a_contested_row_is_not_forgotten": "verification/verus/drop_row_run/laws.rs"
+    "proof::laws::a_contested_row_is_not_forgotten": "verification/verus/drop_row_run/laws.rs",
+    "proof::laws::what_cannot_be_judged_stays": "verification/verus/drop_row_run/laws.rs"
   },
   "controls": {
     "a_pending_delete_is_told_as_seen": {
@@ -223,6 +224,40 @@
         {
           "file": "rust/crates/cell-records/src/records/drop_row_run.rs",
           "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_reference_counts_as_none": {
+      "defect": "A record that may refer to the receipt does not decode, and the receipt goes as if nothing referred to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop_row_run.rs",
+          "find": "(Stage::Reading | Stage::Referring, Told::Unreadable) => Dropped::Unreadable",
+          "replace": "(Stage::Reading | Stage::Referring, Told::Unreadable) => Dropped::Gone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_of_the_law_is_referred_to": {
+      "defect": "The run of the law hears that something live refers to the row, and the page counts as clean.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_row_run/laws.rs",
+          "find": "run.on(Told::Unreadable)",
+          "replace": "run.on(Told::Referred)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_row_run/laws.rs",
+          "function": "what_cannot_be_judged_stays",
           "category": "postcondition not satisfied"
         }
       ]

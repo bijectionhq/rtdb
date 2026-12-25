@@ -723,7 +723,13 @@ impl ControlRecords {
                 Err(error) if crate::errors::is_of_one_row(&error) => Told::Unreadable,
                 Err(error) => return Err(error),
             },
-            Act::Refers(row) => if self.receipt_is_referred(cell, &lease.pool, &row.value).await? { Told::Referred } else { Told::Unreferred(row) },
+            Act::Refers(row) => match self.receipt_is_referred(cell, &lease.pool, &row.value).await {
+                Ok(true) => Told::Referred,
+                Ok(false) => Told::Unreferred(row),
+                // It may refer to the receipt, so the receipt stays, and it keeps no other receipt of the pool.
+                Err(error) if crate::errors::is_of_one_row(&error) => Told::Unreadable,
+                Err(error) => return Err(error),
+            },
             // The authority and the sweep tenure, and then the watermark that stands now.
             Act::Stands(row) => {
                 if !self.pool_sweep_matches_lease(cell, lease).await? { return Ok(Told::Fenced); }
@@ -978,6 +984,34 @@ mod tests {
         assert!(records.receipts().read(&records.receipt_key(&pool, &k_unfinished).unwrap()).await.unwrap().is_some());
         assert!(records.receipts().read(&records.receipt_key(&pool, &k_moving).unwrap()).await.unwrap().is_some());
         assert!(records.receipts().read(&records.receipt_key(&pool, &k_fresh).unwrap()).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_route_that_does_not_decode_keeps_its_own_receipt_and_no_other() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
+        let pool = Pool::new("p1");
+        let (damaged, sound) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
+        let keyed = |issued_at_millis, key: &str| ReceiptKey { issued_at_millis, principal: "p".into(), key: key.into() };
+        let (first, second) = (keyed(1_000, "damaged"), keyed(1_100, "sound"));
+        records.begin_receipt(&pool, &first, &settled_receipt(1_000, damaged, &pool)).await.unwrap().unwrap();
+        records.begin_receipt(&pool, &second, &settled_receipt(1_100, sound, &pool)).await.unwrap().unwrap();
+        let route = records.route_key(&cell, damaged).unwrap();
+        records.store().create(route.as_str(), bytes::Bytes::from_static(b"{}")).await.unwrap().applied().unwrap();
+        records.advance_receipt_watermark(&pool, 5_000).await.unwrap();
+
+        let out = records
+            .reclaim_expired_receipts_owned(
+                &cell, &pool, Uuid::from_u128(1), None,
+                WatermarkAdvanceEvidence::NoWitness { target_policy: TargetClockPolicy::PoolPolicy(ValidatedClockBounds::DEFAULT) },
+                RETRY_FOR, 60_000, 64, 64, true,
+            )
+            .await
+            .unwrap();
+        assert_eq!((out.deleted, out.deferred), (1, 1));
+        assert!(records.receipts().read(&records.receipt_key(&pool, &first).unwrap()).await.unwrap().is_some());
+        assert!(records.receipts().read(&records.receipt_key(&pool, &second).unwrap()).await.unwrap().is_none());
     }
 
     #[tokio::test]

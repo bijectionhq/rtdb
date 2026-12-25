@@ -30,6 +30,18 @@ fn an_unknown_delete_counts_only_when_seen<R, D, F>(delete: D, absent: bool) -> 
     }
 }
 
+/// **A row stays where nobody can tell whether something refers to it**, and the page comes back to it.
+fn what_cannot_be_judged_stays<R, D, F>(tally: Tally) -> (out: Option<Tally>)
+    ensures out matches Some(page) && page.incomplete && page.deleted == tally.deleted,
+{
+    let run = DropRowRun { stage: Stage::Referring };
+    let end: Turn<R, D, F> = run.on(Told::Unreadable);
+    match end {
+        Next::Done(Ok(how)) => Some(tally.with(how)),
+        _ => None,
+    }
+}
+
 /// **A page that left a row nobody judged stays unclean**, whatever rows come after it.
 fn a_contested_row_is_not_forgotten(tally: Tally, after: Dropped) -> (out: Tally)
     ensures out.incomplete,

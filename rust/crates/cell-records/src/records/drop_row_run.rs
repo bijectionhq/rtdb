@@ -29,7 +29,7 @@ pub enum Act<R, D> {
 /// What came of an act. `F` says why one failed.
 pub enum Told<R, D, F> {
     Missing,
-    /// The row does not decode, or it is not the row of its key.
+    /// The row does not decode, or it is not the row of its key. Or a record that could refer to it does not decode.
     Unreadable,
     Row { over: bool, row: R },
     Referred,
@@ -135,6 +135,7 @@ pub open spec fn answered<R, D, F>(act: Act<R, D>, told: Told<R, D, F>) -> bool 
         (Act::Read, Told::Missing) => gone(),
         (Act::Read, Told::Unreadable) => true,
         (Act::Read, Told::Row { over: ended, row }) => if ended { over(row) } else { needed() },
+        (Act::Refers(_), Told::Unreadable) => true,
         (Act::Refers(_), Told::Referred) => needed(),
         (Act::Refers(asked), Told::Unreferred(row)) => row == asked && unreferred(row),
         (Act::Stands(_), Told::Fenced) => fenced(),
@@ -224,7 +225,7 @@ impl DropRowRun {
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             match (self.stage, told) {
                 (Stage::Reading, Told::Missing) => out == ended::<R, D, F>(Dropped::Gone),
-                (Stage::Reading, Told::Unreadable) => out == ended::<R, D, F>(Dropped::Unreadable),
+                (Stage::Reading | Stage::Referring, Told::Unreadable) => out == ended::<R, D, F>(Dropped::Unreadable),
                 (Stage::Reading, Told::Row { over: ended_, row }) => if ended_ {
                     out == asked::<R, D, F>(Act::Refers(row), Stage::Referring)
                 } else {
@@ -247,7 +248,7 @@ impl DropRowRun {
     pub fn on<R, D, F>(self, told: Told<R, D, F>) -> Turn<R, D, F> {
         let how = match (self.stage, told) {
             (Stage::Reading, Told::Missing) => Dropped::Gone,
-            (Stage::Reading, Told::Unreadable) => Dropped::Unreadable,
+            (Stage::Reading | Stage::Referring, Told::Unreadable) => Dropped::Unreadable,
             (Stage::Reading, Told::Row { over: true, row }) =>
                 return Next::Ask(Act::Refers(row), DropRowRun { stage: Stage::Referring }),
             (Stage::Reading, Told::Row { over: false, .. }) => Dropped::Kept,
