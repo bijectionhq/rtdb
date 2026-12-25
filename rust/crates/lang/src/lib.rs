@@ -26,6 +26,8 @@ mod interval_cast;
 pub mod catalog;
 mod common_type;
 pub mod context;
+mod date_shift;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod decimal_row;
 pub mod decimal_shape;
 mod declared_integers;
@@ -47,6 +49,7 @@ pub mod text_kernel;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod wide;
 pub mod errors;
 

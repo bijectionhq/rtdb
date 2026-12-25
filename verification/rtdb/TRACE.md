@@ -966,6 +966,7 @@ The table says what is registered. A run record says what passed.
 | [`data_call_step`](../verus/data_call_step/area.json) | 20 | 17 | `rust/crates/adapter-server/src/data/service/call_step.rs` |
 | [`data_format`](../verus/data_format/area.json) | 6 | 3 | `rust/crates/format/src/magic.rs` |
 | [`database_address`](../verus/database_address/area.json) | 8 | 4 | `rust/crates/adapter-server/src/cell/heads/address_step.rs` |
+| [`date_shift`](../verus/date_shift/area.json) | 5 | 6 | `rust/crates/lang/src/date_shift.rs` |
 | [`dated_file`](../verus/dated_file/area.json) | 19 | 18 | `rust/crates/format/src/bloom/probe_step.rs`, `rust/crates/format/src/dated_file.rs`, `rust/crates/format/src/trie/reach_step.rs`, `rust/crates/format/src/trie/select_step.rs` |
 | [`dead_key_sweep`](../verus/dead_key_sweep/area.json) | 17 | 21 | `rust/crates/log/src/database_scope/key_step.rs` |
 | [`deadline_append`](../verus/deadline_append/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs` |

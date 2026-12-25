@@ -12775,3 +12775,10 @@ verification/verus/polygon_regions/laws.rs	-	verus	keep	r-w4-query	A point is in
 verification/verus/polygon_regions/laws.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+rust/crates/value/src/logical/time_unit.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
+rust/crates/lang/src/date_shift.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
+rust/crates/lang/src/functions/arithmetic.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
+verification/verus/date_shift/area.json	-	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
+verification/verus/date_shift/area.json	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
+verification/verus/date_shift/proof.rs	-	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
+verification/verus/date_shift/proof.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active

@@ -24,6 +24,7 @@ use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primi
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::common_type::Number;
 use crate::context::EvalContext;
+use crate::date_shift;
 use crate::errors::overflow;
 use crate::integer_result::sign_changed;
 use crate::kernel::{Kernel, Operand, RowFn};
@@ -119,11 +120,6 @@ fn scalar_operand(ty: &LogicalType) -> Option<ScalarType> {
     }
 }
 
-fn timestamp_ticks(nanoseconds: i128, unit: TimeUnit) -> Result<i64> {
-    let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
-    i64::try_from(nanoseconds.div_euclid(nanos_per_tick)).map_err(|_| overflow())
-}
-
 fn calendar_shift(value: i64, unit: TimeUnit, timezone: Option<&str>, months: i64, days: i64) -> Result<i128> {
     let zone = timezone.map_or_else(|| Ok(rtdb_value::zone::ZoneId::utc()), super::temporal::truncation_zone)?;
     let ticks_per_second = unit.units_per_second();
@@ -153,29 +149,30 @@ fn shift_timestamp(op: Arithmetic, left: &Value, right: &Value, gives: ScalarTyp
         (None, Some(base)) => (base, left),
         _ => return Err(type_mismatch("Timestamp arithmetic requires one timestamp or date")),
     };
-    let direction = if op == Arithmetic::Subtract { -1 } else { 1 };
-    let (base, offset) = if let Value::Duration { value: offset, unit: duration_unit } = offset {
-        (nanos(value, unit), nanos(*offset, *duration_unit))
+    let back = op == Arithmetic::Subtract;
+    let (months, days, length, length_unit) = if let Value::Duration { value, unit } = offset {
+        (0, 0, *value, *unit)
     } else {
         let (months, days, subday) = interval_parts(offset)
             .ok_or_else(|| type_mismatch("Timestamp offset must be a duration or interval"))?;
-        let base = if months == 0 && days == 0 {
-            nanos(value, unit)
-        } else {
-            calendar_shift(value, unit, timezone.as_deref(), i64::from(months) * direction, i64::from(days) * direction)?
-        };
-        (base, i128::from(subday))
+        (months, days, subday, TimeUnit::Nanosecond)
     };
-    let value = timestamp_ticks(base + offset * i128::from(direction), output)?;
-    Value::timestamp(value, output, timezone)
+    // Without months each day has 24 hours where no zone is. Else the calendar and the zone say which day and hour it is.
+    let ticks = if months == 0 && (days == 0 || timezone.is_none()) {
+        date_shift::moved(value, unit, days, length, length_unit, back, output)
+    } else {
+        let direction = if back { -1 } else { 1 };
+        let base = calendar_shift(value, unit, timezone.as_deref(), i64::from(months) * direction, i64::from(days) * direction)?;
+        date_shift::tick_of(base + nanos(length, length_unit) * i128::from(direction), output)
+    };
+    Value::timestamp(ticks.ok_or_else(overflow)?, output, timezone)
 }
 
 fn date_difference(left: &Value, right: &Value) -> Result<Value> {
     let (Some(left), Some(right)) = (left.date_days(), right.date_days()) else {
         return Err(type_mismatch("Date subtraction requires two dates"));
     };
-    let days = left.checked_sub(right).ok_or_else(overflow)?;
-    i32::try_from(days).map(Value::I32).map_err(|_| overflow())
+    date_shift::days_between(left, right).map(Value::I32).ok_or_else(overflow)
 }
 
 fn refused(refusal: Refusal) -> Anomaly {

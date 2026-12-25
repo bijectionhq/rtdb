@@ -1,0 +1,120 @@
+{
+  "summary": "A date or a local time moved by whole days and by a length of time, as whole numbers: a day has 24 hours, the result is the tick of the exact moment, and one that 64 bits do not hold is refused and never cut (moved, tick_of). The days between two dates are their difference, or refused past an INTEGER (days_between). Not here: a move by months, and one by days in a zone, whose moment comes from the calendar and the rules of the zone (calendar_shift, read).",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/arithmetic.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::date_shift::tick_nanos": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::nanos_of": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::tick_of": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::moved": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::days_between": "rust/crates/lang/src/date_shift.rs"
+  },
+  "controls": {
+    "a_millisecond_has_a_thousand_nanoseconds": {
+      "defect": "A millisecond counts as a microsecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000_000,\n        TimeUnit::Microsecond => 1_000,\n        TimeUnit::Nanosecond => 1,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out == ticks",
+          "replace": "    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000,\n        TimeUnit::Microsecond => 1_000,\n        TimeUnit::Nanosecond => 1,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out == ticks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "function": "tick_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ticks_count_as_nanoseconds": {
+      "defect": "The ticks of a time are taken for its nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "    ticks as i128 * each\n",
+          "replace": "    ticks as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "function": "nanos_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_tick_wraps": {
+      "defect": "A tick past 64 bits comes back at the other end.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": " || ticks > i64::MAX as i128 { None } else { Some(ticks as i64) }",
+          "replace": " { None } else { Some((ticks as u64) as i64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "function": "tick_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_day_of_23_hours": {
+      "defect": "A day is an hour short.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "* 86_400_000_000_000 +",
+          "replace": "* 82_800_000_000_000 +"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_subtraction_goes_forward": {
+      "defect": "DATE minus an interval lies after the date.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "if back { from - by } else { from + by }",
+          "replace": "if back { from + by } else { from + by }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "days_are_counted_backwards": {
+      "defect": "A later date minus an earlier one is negative.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "left as i128 - right as i128",
+          "replace": "right as i128 - left as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "function": "days_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
