@@ -206,6 +206,18 @@
     "answers": {}
   },
   "schedule": {
+    "rust/crates/adapter-api/src/whole_stream.rs::poll": {
+      "model": "AdapterServerConcurrency",
+      "test": "rust/crates/adapter-api/src/whole_stream.rs::a_service_takes_a_request_for_whole_only_where_its_client_ended_it"
+    },
+    "rust/crates/adapter-api/src/whole_stream.rs::poll_frame": {
+      "model": "AdapterServerConcurrency",
+      "test": "rust/crates/adapter-api/src/whole_stream.rs::a_client_takes_an_answer_for_whole_only_after_its_status"
+    },
+    "rust/crates/adapter-api/src/whole_stream.rs::poll_ready": {
+      "model": "AdapterServerConcurrency",
+      "test": "rust/crates/adapter-api/src/whole_stream.rs::an_answer_that_is_its_status_alone_ends_with_its_head"
+    },
     "rust/crates/adapter-server/src/admin/root_admin.rs::poll_flush": {
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_installation_rpcs_are_admitted_on_the_pool_listener"
@@ -310,6 +322,26 @@
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-server/src/verbs/tests.rs::watch_session_unsubscribe_releases_a_pending_pool_feed"
     },
+    "rust/crates/auth/src/oidc.rs::revalidate": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/auth/src/oidc.rs::discovery_is_pinned_and_a_discovered_endpoint_outside_the_issuer_scope_is_refused_before_any_secret"
+    },
+    "rust/crates/auth/src/password.rs::verify": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/auth/src/password.rs::verification_draws_on_its_own_budget_sized_for_the_costliest_configured_hash"
+    },
+    "rust/crates/blob/src/io_region.rs::run_async_admitted_unclassified": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/blob/src/io_region.rs::cancelled_async_waiter_keeps_admitted_work_until_its_final_effect"
+    },
+    "rust/crates/blob/src/io_region.rs::run_until_cancelled": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/blob/src/io_region.rs::either_cancellation_signal_can_stop_the_operation"
+    },
+    "rust/crates/blob/src/spaces.rs::settle_attached": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/blob/src/spaces.rs::a_completion_that_names_another_object_is_corrupt_and_never_absent"
+    },
     "rust/crates/cell-due/src/due_queue.rs::armed_row_deadlines": {
       "model": "Tenure",
       "test": "rust/crates/cell-due/src/due_queue.rs::armed_row_deadlines_page_the_pool_by_due_time_and_selection_and_skip_other_kinds_and_cleared_ones"
@@ -389,6 +421,94 @@
     "rust/crates/cell-due/src/due_runner/ranges.rs::promotion_within": {
       "model": "Tenure",
       "test": "rust/crates/cell-due/src/due_runner/tenure/tests.rs::an_owed_page_goes_first_after_another_turn_and_last_after_a_page"
+    },
+    "rust/crates/cell-membership/src/dispatch.rs::run": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/dispatch.rs::membership_and_successive_retry_delays_spend_the_same_dispatch_budget"
+    },
+    "rust/crates/cell-membership/src/membership.rs::dispatch_probe": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership.rs::concurrent_dispatch_demands_share_the_remaining_probe"
+    },
+    "rust/crates/cell-membership/src/membership.rs::resolve_dispatch": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership.rs::a_late_dispatch_waiter_can_start_a_fresh_probe_within_its_own_budget"
+    },
+    "rust/crates/cell-membership/src/membership.rs::resolve_home_writer": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership.rs::home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release"
+    },
+    "rust/crates/cell-membership/src/membership.rs::run_cell": {
+      "model": "Rounds",
+      "test": "rust/crates/cell-membership/src/membership.rs::concurrent_refreshers_write_each_log_version_once_and_the_loser_folds_the_winner"
+    },
+    "rust/crates/cell-membership/src/membership/agent.rs::enter": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership/agent.rs::a_process_enters_only_where_the_media_it_opened_are_its_pools"
+    },
+    "rust/crates/cell-membership/src/membership/agent.rs::renew": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership/agent.rs::foreign_tag_triggers_terminal_displaced_and_bounded_park_drain"
+    },
+    "rust/crates/cell-membership/src/membership/agent.rs::run": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership/agent.rs::a_process_settled_as_ended_stops_when_it_returns_and_cannot_undo_it"
+    },
+    "rust/crates/cell-membership/src/membership/agent.rs::withdraw": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership/agent.rs::the_advertisement_owner_withdraws_and_the_pool_view_answers_three_states"
+    },
+    "rust/crates/cell-membership/src/membership/gossip.rs::follow": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership/gossip.rs::a_follower_older_than_the_retained_log_is_sent_to_the_checkpoint"
+    },
+    "rust/crates/cell-membership/src/membership/gossip.rs::serve_gossip": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-membership/src/membership/gossip.rs::membership_gossips_log_entries_not_the_membership_to_a_keyless_client"
+    },
+    "rust/crates/cell-records/src/records.rs::read_scanned_member": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/tests.rs::member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix"
+    },
+    "rust/crates/cell-records/src/records.rs::scan_member_advertisements": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/tests.rs::member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix"
+    },
+    "rust/crates/cell-records/src/records/receipt_clock.rs::ready_clock": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/receipt_clock.rs::departing_pool_without_time_survives_restart_and_blocks_stale_through"
+    },
+    "rust/crates/cell-records/src/records/routes/appender.rs::commit": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+    },
+    "rust/crates/cell-records/src/records/routes/appender.rs::drain": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+    },
+    "rust/crates/cell-records/src/records/routes/appender.rs::retire": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+    },
+    "rust/crates/cell-records/src/records/routes/appender.rs::run": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+    },
+    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::claim_with_terminal_revocations": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::a_claim_prepared_before_advancement_checks_the_accepted_successor"
+    },
+    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::order": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::a_cell_cannot_accept_a_new_snapshot_through_an_inflight_directory_order"
+    },
+    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::order_with_terminal_revocations": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::row_verification_cannot_use_a_fresh_deadline_after_the_two_scans"
+    },
+    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::terminal_principal_revocations": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::one_deadline_covers_both_complete_scans_even_for_an_empty_prefix"
     },
     "rust/crates/cell/src/agent.rs::due": {
       "model": "Passes",
@@ -622,6 +742,294 @@
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/store_admission/tests.rs::an_observation_serves_no_check_past_its_life"
     },
+    "rust/crates/cli/src/main.rs::cancel_on_signal": {
+      "model": "HostLifecycle",
+      "test": "rust/crates/cli/src/main.rs::combined_readiness_names_control_and_node_and_reports_each_local_listener_independently"
+    },
+    "rust/crates/cli/src/main.rs::process_cancellation": {
+      "model": "HostLifecycle",
+      "test": "rust/crates/cli/src/main.rs::combined_readiness_names_control_and_node_and_reports_each_local_listener_independently"
+    },
+    "rust/crates/cli/src/main.rs::run_local": {
+      "model": "HostLifecycle",
+      "test": "rust/crates/cli/src/main.rs::combined_readiness_names_control_and_node_and_reports_each_local_listener_independently"
+    },
+    "rust/crates/cli/src/main.rs::run_process": {
+      "model": "HostLifecycle",
+      "test": "rust/crates/cli/src/main.rs::combined_readiness_names_control_and_node_and_reports_each_local_listener_independently"
+    },
+    "rust/crates/cli/src/main.rs::shutdown_signal": {
+      "model": "HostLifecycle",
+      "test": "rust/crates/cli/src/main.rs::combined_readiness_names_control_and_node_and_reports_each_local_listener_independently"
+    },
+    "rust/crates/columnar/src/interleave.rs::interleave_union": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/columnar/src/interleave.rs::compact_selection_keeps_sliced_run_end_values_encoded"
+    },
+    "rust/crates/columnar/src/lib.rs::poll_nested_batch": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/columnar/src/batch_contract.rs::mixed_gather_packs_borrowed_records_timestamps_and_lists_in_pick_order"
+    },
+    "rust/crates/database/src/attached.rs::reopen_settled": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/attached.rs::a_reopen_waits_only_for_the_sessions_exact_placement"
+    },
+    "rust/crates/database/src/attached/driver.rs::run": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/attached.rs::a_departed_reopen_cannot_end_the_replacements_wait"
+    },
+    "rust/crates/database/src/delivery/egress.rs::check": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/delivery/egress.rs::one_streams_lapsed_answer_leaves_another_stream_of_its_connection_open"
+    },
+    "rust/crates/database/src/feeds/feed.rs::poll_attachment": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/feeds/feed.rs::change_rows_close_the_previous_image_and_open_the_written_one"
+    },
+    "rust/crates/database/src/lib.rs::spawn_followed": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/replica.rs::a_feed_waits_for_what_the_replica_publishes_and_not_for_what_the_log_holds"
+    },
+    "rust/crates/database/src/read_progress.rs::changed": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/read_progress.rs::a_read_that_an_erase_outran_runs_once_more_and_then_refuses"
+    },
+    "rust/crates/database/src/replica.rs::run": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/replica.rs::a_lag_wakes_replay_before_the_retained_burst_and_close"
+    },
+    "rust/crates/database/src/replica.rs::spawn_inner": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/replica.rs::slow_subscriber_never_blocks_publisher_and_surfaces_lagged_fallback"
+    },
+    "rust/crates/database/src/replica.rs::turn": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/replica.rs::concurrent_certificates_coalesce_without_replaying_an_older_prefix"
+    },
+    "rust/crates/database/src/replica.rs::wait_for_cut": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/replica.rs::a_closed_replica_wins_over_a_simultaneously_elapsed_cut_deadline"
+    },
+    "rust/crates/database/src/serving.rs::changes_with_storage": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/serving.rs::missing_tenant_access_denies_by_default_and_explicit_grants_take_priority"
+    },
+    "rust/crates/database/src/view_cache.rs::run": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/database/src/view_cache.rs::cancelling_a_delayed_refresh_leader_releases_the_next_round"
+    },
+    "rust/crates/delivery/src/delivery.rs::deliver": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::an_answer_window_closes_on_the_runtime_clock"
+    },
+    "rust/crates/delivery/src/delivery.rs::grant": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::a_write_dropped_at_any_await_takes_its_grant_with_it"
+    },
+    "rust/crates/delivery/src/delivery.rs::poll_flush": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::buffered_plaintext_cannot_renew_past_its_read_lease"
+    },
+    "rust/crates/delivery/src/delivery.rs::poll_read": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::a_relayed_cutoff_is_monotonic_only_and_closes_across_a_host_suspend"
+    },
+    "rust/crates/delivery/src/delivery.rs::poll_shutdown": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::a_window_without_a_wall_clock_closes_across_a_host_suspend"
+    },
+    "rust/crates/delivery/src/delivery.rs::poll_write": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::socket_write_checks_again_after_work_runs_in_the_same_poll"
+    },
+    "rust/crates/delivery/src/delivery.rs::poll_write_vectored": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::socket_write_checks_again_after_work_runs_in_the_same_poll"
+    },
+    "rust/crates/delivery/src/delivery.rs::writing": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/delivery/src/delivery.rs::a_relayed_answer_past_its_keeper_deadline_is_refused_whatever_the_wall_clock_says"
+    },
+    "rust/crates/deploy/src/aws_credentials/refresh.rs::get_or_refresh": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/deploy/src/aws_credentials/refresh.rs::only_transient_refresh_failure_can_use_a_still_live_credential"
+    },
+    "rust/crates/deploy/src/providers.rs::issued_identity": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/deploy/src/providers/standing_step.rs::a_certificate_is_handed_off_before_it_ends"
+    },
+    "rust/crates/deploy/src/providers.rs::static_standing": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/deploy/src/providers/standing_step.rs::a_certificate_is_handed_off_before_it_ends"
+    },
+    "rust/crates/effects/src/act.rs::kept_from_turn": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/effects/src/act.rs::only_an_unbroken_wait_for_a_turn_runs_out"
+    },
+    "rust/crates/effects/src/actor.rs::drive": {
+      "model": "ActorDrive",
+      "test": "rust/crates/effects/src/actor.rs::a_slow_effect_delays_neither_an_arrival_nor_another_effect"
+    },
+    "rust/crates/effects/src/actor.rs::drive_exclusive": {
+      "model": "ExclusiveDrive",
+      "test": "rust/crates/effects/src/actor.rs::a_stop_waits_for_the_running_pass_and_starts_no_other"
+    },
+    "rust/crates/effects/src/actor.rs::first_ready": {
+      "model": "ExclusiveDrive",
+      "test": "rust/crates/effects/src/actor.rs::a_stop_goes_before_work_that_is_due"
+    },
+    "rust/crates/effects/src/cancel.rs::drop_at": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/effects/src/cancel.rs::every_await_is_reached_and_a_claim_that_stays_is_seen"
+    },
+    "rust/crates/effects/src/deterministic.rs::spawn": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/effects/src/deterministic.rs::owned_tasks_share_the_paused_clock_and_abort_on_drop"
+    },
+    "rust/crates/erase-ledger/src/closed_units.rs::fetch": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/erase-ledger/src/closed_units.rs::nobody_waits_for_a_fetch_that_never_ends"
+    },
+    "rust/crates/flight-sql/src/messages.rs::poll_ready": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/flight-sql/src/messages.rs::each_path_of_a_descriptor_is_counted_however_short"
+    },
+    "rust/crates/flight-sql/src/server.rs::run": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/flight-sql/src/service.rs::a_closed_service_lets_no_call_in_and_waits_for_those_inside"
+    },
+    "rust/crates/flight-sql/src/service.rs::poll_flight_info": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/flight-sql/src/service.rs::a_closed_service_lets_no_call_in_and_waits_for_those_inside"
+    },
+    "rust/crates/flight-sql/src/state.rs::judge_held_read": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/flight-sql/src/execute.rs::a_lost_file_starts_the_read_again_and_any_other_failure_is_told_at_once"
+    },
+    "rust/crates/fold-persisted/src/catalog/pages/read.rs::ageing": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/fold-persisted/src/catalog/pages/tests.rs::a_catalog_leaf_reopens_its_descriptor_and_requires_its_own_lifetime"
+    },
+    "rust/crates/fold-persisted/src/durable_roots/fetch.rs::fetch_root": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/fold-persisted/src/durable_roots/fetch.rs::cancellation_releases_the_read_and_timeout_retries_without_leaking_work"
+    },
+    "rust/crates/fold-persisted/src/durable_roots/fetch.rs::lookup": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/fold-persisted/src/durable_roots/fetch.rs::cancellation_releases_the_read_and_timeout_retries_without_leaking_work"
+    },
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs::next_prefetched": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/fold-persisted/src/persisted/page_reader.rs::cancellation_releases_a_blocked_lookahead_without_a_storage_reply"
+    },
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs::select_samples": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/fold-persisted/src/persisted/timeseries_store.rs::incremental_masks_follow_physical_slots_across_replacement_and_rewind"
+    },
+    "rust/crates/fold-persisted/src/persisted/visible.rs::selected_event": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/fold-persisted/src/persisted/visible.rs::a_cut_selects_occupancy_before_the_reader_projects_its_answer"
+    },
+    "rust/crates/fold-persisted/src/read.rs::of": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/fold-persisted/src/read.rs::a_punctured_page_whose_erase_stays_in_the_ledger_is_not_known_without_it"
+    },
+    "rust/crates/format/src/batch/selected.rs::admitted": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/batch/selected.rs::dense_union_uses_selected_rows_and_components_to_admit_a_plain_vector"
+    },
+    "rust/crates/format/src/batch/selected.rs::column": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/batch/selected.rs::run_end_vectors_keep_the_scalar_writers_run_boundaries_and_bytes"
+    },
+    "rust/crates/format/src/batch/selected.rs::gather": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/batch/selected.rs::compaction_aligns_selected_nested_union_cells_when_whole_layout_scratch_is_unfunded"
+    },
+    "rust/crates/format/src/batch/selected.rs::range_endpoints": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/batch/selected.rs::a_stored_range_without_an_endpoint_is_refused"
+    },
+    "rust/crates/format/src/batch/selected.rs::same_cell": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/batch/selected.rs::absent_cells_and_invalid_reads_report_the_scalar_writers_errors"
+    },
+    "rust/crates/format/src/batch/selected.rs::select": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/batch/selected.rs::native_selection_defers_scalar_sizing_for_a_bounded_layout"
+    },
+    "rust/crates/format/src/ipc/projection.rs::prepare": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/ipc/projection.rs::native_iid_projection_skips_a_nested_column_and_keeps_the_body_allocation"
+    },
+    "rust/crates/format/src/trie/metadata.rs::select_pages_impl": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/format/src/trie/metadata.rs::selection_checks_content_in_input_order_and_compares_only_initial_matches"
+    },
+    "rust/crates/grpc/src/admission.rs::admission": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/admission.rs::a_call_ends_at_its_deadline_and_a_write_never_answers_that_it_did_not_apply"
+    },
+    "rust/crates/grpc/src/admission.rs::poll_ready": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/admission.rs::one_actor_leaves_places_for_another"
+    },
+    "rust/crates/grpc/src/deadline.rs::before": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/deadline.rs::work_ends_at_its_deadline_and_what_is_ready_then_still_counts"
+    },
+    "rust/crates/grpc/src/deadline.rs::of_request": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/deadline.rs::a_timeout_is_read_in_every_unit_and_a_malformed_one_is_refused"
+    },
+    "rust/crates/grpc/src/deadline.rs::poll_frame": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/deadline.rs::an_answer_stream_ends_with_its_status_at_the_deadline"
+    },
+    "rust/crates/grpc/src/egress.rs::fenced": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/egress.rs::a_lapsed_cutoff_ends_its_own_stream_and_no_other"
+    },
+    "rust/crates/grpc/src/egress.rs::poll_frame": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/egress.rs::a_client_that_stops_reading_loses_the_answer_and_then_its_connection"
+    },
+    "rust/crates/grpc/src/request_body.rs::poll_frame": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/request_body.rs::a_message_is_charged_as_it_arrives_released_when_taken_and_refused_when_it_stalls"
+    },
+    "rust/crates/grpc/src/request_body.rs::stalled": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/request_body.rs::a_call_whose_first_message_never_starts_is_refused"
+    },
+    "rust/crates/grpc/src/router.rs::poll_ready": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/router.rs::every_dispatched_call_is_served_under_an_answer_egress_of_its_own"
+    },
+    "rust/crates/grpc/src/server.rs::check": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/client.rs::a_grpc_call_crosses_a_one_byte_wire"
+    },
+    "rust/crates/grpc/src/server.rs::poll_flush": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/client.rs::a_grpc_call_crosses_a_one_byte_wire"
+    },
+    "rust/crates/grpc/src/server.rs::poll_read": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/client.rs::a_grpc_call_crosses_a_one_byte_wire"
+    },
+    "rust/crates/grpc/src/server.rs::poll_shutdown": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/client.rs::a_grpc_call_crosses_a_one_byte_wire"
+    },
+    "rust/crates/grpc/src/server.rs::poll_write": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/client.rs::a_grpc_call_crosses_a_one_byte_wire"
+    },
+    "rust/crates/history/src/basis.rs::select_basis": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/history/src/basis.rs::exact_basis_preserves_both_restore_endpoints_and_refuses_the_interior"
+    },
     "rust/crates/host/src/control.rs::start_control": {
       "model": "HostLifecycle",
       "test": "rust/crates/host/tests/cell.rs::a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session"
@@ -798,6 +1206,54 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/worker.rs::a_worker_whose_metric_module_cannot_open_releases_its_registry"
     },
+    "rust/crates/identity-issuer/src/main.rs::main": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity-issuer/src/pool_domains.rs::pool_domain_envelopes_use_the_cell_format_and_a_single_safe_segment"
+    },
+    "rust/crates/identity/src/network_caps/cell.rs::poll_flush": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/cell.rs::only_a_pool_member_yields_a_relay"
+    },
+    "rust/crates/identity/src/network_caps/cell.rs::poll_read": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/cell.rs::only_a_pool_member_yields_a_relay"
+    },
+    "rust/crates/identity/src/network_caps/cell.rs::poll_shutdown": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/cell.rs::only_a_pool_member_yields_a_relay"
+    },
+    "rust/crates/identity/src/network_caps/cell.rs::poll_write": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/cell.rs::only_a_pool_member_yields_a_relay"
+    },
+    "rust/crates/identity/src/network_caps/members.rs::open": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/members.rs::cache_dial_refuses_a_replaced_process_and_a_mismatched_writer_key"
+    },
+    "rust/crates/identity/src/network_caps/members.rs::poll_flush": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/members.rs::one_member_that_keeps_its_connections_leaves_some_for_another"
+    },
+    "rust/crates/identity/src/network_caps/members.rs::poll_read": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/members.rs::one_member_that_keeps_its_connections_leaves_some_for_another"
+    },
+    "rust/crates/identity/src/network_caps/members.rs::poll_shutdown": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/members.rs::one_member_that_keeps_its_connections_leaves_some_for_another"
+    },
+    "rust/crates/identity/src/network_caps/members.rs::poll_write": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/network_caps/members.rs::one_member_that_keeps_its_connections_leaves_some_for_another"
+    },
+    "rust/crates/identity/src/renewal.rs::run": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/renewal.rs::failed_renewals_back_off_to_the_ceiling_with_at_most_half_jitter"
+    },
+    "rust/crates/identity/src/renewal.rs::spawn": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/identity/src/renewal.rs::renewal_starts_within_its_jitter_window_and_before_the_alarm"
+    },
     "rust/crates/keys/src/bucket.rs::create": {
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/bucket.rs::generation_creation_refuses_before_writing_when_the_provider_cannot_draw"
@@ -877,6 +1333,22 @@
     "rust/crates/keys/src/pool_lineage.rs::kek": {
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/pool_lineage.rs::a_lineage_kek_read_uses_the_replica_on_busy_and_propagates_a_definite_refusal"
+    },
+    "rust/crates/lineage/src/lineage/hold_fence/gate.rs::end_idle": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/lineage/src/lineage/hold_fence/gate.rs::an_unanswered_end_admits_nothing_until_the_lease_is_open_again"
+    },
+    "rust/crates/lineage/src/lineage/hold_fence/gate.rs::renew": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/lineage/src/lineage/hold_fence/gate.rs::renewal_preserves_definite_refusals"
+    },
+    "rust/crates/lineage/src/lineage/hold_fence/gate.rs::renew_for_eraser": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/lineage/src/lineage/hold_fence/gate.rs::a_waiting_eraser_gets_a_lease_that_says_how_far_the_stream_sent"
+    },
+    "rust/crates/lineage/src/lineage/hold_fence/gate.rs::settle_recovered": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/lineage/src/lineage/hold_fence/gate.rs::a_recovery_over_an_unanswered_end_leaves_a_lease_to_renew"
     },
     "rust/crates/log/src/database_scope/keeper_release.rs::ask_empty": {
       "model": "LogClientConcurrency",
@@ -1009,6 +1481,326 @@
     "rust/crates/log/src/time.rs::collect": {
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/time.rs::an_honest_overlapping_round_is_answered_on_the_retained_floor"
+    },
+    "rust/crates/maintenance/src/driver.rs::await_cycle": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/maintenance/tests/drivers.rs::concurrent_gc_awaiters_receive_a_cycle_started_after_their_arrival"
+    },
+    "rust/crates/maintenance/src/driver.rs::run": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/maintenance/tests/drivers.rs::disabled_gc_accepts_admin_requests_and_cancellation_completes_waiters"
+    },
+    "rust/crates/maintenance/src/jobs.rs::request_job": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/maintenance/src/jobs.rs::a_connection_carries_each_request_to_the_builder_and_each_outcome_back"
+    },
+    "rust/crates/maintenance/src/jobs.rs::serve_connection": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/maintenance/src/jobs.rs::closing_the_writer_connection_cancels_and_joins_its_build"
+    },
+    "rust/crates/maintenance/src/jobs/renewal.rs::build_held": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/maintenance/src/jobs/renewal.rs::a_job_stops_at_the_first_renewal_after_an_erase"
+    },
+    "rust/crates/maintenance/src/merge/input_io.rs::window_at": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/maintenance/src/row_groups.rs::a_rewrite_runs_beside_the_thread_of_its_caller_and_ends_once_nobody_waits"
+    },
+    "rust/crates/native-api/src/grpc/session_service.rs::poll_ready": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/native-api/src/grpc/session_service.rs::every_native_rpc_admits_as_an_ordinary_call_and_no_other_path_is_routed"
+    },
+    "rust/crates/net/src/lib.rs::admit_peer_lifetime": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry"
+    },
+    "rust/crates/net/src/lib.rs::poll": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::a_suspend_past_peer_expiry_closes_the_channel_with_neither_clock_past_it"
+    },
+    "rust/crates/net/src/lib.rs::poll_flush": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::short_transfers_preserve_bytes_across_repeated_writes_and_reads"
+    },
+    "rust/crates/net/src/lib.rs::poll_peer_expiry": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::a_verified_channel_wakes_a_blocked_read_at_peer_expiry"
+    },
+    "rust/crates/net/src/lib.rs::poll_read": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::a_verified_channel_wakes_a_blocked_read_at_peer_expiry"
+    },
+    "rust/crates/net/src/lib.rs::poll_shutdown": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry"
+    },
+    "rust/crates/net/src/lib.rs::poll_write": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::short_transfers_preserve_bytes_across_repeated_writes_and_reads"
+    },
+    "rust/crates/net/src/lib.rs::timeout": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::a_suspend_past_peer_expiry_closes_the_channel_with_neither_clock_past_it"
+    },
+    "rust/crates/net/src/listen.rs::overdue": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/listen.rs::a_peer_that_sends_or_takes_nothing_gives_its_place_back"
+    },
+    "rust/crates/net/src/listen.rs::poll_flush": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/listen.rs::a_peer_that_sends_or_takes_nothing_gives_its_place_back"
+    },
+    "rust/crates/net/src/listen.rs::poll_read": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/listen.rs::a_peer_that_sends_or_takes_nothing_gives_its_place_back"
+    },
+    "rust/crates/net/src/listen.rs::poll_shutdown": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/listen.rs::a_peer_that_sends_or_takes_nothing_gives_its_place_back"
+    },
+    "rust/crates/net/src/listen.rs::poll_write": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/listen.rs::a_peer_that_sends_or_takes_nothing_gives_its_place_back"
+    },
+    "rust/crates/net/src/listen.rs::run": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/listen.rs::plain_accept_loop_yields_anonymous_proof_and_invokes_in_protocol_refusal_on_permit_exhaustion"
+    },
+    "rust/crates/net/src/tcp.rs::dial": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/tcp.rs::reuse_port_preserves_member_family_and_releases_last_listener"
+    },
+    "rust/crates/net/src/tcp.rs::resolve": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/tcp.rs::reuse_port_preserves_member_family_and_releases_last_listener"
+    },
+    "rust/crates/net/src/tls/mod.rs::secure_client": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::memory_network_runs_real_rustls_mtls_and_extracts_spki_proof"
+    },
+    "rust/crates/net/src/tls/mod.rs::secure_server": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/net/src/contract.rs::slow_client_hello_does_not_stop_later_accepts"
+    },
+    "rust/crates/observe/src/recording.rs::next": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/observe/src/recording.rs::a_full_recorder_drops_later_spans_and_a_closed_one_starts_none"
+    },
+    "rust/crates/outbound/src/aws.rs::poll_frame": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/outbound/src/aws.rs::a_service_has_ten_seconds_to_answer_after_the_upload_and_never_more_than_the_exchange"
+    },
+    "rust/crates/outbound/src/connection_pool.rs::drive": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/outbound/src/http_client.rs::streams_and_reuses_an_admitted_connection_only_after_the_body_finishes"
+    },
+    "rust/crates/outbound/src/http_client.rs::start": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/outbound/src/http_client.rs::an_unanswered_exchange_ends_before_a_body_that_still_arrives"
+    },
+    "rust/crates/outbound/src/http_stream.rs::read_frame": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/outbound/src/http_client.rs::refuses_oversized_content_length_and_chunked_response_without_retaining_memory"
+    },
+    "rust/crates/plan/src/optimize.rs::push": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/plan/src/optimize.rs::no_rule_copies_or_drops_a_volatile_expression"
+    },
+    "rust/crates/plan/src/optimize.rs::select_down_to": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/plan/src/optimize.rs::selection_moves_below_unnest_inside_a_dependent_plan"
+    },
+    "rust/crates/plan/src/physical.rs::with_inputs": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/plan/src/physical.rs::physical_lowering_plans_window_row_number_limit_and_presorted_input"
+    },
+    "rust/crates/pool-feed/src/lib.rs::await_advance": {
+      "model": "Following",
+      "test": "rust/crates/pool-feed/src/lib.rs::cancellation_wins_over_a_caught_up_advance_wait"
+    },
+    "rust/crates/query-operators/src/keys/batch.rs::distinct": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query-operators/src/keys/batch.rs::grouping_and_distinct_keep_high_cardinality_keys_within_the_budget"
+    },
+    "rust/crates/query-operators/src/materialized.rs::replay": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query-operators/src/spill.rs::cancelled_spill_body_stops_before_the_next_chunk"
+    },
+    "rust/crates/query-operators/src/morsel.rs::run_morsel_workers": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query-operators/src/morsel.rs::ordered_driver_aborts_promptly_on_error_and_cancellation"
+    },
+    "rust/crates/query-scan/src/partition.rs::finish_scan_workers": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query-scan/src/partition.rs::either_scan_token_cancels_pending_workers_and_releases_their_charges"
+    },
+    "rust/crates/query-scan/src/partition.rs::scan_batch": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query-scan/src/partition.rs::concurrent_scan_workers_return_iid_partitions_in_plan_order"
+    },
+    "rust/crates/query/src/context/held_judgement.rs::judge": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query/src/context/held_judgement.rs::a_held_read_leaves_when_an_erase_runs_out_and_when_no_check_answers"
+    },
+    "rust/crates/query/src/context/held_judgement.rs::while_served": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query/src/context/held_judgement.rs::a_held_read_leaves_when_an_erase_runs_out_and_when_no_check_answers"
+    },
+    "rust/crates/query/src/cursor.rs::measured_open": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query/src/cursor.rs::result_schema_binding_observes_request_and_owner_cancellation"
+    },
+    "rust/crates/query/src/operators.rs::open_batch_cursor_with_state": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query/src/operators.rs::a_compiled_plan_decides_operator_templates_consistently"
+    },
+    "rust/crates/query/src/query_cpu.rs::measure": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query/src/query_cpu.rs::protected_query_cpu_refuses_more_work_until_the_next_window"
+    },
+    "rust/crates/query/src/text_score_admission.rs::bind": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/query/src/text_score_admission.rs::scorer_binds_sorted_corpus_frequencies_to_query_order"
+    },
+    "rust/crates/read-tiers/src/disk_cache.rs::read_cached": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/read-tiers/src/disk_cache.rs::range_reads_verify_every_covering_block_and_skip_other_blocks"
+    },
+    "rust/crates/read-tiers/src/disk_cache.rs::stage": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/read-tiers/src/disk_cache.rs::warm_streams_a_staged_object_larger_than_memory_and_recovers_its_geometry"
+    },
+    "rust/crates/read-tiers/src/disk_cache.rs::start": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/read-tiers/src/disk_cache.rs::writer_started_without_runtime_persists_and_releases_the_write_buffer"
+    },
+    "rust/crates/read-tiers/src/disk_cache.rs::stop": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/read-tiers/src/disk_cache.rs::queue_full_and_closed_leave_only_admitted_bytes_buffered"
+    },
+    "rust/crates/read-tiers/src/peer_cache.rs::request": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/read-tiers/src/peer_cache.rs::the_peer_rank_keeps_the_same_node_id_bytes"
+    },
+    "rust/crates/reclaim-ledger/src/collection.rs::recover_segment_leases": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/reclaim-ledger/src/collection.rs::concurrent_lease_rotation_rechecks_the_served_prefix_and_preserves_arrivals"
+    },
+    "rust/crates/resolve/src/lower/dml.rs::lower_dml": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/resolve/src/lower/dml_tests.rs::patch_lowering_preserves_direct_endpoint_forms_and_rejects_scalar_operators"
+    },
+    "rust/crates/scratch/src/lib.rs::drop_blocking": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/scratch/src/lib.rs::scratch_keeps_quota_when_retirement_fails"
+    },
+    "rust/crates/scratch/src/lib.rs::offload_blocking": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/scratch/src/lib.rs::scratch_always_seals_on_disk_and_supports_random_seek"
+    },
+    "rust/crates/session/src/capture.rs::judge_in_rounds": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/restart.rs::a_read_whose_masks_miss_an_erase_restarts_once_and_then_tells_the_client_to_open_it_again"
+    },
+    "rust/crates/session/src/capture.rs::refused": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/restart.rs::a_loss_that_a_newer_root_may_cure_is_never_told_as_final"
+    },
+    "rust/crates/session/src/connection/attached_connection.rs::look_key_up": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/connection/write_retry.rs::a_taken_key_s_original_is_read_at_the_place_its_attempt_was_anchored"
+    },
+    "rust/crates/session/src/connection/attached_connection.rs::wait_for_admitted_reopen": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/connection/attached_connection/placement_step.rs::only_a_bound_request_hears_that_its_placement_is_gone"
+    },
+    "rust/crates/session/src/connection/attached_session.rs::while_placed": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/connection/attached_connection/placement_step.rs::only_a_bound_request_hears_that_its_placement_is_gone"
+    },
+    "rust/crates/session/src/connection/placed_write.rs::recorded_commit": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/connection/placed_write.rs::empty_effect_dml_on_fenced_writer_confirms_linearizability_and_refuses_stale_noop"
+    },
+    "rust/crates/session/src/connection/placed_write.rs::submit_placed_write": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/connection/placed_write.rs::occ_retry_resolves_at_linearizable_read_without_repeating_optimistic_path"
+    },
+    "rust/crates/session/src/scan_dispatch.rs::start": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/scan_dispatch.rs::dropping_the_fragment_answer_stops_in_flight_work"
+    },
+    "rust/crates/session/src/serving/multi.rs::changes_scoped": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/node_runtime.rs::query_owners_are_cancelled_exactly_when_the_node_run_ends"
+    },
+    "rust/crates/session/src/statement_time.rs::run": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/statement_time.rs::a_step_past_the_time_is_cancelled_and_still_gives_its_own_end"
+    },
+    "rust/crates/session/src/txn.rs::execute_action": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/txn.rs::submitting_machine_256_seed_interleavings_always_terminate_and_preserve_invariants"
+    },
+    "rust/crates/session/src/txn.rs::send": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/session/src/txn.rs::a_send_dropped_at_any_await_is_in_doubt_exactly_if_it_went_out"
+    },
+    "rust/crates/sql-indexes/src/vector/read.rs::read": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/sql-indexes/src/vector/read.rs::signed_sql_vector_ranking_keeps_float64_precision_and_certifies_only_strict_bounds"
+    },
+    "rust/crates/store/src/fork_upload/staging.rs::drain": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/store/src/fork_upload/staging.rs::drain_never_admits_unarmed_and_resolve_discharges_last_logically_closed_obligation"
+    },
+    "rust/crates/store/src/register.rs::collect_names": {
+      "model": "StorageAndEffectsConcurrency",
+      "test": "rust/crates/store/src/register.rs::listing_pages_keys_in_order_strictly_after_the_cursor"
+    },
+    "rust/crates/text-epochs/src/epochs.rs::admit": {
+      "model": "QueryAndMaintenanceConcurrency",
+      "test": "rust/crates/text-epochs/src/epochs.rs::whole_corpus_admission_spends_one_budget_and_discards_partial_epochs"
+    },
+    "rust/crates/trust/src/trust_roots.rs::for_version": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/trust/src/trust_roots.rs::rotation_withdraws_the_signer_and_wakes_waiters_only_for_fresh_roots"
+    },
+    "rust/crates/trust/src/trust_roots/follower.rs::follow": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/trust/src/trust_roots/follower.rs::followers_publish_roots_before_custody_and_requests_sign_only_from_the_observation"
+    },
+    "rust/crates/trust/src/trust_roots/follower.rs::refresh": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/trust/src/trust_roots/follower.rs::a_register_read_past_the_deadline_cannot_publish_roots"
+    },
+    "rust/crates/tx/src/transact/outcome.rs::refusal_code": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/tx/src/transact/outcome.rs::every_declared_receipted_refusal_preserves_its_code_and_context"
+    },
+    "rust/crates/typed-memory/src/memory/predecessor.rs::compare_ranked_answer": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/typed-memory/src/memory/predecessor.rs::predecessor_probes_match_individual_lookups_across_tree_gaps"
+    },
+    "rust/crates/typed-memory/src/memory/source.rs::select_samples": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/typed-memory/src/memory/tests.rs::indexed_history_matches_scanned_windows_across_overwrites_and_gaps"
+    },
+    "rust/crates/typed/src/read.rs::answer_at": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/typed/src/read.rs::primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering"
+    },
+    "rust/crates/typed/src/read.rs::indexed_members": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/typed/src/read.rs::typed_page_plan_captures_each_fusion_component_and_its_registry"
+    },
+    "rust/crates/typed/src/read/operator_cases.rs::cases": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/typed/src/read/held.rs::a_read_answers_only_for_ranges_its_window_contains"
+    },
+    "rust/crates/typed/src/recorded_answer.rs::capture_erasure": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/typed/src/recorded_answer.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
     },
     "rust/crates/writer/src/pipeline/erasure/hold.rs::settle_stream": {
       "model": "WriterConcurrency",

@@ -1,0 +1,197 @@
+------------------------ MODULE NetAndGrpcConcurrency ------------------------
+\* Network transport, TLS handshake/expiry, gRPC/Flight SQL admission & deadline,
+\* fenced egress, request-body stall detection, delivery grants, and outbound
+\* HTTP connection pool concurrency protocol for:
+\* rust/crates/net (lib.rs, listen.rs, tcp.rs, tls/mod.rs),
+\* rust/crates/grpc (admission.rs, deadline.rs, egress.rs, request_body.rs,
+\*   router.rs, server.rs),
+\* rust/crates/delivery (delivery.rs),
+\* rust/crates/flight-sql (messages.rs, server.rs, service.rs, state.rs),
+\* rust/crates/outbound (aws.rs, connection_pool.rs, http_client.rs, http_stream.rs),
+\* and rust/crates/native-api (grpc/session_service.rs).
+EXTENDS Naturals, FiniteSets
+
+CONSTANTS Conns, Calls, MaxOpenConns, MaxCalls
+
+VARIABLES
+  connState,      \* Per-connection lifecycle state.
+  peerExpired,    \* Whether the peer certificate/lifetime deadline has elapsed.
+  callState,      \* Per-RPC/stream lifecycle state.
+  callConn,       \* Connection carrying each active call, or "none".
+  deadlineHit,    \* Whether the call's request/cutoff deadline elapsed.
+  bodyStalled,    \* Whether the request body stalled past its frame limit.
+  poolCheckedOut  \* Whether an outbound pooled connection is leased to a body.
+
+vars == <<connState, peerExpired, callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+ConnStates == {"idle", "handshaking", "open", "closing", "closed"}
+CallStates == {"idle", "admitted", "streaming", "fenced", "done"}
+
+ActiveConns == Cardinality({c \in Conns : connState[c] \in {"handshaking", "open", "closing"}})
+ActiveCalls == Cardinality({r \in Calls : callState[r] \in {"admitted", "streaming", "fenced"}})
+
+TypeOK ==
+  /\ connState \in [Conns -> ConnStates]
+  /\ peerExpired \in [Conns -> BOOLEAN]
+  /\ callState \in [Calls -> CallStates]
+  /\ callConn \in [Calls -> Conns \cup {"none"}]
+  /\ deadlineHit \in [Calls -> BOOLEAN]
+  /\ bodyStalled \in [Calls -> BOOLEAN]
+  /\ poolCheckedOut \in [Conns -> BOOLEAN]
+
+Init ==
+  /\ connState = [c \in Conns |-> "idle"]
+  /\ peerExpired = [c \in Conns |-> FALSE]
+  /\ callState = [r \in Calls |-> "idle"]
+  /\ callConn = [r \in Calls |-> "none"]
+  /\ deadlineHit = [r \in Calls |-> FALSE]
+  /\ bodyStalled = [r \in Calls |-> FALSE]
+  /\ poolCheckedOut = [c \in Conns |-> FALSE]
+
+StartHandshake(c) ==
+  /\ connState[c] = "idle"
+  /\ ~peerExpired[c]
+  /\ ActiveConns < MaxOpenConns
+  /\ connState' = [connState EXCEPT ![c] = "handshaking"]
+  /\ UNCHANGED <<peerExpired, callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+CompleteHandshake(c) ==
+  /\ connState[c] = "handshaking"
+  /\ ~peerExpired[c]
+  /\ connState' = [connState EXCEPT ![c] = "open"]
+  /\ UNCHANGED <<peerExpired, callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+FailHandshakeTimeout(c) ==
+  /\ connState[c] = "handshaking"
+  /\ connState' = [connState EXCEPT ![c] = "closed"]
+  /\ UNCHANGED <<peerExpired, callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+\* Observing wall or monotonic peer expiry permanently stops new admissions on the channel.
+ExpirePeer(c) ==
+  /\ connState[c] \in {"handshaking", "open"}
+  /\ ~peerExpired[c]
+  /\ peerExpired' = [peerExpired EXCEPT ![c] = TRUE]
+  /\ connState' = [connState EXCEPT ![c] = IF connState[c] = "open" THEN "closing" ELSE "closed"]
+  /\ UNCHANGED <<callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+RequestCloseConn(c) ==
+  /\ connState[c] = "open"
+  /\ connState' = [connState EXCEPT ![c] = "closing"]
+  /\ UNCHANGED <<peerExpired, callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+CheckoutPool(c) ==
+  /\ connState[c] = "open"
+  /\ ~peerExpired[c]
+  /\ ~poolCheckedOut[c]
+  /\ poolCheckedOut' = [poolCheckedOut EXCEPT ![c] = TRUE]
+  /\ UNCHANGED <<connState, peerExpired, callState, callConn, deadlineHit, bodyStalled>>
+
+ReturnPool(c) ==
+  /\ poolCheckedOut[c]
+  /\ poolCheckedOut' = [poolCheckedOut EXCEPT ![c] = FALSE]
+  /\ UNCHANGED <<connState, peerExpired, callState, callConn, deadlineHit, bodyStalled>>
+
+CloseConn(c) ==
+  /\ connState[c] = "closing"
+  /\ ~poolCheckedOut[c]
+  /\ \A r \in Calls : callConn[r] # c
+  /\ connState' = [connState EXCEPT ![c] = "closed"]
+  /\ UNCHANGED <<peerExpired, callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+AdmitCall(r, c) ==
+  /\ callState[r] = "idle"
+  /\ connState[c] = "open"
+  /\ ~peerExpired[c]
+  /\ ~deadlineHit[r]
+  /\ ~bodyStalled[r]
+  /\ ActiveCalls < MaxCalls
+  /\ callState' = [callState EXCEPT ![r] = "admitted"]
+  /\ callConn' = [callConn EXCEPT ![r] = c]
+  /\ UNCHANGED <<connState, peerExpired, deadlineHit, bodyStalled, poolCheckedOut>>
+
+StreamCall(r) ==
+  /\ callState[r] = "admitted"
+  /\ ~deadlineHit[r]
+  /\ ~bodyStalled[r]
+  /\ callConn[r] \in Conns
+  /\ connState[callConn[r]] = "open"
+  /\ callState' = [callState EXCEPT ![r] = "streaming"]
+  /\ UNCHANGED <<connState, peerExpired, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+TriggerDeadline(r) ==
+  /\ callState[r] \in {"admitted", "streaming"}
+  /\ ~deadlineHit[r]
+  /\ deadlineHit' = [deadlineHit EXCEPT ![r] = TRUE]
+  /\ callState' = [callState EXCEPT ![r] = "fenced"]
+  /\ UNCHANGED <<connState, peerExpired, callConn, bodyStalled, poolCheckedOut>>
+
+TriggerBodyStall(r) ==
+  /\ callState[r] \in {"admitted", "streaming"}
+  /\ ~bodyStalled[r]
+  /\ bodyStalled' = [bodyStalled EXCEPT ![r] = TRUE]
+  /\ callState' = [callState EXCEPT ![r] = "fenced"]
+  /\ UNCHANGED <<connState, peerExpired, callConn, deadlineHit, poolCheckedOut>>
+
+FenceCallOnClosingConn(r) ==
+  /\ callState[r] \in {"admitted", "streaming"}
+  /\ callConn[r] \in Conns
+  /\ connState[callConn[r]] # "open"
+  /\ callState' = [callState EXCEPT ![r] = "fenced"]
+  /\ UNCHANGED <<connState, peerExpired, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
+CompleteCall(r) ==
+  /\ callState[r] \in {"admitted", "streaming", "fenced"}
+  /\ callState' = [callState EXCEPT ![r] = "done"]
+  /\ callConn' = [callConn EXCEPT ![r] = "none"]
+  /\ UNCHANGED <<connState, peerExpired, deadlineHit, bodyStalled, poolCheckedOut>>
+
+Next ==
+  \/ (\E c \in Conns :
+        \/ StartHandshake(c)
+        \/ CompleteHandshake(c)
+        \/ FailHandshakeTimeout(c)
+        \/ ExpirePeer(c)
+        \/ RequestCloseConn(c)
+        \/ CheckoutPool(c)
+        \/ ReturnPool(c)
+        \/ CloseConn(c))
+  \/ (\E r \in Calls, c \in Conns : AdmitCall(r, c))
+  \/ (\E r \in Calls :
+        \/ StreamCall(r)
+        \/ TriggerDeadline(r)
+        \/ TriggerBodyStall(r)
+        \/ FenceCallOnClosingConn(r)
+        \/ CompleteCall(r))
+
+Spec ==
+  /\ Init
+  /\ [][Next]_vars
+  /\ \A c \in Conns : WF_vars(ReturnPool(c) \/ CloseConn(c))
+  /\ \A r \in Calls : WF_vars(CompleteCall(r))
+
+\* Safety invariants.
+ConnsWithinLimit ==
+  ActiveConns <= MaxOpenConns
+
+CallsWithinPermits ==
+  ActiveCalls <= MaxCalls
+
+ExpiredPeerNotOpen ==
+  \A c \in Conns : peerExpired[c] => connState[c] \in {"closing", "closed"}
+
+DeadlineOrStallNotServing ==
+  \A r \in Calls : (deadlineHit[r] \/ bodyStalled[r]) => callState[r] \in {"fenced", "done"}
+
+ClosedConnHasNoCalls ==
+  \A c \in Conns : connState[c] = "closed" => (~poolCheckedOut[c] /\ \A r \in Calls : callConn[r] # c)
+
+DoneCallReleasesConn ==
+  \A r \in Calls : callState[r] \in {"idle", "done"} => callConn[r] = "none"
+
+\* Liveness: closing connections and fenced calls drain and release all permits.
+ClosingConnReachesClosed ==
+  \A c \in Conns : (connState[c] = "closing") ~> (connState[c] = "closed")
+
+FencedCallReachesDone ==
+  \A r \in Calls : (callState[r] = "fenced") ~> (callState[r] = "done")
+=============================================================================

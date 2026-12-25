@@ -1,0 +1,194 @@
+-------------------- MODULE DatabaseAndSessionConcurrency --------------------
+\* Database attachment, replica cut progression, coalesced view-cache refresh,
+\* read-progress waits, session placement & placed-write serialization, capture
+\* rounds, statement-time cancellation, and recorded-answer/basis selection for:
+\* rust/crates/database (attached.rs, attached/driver.rs, delivery/egress.rs,
+\*   feeds/feed.rs, lib.rs, read_progress.rs, replica.rs, serving.rs, view_cache.rs),
+\* rust/crates/session (capture.rs, connection/attached_connection.rs,
+\*   connection/attached_session.rs, connection/placed_write.rs, scan_dispatch.rs,
+\*   serving/multi.rs, statement_time.rs, txn.rs),
+\* rust/crates/typed (read.rs, read/operator_cases.rs, recorded_answer.rs),
+\* rust/crates/typed-memory (memory/predecessor.rs, memory/source.rs),
+\* rust/crates/history (basis.rs), and rust/crates/tx (transact/outcome.rs).
+EXTENDS Naturals, FiniteSets
+
+CONSTANTS Sessions, MaxCut, MaxRetries
+
+VARIABLES
+  replicaState,  \* Replica/database serving lifecycle: "serving", "closing", "closed".
+  replicaCut,    \* Monotonic applied cut published by the replica.
+  refreshActive, \* Single coalesced view-cache refresh turn lock.
+  sessState,     \* Per-session execution state.
+  waitTarget,    \* Cut a waiting session expects before executing.
+  placedCut,     \* Observed cut captured when the session placed or executed.
+  retries,       \* Capture/re-resolution retry counter per session.
+  timedOut       \* Whether statement_time or placement deadline elapsed.
+
+vars == <<replicaState, replicaCut, refreshActive, sessState, waitTarget, placedCut, retries, timedOut>>
+
+ReplicaStates == {"serving", "closing", "closed"}
+SessStates == {"idle", "placed", "waiting_cut", "executing", "closing", "closed"}
+
+TypeOK ==
+  /\ replicaState \in ReplicaStates
+  /\ replicaCut \in 0..MaxCut
+  /\ refreshActive \in BOOLEAN
+  /\ sessState \in [Sessions -> SessStates]
+  /\ waitTarget \in [Sessions -> 0..MaxCut]
+  /\ placedCut \in [Sessions -> 0..MaxCut]
+  /\ retries \in [Sessions -> 0..MaxRetries]
+  /\ timedOut \in [Sessions -> BOOLEAN]
+
+Init ==
+  /\ replicaState = "serving"
+  /\ replicaCut = 0
+  /\ refreshActive = FALSE
+  /\ sessState = [s \in Sessions |-> "idle"]
+  /\ waitTarget = [s \in Sessions |-> 0]
+  /\ placedCut = [s \in Sessions |-> 0]
+  /\ retries = [s \in Sessions |-> 0]
+  /\ timedOut = [s \in Sessions |-> FALSE]
+
+AdvanceReplicaCut ==
+  /\ replicaState = "serving"
+  /\ replicaCut < MaxCut
+  /\ replicaCut' = replicaCut + 1
+  /\ UNCHANGED <<replicaState, refreshActive, sessState, waitTarget, placedCut, retries, timedOut>>
+
+StartViewRefresh ==
+  /\ replicaState = "serving"
+  /\ ~refreshActive
+  /\ refreshActive' = TRUE
+  /\ UNCHANGED <<replicaState, replicaCut, sessState, waitTarget, placedCut, retries, timedOut>>
+
+FinishViewRefresh ==
+  /\ refreshActive
+  /\ refreshActive' = FALSE
+  /\ UNCHANGED <<replicaState, replicaCut, sessState, waitTarget, placedCut, retries, timedOut>>
+
+PlaceSession(s) ==
+  /\ replicaState = "serving"
+  /\ sessState[s] = "idle"
+  /\ ~timedOut[s]
+  /\ sessState' = [sessState EXCEPT ![s] = "placed"]
+  /\ placedCut' = [placedCut EXCEPT ![s] = replicaCut]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, retries, timedOut>>
+
+WaitForCut(s, t) ==
+  /\ replicaState = "serving"
+  /\ sessState[s] = "placed"
+  /\ ~timedOut[s]
+  /\ t \in 0..MaxCut
+  /\ sessState' = [sessState EXCEPT ![s] = "waiting_cut"]
+  /\ waitTarget' = [waitTarget EXCEPT ![s] = t]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, placedCut, retries, timedOut>>
+
+CutSatisfied(s) ==
+  /\ replicaState = "serving"
+  /\ sessState[s] = "waiting_cut"
+  /\ ~timedOut[s]
+  /\ waitTarget[s] <= replicaCut
+  /\ sessState' = [sessState EXCEPT ![s] = "executing"]
+  /\ placedCut' = [placedCut EXCEPT ![s] = replicaCut]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, retries, timedOut>>
+
+StartDirectExec(s) ==
+  /\ replicaState = "serving"
+  /\ sessState[s] = "placed"
+  /\ ~timedOut[s]
+  /\ sessState' = [sessState EXCEPT ![s] = "executing"]
+  /\ placedCut' = [placedCut EXCEPT ![s] = replicaCut]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, retries, timedOut>>
+
+RetryCaptureRound(s) ==
+  /\ replicaState = "serving"
+  /\ sessState[s] = "executing"
+  /\ ~timedOut[s]
+  /\ retries[s] < MaxRetries
+  /\ retries' = [retries EXCEPT ![s] = @ + 1]
+  /\ placedCut' = [placedCut EXCEPT ![s] = replicaCut]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, sessState, waitTarget, timedOut>>
+
+FinishExec(s) ==
+  /\ sessState[s] = "executing"
+  /\ sessState' = [sessState EXCEPT ![s] = "closing"]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, placedCut, retries, timedOut>>
+
+StatementTimeout(s) ==
+  /\ sessState[s] \in {"placed", "waiting_cut", "executing"}
+  /\ ~timedOut[s]
+  /\ timedOut' = [timedOut EXCEPT ![s] = TRUE]
+  /\ sessState' = [sessState EXCEPT ![s] = "closing"]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, placedCut, retries>>
+
+AbortOnReplicaClose(s) ==
+  /\ replicaState # "serving"
+  /\ sessState[s] \in {"placed", "waiting_cut", "executing"}
+  /\ sessState' = [sessState EXCEPT ![s] = "closing"]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, placedCut, retries, timedOut>>
+
+CloseSession(s) ==
+  /\ sessState[s] = "closing"
+  /\ sessState' = [sessState EXCEPT ![s] = "closed"]
+  /\ UNCHANGED <<replicaState, replicaCut, refreshActive, waitTarget, placedCut, retries, timedOut>>
+
+BeginReplicaClose ==
+  /\ replicaState = "serving"
+  /\ replicaState' = "closing"
+  /\ UNCHANGED <<replicaCut, refreshActive, sessState, waitTarget, placedCut, retries, timedOut>>
+
+FinishReplicaClose ==
+  /\ replicaState = "closing"
+  /\ ~refreshActive
+  /\ \A s \in Sessions : sessState[s] \in {"idle", "closed"}
+  /\ replicaState' = "closed"
+  /\ UNCHANGED <<replicaCut, refreshActive, sessState, waitTarget, placedCut, retries, timedOut>>
+
+Next ==
+  \/ AdvanceReplicaCut
+  \/ StartViewRefresh
+  \/ FinishViewRefresh
+  \/ BeginReplicaClose
+  \/ FinishReplicaClose
+  \/ (\E s \in Sessions :
+        \/ PlaceSession(s)
+        \/ (\E t \in 0..MaxCut : WaitForCut(s, t))
+        \/ CutSatisfied(s)
+        \/ StartDirectExec(s)
+        \/ RetryCaptureRound(s)
+        \/ FinishExec(s)
+        \/ StatementTimeout(s)
+        \/ AbortOnReplicaClose(s)
+        \/ CloseSession(s))
+
+Spec ==
+  /\ Init
+  /\ [][Next]_vars
+  /\ WF_vars(FinishViewRefresh)
+  /\ \A s \in Sessions : WF_vars(AbortOnReplicaClose(s) \/ CloseSession(s))
+  /\ WF_vars(FinishReplicaClose)
+
+\* Safety invariants.
+PlacedCutWithinReplica ==
+  \A s \in Sessions : placedCut[s] <= replicaCut
+
+TimeoutStopsWork ==
+  \A s \in Sessions : timedOut[s] => sessState[s] \in {"closing", "closed"}
+
+ClosedReplicaHasNoWork ==
+  replicaState = "closed" =>
+    (~refreshActive /\ \A s \in Sessions : sessState[s] \in {"idle", "closed"})
+
+RetriesBounded ==
+  \A s \in Sessions : retries[s] <= MaxRetries
+
+\* Temporal safety & liveness properties.
+ReplicaCutMonotone ==
+  [][replicaCut' >= replicaCut]_vars
+
+TimedOutSessionCloses ==
+  \A s \in Sessions : timedOut[s] ~> (sessState[s] = "closed")
+
+ReplicaCloseCompletes ==
+  (replicaState = "closing") ~> (replicaState = "closed")
+=============================================================================
