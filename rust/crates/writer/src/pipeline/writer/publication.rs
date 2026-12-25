@@ -16,7 +16,8 @@ use uuid::Uuid;
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
-use super::publication_step::{Lapse, lapse, lets_payload_go, may_lease, nothing_applied, within_longest};
+use super::publication_step::{Lapse, lapse, lets_payload_go, may_lease, within_longest};
+use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionVisibility, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
@@ -689,39 +690,20 @@ impl WriterCore {
     }
 }
 
-/// An error that isn't marked, and doesn't name a lost outcome, says that no send of the publication was applied.
+/// The effect that an error has says whether it excludes every send of the publication.
 fn heard<T>(result: Result<T>) -> Outcome<T, Anomaly, Anomaly> {
-    match result {
-        Ok(answer) => Outcome::Done(answer),
-        Err(error) if nothing_applied(error.prior_use_unknown(), error.code == crate::errors::WRITE_OUTCOME_UNKNOWN) => Outcome::NotDone(error),
-        Err(error) => Outcome::Unknown(error),
-    }
+    result.map_or_else(|error| failed(error.effect(), error), Outcome::Done)
 }
 
 fn release_lookup_failure(error: Anomaly) -> Anomaly {
-    if matches!(error.kind, Kind::Conflict(
-        ConflictKind::KeyConflict | ConflictKind::PublicationAbandoned { .. }
-            | ConflictKind::StagedErased { .. } | ConflictKind::StagedRestored { .. }
-            | ConflictKind::RetryUnverifiable { .. }
-    ) | Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired))
-    {
-        error
-    } else {
-        error.with_prior_use_unknown()
-    }
+    let write = after_release_lookup(&error.kind);
+    error.with_write(write)
 }
 
 // Ordering can recheck scope, expiry and the turn after opening the staged parts.
 fn publish_order_failure(error: Anomaly) -> Anomaly {
-    if matches!(error.kind,
-        Kind::Conflict(ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::Suspended | ConflictKind::CutUndone)
-        | Kind::Route(_))
-        || error.code == crate::errors::WORKLOAD_GRANT
-        || error.code == rtdb_tx::errors::RESERVATION_EXPIRED
-        || error.code == rtdb_tx::errors::RESERVATION_INVALID
-    {
-        error.with_prior_use_unknown()
-    } else {
-        error
-    }
+    let rechecked = [crate::errors::WORKLOAD_GRANT, rtdb_tx::errors::RESERVATION_EXPIRED, rtdb_tx::errors::RESERVATION_INVALID]
+        .contains(&error.code);
+    let write = after_order(&error.kind, rechecked);
+    error.with_write(write)
 }

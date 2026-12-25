@@ -1,4 +1,4 @@
-//! What the writer may let go, admit and tell for a staged publication, given what is recorded.
+//! What the writer may let go and admit for a staged publication, given what is recorded.
 //!
 //! `verification/verus/publication_step` mounts this file.
 
@@ -20,11 +20,6 @@ pub enum Lapse {
     /// The lease is over by the time of a record that the log holds.
     Recorded,
 }
-
-/// Whether a failure says that nothing was applied. `marked` says that an earlier use of the key may stand, and `lost` that
-/// the outcome of a send is not known. A failure with one of the two is told as open.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!marked && !lost)))]
-pub fn nothing_applied(marked: bool, lost: bool) -> bool { !marked && !lost }
 
 /// Whether the key of a staged payload may be retired. `epoch` is the writer that claimed it, `through` the last writer that
 /// the installed root speaks for, and `named` says that this root names the payload.

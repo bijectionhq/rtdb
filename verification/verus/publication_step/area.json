@@ -1,5 +1,5 @@
 {
-  "summary": "What the writer may let go, admit and tell for a staged publication. A failure is told as final only when nothing can have been applied, a staged payload goes only when the installed root of its writer or a later one does not name it, and a lease that is over is in the log before anybody is told.",
+  "summary": "What the writer may let go and admit for a staged publication. A staged payload goes only when the installed root of its writer or a later one does not name it, and a lease that is over is in the log before anybody is told.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
@@ -7,33 +7,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::publication_step::nothing_applied": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::publication_step::lets_payload_go": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::publication_step::may_lease": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::publication_step::within_longest": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::publication_step::lapse": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-    "proof::laws::an_open_outcome_is_told_as_open": "verification/verus/publication_step/laws.rs",
     "proof::laws::a_named_payload_stays": "verification/verus/publication_step/laws.rs",
     "proof::laws::a_recorded_lapse_stays": "verification/verus/publication_step/laws.rs"
   },
   "controls": {
-    "a_marked_failure_is_final": {
-      "defect": "A failure after an earlier use that may stand is told as if nothing was applied.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-          "find": "-> bool { !marked && !lost }",
-          "replace": "-> bool { !lost }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-          "function": "nothing_applied",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_named_payload_goes": {
       "defect": "The key of a payload that the root names is retired.",
       "mutate": [
@@ -99,28 +80,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
           "function": "lapse",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "code_and_contract_call_a_lost_send_final": {
-      "defect": "Code and contract tell a send whose outcome is lost as final.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-          "find": "out == (!marked && !lost)",
-          "replace": "out == !marked"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-          "find": "-> bool { !marked && !lost }",
-          "replace": "-> bool { !marked }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/publication_step/laws.rs",
-          "function": "an_open_outcome_is_told_as_open",
-          "category": "assertion failed"
         }
       ]
     },
