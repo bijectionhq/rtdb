@@ -2,6 +2,7 @@ hazard	path	verdict	items	basis	reason
 control	rust/crates/columnar/src/row_runs.rs	accepted	RowRuns::new		The body has no item of the type `T` to keep, so it can give no list but an empty one, and no wrong body can break the promise.
 control	rust/crates/typed/src/judge/bounds/moved.rs	accepted	Moved::blocks		It lends the only map of blocks that the value holds, so no body here has another one to lend.
 control	rust/crates/typed/src/judge/told.rs	accepted	Told::new		The body has no table, row or deadline to put into its sets, so they can only be empty.
+control	rust/crates/typed/src/seen.rs	accepted	Seen::new		The body has no key to put into its set, so the set can only be empty.
 control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	accepted	Serving::replayed		It lends the only replay that the token holds. A replay is formed by a finished replay alone, so no body here has another one to lend.
 control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	accepted	OwnedNow::installed		The stage holds one settled group, and only the log's acknowledgement forms another. So no body here has another group to pass on.
 control	rust/crates/writer/src/speculation/order.rs	accepted	Pending::contents Queue::entries Queue::new		They lend the fields themselves, and an empty queue has no entry and no key. The types are parameters, so no body here has another value of them.

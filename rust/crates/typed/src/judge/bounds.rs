@@ -46,6 +46,9 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod charges;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod debits;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -65,6 +68,7 @@ mod shifts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 use debits::{Changes, Charge, Histories, Share, Unruled};
+use charges::signed_rows;
 use movement::{Counted, Generation, Lent, Touch};
 use moved::Moved;
 use rows::Groups;
@@ -418,32 +422,23 @@ impl Moves {
 
 /// Every bound the batch changes and the ordered history of its changes. The crossing check and settlement both read it,
 /// so a bound is charged exactly what it was judged on.
-struct Charges {
-    groups: Vec<GroupPlan>,
-    histories: Histories<DebitSite>,
-    active: Groups<BoundKey>,
-}
+type Charges = charges::Charges<BoundKey, GroupPlan, DebitSite>;
 
 impl Charges {
-    fn new() -> Self { Self { groups: Vec::new(), histories: Histories::new(), active: Groups::new() } }
-
     /// The group `row` lies in, opened at its first use.
     fn group(&mut self, of: &Subject<'_>, total: &Bounded<'_>, row: &Row) -> Result<usize, Refusal> {
         let key = BoundKey::of(of.table, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
-        if let Some(group) = self.active.find(&key) { return Ok(group); }
+        if let Some(group) = self.find(&key) { return Ok(group); }
         let (begun, stored) = match &of.generations {
             Generations::Begun(position) => (Some(*position), None),
             Generations::Stored(bounds) => (None, bounds.get(total.index).copied()),
         };
         let Generation { number, fresh } = movement::generation(total.seed, begun, stored).ok_or(Refusal::EvidenceUnavailable)?;
-        let history = self.histories.open();
-        self.active.enter(key.clone(), history);
-        self.groups.push(GroupPlan {
+        Ok(self.open(key.clone(), |history| GroupPlan {
             ledger: key.clone().begun(number), key,
             group: BoundGroup { table: of.table.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row) },
             fresh, opening_max: total.bound.max, history, timed: of.period.then(Vec::new), contributors: Vec::new(),
-        });
-        Ok(history)
+        }))
     }
 
     /// Adds one write to the operation's changes of `total`: `removed` are the stored rows it takes away, each over the valid time
@@ -454,7 +449,7 @@ impl Charges {
     ) -> Result<Option<()>, Refusal> {
         let max = total.bound.max;
         if of.period {
-            for (row, sign) in removed.iter().map(|row| (row, -1)).chain(put.map(|row| (row, 1))) {
+            for (row, sign) in signed_rows(removed, put) {
                 let group = self.group(of, total, row)?;
                 if moves.over(max, group, row, sign * quantity(total.bound, row)).is_none() { return Ok(None); }
             }

@@ -32,7 +32,7 @@ mod prior;
 mod publication;
 mod ranked_answer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod ranked_key;
+pub(crate) mod ranked_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_plan;
 pub mod ranked_state;

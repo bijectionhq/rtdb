@@ -1,0 +1,130 @@
+//! Which entries of a sweep's page name one row. The sweep writes once for each run of them.
+#![allow(unexpected_cfgs)]
+
+use std::cmp::Ordering;
+
+#[cfg(verus_keep_ghost)]
+use crate::maintained::ranked_key::{a_lawful_order_compares_three, three};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::comparison::{comparison, same};
+#[cfg(verus_keep_ghost)]
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_ord}, prelude::*, std_specs::cmp::OrdSpec};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `run` is some of the rows, and each of them compares equal to the first of these.
+pub(super) open spec fn one_row<K: Ord>(rows: Seq<K>, run: (usize, usize)) -> bool {
+    &&& run.0 < run.1 <= rows.len()
+    &&& forall|i: int| run.0 <= i < run.1 ==> same(rows[run.0 as int], #[trigger] rows[i])
+}
+
+/// The runs follow each other from the first row to `end`, and each ends where another row begins.
+pub(super) open spec fn runs_to<K: Ord>(rows: Seq<K>, runs: Seq<(usize, usize)>, end: int) -> bool {
+    &&& if runs.len() == 0 { end == 0 } else { runs[0].0 == 0 && runs.last().1 == end }
+    &&& forall|r: int| 0 <= r < runs.len() ==> one_row(rows, #[trigger] runs[r])
+    &&& forall|r: int| 0 < r < runs.len() ==> (#[trigger] runs[r]).0 == runs[r - 1].1
+        && !same(rows[runs[r - 1].0 as int], rows[runs[r].0 as int])
+}
+
+/// No row comes before one that stands earlier.
+pub(super) open spec fn in_order<K: Ord>(rows: Seq<K>) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < rows.len() ==> !((#[trigger] rows[i]).cmp_spec(&#[trigger] rows[j]) is Greater)
+}
+
+proof fn runs_follow<K: Ord>(rows: Seq<K>, runs: Seq<(usize, usize)>, a: int, b: int)
+    requires runs_to(rows, runs, rows.len() as int), 0 <= a < b < runs.len(),
+    ensures runs[a].1 <= runs[b].0,
+    decreases b - a,
+{
+    assert(runs[b].0 == runs[b - 1].1);
+    if a < b - 1 {
+        runs_follow(rows, runs, a, b - 1);
+        assert(one_row(rows, runs[b - 1]));
+    }
+}
+
+/// On an ordered page the entries of one row all stand in one run, so the sweep judges and writes each row once.
+pub(super) proof fn a_row_has_one_run<K: Ord>(rows: Seq<K>, runs: Seq<(usize, usize)>, a: int, b: int, i: int, j: int)
+    requires
+        obeys_cmp::<K>(), runs_to(rows, runs, rows.len() as int), in_order(rows),
+        0 <= a < b < runs.len(), runs[a].0 <= i < runs[a].1, runs[b].0 <= j < runs[b].1,
+    ensures !same(rows[i], rows[j]),
+{
+    comparison::<K>();
+    assert(one_row(rows, runs[a]) && one_row(rows, runs[b]) && one_row(rows, runs[a + 1]));
+    let (first, next) = (rows[runs[a].0 as int], rows[runs[a + 1].0 as int]);
+    assert(runs[a + 1].0 == runs[a + 1 - 1].1);
+    assert(!same(first, next));
+    assert(!(first.cmp_spec(&next) is Greater));
+    if a + 1 < b { runs_follow(rows, runs, a + 1, b); }
+    assert(runs[a + 1].0 <= j);
+    assert(!(next.cmp_spec(&rows[j]) is Greater));
+    a_lawful_order_compares_three(first, next, rows[j]);
+    assert(three(first, next, rows[j]));
+    assert(!same(first, rows[j]));
+    if same(rows[i], rows[j]) { assert(same(first, rows[i])); }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires obeys_cmp::<K>(), ensures out == same(*a, *b)))]
+fn names_one_row<K: Ord>(a: &K, b: &K) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(obeys_cmp_ord); }
+    matches!(a.cmp(b), Ordering::Equal)
+}
+
+/// The runs of entries that name one row: from where up to where. `rows` gives the row of each entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires obeys_cmp::<K>(),
+    ensures runs_to(rows@, out@, rows@.len() as int),
+))]
+pub(super) fn runs<K: Ord>(rows: &[K]) -> Vec<(usize, usize)> {
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    let mut start: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant obeys_cmp::<K>(), start <= rows@.len(), runs_to(rows@, found@, start as int),
+            found@.len() > 0 && start < rows@.len() ==> !same(rows@[found@.last().0 as int], rows@[start as int]),
+        decreases rows@.len() - start,
+    ))]
+    while start < rows.len() {
+        let mut end = start + 1;
+        #[cfg(verus_keep_ghost)]
+        proof! { comparison::<K>(); assert(same(rows@[start as int], rows@[start as int])); }
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant obeys_cmp::<K>(), one_row(rows@, (start, end)),
+            decreases rows@.len() - end,
+        ))]
+        while end < rows.len() && names_one_row(&rows[start], &rows[end]) { end += 1; }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost earlier = found@; }
+        found.push((start, end));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|r: int| 0 <= r < found@.len() implies one_row(rows@, #[trigger] found@[r]) by {
+                if r < earlier.len() { assert(found@[r] == earlier[r]); }
+            }
+            assert forall|r: int| 0 < r < found@.len() implies (#[trigger] found@[r]).0 == found@[r - 1].1
+                && !same(rows@[found@[r - 1].0 as int], rows@[found@[r].0 as int]) by {
+                assert(found@[r - 1] == earlier[r - 1]);
+                if r < earlier.len() { assert(found@[r] == earlier[r]); }
+            }
+            assert(found@[0] == if earlier.len() == 0 { (start, end) } else { earlier[0] });
+        }
+        start = end;
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Unrun.
+    #[test]
+    fn each_row_of_a_page_is_one_run() {
+        assert_eq!(runs(&[1, 1, 2, 3, 3, 3]), [(0, 2), (2, 3), (3, 6)]);
+        assert_eq!(runs::<u8>(&[]), []);
+    }
+}

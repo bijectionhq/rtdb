@@ -4143,7 +4143,16 @@
         "rtdb_typed::workspace::meter::judge": "rust/crates/typed/src/workspace/meter.rs",
         "rtdb_typed::workspace::meter::part": "rust/crates/typed/src/workspace/meter.rs",
         "rtdb_typed::workspace::meter::settled": "rust/crates/typed/src/workspace/meter.rs",
-        "rtdb_typed::workspace::meter::the_room_is_what_still_fits": "rust/crates/typed/src/workspace/meter.rs"
+        "rtdb_typed::workspace::meter::the_room_is_what_still_fits": "rust/crates/typed/src/workspace/meter.rs",
+        "rtdb_typed::judge::sweep_page::runs_follow": "rust/crates/typed/src/judge/sweep_page.rs",
+        "rtdb_typed::judge::sweep_page::a_row_has_one_run": "rust/crates/typed/src/judge/sweep_page.rs",
+        "rtdb_typed::judge::sweep_page::names_one_row": "rust/crates/typed/src/judge/sweep_page.rs",
+        "rtdb_typed::judge::sweep_page::runs": "rust/crates/typed/src/judge/sweep_page.rs",
+        "rtdb_typed::judge::bounds::charges::Charges::one_group_for_a_bound": "rust/crates/typed/src/judge/bounds/charges.rs",
+        "rtdb_typed::judge::bounds::charges::Charges::new": "rust/crates/typed/src/judge/bounds/charges.rs",
+        "rtdb_typed::judge::bounds::charges::Charges::find": "rust/crates/typed/src/judge/bounds/charges.rs",
+        "rtdb_typed::judge::bounds::charges::Charges::open": "rust/crates/typed/src/judge/bounds/charges.rs",
+        "rtdb_typed::judge::bounds::charges::signed_rows": "rust/crates/typed/src/judge/bounds/charges.rs"
       },
       "areas_only": [
         "rust/crates/typed/src/changes/prior_slices.rs",
@@ -5064,6 +5073,36 @@
           "file": "rust/crates/typed/src/model/charge.rs",
           "find": "{ compared(units) } else",
           "replace": "{ 0 } else"
+        },
+        "every_two_entries_name_one_row": {
+          "function": "rtdb_typed::judge::sweep_page::names_one_row",
+          "file": "rust/crates/typed/src/judge/sweep_page.rs",
+          "find": "matches!(a.cmp(b), Ordering::Equal)",
+          "replace": "matches!(a.cmp(b), Ordering::Equal | Ordering::Less)"
+        },
+        "sweep_page_has_no_runs": {
+          "function": "rtdb_typed::judge::sweep_page::runs",
+          "file": "rust/crates/typed/src/judge/sweep_page.rs",
+          "find": "    found\n}",
+          "replace": "    let _ = found;\n    Vec::new()\n}"
+        },
+        "row_finds_no_open_group": {
+          "function": "rtdb_typed::judge::bounds::charges::Charges::find",
+          "file": "rust/crates/typed/src/judge/bounds/charges.rs",
+          "find": "        found\n    }",
+          "replace": "        let _ = found;\n        None\n    }"
+        },
+        "group_is_told_the_number_of_the_next": {
+          "function": "rtdb_typed::judge::bounds::charges::Charges::open",
+          "file": "rust/crates/typed/src/judge/bounds/charges.rs",
+          "find": "        group\n    }\n}",
+          "replace": "        group.wrapping_add(1)\n    }\n}"
+        },
+        "put_row_is_not_charged": {
+          "function": "rtdb_typed::judge::bounds::charges::signed_rows",
+          "file": "rust/crates/typed/src/judge/bounds/charges.rs",
+          "find": "if let Some(row) = put { out.push((row, 1)); }",
+          "replace": "if let Some(row) = put { out.push((row, -1)); }"
         }
       }
     },

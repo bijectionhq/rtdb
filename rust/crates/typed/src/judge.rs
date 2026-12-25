@@ -45,6 +45,9 @@ pub mod write_gate;
 mod removals;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sweep_page;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replaced;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -2551,8 +2554,9 @@ fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]
         return Err(Refusal::OutsideWindow(crate::submit::WindowSide::Early));
     }
     let mut writes = Vec::new();
-    for group in entries.chunk_by(|a, b| a.table == b.table && a.key == b.key) {
-        let [ExpiryEntry { table, key, .. }, ..] = group else { continue };
+    let rows: Vec<(&TableName, &[u8])> = entries.iter().map(|entry| (&entry.table, entry.key.as_slice())).collect();
+    for (start, end) in sweep_page::runs(&rows) {
+        let Some(group @ [ExpiryEntry { table, key, .. }, ..]) = entries.get(start..end) else { continue };
         if !view.definition(table)?.is_some_and(|defined| defined.def.expires) {
             continue;
         }
