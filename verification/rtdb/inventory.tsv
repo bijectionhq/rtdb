@@ -15792,3 +15792,4 @@ verification/verus/drop_judge/proof.rs	drop_judge	verus	keep	r-w1-core	When a Dr
 rust/crates/cell/src/control/act_sends.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active
 rust/crates/value/src/outcome.rs	repeat_ask	verus	keep	r-w1-core	Whether Control asks the next node of a pool	design	active
 rust/crates/cell/src/lifecycle/desk.rs	drop_park_step	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
+rust/crates/value/src/time/row_rank.rs	compaction_heap	verus	keep	r-w1-core	RTDB.Repr.Heap: a merge writes rows in the one order in which a scan reads them	design	active
