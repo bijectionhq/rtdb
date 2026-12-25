@@ -9250,3 +9250,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the area `draw_once` (nine controls), the tests `a_repeat_after_a_failure_never_draws_again` and `a_volatile_operand_is_no_key`, the tests of `rtdb-eval`, `rtdb-query-operators` and `rtdb-query`, and a measurement of `random()` over a page, whose values are now kept until the page is done.
 - **An erase tells a restricted caller no conflict (shells, 2026-12-25, by reading).** One new rule in `decisions-refuse`, one longer rule in `erased-units` and four planted errors.
   Owes a run of both shells and of `shell_tests/system.py` and `shell_tests/transaction.py`. No test asks a guard with a restricted scope after an erase.
+- **A number in a storage key sorts as the number does (value, 2026-12-25, by reading).** `ordered_hex/shortest.rs` writes what `lex_hex` answers, and its law `sorted` puts the texts in the order of the numbers.
+  Owes the whole-crate proof of `rtdb-value` with its three controls, the area `page_reach` (it mounts `fixed.rs`, whose `push_digit` is now visible to its parent) and the tests of `ordered_hex` and of `format/tests/persistence.rs`.
+  Plain code still: `parse_lex_hex`. It also reads capital digits; `PhysicalObjectName` and `TrieKey` refuse such a key, because they compare it with the one they display.

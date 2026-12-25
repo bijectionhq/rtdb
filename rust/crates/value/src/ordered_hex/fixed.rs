@@ -157,7 +157,7 @@ verus! {
         encode_utf8(final(out)@) == encode_utf8(old(out)@).push(ascii(digit as int)),
         final(out)@.len() == old(out)@.len() + 1,
 ))]
-fn push_digit(out: &mut String, digit: u8) {
+pub(super) fn push_digit(out: &mut String, digit: u8) {
     let code = write_digit(digit);
     out.push(code as char);
     #[cfg(verus_keep_ghost)]

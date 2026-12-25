@@ -3,10 +3,14 @@ use crate::error::{Anomaly, Result};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fixed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shortest;
 
+/// `value` as a key writes it, so that the keys sort as the numbers ([`shortest::append`]).
 pub fn lex_hex(value: u64) -> String {
-    let body = format!("{value:x}");
-    format!("{:x}{body}", body.len() - 1)
+    let mut text = String::new();
+    shortest::append(&mut text, value);
+    text
 }
 
 /// The lowercase digits of `bytes`, two for each byte ([`fixed::append`]).
@@ -63,6 +67,14 @@ pub fn invalid_storage_key(value: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_number_is_its_length_and_its_digits() {
+        for value in (0..64).flat_map(|bit| [(1u64 << bit) - 1, 1 << bit]).chain([u64::MAX]) {
+            let digits = format!("{value:x}");
+            assert_eq!(lex_hex(value), format!("{:x}{digits}", digits.len() - 1));
+        }
+    }
 
     #[test]
     fn bytes_have_one_spelling() {

@@ -973,7 +973,15 @@
         "rtdb_value::exact_sum::product::product": "rust/crates/value/src/exact_sum/product.rs",
         "rtdb_value::unit_digest::held_form::is_tagged": "rust/crates/value/src/unit_digest/held_form.rs",
         "rtdb_value::unit_digest::held_form::is_anchored": "rust/crates/value/src/unit_digest/held_form.rs",
-        "rtdb_value::exact_sum::state::LinearSum::retained_bytes": "rust/crates/value/src/exact_sum/state.rs"
+        "rtdb_value::exact_sum::state::LinearSum::retained_bytes": "rust/crates/value/src/exact_sum/state.rs",
+        "rtdb_value::ordered_hex::shortest::sizes": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::a_number_is_short": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::a_longer_number_is_greater": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::digits_are_sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::count": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::push_digits": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::append": "rust/crates/value/src/ordered_hex/shortest.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1779,6 +1787,24 @@
           "file": "rust/crates/value/src/exact_sum/state.rs",
           "find": "            Some(_) => std::mem::size_of::<ExactSum>(),",
           "replace": "            Some(_) => 0,"
+        },
+        "a_short_number_counts_one_digit_too_few": {
+          "function": "rtdb_value::ordered_hex::shortest::count",
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "if value < 16 { 1 } else { 1 + count(value / 16) }",
+          "replace": "if value <= 16 { 1 } else { 1 + count(value / 16) }"
+        },
+        "a_short_number_drops_a_digit": {
+          "function": "rtdb_value::ordered_hex::shortest::push_digits",
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "push_digit(out, (value % 16) as u8);",
+          "replace": "push_digit(out, (value % 8) as u8);"
+        },
+        "a_short_number_hides_its_length": {
+          "function": "rtdb_value::ordered_hex::shortest::append",
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "push_digit(out, n - 1);",
+          "replace": "push_digit(out, 0);"
         }
       }
     },
