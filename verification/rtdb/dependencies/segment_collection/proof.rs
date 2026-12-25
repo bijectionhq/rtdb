@@ -1564,6 +1564,7 @@ fn partial_restore(
 ///
 /// Without a turn, a marked head never opens. With one, it opens only for the turn that was issued for this very mark, and
 /// shows the private head, never the public one. A head without a mark opens for no turn, so a turn ends with its mark.
+/// The turn that ends a database at the parked base is another input, which appends nothing. `restore::ends` judges it.
 fn opens_for_writer<'a>(bytes: &'a [u8], turn: Option<&[u8]>, same_database: bool) -> (out: Option<&'a [u8]>)
     ensures
         restore::wrapped(bytes@) && turn is None ==> out is None,

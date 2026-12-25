@@ -2,7 +2,7 @@
 //!
 //! A log record goes once the archive names a pack that holds it. So a pack is named only after it is stored under keys that
 //! last, each next pack begins where the one before ended, and "kept" is said only of what the archive's index was asked
-//! about or this run named itself. `verification/verus/keep_run` mounts this file.
+//! about or this run named itself. A pack that the archive retired counts as kept: no retry can need its records. `verification/verus/keep_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -67,7 +67,8 @@ verus! {
 
 // The facts about the segment. They have no definition, so whatever is proved holds for every history.
 
-/// The archive names a pack that holds this record, and durable keys open it.
+/// The archive names a pack that holds this record, and durable keys open it. Or it retired that pack, which it does only when
+/// no retry can need the record any more.
 pub uninterp spec fn named(at: u64) -> bool;
 /// A pack of exactly these records is stored.
 pub uninterp spec fn stored(first: u64, last: u64) -> bool;
