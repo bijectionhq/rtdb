@@ -313,6 +313,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
+        require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
     let at_least_request = |basis: v1::Basis, page: Option<v1::Page>| v1::QueryRequest {
@@ -322,6 +323,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
         page,
+        require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, exact_request(first.clone())).await.unwrap();
@@ -444,6 +446,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let latest = v1::QueryRequest {
         source: Some(v1::Source { at: None, layer: v1::Layer::Merged as i32 }),
         sql: "SELECT _id FROM items".into(),
+        require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
     assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, latest).await.unwrap_err().code(), tonic::Code::Unimplemented);
@@ -478,6 +481,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT 1".into(),
+        require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
     get::<_, v1::QueryTrailer>(&mut db_writer, linearizable).await.unwrap();
@@ -740,6 +744,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
+        require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
     async fn open_stream(
@@ -824,6 +829,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
         page: Some(v1::Page { limit: 1, after }),
+        require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
     let (batches, page_one): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, paged_query(Vec::new())).await.unwrap();
@@ -928,6 +934,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
                 at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(written)) }), layer: v1::Layer::Merged as i32,
             }),
             sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
+            require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
             ..Default::default()
         }).await.unwrap().into_inner();
         let (mut messages, mut refused, mut whole) = (Vec::new(), None, false);
@@ -970,6 +977,7 @@ fn input(sql: &str) -> v1::QueryRequest {
             layer: v1::Layer::Merged as i32,
         }),
         sql: sql.into(),
+        require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     }
 }
@@ -2049,7 +2057,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         ));
         request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
         request.track = true;
-        request.require_clear_rank_input = true;
+        request.require_clear_rank_input = Some(true);
         let (rows, trailer) = query(&mut client, request).await;
         assert_eq!(ints(&rows), expected);
         assert_eq!(trailer.basis, original.basis);
@@ -2079,7 +2087,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     request.params_ipc = Some(rtdb_format::ipc::write_stream(params.schema_ref(), &[params.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
     request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
     request.track = true;
-    request.require_clear_rank_input = true;
+    request.require_clear_rank_input = Some(true);
     let (rows, trailer) = query(&mut client, request).await;
     assert_eq!(ints(&rows), [1, 3]);
     assert!(rows.iter().all(|batch| (0..batch.num_rows()).all(|row| integer(batch, 1, row) == 2)));
@@ -2092,7 +2100,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
 
     let mut request = input("SELECT _id FROM ranked_rows WHERE FALSE");
     request.track = true;
-    request.require_clear_rank_input = true;
+    request.require_clear_rank_input = Some(true);
     let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
     error(status, rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported));
 
@@ -2111,7 +2119,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         ));
         request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
         request.track = true;
-        request.require_clear_rank_input = true;
+        request.require_clear_rank_input = Some(true);
         let (rows, trailer) = query(&mut client, request).await;
         assert_eq!(ints(&rows), expected);
         for batch in &rows {
@@ -2144,7 +2152,8 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let request = v1::QueryRequest {
         source: Some(v1::Source { layer: v1::Layer::Merged as i32, at: None }),
         sql: "SELECT 1".into(),
-        verify_ranked_artefacts: true,
+        require_clear_rank_input: Some(false),
+        verify_ranked_artefacts: Some(true),
         ..Default::default()
     };
     assert_eq!(get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err().code(), tonic::Code::Unimplemented);
@@ -2217,7 +2226,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         OR (name = 'events_vectors' AND kind = 'vector' AND columns = ARRAY['embedding']))");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: ranked.basis.map(Selection::Exactly) });
     read.track = true;
-    read.require_clear_rank_input = true;
+    read.require_clear_rank_input = Some(true);
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [3]);
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::Exactly) });
     assert_eq!(ints(&query(&mut client, read).await.0), [0]);

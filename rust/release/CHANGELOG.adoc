@@ -167,6 +167,7 @@ Protobuf leaves out a zero, so RTDB could not tell a zero from a field that was 
 A message without one of these fields is refused now, and nothing is applied. A build that sends them all is needed on both sides.
 
 * In `rtdb.v1`: `Put.if_absent`. Send `false` for a put that may replace a row.
+* In `rtdb.v1`: `QueryRequest.require_clear_rank_input` and `QueryRequest.verify_ranked_artefacts`. Send `false` for a query that asks for neither proof.
 * In a typed read: the corners, points and radii of a spatial read, the weight of a fused component, the operator of a comparison, the side of a keyset bound, `OrderKey.descending`, `SealedReadRequest.at`, the starts of the ranges, the clocks of a total, and each part of a cursor.
 * In a typed submit: `PublicationCell.Span.start`, `Put.row`, `TableDef.valid_mode`, the scale of a decimal, the numbers of a field delta and of a bounded add, the times of a row deadline, and the owner of an owner counter.
 * In an answer: the count of a total, the score and origin of a fused hit, whether a component was cut short, whether scores may be sampled or statistics were limited, the totals of a logical census, and what of an index is held and missing. The client refuses an answer without one of them.

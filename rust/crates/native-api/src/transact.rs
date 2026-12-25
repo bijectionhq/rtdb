@@ -354,7 +354,7 @@ fn interval(valid: proto::Interval) -> Result<ValidTime, Status> {
 }
 
 /// The refusal of a request that left out a field that it has to say.
-fn lost(refused: Refused) -> Status {
+pub(crate) fn lost(refused: Refused) -> Status {
     status::incorrect(&refused.to_string())
 }
 

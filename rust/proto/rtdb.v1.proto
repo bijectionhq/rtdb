@@ -77,14 +77,14 @@ message QueryRequest {
   // other rows. 6 and 7 (custody_release_evidence) asked for evidence beside the same rows and are refused too.
   reserved 6, 7, 13, 16;
   reserved "observe_receiver_clock", "exact_read_scope";
-  // Require a tracked exact cut whose full applied branch view is proved clear.
-  bool require_clear_rank_input = 8;
+  // Require a tracked exact cut whose full applied branch view is proved clear. A request says yes or no.
+  optional bool require_clear_rank_input = 8;
   // Obtain the comparable position of this Query's selected native cut.
   bool observe_applied_position = 9;
-  // Inspect persisted ranked artefacts for a tracked, clear exact-cut catalog read.
-  bool verify_ranked_artefacts = 10;
+  // Inspect persisted ranked artefacts for a tracked, clear exact-cut catalog read. A request says yes or no.
+  optional bool verify_ranked_artefacts = 10;
   // Execute a bounded rank on a proved native IVF generation. Requires tracked,
-  // clear, exact merged main; SQL, params_ipc, Page and field 10 are absent.
+  // clear, exact merged main; SQL, params_ipc and Page are absent and field 10 is false.
   RankedIvf ranked_ivf = 11;
   // Reopen the held projected Exactly basis at its original valid observation.
   optional bytes scoped_hold = 12;

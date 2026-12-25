@@ -28,7 +28,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
 
-use rtdb_wire::v1::{self as proto, at::Selection};
+use rtdb_wire::{told::field::{present, Refused}, v1::{self as proto, at::Selection}};
 
 use crate::{
     capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF},
@@ -37,7 +37,7 @@ use crate::{
         replica::ExactReplicaAttachment,
         session_service::{MAX_PAGE_ROWS, NativeCall, NativeService, Output, placement_changed, query_ipc},
     },
-    transact::require_main_source,
+    transact::{lost, require_main_source},
 };
 
 mod page_cut;
@@ -56,6 +56,22 @@ fn decode_query_arguments(bytes: Buffer, memory: &Arc<MemoryBudget>) -> ValueRes
     ArgumentBatch::from_funded(batch.clone(), memory, ArgumentLimits::single_row())
 }
 
+/// What a reader has proved before a ranked read. A request says each of them, because a lost one would ask for less proof.
+#[derive(Clone, Copy)]
+struct RankChecks {
+    clear_input: bool,
+    artefacts: bool,
+}
+
+impl RankChecks {
+    fn of(query: &proto::QueryRequest) -> Result<Self, Refused> {
+        Ok(Self {
+            clear_input: present("query.require_clear_rank_input", query.require_clear_rank_input)?,
+            artefacts: present("query.verify_ranked_artefacts", query.verify_ranked_artefacts)?,
+        })
+    }
+}
+
 fn fingerprint(query: &proto::QueryRequest) -> [u8; 32] {
     let mut hash = Sha256::new();
     if let Some(source) = &query.source {
@@ -66,13 +82,13 @@ fn fingerprint(query: &proto::QueryRequest) -> [u8; 32] {
         hash.update(Sha256::digest(params));
     }
     hash.update([query.track.into()]);
-    if query.require_clear_rank_input {
+    if query.require_clear_rank_input == Some(true) {
         hash.update(b"clear-rank-input");
     }
     if query.observe_applied_position {
         hash.update(b"observe-applied-position");
     }
-    if query.verify_ranked_artefacts {
+    if query.verify_ranked_artefacts == Some(true) {
         hash.update(b"ranked-artefact-readiness");
     }
     if let Some(ranked) = &query.ranked_ivf {
@@ -322,6 +338,7 @@ impl NativeService {
         &self,
         call: &NativeCall,
         request: proto::QueryRequest,
+        checks: RankChecks,
         replica: ExactReplicaAttachment,
     ) -> Result<OpenedQuery, Status> {
         let reader_scope = self.admit_exact_replica(call, &replica)?.reader_scope().clone();
@@ -340,8 +357,8 @@ impl NativeService {
             || request.track
             || request.scoped_hold.is_some()
             || request.observe_applied_position
-            || request.require_clear_rank_input
-            || request.verify_ranked_artefacts
+            || checks.clear_input
+            || checks.artefacts
             || request.ranked_ivf.is_some()
         {
             return Err(status::unsupported("query.exact-read"));
@@ -446,11 +463,12 @@ impl NativeService {
         call: &NativeCall,
         request: proto::QueryRequest,
     ) -> Result<OpenedQuery, Status> {
+        let checks = RankChecks::of(&request).map_err(lost)?;
         // A database this node does not write is read on the exact replica enrolled under its name.
         if self.node().catalog().database(&call.database).is_err()
             && let Some(replica) = self.exact_replica(call)
         {
-            return self.open_exact_replica_query(call, request, replica).await;
+            return self.open_exact_replica_query(call, request, checks, replica).await;
         }
         let source = request
             .source
@@ -474,14 +492,14 @@ impl NativeService {
         {
             return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
         }
-        if request.require_clear_rank_input
+        if checks.clear_input
             && (!request.track
                 || !matches!(selection, Some(Selection::Exactly(_)))
                 || admitted.scope().is_some())
         {
             return Err(status::unsupported(CLEAR_RANK_INPUT));
         }
-        if request.verify_ranked_artefacts {
+        if checks.artefacts {
             return Err(status::unsupported(RANKED_ARTEFACT_READINESS));
         }
         if request.ranked_ivf.is_some() {
@@ -689,6 +707,20 @@ mod tests {
         };
         assert_eq!(error.code.name, "rtdb/invalid-request");
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_query_that_does_not_say_which_rank_checks_it_asks_for_is_refused() {
+        let said = proto::QueryRequest {
+            require_clear_rank_input: Some(true), verify_ranked_artefacts: Some(false), ..Default::default()
+        };
+        assert!(RankChecks::of(&said).is_ok_and(|checks| checks.clear_input && !checks.artefacts));
+        for query in [
+            proto::QueryRequest { require_clear_rank_input: None, ..said.clone() },
+            proto::QueryRequest { verify_ranked_artefacts: None, ..said },
+        ] {
+            assert!(RankChecks::of(&query).is_err());
+        }
     }
 
     #[test]

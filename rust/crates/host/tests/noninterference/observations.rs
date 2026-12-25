@@ -274,6 +274,7 @@ pub async fn native_query(channel: Channel, user: &str, database: &str, sql: &st
             database: database.into(),
             sql: sql.into(),
             source: Some(native::Source { layer: native::Layer::Merged as i32, at: None }),
+            require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
             ..Default::default()
         },
     );

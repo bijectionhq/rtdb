@@ -108,11 +108,6 @@ message LogCut {
   optional int64 time_micros = 3;
 }
 
-message Key {
-  Table table = 1;
-  uint32 row = 2;
-}
-
 // One typed value. A value's type is its column's.
 message TypedValue {
   // Both coordinates are required. Their presence keeps the sign of a zero, which an implicit double loses.
